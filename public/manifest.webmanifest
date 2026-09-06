@@ -1,0 +1,26 @@
+{
+  "id": "/",
+  "name": "股析 Stock Lens｜無鎖版",
+  "short_name": "股析",
+  "lang": "zh-Hant",
+  "description": "輸入股號或股名，查詢台股行情與分析。",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f4f7fc",
+  "theme_color": "#f4f7fc",
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
