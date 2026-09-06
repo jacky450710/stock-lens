@@ -18,7 +18,7 @@ function WaterfallChart({rows,date,onPick}:{rows:any[];date:string;onPick:(id:st
  const maxFlow=Math.max(1,...industries.flatMap(g=>[g.total,...sources.map(s=>g.bySource[s.key])]));
  const sourceY=[150,360,570],groupStep=620/Math.max(1,industries.length),groupY=industries.map((_,i)=>60+groupStep*(i+.5)),stockStep=620/Math.max(1,selected.length),stockY=selected.map((_,i)=>60+stockStep*(i+.5));
  return <div className="waterfall-wrap">
-  <div className="waterfall-toolbar"><div><b>法人 → 產業族群 → 個股</b><span>線條越粗，代表買賣超張數越大</span></div><div className="waterfall-mode" role="group" aria-label="切換資金方向"><button aria-pressed={mode==='buy'} onClick={()=>setMode('buy')}>🔥 買超流入</button><button aria-pressed={mode==='sell'} onClick={()=>setMode('sell')}>❄️ 賣超流出</button></div></div>
+  <div className="waterfall-toolbar"><div><b>法人 → 題材族群 → 個股</b><span>盤後法人資料 · 線條越粗，代表買賣超張數越大</span></div><div className="waterfall-mode" role="group" aria-label="切換資金方向"><button aria-pressed={mode==='buy'} onClick={()=>setMode('buy')}>🔥 買超流入</button><button aria-pressed={mode==='sell'} onClick={()=>setMode('sell')}>❄️ 賣超流出</button></div></div>
   <div className="sector-summary" aria-label={`${mode==='buy'?'買超':'賣超'}族群排行`}>{industries.map((g,i)=><div key={g.name}><i style={{background:g.color}}/><span>#{i+1} {g.name}</span><b>{mode==='buy'?'+':'−'}{fmt(g.total)} 張</b></div>)}</div>
   <div className="waterfall-canvas"><svg viewBox="0 0 1240 720" role="img" aria-label={`${date} 法人、產業族群與個股籌碼資金瀑布圖`}>
    <defs>{sources.map(s=><linearGradient key={s.key} id={`flow-${s.key}`} x1="0" x2="1"><stop offset="0" stopColor={s.color} stopOpacity=".85"/><stop offset="1" stopColor={s.color} stopOpacity=".3"/></linearGradient>)}</defs>
@@ -29,7 +29,7 @@ function WaterfallChart({rows,date,onPick}:{rows:any[];date:string;onPick:(id:st
    {selected.map((r,ri)=>{const gi=industries.findIndex(g=>g.name===r.industry),g=industries[gi];if(!g)return null;const width=3+Math.sqrt(r.flowTotal/maxFlow)*25;return <path key={`sector-${r.id}`} className="waterfall-flow waterfall-sector-flow" d={`M 640 ${groupY[gi]} C 755 ${groupY[gi]}, 860 ${stockY[ri]}, 1000 ${stockY[ri]}`} stroke={g.color} strokeWidth={width}/>})}
    {selected.map((r,i)=><g key={r.id} className="waterfall-stock" role="button" tabIndex={0} onClick={()=>onPick(r.id)} onKeyDown={e=>{if(e.key==='Enter'||e.key===' ')onPick(r.id)}}><rect x="1000" y={stockY[i]-27} width="205" height="54" rx="14"/><text x="1018" y={stockY[i]-4}>{r.id} {r.name.slice(0,7)}</text><text x="1018" y={stockY[i]+17} className="waterfall-value">{mode==='buy'?'+':'−'}{fmt(r.flowTotal)} 張</text></g>)}
   </svg></div>
-  <p>族群依上市公司官方產業分類彙整；點選右側個股可直接查看完整分析。僅使用證交所公布的外資、投信與自營商資料。</p>
+  <p>題材族群依公司公開營業項目與分類規則歸納，並非交易所官方題材認定；點選右側個股可查看完整分析。法人買賣超使用證交所盤後資料。</p>
  </div>
 }
 function Ranking({rows,onPick}:{rows:any[];onPick:(id:string)=>void}){const [kind,setKind]=useState<'total'|'foreign'|'trust'|'dealer'>('total'),sorted=[...rows].sort((a,b)=>b[kind]-a[kind]).slice(0,15);return <div className="rank-wrap"><div className="rank-tabs">{([['total','三大法人'],['foreign','外資'],['trust','投信'],['dealer','自營商']] as const).map(([k,l])=><button key={k} aria-pressed={kind===k} onClick={()=>setKind(k)}>{l}</button>)}</div><div className="rank-table">{sorted.map((r,i)=><button key={r.id} onClick={()=>onPick(r.id)}><em>{i+1}</em><span><b>{r.name}</b><small>{r.id} · {r.changePct===null?'漲跌未取得':`${r.changePct>=0?'+':''}${r.changePct.toFixed(2)}%`}</small></span><strong className={r[kind]>=0?'red':'green'}>{r[kind]>=0?'+':''}{fmt(r[kind])} 張</strong></button>)}</div></div>}
