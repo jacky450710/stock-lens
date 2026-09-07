@@ -1,6 +1,7 @@
 import {analyze,Bar} from '@/lib/analysis';
 import {analyzeFlow,hasCompleteChips} from '@/lib/flow-analysis';
 import {stockNews} from '@/lib/stock-news';
+import {marketSourceProxy} from '@/lib/market-source-proxy';
 const cache=new Map<string,{time:number,data:unknown}>();
 const sourceHeaders={'Accept':'application/json,text/plain,*/*','Accept-Language':'zh-TW,zh;q=0.9','User-Agent':'Mozilla/5.0 (compatible; StockLens/1.0)','Referer':'https://www.twse.com.tw/'};
 async function json(url:string){const r=await fetch(url,{headers:sourceHeaders,signal:AbortSignal.timeout(18000)});if(!r.ok)throw Error(`資料來源回應 ${r.status}`);return r.json()}
@@ -10,7 +11,7 @@ async function stockData(req:Request){const id=new URL(req.url).searchParams.get
  const result=await Promise.allSettled([fm('TaiwanStockPrice',id,start),fm('TaiwanStockInfo','',''),fm('TaiwanStockInstitutionalInvestorsBuySell',id,short),fm('TaiwanStockPER',id,short),fm('TaiwanStockMonthRevenue',id,new Date(Date.now()-450*86400000).toISOString().slice(0,10)),json('https://openapi.twse.com.tw/v1/opendata/t187ap03_L'),json('https://openapi.twse.com.tw/v1/exchangeReport/BWIBBU_ALL'),json('https://openapi.twse.com.tw/v1/opendata/t187ap05_L')]);
  const val=(i:number):any[]=>result[i].status==='fulfilled'?(result[i] as PromiseFulfilledResult<any>).value:[];
  let bars:Bar[]=val(0).map(x=>({date:x.date,open:x.open,high:x.max,low:x.min,close:x.close,volume:x.Trading_Volume}));let source='FinMind 日成交資料';let name=val(1).filter(x=>x.stock_id===id).sort((a,b)=>b.date.localeCompare(a.date))[0];
- if(bars.length<60){for(const market of ['TW','TWO']){try{let j=await json(`https://query1.finance.yahoo.com/v8/finance/chart/${id}.${market}?range=1y&interval=1d`),r=j.chart.result[0],q=r.indicators.quote[0];bars=r.timestamp.map((t:number,i:number)=>({date:new Date(t*1000).toLocaleDateString('sv-SE',{timeZone:'Asia/Taipei'}),open:q.open[i],high:q.high[i],low:q.low[i],close:q.close[i],volume:q.volume[i]}));source='Yahoo Finance 日線（可能延遲）';name=name||{stock_name:r.meta.shortName||r.meta.longName||id,industry_category:'產業資料未取得'};break}catch{}}}
+ if(bars.length<60){for(const market of ['TW','TWO']){try{let j;try{j=await json(`https://query1.finance.yahoo.com/v8/finance/chart/${id}.${market}?range=1y&interval=1d`)}catch{j=await marketSourceProxy({kind:'yahoo',id,market})}const r=j.chart.result[0],q=r.indicators.quote[0];bars=r.timestamp.map((t:number,i:number)=>({date:new Date(t*1000).toLocaleDateString('sv-SE',{timeZone:'Asia/Taipei'}),open:q.open[i],high:q.high[i],low:q.low[i],close:q.close[i],volume:q.volume[i]}));source='Yahoo Finance 日線（備援通道，可能延遲）';name=name||{stock_name:r.meta.shortName||r.meta.longName||id,industry_category:'產業資料未取得'};break}catch{}}}
  bars=bars.filter(x=>[x.open,x.high,x.low,x.close,x.volume].every(Number.isFinite)&&x.close>0).sort((a,b)=>a.date.localeCompare(b.date));bars=[...new Map(bars.map(x=>[x.date,x])).values()];
  if(bars.length<60)return Response.json({error:'未取得足夠的歷史行情。可能是股號不存在、上市未滿 60 日，或資料來源限制連線。請稍後重試。'},{status:503});
  const {news,statuses:newsStatuses}=await stockNews(id,name?.stock_name||id);

@@ -1,5 +1,6 @@
 import {memberToken,supabaseFailure} from '@/lib/supabase-server';
 import {marketTheme} from '@/lib/market-themes';
+import {marketSourceProxy} from '@/lib/market-source-proxy';
 
 type FlowRow={id:string;name:string;industry:string;foreign:number;trust:number;dealer:number;total:number;close:number|null;changePct:number|null;volume:number|null;foreignStreak:number;trustStreak:number};
 type InvestorDay={foreign:number;trust:number};
@@ -8,7 +9,7 @@ let cache:{at:number;data:any}|null=null;
 const n=(v:unknown)=>{const s=String(v??'').replaceAll(',','').trim();return /^-?\d+(\.\d+)?$/.test(s)?Number(s):0};
 const sourceHeaders={'Accept':'application/json,text/plain,*/*','Accept-Language':'zh-TW,zh;q=0.9','User-Agent':'Mozilla/5.0 (compatible; StockLens/1.0)','Referer':'https://www.twse.com.tw/'};
 async function json(url:string,timeout=18000){const r=await fetch(url,{headers:sourceHeaders,signal:AbortSignal.timeout(timeout)});if(!r.ok)throw Error(`資料來源回應 ${r.status}`);return r.json()}
-async function fetchT86(date:string){let last:unknown;for(const host of ['www.twse.com.tw','wwwc.twse.com.tw'])try{const j=await json(`https://${host}/rwd/zh/fund/T86?response=json&selectType=ALL&date=${date}`);if(j?.stat==='OK'&&Array.isArray(j.data)&&j.data.length)return j;last=Error(String(j?.stat||'資料為空'))}catch(e){last=e}throw last||Error('法人資料無回應')}
+async function fetchT86(date:string){let last:unknown;for(const host of ['www.twse.com.tw','wwwc.twse.com.tw'])try{const j=await json(`https://${host}/rwd/zh/fund/T86?response=json&selectType=ALL&date=${date}`);if(j?.stat==='OK'&&Array.isArray(j.data)&&j.data.length)return j;last=Error(String(j?.stat||'資料為空'))}catch(e){last=e}try{const j=await marketSourceProxy({kind:'t86',date});if(j?.stat==='OK'&&Array.isArray(j.data)&&j.data.length)return j}catch(e){last=e}throw last||Error('法人資料無回應')}
 function taipeiDate(offset=0){const d=new Date(Date.now()+8*3600000-offset*86400000);return d.toISOString().slice(0,10)}
 function offsetDate(compact:string,offset:number){const iso=`${compact.slice(0,4)}-${compact.slice(4,6)}-${compact.slice(6,8)}`,d=new Date(`${iso}T00:00:00Z`);d.setUTCDate(d.getUTCDate()-offset);return d.toISOString().slice(0,10)}
 function investorMap(data:any[][]){return new Map(data.map(r=>[String(r[0]).trim(),{foreign:n(r[4]),trust:n(r[10])}]))}

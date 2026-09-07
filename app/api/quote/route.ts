@@ -1,3 +1,5 @@
+import {marketSourceProxy} from '@/lib/market-source-proxy';
+
 type Quote={id:string;price:number;previous:number|null;time:string;source:string;delayed:boolean};
 const saved=new Map<string,{at:number;quote:Quote}>();
 const pending=new Map<string,Promise<Quote>>();
@@ -13,8 +15,12 @@ async function obtain(id:string):Promise<Quote>{
    return{id,price,previous:positive(r.y),time,source:'證交所基本市況報導',delayed:false};
   }
  }catch{}
+ try{
+  const j=await marketSourceProxy({kind:'quote',id},7000);
+  for(const r of j.msgArray||[]){const price=positive(r.z)??positive(r.pz)??positive(r.o)??positive(r.y);if(r.c!==id||!price)continue;const time=/^\d{8}$/.test(r.d)&&/^\d{2}:\d{2}:\d{2}$/.test(r.t)?`${r.d.slice(0,4)}-${r.d.slice(4,6)}-${r.d.slice(6,8)}T${r.t}+08:00`:'';if(time)return{id,price,previous:positive(r.y),time,source:'證交所即時報價（備援通道）',delayed:false}}
+ }catch{}
  const alternatives=await Promise.allSettled(['TW','TWO'].map(async market=>{
-  const j=await read(`https://query1.finance.yahoo.com/v8/finance/chart/${id}.${market}?interval=1m&range=1d`),m=j.chart?.result?.[0]?.meta;
+  let j;try{j=await read(`https://query1.finance.yahoo.com/v8/finance/chart/${id}.${market}?interval=1m&range=1d`)}catch{j=await marketSourceProxy({kind:'yahoo',id,market},8000)}const m=j.chart?.result?.[0]?.meta;
   if(m?.symbol!==`${id}.${market}`||!positive(m.regularMarketPrice)||!positive(m.regularMarketTime))throw Error('no quote');
   return{id,price:m.regularMarketPrice,previous:positive(m.chartPreviousClose??m.previousClose),time:new Date(m.regularMarketTime*1000).toISOString(),source:'Yahoo Finance 備援',delayed:true};
  }));
