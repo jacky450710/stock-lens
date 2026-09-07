@@ -4,15 +4,15 @@ type Quote={id:string;price:number;previous:number|null;time:string;source:strin
 const saved=new Map<string,{at:number;quote:Quote}>();
 const pending=new Map<string,Promise<Quote>>();
 const positive=(v:unknown)=>{const n=Number(v);return Number.isFinite(n)&&n>0?n:null};
-const headers={'Accept':'application/json,text/plain,*/*','Accept-Language':'zh-TW,zh;q=0.9','User-Agent':'Mozilla/5.0 (compatible; StockLens/1.0)','Referer':'https://mis.twse.com.tw/stock/index.jsp'};
+const headers={'Accept':'application/json,text/plain,*/*','Accept-Language':'zh-TW,zh;q=0.9','User-Agent':'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36','Origin':'https://mis.twse.com.tw','Referer':'https://mis.twse.com.tw/stock/index.jsp'};
 async function read(url:string){const r=await fetch(url,{cache:'no-store',headers,signal:AbortSignal.timeout(6000)});if(!r.ok)throw Error(`quote unavailable ${r.status}`);return r.json()}
 async function obtain(id:string):Promise<Quote>{
- for(let attempt=0;attempt<2;attempt++)try{
-  const j=await read(`https://mis.twse.com.tw/stock/api/getStockInfo.jsp?ex_ch=tse_${id}.tw|otc_${id}.tw&json=1&delay=0&_=${Date.now()}`);
+ for(const channel of [`tse_${id}.tw`,`otc_${id}.tw`])try{
+  const j=await read(`https://mis.twse.com.tw/stock/api/getStockInfo.jsp?ex_ch=${channel}&json=1&delay=0&_=${Date.now()}`);
   for(const r of j.msgArray||[]){const price=positive(r.z)??positive(r.pz)??positive(r.o)??positive(r.y);if(r.c!==id||!price)continue;
    const time=/^\d{8}$/.test(r.d)&&/^\d{2}:\d{2}:\d{2}$/.test(r.t)?`${r.d.slice(0,4)}-${r.d.slice(4,6)}-${r.d.slice(6,8)}T${r.t}+08:00`:'';
    if(!time||!Number.isFinite(Date.parse(time)))continue;
-   return{id,price,previous:positive(r.y),time,source:'證交所基本市況報導',delayed:false};
+   return{id,price,previous:positive(r.y),time,source:'證交所盤中行情',delayed:false};
   }
  }catch{}
  try{
@@ -31,7 +31,7 @@ export async function GET(req:Request){
  const id=new URL(req.url).searchParams.get('id')||'',headers={'Cache-Control':'no-store'};
  if(!/^\d{4,6}$/.test(id))return Response.json({error:'股號格式錯誤'},{status:400,headers});
  let hit=saved.get(id),failed=false;
- if(!hit||Date.now()-hit.at>10000){try{
+ if(!hit||Date.now()-hit.at>3000){try{
   let task=pending.get(id);if(!task){task=obtain(id);pending.set(id,task)}
   const quote=await task;
   if(!hit||Date.parse(quote.time)>=Date.parse(hit.quote.time)){hit={at:Date.now(),quote};saved.set(id,hit)}
