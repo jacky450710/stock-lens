@@ -31,10 +31,10 @@ export async function GET(req:Request){
   ]);
   const pm=new Map((Array.isArray(prices)?prices:[]).map((p:any)=>[String(p.Code),p]));
   const cm=new Map((Array.isArray(companies)?companies:[]).map((c:any)=>[String(c['公司代號']||'').trim(),c]));
-  const history=[investorMap(t86.data)],historyDates=[sourceDate];
+  const history=[investorMap(t86.data)],historyDates=[sourceDate], rawDays=[{date:sourceDate,rows:t86.data}];
   for(let i=1;i<=10&&history.length<6;i++){
    const date=offsetDate(sourceDate,i);
-   try{const j=await fetchT86(date.replaceAll('-',''));history.push(investorMap(j.data));historyDates.push(String(j.date||date.replaceAll('-','')))}catch{}
+   try{const j=await fetchT86(date.replaceAll('-',''));history.push(investorMap(j.data));historyDates.push(String(j.date||date.replaceAll('-','')));rawDays.push({date:String(j.date||date.replaceAll('-','')),rows:j.data})}catch{}
   }
   const rows:FlowRow[]=t86.data.map((r:any[])=>{
    const id=String(r[0]).trim(),p:any=pm.get(id),c:any=cm.get(id);
@@ -44,7 +44,8 @@ export async function GET(req:Request){
   // Keep every listed operating company so paired-investor rankings are complete;
   // visual components apply their own display limits.
   const leaders=[...rows].sort((a,b)=>Math.abs(b.total)-Math.abs(a.total));
-  const data={date:`${sourceDate.slice(0,4)}-${sourceDate.slice(4,6)}-${sourceDate.slice(6,8)}`,rows:leaders,count:rows.length,historyDays:history.length,historyDates,source:'臺灣證券交易所 T86／每日收盤行情／公司公開營業項目',fetchedAt:new Date().toISOString()};
+  const replay=rawDays.slice(0,5).reverse().map(day=>({date:`${day.date.slice(0,4)}-${day.date.slice(4,6)}-${day.date.slice(6,8)}`,rows:day.rows.map((r:any[])=>{const id=String(r[0]).trim();return{id,name:String(r[1]).trim(),industry:marketTheme(id,cm.get(id)),foreign:n(r[4]),trust:n(r[10]),dealer:n(r[11]),total:n(r.at(-1))}}).filter((r:any)=>/^\d{4,6}$/.test(r.id)&&!/^0/.test(r.id)&&cm.has(r.id))}));
+  const data={replay,date:`${sourceDate.slice(0,4)}-${sourceDate.slice(4,6)}-${sourceDate.slice(6,8)}`,rows:leaders,count:rows.length,historyDays:history.length,historyDates,source:'臺灣證券交易所 T86／每日收盤行情／公司公開營業項目',fetchedAt:new Date().toISOString()};
   cache={at:Date.now(),data};
   return Response.json(data,{headers:{'Cache-Control':'private, max-age=300'}});
  }catch(e){return supabaseFailure(e)}
