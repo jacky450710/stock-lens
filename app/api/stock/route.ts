@@ -2,7 +2,8 @@ import {analyze,Bar} from '@/lib/analysis';
 import {analyzeFlow,hasCompleteChips} from '@/lib/flow-analysis';
 import {stockNews} from '@/lib/stock-news';
 const cache=new Map<string,{time:number,data:unknown}>();
-async function json(url:string){const r=await fetch(url,{signal:AbortSignal.timeout(18000)});if(!r.ok)throw Error(`資料來源回應 ${r.status}`);return r.json()}
+const sourceHeaders={'Accept':'application/json,text/plain,*/*','Accept-Language':'zh-TW,zh;q=0.9','User-Agent':'Mozilla/5.0 (compatible; StockLens/1.0)','Referer':'https://www.twse.com.tw/'};
+async function json(url:string){const r=await fetch(url,{headers:sourceHeaders,signal:AbortSignal.timeout(18000)});if(!r.ok)throw Error(`資料來源回應 ${r.status}`);return r.json()}
 async function fm(dataset:string,id:string,start:string){const u=new URL('https://api.finmindtrade.com/api/v4/data');u.search=new URLSearchParams({dataset,...(id?{data_id:id}:{}),...(start?{start_date:start}:{})}).toString();const j=await json(u.href);if(j.status!==200||!Array.isArray(j.data))throw Error(j.msg||'資料暫時無法取得');return j.data}
 async function stockData(req:Request){const id=new URL(req.url).searchParams.get('id')||'';if(!/^\d{4,6}$/.test(id))return Response.json({error:'請輸入 4–6 位台股代號，例如 2383、2330 或 0050。'},{status:400});const hit=cache.get(id);if(hit&&Date.now()-hit.time<300000)return Response.json(hit.data);
  const start=new Date(Date.now()-400*86400000).toISOString().slice(0,10),short=new Date(Date.now()-45*86400000).toISOString().slice(0,10);

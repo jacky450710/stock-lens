@@ -6,7 +6,9 @@ type InvestorDay={foreign:number;trust:number};
 let cache:{at:number;data:any}|null=null;
 
 const n=(v:unknown)=>{const s=String(v??'').replaceAll(',','').trim();return /^-?\d+(\.\d+)?$/.test(s)?Number(s):0};
-async function json(url:string,timeout=18000){const r=await fetch(url,{signal:AbortSignal.timeout(timeout)});if(!r.ok)throw Error(`資料來源回應 ${r.status}`);return r.json()}
+const sourceHeaders={'Accept':'application/json,text/plain,*/*','Accept-Language':'zh-TW,zh;q=0.9','User-Agent':'Mozilla/5.0 (compatible; StockLens/1.0)','Referer':'https://www.twse.com.tw/'};
+async function json(url:string,timeout=18000){const r=await fetch(url,{headers:sourceHeaders,signal:AbortSignal.timeout(timeout)});if(!r.ok)throw Error(`資料來源回應 ${r.status}`);return r.json()}
+async function fetchT86(date:string){let last:unknown;for(const host of ['www.twse.com.tw','wwwc.twse.com.tw'])try{const j=await json(`https://${host}/rwd/zh/fund/T86?response=json&selectType=ALL&date=${date}`);if(j?.stat==='OK'&&Array.isArray(j.data)&&j.data.length)return j;last=Error(String(j?.stat||'資料為空'))}catch(e){last=e}throw last||Error('法人資料無回應')}
 function taipeiDate(offset=0){const d=new Date(Date.now()+8*3600000-offset*86400000);return d.toISOString().slice(0,10)}
 function offsetDate(compact:string,offset:number){const iso=`${compact.slice(0,4)}-${compact.slice(4,6)}-${compact.slice(6,8)}`,d=new Date(`${iso}T00:00:00Z`);d.setUTCDate(d.getUTCDate()-offset);return d.toISOString().slice(0,10)}
 function investorMap(data:any[][]){return new Map(data.map(r=>[String(r[0]).trim(),{foreign:n(r[4]),trust:n(r[10])}]))}
@@ -19,7 +21,7 @@ export async function GET(req:Request){
   let t86:any=null,sourceDate='';
   for(let i=0;i<10;i++){
    const date=taipeiDate(i);
-   try{const j=await json(`https://www.twse.com.tw/rwd/zh/fund/T86?response=json&selectType=ALLBUT0999&date=${date.replaceAll('-','')}`);if(Array.isArray(j.data)&&j.data.length){t86=j;sourceDate=String(j.date||date.replaceAll('-',''));break}}catch{}
+   try{const j=await fetchT86(date.replaceAll('-',''));t86=j;sourceDate=String(j.date||date.replaceAll('-',''));break}catch{}
   }
   if(!t86)throw Error('法人資料來源暫時未回傳最近交易日資料');
   const [prices,companies]=await Promise.all([
@@ -31,7 +33,7 @@ export async function GET(req:Request){
   const history=[investorMap(t86.data)],historyDates=[sourceDate];
   for(let i=1;i<=10&&history.length<6;i++){
    const date=offsetDate(sourceDate,i);
-   try{const j=await json(`https://www.twse.com.tw/rwd/zh/fund/T86?response=json&selectType=ALLBUT0999&date=${date.replaceAll('-','')}`,5000);if(Array.isArray(j.data)&&j.data.length){history.push(investorMap(j.data));historyDates.push(String(j.date||date.replaceAll('-','')))}}catch{}
+   try{const j=await fetchT86(date.replaceAll('-',''));history.push(investorMap(j.data));historyDates.push(String(j.date||date.replaceAll('-','')))}catch{}
   }
   const rows:FlowRow[]=t86.data.map((r:any[])=>{
    const id=String(r[0]).trim(),p:any=pm.get(id),c:any=cm.get(id);
