@@ -1,0 +1,35 @@
+type Quote={id:string;price:number;previous:number|null;time:string;source:string;delayed:boolean};
+const saved=new Map<string,{at:number;quote:Quote}>();
+const pending=new Map<string,Promise<Quote>>();
+const positive=(v:unknown)=>{const n=Number(v);return Number.isFinite(n)&&n>0?n:null};
+async function read(url:string){const r=await fetch(url,{cache:'no-store',signal:AbortSignal.timeout(4500)});if(!r.ok)throw Error('quote unavailable');return r.json()}
+async function obtain(id:string):Promise<Quote>{
+ for(let attempt=0;attempt<2;attempt++)try{
+  const j=await read(`https://mis.twse.com.tw/stock/api/getStockInfo.jsp?ex_ch=tse_${id}.tw|otc_${id}.tw&json=1&delay=0&_=${Date.now()}`);
+  for(const r of j.msgArray||[]){const price=positive(r.z);if(r.c!==id||!price||r.ts==='1')continue;
+   const time=/^\d{8}$/.test(r.d)&&/^\d{2}:\d{2}:\d{2}$/.test(r.t)?`${r.d.slice(0,4)}-${r.d.slice(4,6)}-${r.d.slice(6,8)}T${r.t}+08:00`:'';
+   if(!time||!Number.isFinite(Date.parse(time)))continue;
+   return{id,price,previous:positive(r.y),time,source:'證交所基本市況報導',delayed:false};
+  }
+ }catch{}
+ const alternatives=await Promise.allSettled(['TW','TWO'].map(async market=>{
+  const j=await read(`https://query1.finance.yahoo.com/v8/finance/chart/${id}.${market}?interval=1m&range=1d`),m=j.chart?.result?.[0]?.meta;
+  if(m?.symbol!==`${id}.${market}`||!positive(m.regularMarketPrice)||!positive(m.regularMarketTime))throw Error('no quote');
+  return{id,price:m.regularMarketPrice,previous:positive(m.chartPreviousClose??m.previousClose),time:new Date(m.regularMarketTime*1000).toISOString(),source:'Yahoo Finance 備援',delayed:true};
+ }));
+ const quotes=alternatives.flatMap(r=>r.status==='fulfilled'?[r.value]:[]).sort((a,b)=>Date.parse(b.time)-Date.parse(a.time));
+ if(quotes.length)return quotes[0];throw Error('all sources unavailable');
+}
+export async function GET(req:Request){
+ const id=new URL(req.url).searchParams.get('id')||'',headers={'Cache-Control':'no-store'};
+ if(!/^\d{4,6}$/.test(id))return Response.json({error:'股號格式錯誤'},{status:400,headers});
+ let hit=saved.get(id),failed=false;
+ if(!hit||Date.now()-hit.at>10000){try{
+  let task=pending.get(id);if(!task){task=obtain(id);pending.set(id,task)}
+  const quote=await task;
+  if(!hit||Date.parse(quote.time)>=Date.parse(hit.quote.time)){hit={at:Date.now(),quote};saved.set(id,hit)}
+  if(saved.size>200)saved.delete(saved.keys().next().value!);
+ }catch{failed=true}finally{pending.delete(id)}}
+ if(!hit)return Response.json({error:'報價來源暫時無法連線，將自動重試'},{status:503,headers});
+ return Response.json({...hit.quote,failed,checkedAt:new Date().toISOString()}, {headers});
+}
