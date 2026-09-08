@@ -1,11 +1,17 @@
 // Fine-grained business themes. Explicit overrides are used only where the company's core business is well-known and the generic MOPS business text is too broad.
 export const themeEvidence:Record<string,{theme:string;source:string}>= {
+ '2330':{theme:'半導體／先進製程晶圓代工',source:'https://www.tsmc.com/static/chinese/abouttsmc.htm'},
+ '2303':{theme:'半導體／成熟製程晶圓代工',source:'https://www.umc.com/zh-TW'},
+ '2454':{theme:'半導體／IC設計與運算平台',source:'https://www.mediatek.tw/'},
+ '3443':{theme:'AI晶片／ASIC設計服務',source:'https://www.guc-asic.com/tw'},
  '2344':{theme:'記憶體／利基型 DRAM',source:'https://www.winbond.com/'},
  '2337':{theme:'記憶體／NOR Flash',source:'https://www.macronix.com/'},
  '2408':{theme:'記憶體／DRAM',source:'https://www.nanya.com/'},
  '3260':{theme:'記憶體／模組與 SSD',source:'https://www.adata.com/'},
  '8271':{theme:'記憶體／模組與 SSD',source:'https://www.apacer.com/'},
  '8299':{theme:'記憶體／NAND 控制晶片',source:'https://www.phison.com/'},
+ '6239':{theme:'記憶體／封裝測試',source:'https://www.pti.com.tw/zh/'},
+ '8150':{theme:'半導體／封裝測試',source:'https://www.chipmos.com/'},
  '2383':{theme:'AI基建／高速 CCL',source:'https://www.elite-material.com/'},
  '3017':{theme:'AI基建／散熱與液冷',source:'https://www.avc.co/'},
  '3324':{theme:'AI基建／液冷與熱交換',source:'https://www.aura.com.tw/'},
