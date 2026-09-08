@@ -7,6 +7,8 @@ const n = (value: unknown): number | null => {
 };
 
 const toLots = (shares: number | null) => shares === null ? null : shares / 1000;
+const findField = (fields: string[], required: string[], excluded: string[] = []) =>
+  fields.findIndex((field) => required.every((token) => field.includes(token)) && excluded.every((token) => !field.includes(token)));
 
 export async function fetchTwseInstitutional(symbol: string, date?: string): Promise<InstitutionalFlow | null> {
   const qs = new URLSearchParams({ response: 'json', selectType: 'ALLBUT0999' });
@@ -14,20 +16,26 @@ export async function fetchTwseInstitutional(symbol: string, date?: string): Pro
   const url = `https://www.twse.com.tw/rwd/zh/fund/T86?${qs.toString()}`;
   const res = await fetch(url, { cache: 'no-store', headers: { 'User-Agent': 'StockLens/1.0' } });
   if (!res.ok) throw new Error(`TWSE HTTP ${res.status}`);
+
   const json = await res.json();
   const fields: string[] = json.fields ?? [];
   const rows: unknown[][] = json.data ?? [];
   const row = rows.find((r) => String(r?.[0]).trim() === symbol);
   if (!row) return null;
 
-  const idx = (name: string) => fields.findIndex((f) => f.includes(name));
-  const foreign = n(row[idx('外陸資買賣超股數')]);
-  const trust = n(row[idx('投信買賣超股數')]);
-  const dealer = n(row[idx('自營商買賣超股數')]);
-  const dealerSelf = n(row[idx('自行買賣')]);
-  const hedgeCandidates = fields.map((f, i) => ({ f, i })).filter(x => x.f.includes('避險') && x.f.includes('買賣超'));
-  const dealerHedge = hedgeCandidates.length ? n(row[hedgeCandidates[0].i]) : null;
-  const total = n(row[idx('三大法人買賣超股數')]);
+  const foreignIdx = findField(fields, ['外陸資', '買賣超股數'], ['自營商']);
+  const trustIdx = findField(fields, ['投信', '買賣超股數']);
+  const dealerIdx = findField(fields, ['自營商買賣超股數'], ['自行買賣', '避險']);
+  const dealerSelfIdx = findField(fields, ['自營商', '自行買賣', '買賣超股數']);
+  const dealerHedgeIdx = findField(fields, ['自營商', '避險', '買賣超股數']);
+  const totalIdx = findField(fields, ['三大法人', '買賣超股數']);
+
+  const foreign = n(row[foreignIdx]);
+  const trust = n(row[trustIdx]);
+  const dealerSelf = n(row[dealerSelfIdx]);
+  const dealerHedge = n(row[dealerHedgeIdx]);
+  const dealer = n(row[dealerIdx]) ?? ((dealerSelf ?? 0) + (dealerHedge ?? 0));
+  const total = n(row[totalIdx]) ?? ((foreign ?? 0) + (trust ?? 0) + dealer);
 
   return {
     date: String(json.date ?? date ?? ''),
@@ -53,13 +61,13 @@ export async function fetchInstitutionalWithFallback(symbol: string, market: 'TW
         const hit = await fetchTwseInstitutional(symbol, ymd);
         if (hit) return { ...hit, status: back === 0 ? 'ok' : 'stale' };
       } catch {
-        // Try the previous calendar day; weekends/holidays are expected.
+        // Weekends, holidays and temporary source errors fall through to the prior date.
       }
     }
     return null;
   }
 
-  // TPEx adapter is kept behind the same contract. We intentionally do not fabricate data
-  // when the public endpoint cannot be verified; the UI will show source/status explicitly.
+  // TPEx adapter uses the same return contract. Until its public endpoint is verified,
+  // never substitute fabricated values; the API exposes an unavailable status instead.
   return null;
 }
