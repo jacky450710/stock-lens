@@ -1,7 +1,8 @@
+import {majorResistance} from './market-structure';
 import {detectPatterns} from './patterns';
 import type {Bar} from './analysis';
 export const TRADE_RULES={minRR:2,maxRiskPct:7,volumeRatio:1.5,pivotWidth:2,longBodyPct:2.5,locationLookback:10,locationMovePct:3,smallBodyRatio:.3};
-export type TradeScenario={id:string,title:string,entry:number,stop:number,target:number|null,targetDate:string|null,risk:number,riskPct:number,reward:number|null,rr:number|null,status:string,ready:boolean,triggered:boolean,reason:string,condition:string,stopBasis:string,checks:{label:string,pass:boolean}[]};
+export type TradeScenario={id:string,title:string,entry:number,stop:number,target:number|null,targetDate:string|null,targetReason:string,risk:number,riskPct:number,reward:number|null,rr:number|null,status:string,ready:boolean,triggered:boolean,reason:string,condition:string,stopBasis:string,checks:{label:string,pass:boolean}[]};
 export function tick(price:number,etf=false){return etf?(price<50?.01:.05):price<10?.01:price<50?.05:price<100?.1:price<500?.5:price<1000?1:5}
 export function roundPrice(price:number,direction:'up'|'down',etf=false){const t=tick(price,etf);return Number(((direction==='up'?Math.ceil(price/t-1e-8):Math.floor(price/t+1e-8))*t).toFixed(2))}
 function above(price:number,etf:boolean){return roundPrice(price+tick(price,etf),'up',etf)}
@@ -38,7 +39,7 @@ export function tradePlan(input:Bar[],id='',now=new Date()){
  if(last.high>last.low&&Math.abs(last.close-last.open)/(last.high-last.low)<.1)add('十字線觀察','neutral','實體小於當日振幅 10%；方向需後續確認，門檻為程式定義。','K 線基本觀念的程式化篩選');
  const formation=detectPatterns(bars,now),mWarning=formation.m.confirmed,conflicting=formation.conflict;
  const bearish=signals.some(s=>s.bias==='bear')||mWarning||conflicting,historical=bars.slice(Math.max(0,n-240),n),prior20=bars.slice(n-20,n),priorHigh=Math.max(...prior20.map(b=>b.high));
- const historicalTargets=(entry:number)=>{const peaks=historical.map((b,i)=>({price:b.high,date:b.date,index:i})).filter(p=>p.index>=2&&p.index<historical.length-2&&[-2,-1,1,2].every(o=>p.price>=historical[p.index+o].high));const possible=[...peaks,{price:Math.max(...historical.map(b=>b.high)),date:historical.reduce((a,b)=>a.high>b.high?a:b).date}].filter(p=>p.price>entry).sort((a,b)=>a.price-b.price);return possible[0]||null};
+ const historicalTargets=(entry:number)=>majorResistance(bars,entry)[0]||null;
  const recentPullback=prev.close<first.close||prev.low<first.low||last.low<=ma5;
  const kTriggered=red(last)&&recentPullback&&last.close>prev.high;
  const breakTriggered=red(last)&&last.close>priorHigh&&volume>=TRADE_RULES.volumeRatio;
@@ -47,7 +48,7 @@ export function tradePlan(input:Bar[],id='',now=new Date()){
   const risk=calc.risk??0,riskPct=calc.riskPct??0,rr=calc.rr;
   const checks=[{label:'月線上揚，收盤站上 5／20 日線',pass:trendOK},{label:'無高檔反轉、已確認 M 頭或型態衝突',pass:!bearish},{label:s.id==='breakout'?'紅 K 收盤突破前高且帶量':'回檔後紅 K 收盤突破前一日高點',pass:s.triggered},{label:'暫定停損距離不超過 7%',pass:calc.valid&&riskPct<=7},{label:'有歷史壓力目標且報酬／風險 ≥ 2',pass:rr!==null&&rr>=2}];
   const ready=checks.every(c=>c.pass);const status=!calc.valid?'點位無效':mWarning?'M 頭已確認・暫緩做多':conflicting?'多空型態衝突・等待':!trendOK||bearish?'趨勢未配合・暫不做多':riskPct>7?'停損距離過大・放棄此計畫':target===null?'沒有明確目標・等待':rr!==null&&rr<2?'風報不足・等待更好位置':!s.triggered?'等待收盤訊號':'可列入進場觀察';
-  return {id:s.id,title:s.title,entry,stop,target,targetDate:targetPoint?.date||null,risk,riskPct,reward:calc.reward,rr,status,ready,triggered:s.triggered,reason:s.reason,condition:s.condition,stopBasis:'暫以最新已收盤 K 線低點下方一檔作防守。實際進場當日低點尚未知，成交後需依進場日 K 線重設；超過 7% 則放棄。',checks};
+  return {id:s.id,title:s.title,entry,stop,target,targetDate:targetPoint?.date||null,targetReason:targetPoint?.reason||'未找到重要壓力',risk,riskPct,reward:calc.reward,rr,status,ready,triggered:s.triggered,reason:s.reason,condition:s.condition,stopBasis:'暫以最新已收盤 K 線低點下方一檔作防守。實際進場當日低點尚未知，成交後需依進場日 K 線重設；超過 7% 則放棄。',checks};
  });
  return {available:true,date:last.date,excludedProvisional:bars.length!==input.length,trend:higher?'高點與低點墊高':lower?'高點與低點下移':enough?'波段方向混合／整理':'轉折數不足',trendOK,ma5,ma20,volume,signals,scenarios,exit:{previousLow:prev.low,nextLow:last.low,ma5,brokenPrevious:last.close<prev.low,brokenMA5:last.close<ma5},rules:TRADE_RULES};
 }

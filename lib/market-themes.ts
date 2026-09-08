@@ -1,34 +1,77 @@
-const curated:Record<string,string>={
- '2345':'矽光子／高速網通','3081':'矽光子／光通訊','3163':'矽光子／光通訊','3234':'矽光子／光通訊','3363':'矽光子／光通訊','3450':'矽光子／光通訊','3665':'矽光子／高速傳輸','4908':'矽光子／光通訊','4977':'矽光子／光通訊','4979':'矽光子／光通訊','6442':'矽光子／光通訊','6530':'矽光子／光通訊',
- '2317':'AI伺服器','2324':'AI伺服器','2356':'AI伺服器','2376':'AI伺服器','2382':'AI伺服器','3017':'AI伺服器／散熱','3231':'AI伺服器','3324':'AI伺服器／散熱','6669':'AI伺服器',
- '2368':'AI伺服器／PCB','2383':'AI伺服器／CCL','3037':'AI伺服器／PCB','6213':'AI伺服器／CCL','8046':'AI伺服器／PCB',
- '2498':'元宇宙／XR','6118':'元宇宙／XR'
+// Fine-grained business themes. Explicit overrides are used only where the company's core business is well-known and the generic MOPS business text is too broad.
+export const themeEvidence:Record<string,{theme:string;source:string}>= {
+ '2344':{theme:'記憶體／利基型 DRAM',source:'https://www.winbond.com/'},
+ '2337':{theme:'記憶體／NOR Flash',source:'https://www.macronix.com/'},
+ '2408':{theme:'記憶體／DRAM',source:'https://www.nanya.com/'},
+ '3260':{theme:'記憶體／模組與 SSD',source:'https://www.adata.com/'},
+ '8271':{theme:'記憶體／模組與 SSD',source:'https://www.apacer.com/'},
+ '8299':{theme:'記憶體／NAND 控制晶片',source:'https://www.phison.com/'},
+ '2383':{theme:'AI基建／高速 CCL',source:'https://www.elite-material.com/'},
+ '3017':{theme:'AI基建／散熱與液冷',source:'https://www.avc.co/'},
+ '3324':{theme:'AI基建／液冷與熱交換',source:'https://www.aura.com.tw/'},
+ '8996':{theme:'AI基建／熱交換與液冷',source:'https://www.kaori.com.tw/'},
+ '6669':{theme:'AI基建／AI Server',source:'https://www.wiwynn.com/'},
+ '2317':{theme:'AI基建／AI Server',source:'https://www.honhai.com/'},
+ '3231':{theme:'AI基建／AI Server',source:'https://www.wistron.com/'},
+ '2376':{theme:'AI基建／AI Server',source:'https://www.gigabyte.com/'},
+ '2345':{theme:'AI基建／高速網路交換器',source:'https://www.accton.com/'},
+ '2368':{theme:'AI基建／高速 PCB',source:'https://www.goldencircuits.com/'},
+ '3037':{theme:'AI基建／高階 PCB／IC載板',source:'https://www.unimicron.com/'},
+ '8046':{theme:'AI基建／IC載板',source:'https://www.nanyapcb.com.tw/'},
+ '2308':{theme:'AI基建／電源與資料中心電力',source:'https://www.deltaww.com/'},
+ '3665':{theme:'AI基建／高速連接與線束',source:'https://www.bizlinktech.com/'},
+ '3711':{theme:'先進封裝／封裝測試',source:'https://www.aseglobal.com/'},
 };
 
-const industryNames:Record<string,string>={
- '01':'水泥','02':'食品','03':'塑膠','04':'紡織','05':'電機機械','06':'電器電纜','08':'玻璃陶瓷','09':'造紙','10':'鋼鐵','11':'橡膠','12':'汽車','14':'營建','15':'航運','16':'觀光餐旅','17':'金融','18':'百貨零售','19':'綜合產業','20':'化學','21':'生技醫療','22':'油電燃氣','23':'半導體','24':'電腦周邊','25':'光電','26':'通信網路','27':'電子零組件','28':'電子通路','29':'其他電子','30':'資訊服務','31':'數位平台','32':'綠能環保','33':'數位雲端','34':'運動休閒','35':'居家生活'
-};
+const industryNames:Record<string,string>={'01':'水泥','02':'食品','03':'塑膠','04':'紡織','05':'電機機械','06':'電器電纜','08':'玻璃陶瓷','09':'造紙','10':'鋼鐵','11':'橡膠','12':'汽車','14':'營建','15':'航運','16':'觀光餐旅','17':'金融','18':'百貨零售','19':'綜合產業','20':'化學','21':'生技醫療','22':'油電燃氣','23':'半導體','24':'電腦周邊','25':'光電','26':'通信網路','27':'電子零組件','28':'電子通路','29':'其他電子','30':'資訊服務','31':'數位平台','32':'綠能環保','33':'數位雲端','34':'運動休閒','35':'居家生活'};
 
+// Order matters: narrow themes must be evaluated before broad industries.
 const themeRules:[string,RegExp][]=[
- ['矽光子／光通訊',/矽光子|光通訊|光收發|光纖通訊|光耦合|雷射二極體/],
- ['元宇宙／XR',/元宇宙|虛擬實境|擴增實境|混合實境|\bVR\b|\bAR\b|頭戴顯示/],
- ['AI伺服器',/人工智慧伺服器|AI伺服器|雲端伺服器|資料中心|SERVER|伺服器/],
- ['機器人／自動化',/機器人|智慧製造|工業自動化|自動化設備|伺服馬達/],
- ['無人機／航太',/無人機|航太|航空器|國防科技/],
- ['電動車／車用電子',/電動車|充電樁|車用電子|汽車電子|動力電池/],
- ['生技醫療',/生物科技|生技|製藥|藥品|醫療器材|新藥|疫苗/],
- ['綠能／儲能',/太陽能|風力發電|再生能源|儲能|能源管理/],
- ['先進封裝',/先進封裝|晶圓級封裝|封裝測試|半導體封裝/],
- ['記憶體',/DRAM|NAND|記憶體|快閃記憶體/],
- ['PCB／載板',/印刷電路板|電路板|IC載板|銅箔基板|PCB|CCL/],
- ['散熱',/散熱|熱導管|均熱板|風扇/]
+ ['記憶體／HBM',/\bHBM\b|HIGH.?BANDWIDTH MEMORY|高頻寬記憶體/],
+ ['記憶體／利基型 DRAM',/利基型.*DRAM|SPECIALTY DRAM|利基.*記憶體|客製化記憶體/],
+ ['記憶體／DRAM',/\bDRAM\b|動態隨機存取/],
+ ['記憶體／NAND Flash',/\bNAND\b|NAND FLASH/],
+ ['記憶體／NOR Flash',/\bNOR\b|NOR FLASH/],
+ ['記憶體／NAND 控制晶片',/記憶體控制|快閃.*控制|NAND.*控制|SSD.*控制/],
+ ['記憶體／模組與 SSD',/記憶體模組|儲存模組|固態硬碟|\bSSD\b/],
+ ['記憶體／封裝測試',/記憶體.*封裝|記憶體.*測試|DRAM.*測試|FLASH.*測試/],
+ ['記憶體／設備材料',/記憶體.*設備|記憶體.*材料/],
+ ['先進封裝／CoWoS',/COWOS|CO-WOS|先進封裝.*晶圓|2\.5D|3D IC/],
+ ['先進封裝／封裝測試',/先進封裝|封裝|測試服務|測試代工/],
+ ['AI基建／CPO／矽光子',/\bCPO\b|矽光子|SILICON PHOTONICS|光電共封裝/],
+ ['AI基建／高速光通訊',/800G|1\.6T|高速光通訊|光收發|光模組/],
+ ['AI基建／高速網路交換器',/高速.*交換器|資料中心.*交換器|ETHERNET SWITCH|交換器|路由器/],
+ ['AI基建／高速 CCL',/HIGH.?SPEED.*CCL|高頻高速.*銅箔基板|銅箔基板|銅箔積層|\bCCL\b/],
+ ['AI基建／高速 PCB',/高速.*PCB|高階.*PCB|HDI|印刷電路板|\bPCB\b/],
+ ['AI基建／IC載板',/IC載板|積體電路載板|封裝載板|ABF載板/],
+ ['AI基建／液冷與熱交換',/液冷|水冷|CDU|冷板|熱交換器|熱交換/],
+ ['AI基建／散熱模組',/散熱|熱導管|均熱板|VAPOR CHAMBER|風扇/],
+ ['AI基建／BBU／備援電池',/\bBBU\b|BATTERY BACKUP|備援電池|電池備援/],
+ ['AI基建／電源與資料中心電力',/資料中心.*電源|電源供應|不斷電|UPS|電源轉換|POWER SUPPLY/],
+ ['AI基建／高速連接器',/高速.*連接器|高速.*線束|高速.*連接線|連接器|連接線/],
+ ['AI基建／機殼與滑軌',/伺服器.*機殼|機櫃|滑軌|RAIL KIT|SERVER CHASSIS/],
+ ['AI基建／AI Server',/AI.*伺服器|GPU.*伺服器|伺服器|SERVER/],
+ ['AI晶片／ASIC',/\bASIC\b|客製化.*晶片|特殊應用積體電路/],
+ ['半導體／先進製程設備',/半導體設備|晶圓設備|製程設備|檢測設備|探針卡/],
+ ['半導體／材料',/矽晶圓|特用氣體|電子級化學|光阻|靶材/],
+ ['半導體／晶圓代工',/晶圓代工/],
+ ['半導體／IC設計',/IC設計|積體電路設計|晶片設計/],
+ ['PCB／軟板',/軟性.*電路板|軟板|\bFPC\b/],
+ ['網通／光通訊',/光通訊|光纖通訊|雷射二極體/],
+ ['網通／無線通訊',/無線通訊|無線網路|WIFI|WI-FI/],
+ ['電腦／筆電與系統',/筆記型電腦|筆電|桌上型電腦/],
+ ['光電／顯示與面板',/液晶|面板|顯示器/],
+ ['光電／鏡頭與光學',/鏡頭|光學元件/],
+ ['電子／被動元件',/電容|電阻|電感/],
+ ['生技／新藥研發',/新藥|臨床試驗/],['生技／原料藥',/原料藥/],['生技／醫療器材',/醫療器材|醫材/],['生技／製藥',/製藥|藥品/],
+ ['機械／自動化與機器人',/機器人|工業自動化|自動化設備/],['機械／傳動元件',/滾珠螺桿|線性滑軌|傳動元件/],
+ ['綠能／太陽能',/太陽能/],['綠能／儲能',/儲能|動力電池/],['電力／重電設備',/變壓器|配電盤|重電/],
+ ['航運／貨櫃',/貨櫃/],['航運／散裝',/散裝/],['航運／航空',/航空運輸|航空客貨/]
 ];
 
 export function marketTheme(id:string,company:any){
- if(curated[id])return curated[id];
- const text=`${company?.['公司簡稱']||''} ${company?.['公司名稱']||''} ${company?.['主要經營業務']||''}`.toUpperCase();
- const found=themeRules.find(([,pattern])=>pattern.test(text));
- if(found)return found[0];
- const code=String(company?.['產業別']||'').trim().padStart(2,'0');
- return industryNames[code]||'其他族群';
+ if(themeEvidence[id])return themeEvidence[id].theme;
+ const text=[company?.['主要經營業務'],company?.BusinessScope,company?.['公司名稱'],company?.CompanyName].filter(Boolean).join(' ').toUpperCase();
+ const found=themeRules.find(([,pattern])=>pattern.test(text));if(found)return found[0];
+ const code=String(company?.['產業別']||company?.IndustryCode||'').trim().padStart(2,'0');return industryNames[code]||'其他族群';
 }

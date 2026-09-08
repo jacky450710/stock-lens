@@ -1,3 +1,4 @@
+import {deductions,marketStructure} from './market-structure';
 import {detectPatterns} from './patterns';
 import {tradePlan} from './trade-plan';
 export type Bar={date:string,open:number,high:number,low:number,close:number,volume:number};
@@ -13,5 +14,5 @@ export function analyze(b:Bar[],id=''){
  const body=Math.abs(last.close-last.open),range=last.high-last.low,lower=Math.min(last.open,last.close)-last.low,upper=last.high-Math.max(last.open,last.close);
  const candle=range===0?'無振幅':body/range<.1?'十字線':lower>body*2&&upper<body?'長下影線':upper>body*2&&lower<body?'長上影線':last.close>last.open?'紅 K':'黑 K';
  const score=[up,aligned,kd[n].k>kd[n].d,dif[n]>dea[n],vr>1&&last.close>prev.close].filter(Boolean).length;
- return {tradePlan:tradePlan(b,id),m5,m10,m20,m60,dif,dea,hist,kd,support,resistance,vr,up,aligned,candle,score,formations,w:formations.w,m:formations.m,change:last.close-prev.close,pct:(last.close/prev.close-1)*100,summary:`${up?'收盤站上月線，短線偏多':'收盤位於月線下方，短線偏弱'}；${aligned?'均線呈多頭排列':'均線尚未呈完整多頭排列'}。${vr>1.5?'成交量明顯放大，留意價格是否延續。':'量能尚未明顯放大，等待量價確認。'}支撐 ${support.toFixed(2)}、壓力 ${resistance.toFixed(2)} 為近 20 日高低點，並非保證買賣價。`};
+ return {deductions:deductions(b),structure:marketStructure(b),tradePlan:tradePlan(b,id),m5,m10,m20,m60,dif,dea,hist,kd,support,resistance,vr,up,aligned,candle,score,formations,w:formations.w,m:formations.m,change:last.close-prev.close,pct:(last.close/prev.close-1)*100,summary:`${up?'收盤站上月線，短線偏多':'收盤位於月線下方，短線偏弱'}；${aligned?'均線呈多頭排列':'均線尚未呈完整多頭排列'}。${vr>1.5?'成交量明顯放大，留意價格是否延續。':'量能尚未明顯放大，等待量價確認。'}支撐 ${support.toFixed(2)}、壓力 ${resistance.toFixed(2)} 為近 20 日高低點，並非保證買賣價。`};
 }
