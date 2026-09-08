@@ -1,9 +1,9 @@
 import {memberToken,supabaseFailure} from '@/lib/supabase-server';
-import {marketTheme,themeEvidence} from '@/lib/market-themes';
+import {marketTheme,marketThemeHierarchy,themeEvidence} from '@/lib/market-themes';
 import {marketSourceProxy} from '@/lib/market-source-proxy';
 import {parseTpex,parseTwseT86} from '@/lib/institutional';
 
-type FlowRow={id:string;name:string;industry:string;market:string;business?:string|null;themeSource?:string|null;foreign:number;trust:number;dealer:number;total:number;close:number|null;changePct:number|null;volume:number|null;foreignStreak:number;trustStreak:number};
+type FlowRow={id:string;name:string;industry:string;majorIndustry:string;fundTheme:string;segment:string;market:string;business?:string|null;themeSource?:string|null;foreign:number;trust:number;dealer:number;total:number;close:number|null;changePct:number|null;volume:number|null;turnover:number|null;foreignStreak:number;trustStreak:number};
 type InvestorDay={foreign:number;trust:number};
 let cache:{at:number;data:any}|null=null;
 
@@ -21,7 +21,7 @@ export async function GET(req:Request){
  try{
   await memberToken(req);
   const force=new URL(req.url).searchParams.get('refresh')==='1';
-  if(!force&&cache&&Date.now()-cache.at<60_000)return Response.json(cache.data,{headers:{'Cache-Control':'no-store'}});
+  if(!force&&cache&&Date.now()-cache.at<300_000)return Response.json({...cache.data,cacheStatus:'fresh'},{headers:{'Cache-Control':'public, max-age=30, stale-while-revalidate=300'}});
   let t86:any=null,sourceDate='';
   for(let i=0;i<10;i++){const date=taipeiDate(i);try{const j=await fetchT86(date.replaceAll('-',''));t86=j;sourceDate=String(j.date||date.replaceAll('-',''));break}catch{}}
   if(!t86)throw Error('上市法人資料來源暫時未回傳最近交易日資料');
@@ -36,17 +36,18 @@ export async function GET(req:Request){
   const twCm=new Map((Array.isArray(twCompanies)?twCompanies:[]).map((c:any)=>[String(c['公司代號']||'').trim(),c]));
   const tpexPm=new Map((Array.isArray(tpexPrices)?tpexPrices:[]).map((p:any)=>[String(p.SecuritiesCompanyCode||p.Code||'').trim(),p]));
   const tpexCm=new Map((Array.isArray(tpexCompanies)?tpexCompanies:[]).map((c:any)=>[String(c['公司代號']||c.SecuritiesCompanyCode||'').trim(),c]));
-  const history=[investorMap(t86.data)],historyDates=[sourceDate],rawDays=[{date:sourceDate,rows:t86.data}];
-  for(let i=1;i<=10&&history.length<6;i++){const date=offsetDate(sourceDate,i);try{const j=await fetchT86(date.replaceAll('-',''));history.push(investorMap(j.data));historyDates.push(String(j.date||date.replaceAll('-','')));rawDays.push({date:String(j.date||date.replaceAll('-','')),rows:j.data})}catch{}}
-  const twRows:FlowRow[]=parseTwseT86(t86).map(r=>{const p:any=twPm.get(r.id),c:any=twCm.get(r.id),close=p?n(p.ClosingPrice):null,change=p?n(p.Change):null;return{id:r.id,name:r.name,industry:marketTheme(r.id,c),market:'上市',business:c?.['主要經營業務']||null,themeSource:themeEvidence[r.id]?.source||null,foreign:r.foreign,trust:r.trust,dealer:r.dealer,total:r.total,close,changePct:changePct(close,change),volume:p?n(p.TradeVolume):null,foreignStreak:streak(history,r.id,'foreign'),trustStreak:streak(history,r.id,'trust')}}).filter(r=>/^\d{4,6}$/.test(r.id)&&!/^0/.test(r.id)&&twCm.has(r.id));
+  const historyRaw=await Promise.all(Array.from({length:34},async(_,i)=>{const date=offsetDate(sourceDate,i+1);try{const j=await fetchT86(date.replaceAll('-',''));return{date:String(j.date||date.replaceAll('-','')),rows:j.data}}catch{return null}}));
+  const availableHistory=historyRaw.filter((d):d is {date:string;rows:any[][]}=>Boolean(d));
+  const rawDays=[{date:sourceDate,rows:t86.data},...availableHistory].slice(0,22),history=rawDays.map(d=>investorMap(d.rows)),historyDates=rawDays.map(d=>d.date);
+  const twRows:FlowRow[]=parseTwseT86(t86).map(r=>{const p:any=twPm.get(r.id),c:any=twCm.get(r.id),close=p?n(p.ClosingPrice):null,change=p?n(p.Change):null,industry=marketTheme(r.id,c),h=marketThemeHierarchy(industry);return{id:r.id,name:r.name,industry,...h,market:'上市',business:c?.['主要經營業務']||null,themeSource:themeEvidence[r.id]?.source||null,foreign:r.foreign,trust:r.trust,dealer:r.dealer,total:r.total,close,changePct:changePct(close,change),volume:p?n(p.TradeVolume):null,turnover:p?n(p.TradeValue):null,foreignStreak:streak(history,r.id,'foreign'),trustStreak:streak(history,r.id,'trust')}}).filter(r=>/^\d{4,6}$/.test(r.id)&&!/^0/.test(r.id)&&twCm.has(r.id));
   const tpexNorm=parseTpex(tpexInstRaw);
-  const tpexRows:FlowRow[]=tpexNorm.map(r=>{const p:any=tpexPm.get(r.id),c:any=tpexCm.get(r.id),close=p?n(p.Close):null,change=p?n(p.Change):null;return{id:r.id,name:r.name||String(c?.['公司簡稱']||c?.CompanyAbbreviation||r.id),industry:marketTheme(r.id,c),market:'上櫃',business:c?.['主要經營業務']||c?.BusinessScope||null,themeSource:themeEvidence[r.id]?.source||null,foreign:r.foreign,trust:r.trust,dealer:r.dealer,total:r.total,close,changePct:changePct(close,change),volume:p?n(p.TradingShares):null,foreignStreak:0,trustStreak:0}}).filter(r=>/^\d{4,6}$/.test(r.id)&&!/^0/.test(r.id));
+  const tpexRows:FlowRow[]=tpexNorm.map(r=>{const p:any=tpexPm.get(r.id),c:any=tpexCm.get(r.id),close=p?n(p.Close):null,change=p?n(p.Change):null,industry=marketTheme(r.id,c),h=marketThemeHierarchy(industry);return{id:r.id,name:r.name||String(c?.['公司簡稱']||c?.CompanyAbbreviation||r.id),industry,...h,market:'上櫃',business:c?.['主要經營業務']||c?.BusinessScope||null,themeSource:themeEvidence[r.id]?.source||null,foreign:r.foreign,trust:r.trust,dealer:r.dealer,total:r.total,close,changePct:changePct(close,change),volume:p?n(p.TradingShares):null,turnover:p?n(p.TransactionAmount||p.TradingValue||p.TradeValue):null,foreignStreak:0,trustStreak:0}}).filter(r=>/^\d{4,6}$/.test(r.id)&&!/^0/.test(r.id));
   const rows=[...twRows,...tpexRows],leaders=[...rows].sort((a,b)=>Math.abs(b.total)-Math.abs(a.total));
-  const replay=rawDays.slice(0,5).reverse().map(day=>({date:`${day.date.slice(0,4)}-${day.date.slice(4,6)}-${day.date.slice(6,8)}`,rows:parseTwseT86({...t86,date:day.date,data:day.rows}).map(r=>{const c:any=twCm.get(r.id);return{id:r.id,name:r.name,industry:marketTheme(r.id,c),market:'上市',business:c?.['主要經營業務']||null,themeSource:themeEvidence[r.id]?.source||null,foreign:r.foreign,trust:r.trust,dealer:r.dealer,total:r.total}}).filter(r=>/^\d{4,6}$/.test(r.id)&&!/^0/.test(r.id)&&twCm.has(r.id))}));
+  const replay=rawDays.slice(0,20).reverse().map(day=>({date:`${day.date.slice(0,4)}-${day.date.slice(4,6)}-${day.date.slice(6,8)}`,rows:parseTwseT86({...t86,date:day.date,data:day.rows}).map(r=>{const c:any=twCm.get(r.id),p:any=twPm.get(r.id),industry=marketTheme(r.id,c),h=marketThemeHierarchy(industry),close=p?n(p.ClosingPrice):null;return{id:r.id,name:r.name,industry,...h,foreign:r.foreign,trust:r.trust,dealer:r.dealer,total:r.total,close,changePct:p?changePct(close,n(p.Change)):null,volume:p?n(p.TradeVolume):null,turnover:p?n(p.TradeValue):null}}).filter(r=>/^\d{4,6}$/.test(r.id)&&!/^0/.test(r.id)&&twCm.has(r.id))}));
   // Add TPEx to the latest replay frame. Historical TPEx snapshots are not fabricated when the public latest-snapshot API does not provide date-range history.
-  if(replay.length&&tpexRows.length){const latest=replay.at(-1)!;latest.rows=[...latest.rows,...tpexRows.map(r=>({id:r.id,name:r.name,industry:r.industry,market:r.market,business:r.business,themeSource:r.themeSource,foreign:r.foreign,trust:r.trust,dealer:r.dealer,total:r.total}))]}
+  if(replay.length&&tpexRows.length){const latest=replay.at(-1)!;latest.rows=[...latest.rows,...tpexRows]}
   const tpexDate=tpexNorm.map(x=>x.date).filter(Boolean).sort().at(-1)||null;
-  const data={replay,date:`${sourceDate.slice(0,4)}-${sourceDate.slice(4,6)}-${sourceDate.slice(6,8)}`,tpexDate,rows:leaders,count:rows.length,twseCount:twRows.length,tpexCount:tpexRows.length,historyDays:history.length,historyDates,source:'TWSE T86＋TPEx 三大法人 OpenAPI／兩市場每日收盤與公司公開營業項目',fetchedAt:new Date().toISOString()};
-  cache={at:Date.now(),data};return Response.json(data,{headers:{'Cache-Control':'no-store'}});
+  const data={replay,date:`${sourceDate.slice(0,4)}-${sourceDate.slice(4,6)}-${sourceDate.slice(6,8)}`,tpexDate,rows:leaders,count:rows.length,twseCount:twRows.length,tpexCount:tpexRows.length,historyDays:history.length,historyDates,source:'TWSE T86＋TPEx 三大法人 OpenAPI／兩市場每日收盤與公司公開營業項目',fetchedAt:new Date().toISOString(),cacheStatus:'refreshed'};
+  cache={at:Date.now(),data};return Response.json(data,{headers:{'Cache-Control':force?'no-store':'public, max-age=30, stale-while-revalidate=300'}});
  }catch(e){return supabaseFailure(e)}
 }

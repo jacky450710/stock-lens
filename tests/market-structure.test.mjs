@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {loadTS} from './load-ts.mjs';
 const {deductions,marketStructure,majorResistance}=await loadTS('lib/market-structure.ts');
-const {marketTheme}=await loadTS('lib/market-themes.ts');
+const {marketTheme,marketThemeHierarchy}=await loadTS('lib/market-themes.ts');
 const bars=(n=70)=>Array.from({length:n},(_,i)=>({date:new Date(Date.UTC(2025,0,i+1)).toISOString().slice(0,10),open:100,close:100,high:101,low:99,volume:1000}));
 test('deduction drops the oldest included close, not the preceding close',()=>{const b=bars().map((r,i)=>({...r,close:i+1}));const d=deductions(b);const five=d.rows[0];assert.equal(five.drop,66);assert.equal(five.ma,68);assert.equal(five.flatNext,68.8);assert.equal(d.rows[3].drop,11)});
 test('intraday data excluded from deduction and structures',()=>{const b=bars();b.push({...b.at(-1),date:'2026-09-07',close:999});const now=new Date('2026-09-07T03:00:00Z');assert.equal(deductions(b,now).provisional,true);assert.notEqual(marketStructure(b,now).date,'2026-09-07')});
@@ -11,3 +11,4 @@ test('small local high is ignored, close overhead MA is retained',()=>{const b=b
 test('large overhead candle and unfilled gap are retained even if close',()=>{const b=bars();b[20]={...b[20],open:110,close:105,high:111,low:104};assert.ok(majorResistance(b,102).some(p=>p.reason.includes('大 K')));assert.ok(majorResistance(b,102).some(p=>p.reason.includes('缺口')))});
 test('memory products are not promoted to HBM and end markets do not override evidence',()=>{assert.equal(marketTheme('2344',{'主要經營業務':'元宇宙 HBM 記憶體'}),'記憶體／利基型 DRAM');assert.equal(marketTheme('2408',{}),'記憶體／DRAM');assert.equal(marketTheme('3260',{}),'記憶體／模組與 SSD');assert.equal(marketTheme('9999',{'主要經營業務':'記憶體模組及人工智慧伺服器'}),'記憶體／模組與 SSD')});
 test('well-known core businesses override broad exchange industry labels',()=>{assert.equal(marketTheme('2330',{'產業別':'24'}),'半導體／先進製程晶圓代工');assert.equal(marketTheme('6239',{'產業別':'24'}),'記憶體／封裝測試')});
+test('fund themes expose one three-level primary classification',()=>{assert.deepEqual(marketThemeHierarchy('記憶體／HBM'),{majorIndustry:'半導體',fundTheme:'記憶體',segment:'HBM'});assert.deepEqual(marketThemeHierarchy('AI基建／液冷與熱交換'),{majorIndustry:'AI',fundTheme:'AI基礎建設',segment:'液冷與熱交換'});assert.deepEqual(marketThemeHierarchy('PCB／ABF 載板'),{majorIndustry:'PCB與材料',fundTheme:'PCB供應鏈',segment:'ABF 載板'})});
