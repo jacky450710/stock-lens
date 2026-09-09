@@ -9,7 +9,7 @@ function daily(rows:ChipRow[],date:string){
 }
 export function hasCompleteChips(rows:ChipRow[],date:string){return daily(rows,date).every(g=>g.net!==null)}
 export function analyzeFlow(bars:Bar[],rows:ChipRow[],source:string,now=new Date()){
- const last=bars.at(-1),prev=bars.at(-2),date=last?.date||'',latestDate=rows.filter(r=>r.name==='Foreign_Dealer_Self'||groups.some(g=>g.names.includes(r.name))).map(r=>r.date).filter(d=>d<=date).sort().at(-1)||null;
+ const last=bars.at(-1),prev=bars.at(-2),date=last?.date||'',candidateDates=[...new Set(rows.filter(r=>r.name==='Foreign_Dealer_Self'||groups.some(g=>g.names.includes(r.name))).map(r=>r.date).filter(d=>d<=date))].sort().reverse(),latestDate=candidateDates.find(d=>hasCompleteChips(rows,d))||null;
  const sameDay=daily(rows,date),sameDayComplete=sameDay.every(g=>g.net!==null),displayDate=sameDayComplete?date:latestDate,investors=displayDate?daily(rows,displayDate):sameDay,complete=investors.every(g=>g.net!==null),usedLatest=!!(displayDate&&displayDate!==date);
  const net=complete?investors.reduce((s,g)=>s+g.net!,0):null,pct=last&&prev&&prev.close>0?(last.close/prev.close-1)*100:null;
  const history=bars.slice(-5).map(b=>({date:b.date,groups:daily(rows,b.date)}));
@@ -26,6 +26,7 @@ export function analyzeFlow(bars:Bar[],rows:ChipRow[],source:string,now=new Date
   else {headline='價格或籌碼中性，等待方向';advice='平盤或法人淨買賣接近平衡，單日資料不足以提供明確方向。'}
  }
  const split=investors[0].net!==null&&investors[1].net!==null&&investors[0].net*investors[1].net<0;
- return {date,displayDate,usedLatest,latestDate,source,investors,latestInvestors:daily(rows,latestDate||''),complete,net,pct,rolling,historyDates:history.map(d=>d.date),ratio:!usedLatest&&net!==null&&last&&last.volume>0?net/last.volume*100:null,headline,advice,tone,split,provisional};
+ const status=provisional?'provisional':complete?(usedLatest?'fallback':'complete'):'missing';
+ return {date,quoteDate:date,displayDate,usedLatest,latestDate,source,status,candidateDates,investors,latestInvestors:daily(rows,latestDate||''),complete,net,pct,rolling,historyDates:history.map(d=>d.date),ratio:!usedLatest&&net!==null&&last&&last.volume>0?net/last.volume*100:null,headline,advice,tone,split,provisional};
 }
 export type FlowAnalysis=ReturnType<typeof analyzeFlow>;
