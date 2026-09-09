@@ -93,6 +93,7 @@ const resonanceFilters: { id: "all" | ResonanceKind; label: string }[] = [
   { id: "collaboration", label: "🟡 土洋合作" },
   { id: "foreign", label: "🔵 外資主導" },
   { id: "trust", label: "🟠 投信主導" },
+  { id: "dealer", label: "🟣 自營主導" },
   { id: "abandon", label: "🔴 三大棄守" },
 ];
 const amountsFromRows = (sector: Sector): InstitutionalAmounts => ({
