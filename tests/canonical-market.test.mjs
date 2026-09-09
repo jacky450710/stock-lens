@@ -32,6 +32,7 @@ test("mismatched official percentage is rejected instead of mixed into a snapsho
       tradeDate: "2026-09-08",
       close: 672,
       previousClose: 650,
+      change: 22,
       changePercent: -3.59,
       turnoverValue: 1e8,
     }).status,
@@ -48,7 +49,7 @@ test("missing same-day fields are unavailable, not zero-filled", () => {
   assert.equal(r.close, null);
   assert.equal(r.turnoverValue, null);
 });
-test("legacy snapshot derives previous close from its same-record percentage", () => {
+test("legacy percentage-only snapshot is rejected by the official-field gate", () => {
   const r = api.canonicalMarketRecord({
     symbol: "2330",
     tradeDate: "2026-09-08",
@@ -56,8 +57,8 @@ test("legacy snapshot derives previous close from its same-record percentage", (
     changePercent: 2.35,
     turnoverValue: 128600000000,
   });
-  assert.equal(r.status, "valid");
-  assert.ok(Math.abs(r.changePercent - 2.35) < 0.0001);
+  assert.equal(r.status, "dataUnavailable");
+  assert.equal(r.validationError, "missing_or_mismatched_same_day_market_fields");
 });
 test("100 TWSE and TPEx records preserve exact quote/heatmap identity", () => {
   const records = Array.from({ length: 120 }, (_, i) =>

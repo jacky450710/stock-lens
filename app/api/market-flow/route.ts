@@ -8,6 +8,8 @@ import { marketSourceProxy } from "@/lib/market-source-proxy";
 import { parseTpex, parseTwseT86 } from "@/lib/institutional";
 import { readSnapshot, writeSnapshot } from "@/lib/server-snapshot";
 import { buildSectorSnapshots } from "@/lib/sector-snapshot";
+import { MARKET_RECORD_VERSION } from "@/lib/canonical-market";
+import { parseTpexDaily, parseTwseMiIndex } from "@/lib/market-daily";
 
 type FlowRow = {
   id: string;
@@ -52,16 +54,6 @@ const n = (v: unknown) => {
     .trim();
   return /^-?\d+(\.\d+)?$/.test(s) ? Number(s) : 0;
 };
-const marketN = (v: unknown) => {
-  const s = String(v ?? "")
-    .replaceAll(",", "")
-    .trim();
-  return /^[-+]?\d+(\.\d+)?$/.test(s) ? Number(s) : null;
-};
-const isoDate = (value: string) =>
-  /^\d{8}$/.test(value)
-    ? `${value.slice(0, 4)}-${value.slice(4, 6)}-${value.slice(6, 8)}`
-    : value;
 const sourceHeaders = {
   Accept: "application/json,text/plain,*/*",
   "Accept-Language": "zh-TW,zh;q=0.9",
@@ -97,6 +89,22 @@ async function fetchT86(date: string) {
   }
   throw last || Error("法人資料無回應");
 }
+async function fetchTwseDaily(date: string) {
+  let last: unknown;
+  for (const host of ["www.twse.com.tw", "wwwc.twse.com.tw"]) {
+    try {
+      const payload = await json(
+        `https://${host}/rwd/zh/afterTrading/MI_INDEX?response=json&type=ALLBUT0999&date=${date}`,
+      );
+      const rows = parseTwseMiIndex(payload, date);
+      if (rows.length) return { payload, rows };
+      last = Error("TWSE 指定交易日行情為空");
+    } catch (error) {
+      last = error;
+    }
+  }
+  throw last || Error("TWSE 指定交易日行情無回應");
+}
 function taipeiDate(offset = 0) {
   const d = new Date(Date.now() + 8 * 3600000 - offset * 86400000);
   return d.toISOString().slice(0, 10);
@@ -131,11 +139,6 @@ function streak(
   }
   return count * sign;
 }
-const changePct = (close: number | null, change: number | null) => {
-  const prev = close !== null && change !== null ? close - change : null;
-  return prev && prev > 0 ? (change! / prev) * 100 : null;
-};
-
 export async function GET(req: Request) {
   try {
     await memberToken(req);
@@ -143,7 +146,7 @@ export async function GET(req: Request) {
       force = params.get("refresh") === "1",
       background = params.get("background") === "1",
       mode = params.get("mode") === "history" ? "history" : "summary",
-      snapshotKey = `market-flow:${mode}:${CLASSIFICATION_VERSION}`;
+      snapshotKey = `market-flow:${mode}:${CLASSIFICATION_VERSION}:${MARKET_RECORD_VERSION}`;
     const hit = cache.get(snapshotKey);
     if (!force && !background && hit && Date.now() - hit.at < 300_000)
       return Response.json(
@@ -184,11 +187,9 @@ export async function GET(req: Request) {
       } catch {}
     }
     if (!t86) throw Error("上市法人資料來源暫時未回傳最近交易日資料");
-    const [twPrices, twCompanies, tpexInstRaw, tpexPrices, tpexCompanies] =
+    const [twDaily, twCompanies, tpexInstRaw, tpexPrices, tpexCompanies] =
       await Promise.all([
-        json(
-          "https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL",
-        ).catch(() => []),
+        fetchTwseDaily(sourceDate),
         json("https://openapi.twse.com.tw/v1/opendata/t187ap03_L").catch(
           () => [],
         ),
@@ -202,24 +203,15 @@ export async function GET(req: Request) {
           () => [],
         ),
       ]);
-    const twPm = new Map(
-      (Array.isArray(twPrices) ? twPrices : []).map((p: any) => [
-        String(p.Code),
-        p,
-      ]),
-    );
+    const twPm = new Map(twDaily.rows.map((p) => [p.symbol, p]));
     const twCm = new Map(
       (Array.isArray(twCompanies) ? twCompanies : []).map((c: any) => [
         String(c["公司代號"] || "").trim(),
         c,
       ]),
     );
-    const tpexPm = new Map(
-      (Array.isArray(tpexPrices) ? tpexPrices : []).map((p: any) => [
-        String(p.SecuritiesCompanyCode || p.Code || "").trim(),
-        p,
-      ]),
-    );
+    const parsedTpexPrices = parseTpexDaily(tpexPrices);
+    const tpexPm = new Map(parsedTpexPrices.map((p) => [p.symbol, p]));
     const tpexCm = new Map(
       (Array.isArray(tpexCompanies) ? tpexCompanies : []).map((c: any) => [
         String(c["公司代號"] || c.SecuritiesCompanyCode || "").trim(),
@@ -256,8 +248,8 @@ export async function GET(req: Request) {
       .map((r) => {
         const p: any = twPm.get(r.id),
           c: any = twCm.get(r.id),
-          close = p ? marketN(p.ClosingPrice) : null,
-          change = p ? marketN(p.Change) : null,
+          close = p?.close ?? null,
+          change = p?.change ?? null,
           x = classifyStock(r.id, c),
           industry =
             x.subSector === "待分類"
@@ -284,17 +276,16 @@ export async function GET(req: Request) {
           trust: r.trust,
           dealer: r.dealer,
           total: r.total,
-          tradeDate: isoDate(sourceDate),
-          open: p ? marketN(p.OpeningPrice) : null,
-          high: p ? marketN(p.HighestPrice) : null,
-          low: p ? marketN(p.LowestPrice) : null,
+          tradeDate: p?.tradeDate || "",
+          open: p?.open ?? null,
+          high: p?.high ?? null,
+          low: p?.low ?? null,
           close,
-          previousClose:
-            close !== null && change !== null ? close - change : null,
+          previousClose: p?.previousClose ?? null,
           change,
-          changePct: changePct(close, change),
-          volume: p ? n(p.TradeVolume) : null,
-          turnover: p ? n(p.TradeValue) : null,
+          changePct: p?.changePercent ?? null,
+          volume: p?.volume ?? null,
+          turnover: p?.turnoverValue ?? null,
           foreignStreak: streak(history, r.id, "foreign"),
           trustStreak: streak(history, r.id, "trust"),
         };
@@ -307,8 +298,8 @@ export async function GET(req: Request) {
       .map((r) => {
         const p: any = tpexPm.get(r.id),
           c: any = tpexCm.get(r.id),
-          close = p ? marketN(p.Close) : null,
-          change = p ? marketN(p.Change) : null,
+          close = p?.close ?? null,
+          change = p?.change ?? null,
           x = classifyStock(r.id, c),
           industry =
             x.subSector === "待分類"
@@ -336,19 +327,16 @@ export async function GET(req: Request) {
           trust: r.trust,
           dealer: r.dealer,
           total: r.total,
-          tradeDate: r.date,
-          open: p ? marketN(p.Open ?? p.OpeningPrice) : null,
-          high: p ? marketN(p.High ?? p.HighestPrice) : null,
-          low: p ? marketN(p.Low ?? p.LowestPrice) : null,
+          tradeDate: p?.tradeDate || "",
+          open: p?.open ?? null,
+          high: p?.high ?? null,
+          low: p?.low ?? null,
           close,
-          previousClose:
-            close !== null && change !== null ? close - change : null,
+          previousClose: p?.previousClose ?? null,
           change,
-          changePct: changePct(close, change),
-          volume: p ? n(p.TradingShares) : null,
-          turnover: p
-            ? n(p.TransactionAmount || p.TradingValue || p.TradeValue)
-            : null,
+          changePct: p?.changePercent ?? null,
+          volume: p?.volume ?? null,
+          turnover: p?.turnoverValue ?? null,
           foreignStreak: 0,
           trustStreak: 0,
         };
@@ -370,7 +358,7 @@ export async function GET(req: Request) {
                 x.subSector === "待分類"
                   ? "其他／待分類"
                   : `${x.theme}／${x.subSector}`,
-              close = p ? n(p.ClosingPrice) : null;
+              close = p?.close ?? null;
             return {
               id: r.id,
               name: r.name,
@@ -384,9 +372,9 @@ export async function GET(req: Request) {
               dealer: r.dealer,
               total: r.total,
               close,
-              changePct: p ? changePct(close, n(p.Change)) : null,
-              volume: p ? n(p.TradeVolume) : null,
-              turnover: p ? n(p.TradeValue) : null,
+              changePct: p?.changePercent ?? null,
+              volume: p?.volume ?? null,
+              turnover: p?.turnoverValue ?? null,
             };
           })
           .filter(
@@ -422,6 +410,20 @@ export async function GET(req: Request) {
       source:
         "TWSE T86＋TPEx 三大法人 OpenAPI／兩市場每日收盤與公司公開營業項目",
       fetchedAt: new Date().toISOString(),
+      rawFetchedAt: new Date().toISOString(),
+      cacheVersion: MARKET_RECORD_VERSION,
+      marketDebug: ["2344", "7769", "2330", "2408", "2454", "2303"].map(
+        (symbol) => {
+          const parsed = twPm.get(symbol);
+          return {
+            symbol,
+            market: "上市",
+            endpoint: `TWSE MI_INDEX?date=${sourceDate}&type=ALLBUT0999`,
+            raw: parsed?.raw || null,
+            parsed: parsed || null,
+          };
+        },
+      ),
       cacheStatus: "refreshed",
     };
     cache.set(snapshotKey, { at: Date.now(), data });

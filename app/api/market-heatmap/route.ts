@@ -7,8 +7,7 @@ import {
 } from "@/lib/canonical-market";
 
 const snapshotKey = `market-heatmap:${CLASSIFICATION_VERSION}:${MARKET_RECORD_VERSION}`;
-const flowKey = `market-flow:summary:${CLASSIFICATION_VERSION}`;
-const legacyFlowKey = "market-flow:summary";
+const flowKey = `market-flow:summary:${CLASSIFICATION_VERSION}:${MARKET_RECORD_VERSION}`;
 const memory = new Map<string, { at: number; data: any }>();
 
 function normalStock(row: any) {
@@ -20,25 +19,29 @@ function normalStock(row: any) {
 }
 function build(flow: any) {
   const fetchedAt = new Date().toISOString(),
-    records = (flow?.rows || []).filter(normalStock).map((row: any) =>
-      canonicalMarketRecord({
-        symbol: String(row.id),
-        name: String(row.name || row.id),
-        market: row.market || "",
-        tradeDate: row.tradeDate || flow.date,
-        open: row.open,
-        high: row.high,
-        low: row.low,
-        close: row.close,
-        previousClose: row.previousClose,
-        change: row.change,
-        changePercent: row.changePct,
-        volume: row.volume,
-        turnoverValue: row.turnover,
-        source: row.market === "上櫃" ? "TPEx 每日收盤" : "TWSE 每日收盤",
-        fetchedAt,
-      }),
-    );
+    records = (flow?.rows || []).filter(normalStock).map((row: any) => {
+      const symbol = String(row.id);
+      return canonicalMarketRecord(
+        {
+          symbol,
+          name: String(row.name || row.id),
+          market: row.market || "",
+          tradeDate: row.tradeDate,
+          open: row.open,
+          high: row.high,
+          low: row.low,
+          close: row.close,
+          previousClose: row.previousClose,
+          change: row.change,
+          changePercent: row.changePct,
+          volume: row.volume,
+          turnoverValue: row.turnover,
+          source: row.market === "上櫃" ? "TPEx 每日收盤" : "TWSE 每日收盤",
+          fetchedAt,
+        },
+        { symbol, tradeDate: flow.date },
+      );
+    });
   const stocks = records
     .filter(
       (record: any) =>
@@ -81,6 +84,8 @@ function build(flow: any) {
     source: "TWSE＋TPEx 每日收盤官方成交金額",
     classificationVersion: CLASSIFICATION_VERSION,
     marketRecordVersion: MARKET_RECORD_VERSION,
+    rawFetchedAt: flow.rawFetchedAt || null,
+    snapshotGeneratedAt: fetchedAt,
     count: stocks.length,
     unavailableCount: records.length - stocks.length,
   };
@@ -103,11 +108,11 @@ export async function GET(req: Request) {
           snapshotUpdatedAt: new Date(stored.updatedAt).toISOString(),
         });
     }
-    const flow =
-      (await readSnapshot<any>(flowKey)) ||
-      (await readSnapshot<any>(legacyFlowKey));
+    const flow = await readSnapshot<any>(flowKey);
     if (!flow?.data?.rows?.length) throw Error("尚無最近有效成交資料快照");
     const data = build(flow.data);
+    if (data.stocks.length < 100)
+      throw Error("INVALID_MARKET_DATA：有效行情筆數不足，保留前次已驗證快照");
     memory.set(snapshotKey, { at: Date.now(), data });
     await writeSnapshot(snapshotKey, data, data.dataDate);
     return Response.json(

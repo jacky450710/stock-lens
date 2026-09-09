@@ -1,4 +1,4 @@
-export const MARKET_RECORD_VERSION = "2026-09-09-v3";
+export const MARKET_RECORD_VERSION = "2026-09-09-v4-mi-index";
 export type MarketStatus = "valid" | "invalid" | "dataUnavailable";
 export type CanonicalMarketRecord = {
   symbol: string;
@@ -49,6 +49,7 @@ export const verifiedChangePercent = (
 
 export function canonicalMarketRecord(
   input: Partial<CanonicalMarketRecord> & { symbol: string; name?: string },
+  expected?: { symbol?: string; tradeDate?: string },
 ): CanonicalMarketRecord {
   const close = marketNumber(input.close),
     change = marketNumber(input.change),
@@ -68,17 +69,25 @@ export function canonicalMarketRecord(
   let status: MarketStatus = "valid",
     validationError: string | null = null;
   if (
+    !/^\d{4,6}$/.test(String(input.symbol)) ||
+    (expected?.symbol !== undefined && String(input.symbol) !== String(expected.symbol)) ||
+    (expected?.tradeDate !== undefined &&
+      tradeDate !== normalizeTradeDate(expected.tradeDate)) ||
     !tradeDate ||
     close === null ||
+    close <= 0 ||
     previousClose === null ||
     previousClose <= 0 ||
     turnoverValue === null ||
-    turnoverValue < 0
+    turnoverValue < 0 ||
+    change === null
   ) {
     status = "dataUnavailable";
-    validationError = "missing_same_day_market_fields";
+    validationError = "missing_or_mismatched_same_day_market_fields";
   } else if (
     computed === null ||
+    (change !== null &&
+      Math.abs(change - (close - previousClose)) > 0.0001) ||
     (providedPct !== null && Math.abs(providedPct - computed) > 0.08)
   ) {
     status = "invalid";
