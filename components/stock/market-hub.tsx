@@ -113,28 +113,31 @@ export function MarketHub({
       );
     } catch {}
   }
-  async function load(force = false) {
-    if (loading.current) return;
+  async function load(force = false): Promise<boolean> {
+    if (loading.current) return false;
     loading.current = true;
-    if (force) setRefreshing(true);
     setError("");
     try {
       const j = await request(`/api/market-flow${force ? "?refresh=1" : ""}`);
       saveSummary(j);
       if (!force && j.cacheStatus === "snapshot") {
         request("/api/market-flow?background=1")
-          .then(saveSummary)
+          .then(async (fresh) => {
+            saveSummary(fresh);
+            await loadHeatmap(true);
+          })
           .catch(() => {});
       }
+      return true;
     } catch (e: any) {
       setError(
         flowRef.current
           ? "更新失敗，以下保留最近一次有效資料，請依資料日判讀。"
           : e.message,
       );
+      return false;
     } finally {
       loading.current = false;
-      if (force) setRefreshing(false);
     }
   }
   async function loadHeatmap(force = false) {
@@ -216,11 +219,18 @@ export function MarketHub({
   }
   refreshFn.current = () => {
     setRefreshing(true);
-    Promise.all([
-      load(true),
-      loadHeatmap(true),
-      ...(tab === "waterfall" ? [loadHistory(true)] : []),
-    ]).finally(() => setRefreshing(false));
+    void (async () => {
+      try {
+        // The heatmap is derived from the market-flow snapshot. Refresh the
+        // official TWSE/TPEx source first so it can never rebuild from the
+        // previous trading day's snapshot during a forced refresh.
+        const sourceUpdated = await load(true);
+        if (sourceUpdated) await loadHeatmap(true);
+        if (tab === "waterfall") await loadHistory(true);
+      } finally {
+        setRefreshing(false);
+      }
+    })();
   };
   useEffect(() => {
     if (initialLoad.current) return;
