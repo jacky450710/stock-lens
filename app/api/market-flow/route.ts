@@ -11,6 +11,7 @@ import { buildSectorSnapshots } from "@/lib/sector-snapshot";
 import { MARKET_RECORD_VERSION } from "@/lib/canonical-market";
 import { parseTpexDaily, parseTwseMiIndex } from "@/lib/market-daily";
 import { anomalyRowsFromReplay } from "@/lib/institutional-anomaly";
+import { latestValidTradingDay } from "@/lib/latest-trading-day";
 
 type FlowRow = {
   id: string;
@@ -147,7 +148,7 @@ export async function GET(req: Request) {
       force = params.get("refresh") === "1",
       background = params.get("background") === "1",
       mode = params.get("mode") === "history" ? "history" : "summary",
-      snapshotKey = `market-flow:${mode}:${CLASSIFICATION_VERSION}:${MARKET_RECORD_VERSION}:anomaly-v1`;
+      snapshotKey = `market-flow:${mode}:${CLASSIFICATION_VERSION}:${MARKET_RECORD_VERSION}:freshness-v2:anomaly-v1`;
     const hit = cache.get(snapshotKey);
     if (!force && !background && hit && Date.now() - hit.at < 300_000)
       return Response.json(
@@ -176,21 +177,14 @@ export async function GET(req: Request) {
         );
       }
     }
-    let t86: any = null,
-      sourceDate = "";
-    for (let i = 0; i < 10; i++) {
-      const date = taipeiDate(i);
-      try {
-        const j = await fetchT86(date.replaceAll("-", ""));
-        t86 = j;
-        sourceDate = String(j.date || date.replaceAll("-", ""));
-        break;
-      } catch {}
-    }
-    if (!t86) throw Error("上市法人資料來源暫時未回傳最近交易日資料");
-    const [twDaily, twCompanies, tpexInstRaw, tpexPrices, tpexCompanies] =
+    const latestMarket=await latestValidTradingDay(fetchTwseDaily,(value,requested)=>value.rows.length>100&&value.rows.every((row:any)=>row.tradeDate===requested)),
+      latestInstitutional=await latestValidTradingDay(fetchT86,(value,requested)=>Array.isArray(value?.data)&&value.data.length>100&&String(value?.date||requested.replaceAll('-',''))===requested.replaceAll('-','')),
+      t86:any=latestInstitutional.data,
+      sourceDate=String(t86.date||latestInstitutional.date.replaceAll('-','')),
+      marketDate=latestMarket.date,
+      twDaily=latestMarket.data;
+    const [twCompanies, tpexInstRaw, tpexPrices, tpexCompanies] =
       await Promise.all([
-        fetchTwseDaily(sourceDate),
         json("https://openapi.twse.com.tw/v1/opendata/t187ap03_L").catch(
           () => [],
         ),
@@ -398,7 +392,10 @@ export async function GET(req: Request) {
     const data = {
       replay: mode === "history" ? replay.slice(-1) : replay,
       sectorFrames,
-      date: `${sourceDate.slice(0, 4)}-${sourceDate.slice(4, 6)}-${sourceDate.slice(6, 8)}`,
+      date: marketDate,
+      marketDate,
+      institutionalDate: latestInstitutional.date,
+      checkedAt: new Date().toISOString(),
       tpexDate,
       rows: mode === "history" ? leaders.slice(0, 1) : leaders,
       count: rows.length,
@@ -412,7 +409,7 @@ export async function GET(req: Request) {
       anomalies,
       anomalyCoverage: {
         requiredSessions: 20,
-        quoteDate: `${sourceDate.slice(0, 4)}-${sourceDate.slice(4, 6)}-${sourceDate.slice(6, 8)}`,
+        quoteDate: marketDate,
         institutionalDate: replay.at(-1)?.date || null,
         eligible: anomalies.length,
         twse: anomalies.filter((row) => row.market === "上市").length,

@@ -51,13 +51,13 @@ export function MarketHub({
     try {
       setWatch(JSON.parse(localStorage.getItem("stock-lens-watch") || "[]"));
       const saved = JSON.parse(
-          localStorage.getItem("stock-lens-market-flow-v22-market-v4") || "null",
+          localStorage.getItem("stock-lens-market-flow-v24-freshness-v2") || "null",
         ),
         history = JSON.parse(
           localStorage.getItem("stock-lens-market-history-v23-anomaly-v1") || "null",
         ),
         savedHeatmap = JSON.parse(
-          localStorage.getItem("stock-lens-market-heatmap-v22") || "null",
+          localStorage.getItem("stock-lens-market-heatmap-v24-freshness-v2") || "null",
         );
       if (savedHeatmap?.stocks?.length) setHeatmap(savedHeatmap);
       if (saved?.rows?.length) {
@@ -73,7 +73,7 @@ export function MarketHub({
         setFlow(merged);
         flowRef.current = merged;
         lastCheck.current =
-          Number(localStorage.getItem("stock-lens-market-flow-at-v22-market-v4")) || 0;
+          Number(localStorage.getItem("stock-lens-market-flow-at-v24-freshness-v2")) || 0;
       }
     } catch {}
   }, []);
@@ -106,9 +106,9 @@ export function MarketHub({
     flowRef.current = next;
     lastCheck.current = Date.now();
     try {
-      localStorage.setItem("stock-lens-market-flow-v22-market-v4", JSON.stringify(j));
+      localStorage.setItem("stock-lens-market-flow-v24-freshness-v2", JSON.stringify(j));
       localStorage.setItem(
-        "stock-lens-market-flow-at-v22-market-v4",
+        "stock-lens-market-flow-at-v24-freshness-v2",
         String(lastCheck.current),
       );
     } catch {}
@@ -148,7 +148,7 @@ export function MarketHub({
       setHeatmap(j);
       try {
         localStorage.setItem(
-          "stock-lens-market-heatmap-v22",
+          "stock-lens-market-heatmap-v24-freshness-v2",
           JSON.stringify(j),
         );
       } catch {}
@@ -158,7 +158,7 @@ export function MarketHub({
             setHeatmap(fresh);
             try {
               localStorage.setItem(
-                "stock-lens-market-heatmap-v22",
+                "stock-lens-market-heatmap-v24-freshness-v2",
                 JSON.stringify(fresh),
               );
             } catch {}

@@ -238,9 +238,10 @@ export function MarketHeatmap({
             {refreshing ? "更新中…" : "↻ 強制重新整理"}
           </button>
           <b>資料日期 {snapshot.dataDate}</b>
+          {snapshot.institutionalDate&&snapshot.institutionalDate!==snapshot.dataDate&&<span>法人資料日 {snapshot.institutionalDate}</span>}
           <span>
-            更新{" "}
-            {new Date(snapshot.fetchedAt).toLocaleString("zh-TW", {
+            最後檢查{" "}
+            {new Date(snapshot.checkedAt||snapshot.fetchedAt).toLocaleString("zh-TW", {
               timeZone: "Asia/Taipei",
               hour12: false,
             })}

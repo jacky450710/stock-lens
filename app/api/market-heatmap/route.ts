@@ -6,8 +6,8 @@ import {
   canonicalMarketRecord,
 } from "@/lib/canonical-market";
 
-const snapshotKey = `market-heatmap:${CLASSIFICATION_VERSION}:${MARKET_RECORD_VERSION}`;
-const flowKey = `market-flow:summary:${CLASSIFICATION_VERSION}:${MARKET_RECORD_VERSION}`;
+const snapshotKey = `market-heatmap:${CLASSIFICATION_VERSION}:${MARKET_RECORD_VERSION}:freshness-v2`;
+const flowKey = `market-flow:summary:${CLASSIFICATION_VERSION}:${MARKET_RECORD_VERSION}:freshness-v2:anomaly-v1`;
 const memory = new Map<string, { at: number; data: any }>();
 
 function normalStock(row: any) {
@@ -79,7 +79,9 @@ function build(flow: any) {
     .sort((a: any, b: any) => b.turnoverValue - a.turnoverValue);
   return {
     stocks,
-    dataDate: flow.date,
+    dataDate: flow.marketDate || flow.date,
+    institutionalDate: flow.institutionalDate || flow.date,
+    checkedAt: fetchedAt,
     fetchedAt,
     source: "TWSE＋TPEx 每日收盤官方成交金額",
     classificationVersion: CLASSIFICATION_VERSION,

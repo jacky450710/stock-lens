@@ -120,7 +120,7 @@ export async function GET(req: Request) {
     return Response.json({ error: "股號格式錯誤" }, { status: 400, headers });
   try {
     const snapshot = await readSnapshot<any>(
-        `market-heatmap:${CLASSIFICATION_VERSION}:${MARKET_RECORD_VERSION}`,
+        `market-heatmap:${CLASSIFICATION_VERSION}:${MARKET_RECORD_VERSION}:freshness-v2`,
       ),
       record = snapshot?.data?.stocks?.find(
         (stock: any) => stock.symbol === id && stock.status === "valid",
