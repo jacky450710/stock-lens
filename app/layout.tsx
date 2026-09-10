@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import "./night.css";
 import "./membership.css";
+import "./trial-embed.css";
 
 export const viewport: Viewport = {width: 'device-width', initialScale: 1, viewportFit: 'cover', themeColor: '#f4f7fc'};
 

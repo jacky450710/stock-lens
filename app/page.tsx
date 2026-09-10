@@ -15,6 +15,7 @@ import {Skeleton} from '@/components/ui/skeleton';
 import {MarketHub} from '@/components/stock/market-hub';
 import {AnalysisShare} from '@/components/stock/analysis-share';
 import {ChipDetailRows} from '@/components/stock/chip-detail-rows';
+import '@/lib/trial-embed-fetch';
 const fmt=(v:any,d=2)=>typeof v==='number'&&Number.isFinite(v)?v.toLocaleString('zh-TW',{maximumFractionDigits:d,minimumFractionDigits:d}):'—';
 function MemberBanner(){return <div className="unlocked-banner"><span>🔓 無鎖版・免登入・不限分析次數</span><a href="https://stock-lens-trial-jacky.jacky450710.chatgpt.site" target="_blank" rel="noreferrer">開啟 Stock Lens 登入試用版 ↗</a></div>}
 function Panel({title,tag,children,className=''}:any){return <section className={'panel '+className}><div className="panel-head"><h2>{title}</h2>{tag&&<span>{tag}</span>}</div>{children}</section>}
