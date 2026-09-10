@@ -10,6 +10,7 @@ import { readSnapshot, writeSnapshot } from "@/lib/server-snapshot";
 import { buildSectorSnapshots } from "@/lib/sector-snapshot";
 import { MARKET_RECORD_VERSION } from "@/lib/canonical-market";
 import { parseTpexDaily, parseTwseMiIndex } from "@/lib/market-daily";
+import { anomalyRowsFromReplay } from "@/lib/institutional-anomaly";
 
 type FlowRow = {
   id: string;
@@ -146,7 +147,7 @@ export async function GET(req: Request) {
       force = params.get("refresh") === "1",
       background = params.get("background") === "1",
       mode = params.get("mode") === "history" ? "history" : "summary",
-      snapshotKey = `market-flow:${mode}:${CLASSIFICATION_VERSION}:${MARKET_RECORD_VERSION}`;
+      snapshotKey = `market-flow:${mode}:${CLASSIFICATION_VERSION}:${MARKET_RECORD_VERSION}:anomaly-v1`;
     const hit = cache.get(snapshotKey);
     if (!force && !background && hit && Date.now() - hit.at < 300_000)
       return Response.json(
@@ -387,6 +388,7 @@ export async function GET(req: Request) {
       latest.rows = [...latest.rows, ...tpexRows];
     }
     const sectorFrames = mode === "history" ? buildSectorSnapshots(replay) : [];
+    const anomalies = mode === "history" ? anomalyRowsFromReplay(replay, rows) : [];
     const tpexDate =
       tpexNorm
         .map((x) => x.date)
@@ -407,6 +409,21 @@ export async function GET(req: Request) {
       historyComplete:
         mode === "history" &&
         new Set(sectorFrames.map((f) => f.date)).size >= 10,
+      anomalies,
+      anomalyCoverage: {
+        requiredSessions: 20,
+        quoteDate: `${sourceDate.slice(0, 4)}-${sourceDate.slice(4, 6)}-${sourceDate.slice(6, 8)}`,
+        institutionalDate: replay.at(-1)?.date || null,
+        eligible: anomalies.length,
+        twse: anomalies.filter((row) => row.market === "上市").length,
+        tpex: anomalies.filter((row) => row.market === "上櫃").length,
+        unavailableReason:
+          mode !== "history"
+            ? "請載入歷史法人資料後計算"
+            : anomalies.length
+              ? null
+              : "目前資料不足，無法計算異常分數",
+      },
       source:
         "TWSE T86＋TPEx 三大法人 OpenAPI／兩市場每日收盤與公司公開營業項目",
       fetchedAt: new Date().toISOString(),

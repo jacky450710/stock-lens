@@ -82,12 +82,71 @@ export function institutionalAnomaly(days: InstitutionalDay[]): InstitutionalAno
   const agreement = foreign.direction === trust.direction && (foreign.direction === "buy" || foreign.direction === "sell");
   const shared = agreement && foreign.score !== null && trust.score !== null ? clamp((foreign.score + trust.score) / 2) : null;
   const participation = foreign.participationRate !== null && trust.participationRate !== null ? clamp((foreign.participationRate + trust.participationRate) / 10 * 100) : null;
-  const continuity = foreign.continuity5D.buyDays + trust.continuity5D.buyDays;
-  const coBase = shared !== null && participation !== null ? clamp(shared * .65 + participation * .2 + clamp(continuity / 10 * 100) * .15) : null;
-  const coBuyScore = agreement && foreign.direction === "buy" ? coBase : null;
-  const coSellScore = agreement && foreign.direction === "sell" ? coBase : null;
+  const resonanceScore = (side: "buy" | "sell") => {
+    if (!agreement || foreign.direction !== side || shared === null || participation === null)
+      return null;
+    const continuity = foreign.continuity5D[side === "buy" ? "buyDays" : "sellDays"] + trust.continuity5D[side === "buy" ? "buyDays" : "sellDays"];
+    // Individual anomaly scores already include their Z-score, participation,
+    // acceleration and liquidity confirmation. This layer adds explicit
+    // same-direction agreement and 5-day continuity for the pair.
+    return clamp(shared * .65 + participation * .2 + clamp(continuity / 10 * 100) * .15);
+  };
+  const coBuyScore = resonanceScore("buy");
+  const coSellScore = resonanceScore("sell");
   const dominant = ([['foreign', foreign], ['trust', trust], ['dealer', dealer]] as const).filter(([, value]) => value.score !== null).sort((a, b) => b[1].score! - a[1].score!)[0];
   const signalType = coBuyScore !== null && coBuyScore >= 75 ? "coBuy" : coSellScore !== null && coSellScore >= 75 ? "coSell" : dominant?.[1].score && dominant[1].score >= 75 ? dominant[0] : "none";
   const topScore = signalType === "coBuy" ? coBuyScore : signalType === "coSell" ? coSellScore : dominant?.[1].score ?? institutionalAnomalyScore;
   return { foreign, trust, dealer, institutionalAnomalyScore, coBuyScore, coSellScore, signalType, signalLevel: level(topScore) };
+}
+
+/**
+ * Derive market-wide rows from the same 20-session institutional history used
+ * by the replay. Records with an incomplete history are deliberately omitted;
+ * callers must render an unavailable state instead of treating them as zero.
+ */
+export function anomalyRowsFromReplay(
+  replay: Array<{ date: string; rows: Array<any> }>,
+  latestRows: Array<any>,
+) {
+  const latest = new Map(latestRows.map((row) => [String(row.id), row]));
+  const bySymbol = new Map<string, InstitutionalDay[]>();
+  for (const frame of replay) {
+    for (const row of frame.rows || []) {
+      const current = latest.get(String(row.id));
+      if (!current || !Number.isFinite(Number(current.volume)) || Number(current.volume) <= 0)
+        continue;
+      const day: InstitutionalDay = {
+        date: frame.date,
+        foreign: Number(row.foreign),
+        trust: Number(row.trust),
+        dealer: Number(row.dealer),
+        volume: Number(current.volume),
+      };
+      if (![day.foreign, day.trust, day.dealer, day.volume].every(Number.isFinite))
+        continue;
+      bySymbol.set(String(row.id), [...(bySymbol.get(String(row.id)) || []), day]);
+    }
+  }
+  return [...bySymbol].flatMap(([id, days]) => {
+    const row = latest.get(id);
+    if (!row || days.length < INSTITUTIONAL_ANOMALY_CONFIG.lookback) return [];
+    const anomaly = institutionalAnomaly(days.slice(-INSTITUTIONAL_ANOMALY_CONFIG.lookback));
+    if (!anomaly.institutionalAnomalyScore) return [];
+    return [{
+      id,
+      name: row.name,
+      market: row.market,
+      quoteDate: row.tradeDate || null,
+      institutionalDate: replay.at(-1)?.date || null,
+      changePct: row.changePct ?? null,
+      foreign: row.foreign,
+      trust: row.trust,
+      dealer: row.dealer,
+      total: row.total,
+      volume: row.volume,
+      turnover: row.turnover,
+      historyDays: days.length,
+      anomaly,
+    }];
+  });
 }
