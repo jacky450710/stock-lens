@@ -36,10 +36,9 @@ create index idx_member_actions_created_at on public.member_actions (created_at 
 create or replace function public.handle_new_user()
 returns trigger language plpgsql security definer set search_path=public,pg_temp as $$
 begin
-  insert into public.profiles(id,email,role)
-  values(new.id,coalesce(new.email,''),case when lower(coalesce(new.email,''))='jacky450710@gmail.com' then 'admin' else 'member' end)
-  on conflict(id) do update set email=excluded.email,
-    role=case when lower(excluded.email)='jacky450710@gmail.com' then 'admin' else public.profiles.role end;
+  insert into public.profiles(id,email)
+  values(new.id,coalesce(new.email,''))
+  on conflict(id) do update set email=excluded.email;
   return new;
 end $$;
 
@@ -108,7 +107,6 @@ revoke all on function public.admin_adjust_member(uuid,text,text,uuid) from publ
 revoke all on function public.is_admin() from public;
 grant execute on function public.consume_analysis(text,date) to authenticated;
 grant execute on function public.admin_adjust_member(uuid,text,text,uuid) to authenticated;
-grant execute on function public.is_admin() to authenticated;
 
 revoke execute on function public.handle_new_user() from anon, authenticated;
 revoke execute on function public.is_admin() from anon;

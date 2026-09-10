@@ -49,6 +49,12 @@ export function binaryTreemap<T>(
 }
 const amount = (v: number) =>
   `${(v / 1e8).toLocaleString("zh-TW", { maximumFractionDigits: v >= 1e10 ? 0 : 1 })}億`;
+export const heatmapTileThreshold = (mobile: boolean, marketTurnover: number) => ({
+  minTileArea: mobile ? 1300 : 950,
+  minTurnoverShare: mobile ? 0.0018 : 0.0008,
+  minTurnoverValue: mobile ? 350_000_000 : 180_000_000,
+  marketTurnover,
+});
 export const tone = (v: number) =>
   v <= -5
     ? "down-5"
@@ -160,25 +166,47 @@ export function MarketHeatmap({
     limit = mobile ? (expanded ? 140 : 36) : expanded ? 260 : 50;
   const groups = useMemo(() => {
     const active = heatmapFilters.find((f) => f.id === filter)!,
-      chosen = ((snapshot?.stocks || []) as Stock[])
-        .filter(active.matches)
+      all = ((snapshot?.stocks || []) as Stock[]).filter(active.matches),
+      marketTurnover = all.reduce((sum, stock) => sum + stock.turnoverValue, 0),
+      threshold = heatmapTileThreshold(mobile, marketTurnover),
+      chosen = [...all]
+        .sort((a, b) => b.turnoverValue - a.turnoverValue)
+        .filter(
+          (stock) =>
+            stock.turnoverValue >= threshold.minTurnoverValue &&
+            stock.turnoverValue / Math.max(1, marketTurnover) >=
+              threshold.minTurnoverShare,
+        )
         .slice(0, limit),
-      map = new Map<string, Stock[]>();
+      map = new Map<string, { stocks: Stock[]; total: number }>();
+    for (const s of all) {
+      const key =
+        s.classificationConfidence === "Low"
+          ? "其他／待分類"
+          : s.primarySector || "其他／待分類";
+      const group = map.get(key) || { stocks: [], total: 0 };
+      group.total += s.turnoverValue;
+      map.set(key, group);
+    }
     for (const s of chosen) {
       const key =
         s.classificationConfidence === "Low"
           ? "其他／待分類"
           : s.primarySector || "其他／待分類";
-      map.set(key, [...(map.get(key) || []), s]);
+      const group = map.get(key);
+      if (group) group.stocks.push(s);
     }
     return [...map]
-      .map(([name, stocks]) => ({
+      .filter(([, group]) => group.stocks.length > 0)
+      .map(([name, group]) => ({
         name,
-        stocks,
-        total: stocks.reduce((a, s) => a + s.turnoverValue, 0),
+        stocks: group.stocks,
+        // Hidden tiles remain part of the group and market totals; they are only
+        // omitted from the mobile rendering pass.
+        total: group.total,
       }))
       .sort((a, b) => b.total - a.total);
-  }, [snapshot, limit, filter]);
+  }, [snapshot, limit, filter, mobile]);
   const groupRects = useMemo(
     () =>
       binaryTreemap(
@@ -268,9 +296,11 @@ export function MarketHeatmap({
                 )}
                 {inside.map((r) => {
                   const area = r.width * r.height,
+                    minArea = heatmapTileThreshold(mobile, 0).minTileArea,
                     large = area > 10500 && r.width > 100 && r.height > 72,
                     medium = area > 4400 && r.width > 62 && r.height > 48,
                     small = area > 1600 && r.width > 38 && r.height > 28;
+                  if (area < minArea) return null;
                   return (
                     <button
                       key={r.item.symbol}
