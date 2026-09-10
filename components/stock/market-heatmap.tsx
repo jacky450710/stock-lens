@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { primaryAnomalySignal } from "@/lib/institutional-anomaly";
 
 type Stock = {
   symbol: string;
@@ -138,11 +139,13 @@ export function MarketHeatmap({
   onPick,
   onRefresh,
   refreshing = false,
+  anomalies = [],
 }: {
   snapshot: any;
   onPick: (id: string) => void;
   onRefresh?: () => void;
   refreshing?: boolean;
+  anomalies?: any[];
 }) {
   const host = useRef<HTMLDivElement>(null),
     [width, setWidth] = useState(900),
@@ -164,6 +167,7 @@ export function MarketHeatmap({
   }, []);
   const height = mobile ? (expanded ? 920 : 560) : expanded ? 900 : 610,
     limit = mobile ? (expanded ? 140 : 36) : expanded ? 260 : 50;
+  const anomalyBySymbol = useMemo(() => new Map(anomalies.map((row: any) => [String(row.id), primaryAnomalySignal(row.anomaly)])), [anomalies]);
   const groups = useMemo(() => {
     const active = heatmapFilters.find((f) => f.id === filter)!,
       all = ((snapshot?.stocks || []) as Stock[]).filter(active.matches),
@@ -302,6 +306,7 @@ export function MarketHeatmap({
                     medium = area > 4400 && r.width > 62 && r.height > 48,
                     small = area > 1600 && r.width > 38 && r.height > 28;
                   if (area < minArea) return null;
+                  const signal = anomalyBySymbol.get(String(r.item.symbol));
                   return (
                     <button
                       key={r.item.symbol}
@@ -318,6 +323,7 @@ export function MarketHeatmap({
                       <b>{r.item.symbol}</b>
                       {small && <strong>{r.item.name}</strong>}
                       {medium && <span>{amount(r.item.turnoverValue)}</span>}
+                      {medium && signal && <small className={`heatmap-anomaly ${signal.side === "buy" ? "heatmap-anomaly-buy" : "heatmap-anomaly-sell"}`}>{signal.label}</small>}
                       {large && (
                         <em>
                           {r.item.changePercent >= 0 ? "+" : ""}

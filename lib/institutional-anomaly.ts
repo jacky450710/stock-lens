@@ -34,6 +34,25 @@ export type InstitutionalAnomaly = {
   signalLevel: "normal" | "attention" | "notable" | "strong" | "unavailable";
 };
 
+/** Direction-preserving candidates derived from one canonical daily record. */
+export function anomalyCandidates(anomaly: InstitutionalAnomaly, side: "buy" | "sell", investor?: InvestorKey) {
+  return (["foreign", "trust", "dealer"] as const)
+    .filter((key) => !investor || key === investor)
+    .map((key) => ({ key, value: anomaly[key] }))
+    .filter(({ value }) => value.direction === side && value.net !== null && (side === "buy" ? value.net > 0 && (value.zScore ?? -Infinity) >= 0 : value.net < 0 && (value.zScore ?? Infinity) <= 0) && value.score !== null);
+}
+
+/** Single shared display signal for heatmap and individual-stock cards. */
+export function primaryAnomalySignal(anomaly: InstitutionalAnomaly | null | undefined) {
+  if (!anomaly) return null;
+  if (anomaly.coBuyScore !== null && anomaly.coBuyScore >= 75) return { type: "coBuy", side: "buy" as const, score: anomaly.coBuyScore, label: anomaly.coBuyScore >= 85 ? "🟡🔥 強烈土洋同買" : "🟡 土洋同步異常買超" };
+  if (anomaly.coSellScore !== null && anomaly.coSellScore >= 75) return { type: "coSell", side: "sell" as const, score: anomaly.coSellScore, label: anomaly.coSellScore >= 85 ? "🔴⚠ 強烈土洋同賣" : "🔴 土洋同步異常賣超" };
+  const best = (["buy", "sell"] as const).flatMap((side) => anomalyCandidates(anomaly, side)).filter(({ value }) => (value.score ?? 0) >= 75).sort((a, b) => (b.value.score ?? 0) - (a.value.score ?? 0))[0];
+  if (!best) return null;
+  const names: Record<InvestorKey, string> = { foreign: "外資", trust: "投信", dealer: "自營商" };
+  return { type: best.key, side: best.value.direction as "buy" | "sell", score: best.value.score!, label: `${best.value.direction === "buy" ? "🔥" : "⚠"} ${names[best.key]}異常${best.value.direction === "buy" ? "買超" : "賣超"}` };
+}
+
 const clamp = (value: number) => Math.max(0, Math.min(100, value));
 const mean = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
 const standardDeviation = (values: number[]) => {
