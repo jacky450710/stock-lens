@@ -27,11 +27,13 @@ export function MarketHub({
   onAnalyze,
   activeTab,
   onTabChange,
+  onRefreshStock,
 }: {
   data: any;
   onAnalyze: (id: string) => void;
   activeTab: string;
   onTabChange: (tab: string) => void;
+  onRefreshStock?: () => Promise<void>;
 }) {
   const isTrialEmbed = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("trialEmbed") === "1";
   const tab = activeTab,
@@ -221,8 +223,10 @@ export function MarketHub({
     }
   }
   refreshFn.current = () => {
+    if (refreshing) return;
     setRefreshing(true);
     void (async () => {
+      const stockRefresh = onRefreshStock?.();
       try {
         // The heatmap is derived from the market-flow snapshot. Refresh the
         // official TWSE/TPEx source first so it can never rebuild from the
@@ -231,6 +235,7 @@ export function MarketHub({
         if (sourceUpdated) await loadHeatmap(true);
         if (tab === "waterfall") await loadHistory(true);
       } finally {
+        await stockRefresh;
         setRefreshing(false);
       }
     })();

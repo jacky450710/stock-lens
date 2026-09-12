@@ -16,7 +16,7 @@ if(typeof window!=='undefined'&&new URLSearchParams(location.search).get('trialE
     if(event.origin!==TRIAL_ORIGIN||event.data?.type!=='stock-lens:trial-analysis-result'||event.data.requestId!==requestId)return;
     clearTimeout(timeout);window.removeEventListener('message',receive);resolve(event.data);
    };
-   const timeout=window.setTimeout(()=>{window.removeEventListener('message',receive);reject(Error('試用分析服務逾時，請稍後重試。'))},30000);
+   const timeout=window.setTimeout(()=>{window.removeEventListener('message',receive);reject(Error('試用分析服務逾時，請稍後重試。'))},90000);
    window.addEventListener('message',receive);
    window.parent.postMessage({type:'stock-lens:trial-analysis',requestId,id:url.searchParams.get('id'),force:url.searchParams.get('refresh')==='1'},TRIAL_ORIGIN);
   });
