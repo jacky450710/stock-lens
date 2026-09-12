@@ -36,6 +36,7 @@ export function MarketHub({
   onRefreshStock?: () => Promise<void>;
 }) {
   const isTrialEmbed = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("trialEmbed") === "1";
+  useEffect(()=>{if(!isTrialEmbed)return;const navigate=(event:MessageEvent)=>{if(event.origin==='https://stock-lens-trial-jacky.jacky450710.chatgpt.site'&&event.source===window.parent&&event.data?.type==='stock-lens:navigate'&&tabs.some(t=>t[0]===event.data.tab))onTabChange(event.data.tab)};window.addEventListener('message',navigate);return()=>window.removeEventListener('message',navigate)},[isTrialEmbed,onTabChange]);
   const tab = activeTab,
     [flow, setFlow] = useState<any>(null),
     [heatmap, setHeatmap] = useState<any>(null),
@@ -437,7 +438,7 @@ export function MarketHub({
               : "資料以來源最新完整交易日為準。"}
         </div>
       </section>
-      <nav className="mobile-dock" aria-label="主要功能">
+      <nav className="mobile-dock" style={{gridTemplateColumns:`repeat(${isTrialEmbed?5:4},minmax(0,1fr))`}} aria-label="主要功能">
         {(isTrialEmbed ? [...tabs, ["account", "我的", UserRound] as const] : tabs).map(([id, label, Icon]) => (
           <button
             key={id}
