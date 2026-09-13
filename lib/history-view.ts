@@ -1,8 +1,9 @@
 import {adjustmentFailure,requestMarketJSON,UpstreamRequestError} from './upstream-data';
+import {validHistoryTail} from './history-rows';
 import {validatedAdjusted} from './timeframes';
 import {canonicalDaily,type DailyRecord} from './canonical-daily';
 import {readSnapshot,writeSnapshot} from './server-snapshot';
-export const HISTORY_VERSION='history-v3b';
+export const HISTORY_VERSION='history-v3b.1';
 const inFlight=new Map<string,Promise<any>>();
 export async function historyView(id:string,force:boolean,fm:(dataset:string,id:string,start:string)=>Promise<any[]>){
  const snapshot=await readSnapshot<any>(`stock:${id}`),base=snapshot?.data;
@@ -17,7 +18,7 @@ export async function historyView(id:string,force:boolean,fm:(dataset:string,id:
   if(result[0].status==='fulfilled'){
    const rows=result[0].value;if(rows.some(r=>String(r.stock_id)!==id))throw Error('HISTORY_SYMBOL_MISMATCH');
    const old=rows.filter(r=>r.date<base.bars[0].date).map(r=>({date:r.date,open:r.open,high:r.max,low:r.min,close:r.close,volume:r.Trading_Volume,turnoverValue:r.Trading_money,source:'FinMind TaiwanStockPrice'}));
-   raw=canonicalDaily([...old,...base.bars],id,base.market,base.source);
+   const checked=validHistoryTail(old);if(checked.invalidDates.length){warnings.push('部分較早歷史未通過價格驗證，僅顯示後續連續有效資料。');console.error('historical_ohlcv_validation',{symbol:id,market:base.market,invalidDates:checked.invalidDates,timestamp:new Date().toISOString()})}raw=canonicalDaily([...checked.bars,...base.bars],id,base.market,base.source);
   }else warnings.push('延伸歷史暫時無法取得，保留最近有效資料。');
   let adjusted:null|ReturnType<typeof validatedAdjusted>=null,adjustmentStatus='VALIDATED',adjustmentSource='FinMind TaiwanStockPriceAdj';
   try{if(result[1].status!=='fulfilled')throw result[1].reason;adjusted=validatedAdjusted(raw,result[1].value,id)}catch(e){

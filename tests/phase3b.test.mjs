@@ -14,3 +14,7 @@ test('calendar ranges handle leap day and all loaded history; no bar-count optio
  const bars=['2023-02-27','2023-02-28','2024-02-29'].map(date=>({date}));assert.equal(visibleBarCount(bars,12),2);assert.equal(visibleBarCount(bars,null),3);assert.equal(visibleBarCount([],null),0);
  const adjusted=bars.map(b=>({...b,close:123}));assert.equal(visibleBarCount(adjusted,12),visibleBarCount(bars,12));
 });
+test('historical suspended rows skipped, invalid traded OHLC truncates history before validation',async()=>{
+ const {validHistoryTail}=await loadTS('lib/history-rows.ts');const valid={date:'2020-01-03',open:10,high:12,low:9,close:11,volume:20};
+ const result=validHistoryTail([{...valid,date:'2020-01-01',open:7},{date:'2020-01-02',open:0,high:0,low:0,close:0,volume:0},valid]);assert.deepEqual(result.bars,[valid]);assert.deepEqual(result.invalidDates,['2020-01-01']);
+});
