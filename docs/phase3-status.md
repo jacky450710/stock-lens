@@ -1,0 +1,7 @@
+# Phase 3 checkpoint
+Base: main V30 704efc9, Trial V13 d8be370. Trial embeds same main Core; Auth/quota/admin unchanged.
+Implemented: six mode selection, shared bars for indicators and plan, timeframe/mode/date/version keys, null turnover preserved, lazy history-only GET, request coalescing, cached computation, source OHLC adjustment validation. No fake future bars.
+Actual FinMind TaiwanStockPriceAdj request returned status 400: free membership insufficient. No FINMIND_TOKEN configured. Adjusted modes display insufficient-data status. Real adjusted regression remains UNVERIFIED.
+4 captured canonical datasets: 2308/2330/2344/6488 latest 2026-09-11, 267 bars. Raw 3-mode regression PASS. 20/20 targeted tests PASS; expanded 25/26 (pre-existing MA-resistance assertion also fails on unmodified V30). Synthetic split test is algorithm-only, never production data. Build PASS; typecheck has baseline quote-null/Cloudflare types errors.
+Node computation: day12.64ms/week9.28ms/month0.39ms/cached0ms. Not iPhone render metrics. Public stock API total roundtrip12–12.5s. Browser preview mode controls verified, tab feedback284ms; data loading remained pending. No iPhone or authenticated Trial performance acceptance claimed.
+Remaining: authorized server-side FinMind token, real corporate-action adjusted regression, full7year-history verification, iPhone six-mode and Trial authenticated regression. Not 6/6 production acceptance.

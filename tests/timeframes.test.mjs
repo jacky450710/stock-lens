@@ -14,8 +14,8 @@ const bars = [
 
 test("weekly and monthly OHLC use actual first/last valid trading bars", () => {
   const week = aggregateBars(bars, "week"), month = aggregateBars(bars, "month");
-  assert.deepEqual(week[0], { date: "2026-09-08", open: 10, high: 13, low: 9, close: 12, volume: 300 });
-  assert.deepEqual(month[0], { date: "2026-09-14", open: 10, high: 15, low: 9, close: 14, volume: 600 });
+  assert.deepEqual(week[0], { date: "2026-09-08", open: 10, high: 13, low: 9, close: 12, volume: 300, turnoverValue:null });
+  assert.deepEqual(month[0], { date: "2026-09-14", open: 10, high: 15, low: 9, close: 14, volume: 600, turnoverValue:null });
 });
 
 test("adjusted daily uses source reference factor without inferring chart gaps", () => {

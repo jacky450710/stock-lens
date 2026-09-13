@@ -9,7 +9,7 @@ if(typeof window!=='undefined'&&new URLSearchParams(location.search).get('trialE
  window.fetch=async (input:RequestInfo|URL,init?:RequestInit)=>{
   const raw=typeof input==='string'?input:input instanceof URL?input.href:input.url;
   const url=new URL(raw,location.origin);
-  if(url.pathname!=='/api/stock')return originalFetch(input,init);
+  if(url.pathname!=='/api/stock'||(url.searchParams.get('history')==='1'&&(init?.method||'GET')==='GET'))return originalFetch(input,init);
   const requestId=crypto.randomUUID();
   const result=await new Promise<{status:number;body:unknown}>((resolve,reject)=>{
    const receive=(event:MessageEvent)=>{

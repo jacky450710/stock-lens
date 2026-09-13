@@ -12,7 +12,7 @@ export function deductions(input:Bar[],now=new Date()){
  const bars=closedBars(input,now),last=bars.at(-1);
  return {date:last?.date,provisional:bars.length!==input.length,rows:[5,10,20,60].map(period=>{
   const window=bars.slice(-period),drop=window.length===period?window[0]:null,ma=drop?mean(window.map(b=>b.close)):null;
-  const nextDrops=bars.length>=period+4?bars.slice(-(period),-(period-5)).map(b=>({date:b.date,price:b.close})):[];
+  const nextDrops=bars.length>=period+4?bars.slice(bars.length-period,bars.length-period+5).map(b=>({date:b.date,price:b.close})):[];
   const flatNext=drop&&ma!==null&&last?ma+(last.close-drop.close)/period:null;
   const direction=drop&&last?last.close>drop.close?'扣低值・平盤假設均線偏上':'扣高值・平盤假設均線偏下':'資料不足';
   const next5=nextDrops.map((d,i)=>({step:i+1,date:d.date,price:d.price,bias:last?(last.close>d.price?'偏上':'偏下'):'—'}));
