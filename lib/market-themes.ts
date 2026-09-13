@@ -1,12 +1,13 @@
+import companySource from './data/company-classification-source.json';
 export type ClassificationConfidence='High'|'Medium'|'Low';
 export type StockClassification={primarySector:string;theme:string;subSector:string;tags:string[];classificationSource:string;classificationConfidence:ClassificationConfidence;lastVerified:string;sourceUrl?:string};
-export const CLASSIFICATION_VERSION='2026-09-09-v2';
+export const CLASSIFICATION_VERSION='2026-09-13-v3';
 const verifiedAt='2026-09-09',verifiedSource='公司公開資訊／官方產品頁（Stock Lens 人工覆核）';
 const V=(primarySector:string,theme:string,subSector:string,tags:string[]=[],sourceUrl?:string):StockClassification=>({primarySector,theme,subSector,tags,classificationSource:verifiedSource,classificationConfidence:'High',lastVerified:verifiedAt,...(sourceUrl?{sourceUrl}:{})});
 
 // Exact-symbol registry: keyed by normalized stock code, never by list index.
 export const verifiedClassifications:Record<string,StockClassification>={
- '2330':V('半導體','晶圓製造','先進製程晶圓代工',['先進製程','晶圓代工'],'https://www.tsmc.com/static/chinese/abouttsmc.htm'),
+ '2330':V('半導體','晶圓製造','先進製程晶圓代工',['先進製程','晶圓代工','AI','CoWoS','HPC'],'https://www.tsmc.com/static/chinese/abouttsmc.htm'),
  '2303':V('半導體','晶圓製造','成熟製程晶圓代工',['成熟製程','晶圓代工'],'https://www.umc.com/zh-TW'),
  '5347':V('半導體','晶圓製造','成熟製程晶圓代工',['特殊製程','晶圓代工']), '6770':V('半導體','晶圓製造','成熟製程晶圓代工',['記憶體製造','晶圓代工']),
  '2454':V('半導體','IC設計','手機與運算平台IC',['SoC','通訊IC'],'https://www.mediatek.tw/'), '3034':V('半導體','IC設計','顯示驅動IC',['顯示驅動','SoC']), '2379':V('半導體','IC設計','網路通訊IC',['Wi-Fi','乙太網路']),
@@ -57,15 +58,36 @@ const rules:Rule[]=[
  {primarySector:'生技醫療',theme:'新藥',subSector:'新藥研發',tags:['新藥'],pattern:/新藥.{0,12}(研發|臨床)|臨床試驗/}, {primarySector:'電力與能源',theme:'離岸風電',subSector:'風電工程與零組件',tags:['離岸風電'],pattern:/離岸風電|風力發電.{0,12}(工程|設備|零組件)/},
  {primarySector:'電力與能源',theme:'重電',subSector:'變壓器與配電設備',tags:['重電'],pattern:/變壓器|配電盤|氣體絕緣開關/}, {primarySector:'航運物流',theme:'海運',subSector:'貨櫃航運',tags:['貨櫃'],pattern:/貨櫃.{0,8}(運輸|航運)/}, {primarySector:'航運物流',theme:'海運',subSector:'散裝航運',tags:['散裝'],pattern:/散裝.{0,8}(運輸|航運)/},
 ];
-const normalizeId=(value:unknown)=>String(value??'').trim().replace(/\.0$/,'');
+
+for(const c of Object.values(verifiedClassifications)){if(c.primarySector==='AI'){c.primarySector=/網路|交換器/.test(c.subSector)?'網通':/Server|機殼/.test(c.subSector)?'電腦周邊':'電子零組件';c.tags=[...new Set([...c.tags,'AI'])]}}
+const reviewedSources:Record<string,string>={
+ '8021':'https://www.topoint.tw/tw/about/公司簡介',
+ '6139':'https://www.lkeng.com.tw/',
+ '6446':'https://www.pharmaessentia.com/pipeline/pipeline',
+ '6589':'https://www.eirgenix.com/about-eirgenix',
+ '2072':'https://www.cwptw.com/'
+};
+const broadSectors:Record<string,string>={'01':'水泥','02':'食品','03':'塑化','04':'紡織','05':'電機機械','06':'電器電纜','08':'玻璃陶瓷','09':'造紙','10':'鋼鐵','11':'橡膠','12':'汽車','14':'營建','15':'航運物流','16':'觀光餐旅','17':'金融','21':'化學','22':'生技醫療','23':'油電燃氣','24':'半導體','25':'電腦周邊','26':'光電','27':'網通','28':'電子零組件','29':'電子通路','30':'資訊服務','32':'文化創意','33':'農業科技','34':'電子商務','35':'綠能環保','36':'數位雲端','37':'運動休閒','38':'居家生活'};
+export const normalizeId=(value:unknown)=>String(value??'').trim().replace(/\.0$/,'');
 const officialCode=(company:any)=>String(company?.['產業別']??company?.IndustryCode??'').trim().padStart(2,'0');
 export function classifyStock(id:unknown,company:any):StockClassification{
- const key=normalizeId(id),verified=verifiedClassifications[key];if(verified)return verified;
+ const key=normalizeId(id),seed=(companySource.companies as Record<string,any>)[key];
+ const providedId=company?.['公司代號']??company?.SecuritiesCompanyCode??company?.symbol;
+ if(providedId!=null&&normalizeId(providedId)!==key)company=null;
+ company=company||seed;
+ const verified=verifiedClassifications[key];
+ if(verified){const sourceUrl=reviewedSources[key]||verified.sourceUrl;
+  if(sourceUrl)return {...verified,sourceUrl,lastVerified:reviewedSources[key]?'2026-09-13':verified.lastVerified,classificationSource:'manualVerified: '+sourceUrl};
+  // Legacy entries without linked evidence are not treated as verified fine sectors.
+  return {...verified,subSector:'待分類',classificationConfidence:'Medium',classificationSource:'既有主題紀錄（細分類待驗證）',tags:[...verified.tags],lastVerified:verified.lastVerified};
+ }
  const business=String(company?.['主要經營業務']??company?.BusinessScope??'').normalize('NFKC').toUpperCase();
- if(business){const matches=rules.filter(rule=>rule.pattern.test(business));if(matches.length===1){const m=matches[0];return{primarySector:m.primarySector,theme:m.theme,subSector:m.subSector,tags:m.tags,classificationSource:'公司公開主要經營業務（嚴格詞組規則）',classificationConfidence:'Medium',lastVerified:verifiedAt}}}
- const broad=officialIndustries[officialCode(company)]||String(company?.IndustryName??'').trim()||'其他';
- return{primarySector:broad,theme:'待分類',subSector:'待分類',tags:[],classificationSource:broad==='其他'?'未取得可靠分類來源':'TWSE／TPEx 官方產業分類（僅作基礎）',classificationConfidence:'Low',lastVerified:verifiedAt};
+ if(business){const matches=rules.filter(rule=>rule.pattern.test(business));if(matches.length===1){const m=matches[0];return{primarySector:m.primarySector,theme:m.theme,subSector:'待分類',tags:m.tags,classificationSource:'companyBusiness: 公司公開主要經營業務（主題待驗證）',classificationConfidence:'Medium',lastVerified:company?.lastVerified||verifiedAt}}}
+ const code=officialCode(company),broad=broadSectors[code];
+ if(broad)return{primarySector:broad,theme:'產業基礎分類',subSector:'待分類',tags:[],classificationSource:'officialIndustry: '+(company?.sourceUrl||'TWSE／TPEx 官方公司資料')+' #'+code,classificationConfidence:'Medium',lastVerified:company?.lastVerified||verifiedAt};
+ return{primarySector:'其他／待分類',theme:'待分類',subSector:'待分類',tags:[],classificationSource:'fallback: 無可靠分類證據',classificationConfidence:'Low',lastVerified:company?.lastVerified||''};
 }
+
 export type MarketThemeHierarchy={majorIndustry:string;fundTheme:string;segment:string};
 export function marketTheme(id:string,company:any){const c=classifyStock(id,company);return c.subSector==='待分類'?'待分類':`${c.theme}／${c.subSector}`}
 export function marketThemeHierarchy(theme:string):MarketThemeHierarchy{const [head,...parts]=theme.split('／'),segment=parts.join('／')||'待分類';if(head==='記憶體')return{majorIndustry:'半導體',fundTheme:'記憶體',segment};if(head==='AI基建')return{majorIndustry:'AI',fundTheme:'AI基礎建設',segment};if(head==='PCB')return{majorIndustry:'PCB與材料',fundTheme:'PCB供應鏈',segment};return{majorIndustry:head==='待分類'?'其他／待分類':head,fundTheme:head,segment}}

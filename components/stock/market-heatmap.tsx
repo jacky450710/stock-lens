@@ -9,53 +9,14 @@ type Stock = {
   changePercent: number;
   primarySector: string;
   theme: string;
+  tags?:string[];
   classificationConfidence: "High" | "Medium" | "Low";
 };
-type Rect<T> = { item: T; x: number; y: number; width: number; height: number };
-type Weighted<T> = { item: T; weight: number };
 type Filter = { id: string; label: string; matches: (stock: Stock) => boolean };
-
-export function binaryTreemap<T>(
-  items: Weighted<T>[],
-  x: number,
-  y: number,
-  width: number,
-  height: number,
-): Rect<T>[] {
-  if (!items.length || width <= 0 || height <= 0) return [];
-  if (items.length === 1) return [{ item: items[0].item, x, y, width, height }];
-  const total = items.reduce((s, v) => s + v.weight, 0);
-  let sum = 0,
-    cut = 1;
-  for (let i = 0; i < items.length - 1; i++) {
-    sum += items[i].weight;
-    if (sum >= total / 2) {
-      cut = i + 1;
-      break;
-    }
-  }
-  const a = items.slice(0, cut),
-    b = items.slice(cut),
-    aw = a.reduce((s, v) => s + v.weight, 0),
-    ratio = total ? aw / total : 0.5;
-  return width >= height
-    ? [
-        ...binaryTreemap(a, x, y, width * ratio, height),
-        ...binaryTreemap(b, x + width * ratio, y, width * (1 - ratio), height),
-      ]
-    : [
-        ...binaryTreemap(a, x, y, width, height * ratio),
-        ...binaryTreemap(b, x, y + height * ratio, width, height * (1 - ratio)),
-      ];
-}
+import {binaryTreemap,heatmapTileThreshold,heatmapLayout,tileTier} from '@/lib/heatmap-layout';
+export {binaryTreemap,heatmapTileThreshold};
 const amount = (v: number) =>
   `${(v / 1e8).toLocaleString("zh-TW", { maximumFractionDigits: v >= 1e10 ? 0 : 1 })}億`;
-export const heatmapTileThreshold = (mobile: boolean, marketTurnover: number) => ({
-  minTileArea: mobile ? 1300 : 950,
-  minTurnoverShare: mobile ? 0.0018 : 0.0008,
-  minTurnoverValue: mobile ? 350_000_000 : 180_000_000,
-  marketTurnover,
-});
 export const tone = (v: number) =>
   v <= -5
     ? "down-5"
@@ -92,7 +53,7 @@ export const heatmapFilters: Filter[] = [
   {
     id: "ai",
     label: "AI",
-    matches: (s) => s.primarySector === "AI" || s.theme.includes("AI"),
+    matches: (s) => s.primarySector === "AI" || s.tags?.includes("AI")===true,
   },
   {
     id: "components",
@@ -153,75 +114,15 @@ export function MarketHeatmap({
     [expanded, setExpanded] = useState(false),
     [filter, setFilter] = useState("all");
   useEffect(() => {
-    const media = matchMedia("(max-width:760px)"),
-      sync = () => setMobile(media.matches);
-    sync();
-    media.addEventListener("change", sync);
-    return () => media.removeEventListener("change", sync);
-  }, []);
-  useEffect(() => {
     if (!host.current) return;
-    const obs = new ResizeObserver(([e]) => setWidth(e.contentRect.width));
+    const obs = new ResizeObserver(([e]) => {setWidth(e.contentRect.width);setMobile(e.contentRect.width<=760)});
     obs.observe(host.current);
     return () => obs.disconnect();
   }, []);
-  const height = mobile ? (expanded ? 920 : 560) : expanded ? 900 : 610,
-    limit = mobile ? (expanded ? 140 : 36) : expanded ? 260 : 50;
+  const height = mobile ? (expanded ? 920 : 620) : expanded ? 900 : 610;
   const anomalyBySymbol = useMemo(() => new Map(anomalies.map((row: any) => [String(row.id), primaryAnomalySignal(row.anomaly)])), [anomalies]);
-  const groups = useMemo(() => {
-    const active = heatmapFilters.find((f) => f.id === filter)!,
-      all = ((snapshot?.stocks || []) as Stock[]).filter(active.matches),
-      marketTurnover = all.reduce((sum, stock) => sum + stock.turnoverValue, 0),
-      threshold = heatmapTileThreshold(mobile, marketTurnover),
-      chosen = [...all]
-        .sort((a, b) => b.turnoverValue - a.turnoverValue)
-        .filter(
-          (stock) =>
-            stock.turnoverValue >= threshold.minTurnoverValue &&
-            stock.turnoverValue / Math.max(1, marketTurnover) >=
-              threshold.minTurnoverShare,
-        )
-        .slice(0, limit),
-      map = new Map<string, { stocks: Stock[]; total: number }>();
-    for (const s of all) {
-      const key =
-        s.classificationConfidence === "Low"
-          ? "其他／待分類"
-          : s.primarySector || "其他／待分類";
-      const group = map.get(key) || { stocks: [], total: 0 };
-      group.total += s.turnoverValue;
-      map.set(key, group);
-    }
-    for (const s of chosen) {
-      const key =
-        s.classificationConfidence === "Low"
-          ? "其他／待分類"
-          : s.primarySector || "其他／待分類";
-      const group = map.get(key);
-      if (group) group.stocks.push(s);
-    }
-    return [...map]
-      .filter(([, group]) => group.stocks.length > 0)
-      .map(([name, group]) => ({
-        name,
-        stocks: group.stocks,
-        // Hidden tiles remain part of the group and market totals; they are only
-        // omitted from the mobile rendering pass.
-        total: group.total,
-      }))
-      .sort((a, b) => b.total - a.total);
-  }, [snapshot, limit, filter, mobile]);
-  const groupRects = useMemo(
-    () =>
-      binaryTreemap(
-        groups.map((g) => ({ item: g, weight: g.total })),
-        0,
-        0,
-        width,
-        height,
-      ),
-    [groups, width, height],
-  );
+  const layout = useMemo(()=>heatmapLayout((snapshot?.stocks||[]).filter(heatmapFilters.find(f=>f.id===filter)!.matches),width,height,mobile,expanded),[snapshot,filter,width,height,mobile,expanded]);
+  const groupRects=layout.groups,groups=groupRects;
   return (
     <div className="market-heatmap-card">
       <div className="heatmap-title">
@@ -270,18 +171,7 @@ export function MarketHeatmap({
       {groups.length ? (
         <div ref={host} className="heatmap-canvas" style={{ height }}>
           {groupRects.map((gr) => {
-            const header = gr.height > 90 ? 28 : 0,
-              pad = 3,
-              inside = binaryTreemap(
-                gr.item.stocks.map((s) => ({
-                  item: s,
-                  weight: s.turnoverValue,
-                })),
-                gr.x + pad,
-                gr.y + header + pad,
-                Math.max(0, gr.width - pad * 2),
-                Math.max(0, gr.height - header - pad * 2),
-              );
+            const header=gr.header,inside=gr.tiles;
             return (
               <div
                 key={gr.item.name}
@@ -294,18 +184,13 @@ export function MarketHeatmap({
                 }}
               >
                 {header > 0 && (
-                  <div className="heatmap-group-name">
+                  <div className="heatmap-group-name" title={`${gr.item.name} 成交值 ${amount(gr.item.total)}`} style={{height:header}}>
                     <b>{gr.item.name}</b>
-                    <span>成交值 {amount(gr.item.total)}</span>
+                    {gr.width>180&&<span>成交值 {amount(gr.item.total)}</span>}
                   </div>
                 )}
                 {inside.map((r) => {
-                  const area = r.width * r.height,
-                    minArea = heatmapTileThreshold(mobile, 0).minTileArea,
-                    large = area > 10500 && r.width > 100 && r.height > 72,
-                    medium = area > 4400 && r.width > 62 && r.height > 48,
-                    small = area > 1600 && r.width > 38 && r.height > 28;
-                  if (area < minArea) return null;
+                  const tier=tileTier(r.width,r.height,r.item.name),large=tier==='large',medium=tier==='medium';
                   const signal = anomalyBySymbol.get(String(r.item.symbol));
                   return (
                     <button
@@ -321,16 +206,16 @@ export function MarketHeatmap({
                       aria-label={`${r.item.symbol} ${r.item.name}，成交值 ${amount(r.item.turnoverValue)}，漲跌幅 ${r.item.changePercent.toFixed(2)}%`}
                     >
                       <b>{r.item.symbol}</b>
-                      {small && <strong>{r.item.name}</strong>}
-                      {medium && <span>{amount(r.item.turnoverValue)}</span>}
-                      {medium && signal && <small className={`heatmap-anomaly ${signal.side === "buy" ? "heatmap-anomaly-buy" : "heatmap-anomaly-sell"}`}>{signal.label}</small>}
+                      {(large||medium) && <strong>{r.item.name}</strong>}
+                      {large && <span>{amount(r.item.turnoverValue)}</span>}
+                      {large && r.height>148 && signal && <small className={`heatmap-anomaly ${signal.side === "buy" ? "heatmap-anomaly-buy" : "heatmap-anomaly-sell"}`}>{signal.label}</small>}
                       {large && (
                         <em>
                           {r.item.changePercent >= 0 ? "+" : ""}
                           {r.item.changePercent.toFixed(2)}%
                         </em>
                       )}
-                      {!large && small && (
+                      {!large && (
                         <em>
                           {r.item.changePercent >= 0 ? "+" : ""}
                           {r.item.changePercent.toFixed(1)}%

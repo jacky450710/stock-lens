@@ -57,13 +57,13 @@ export function MarketHub({
     try {
       setWatch(JSON.parse(localStorage.getItem("stock-lens-watch") || "[]"));
       const saved = JSON.parse(
-          localStorage.getItem("stock-lens-market-flow-v24-freshness-v2") || "null",
+          localStorage.getItem("stock-lens-market-flow-v34-classification-v3") || "null",
         ),
         history = JSON.parse(
-          localStorage.getItem("stock-lens-market-history-v23-anomaly-v1") || "null",
+          localStorage.getItem("stock-lens-market-history-v34-classification-v3") || "null",
         ),
         savedHeatmap = JSON.parse(
-          localStorage.getItem("stock-lens-market-heatmap-v24-freshness-v2") || "null",
+          localStorage.getItem("stock-lens-market-heatmap-v34-classification-v3") || "null",
         );
       if (savedHeatmap?.stocks?.length) setHeatmap(savedHeatmap);
       if (saved?.rows?.length) {
@@ -112,7 +112,7 @@ export function MarketHub({
     flowRef.current = next;
     lastCheck.current = Date.now();
     try {
-      localStorage.setItem("stock-lens-market-flow-v24-freshness-v2", JSON.stringify(j));
+      localStorage.setItem("stock-lens-market-flow-v34-classification-v3", JSON.stringify(j));
       localStorage.setItem(
         "stock-lens-market-flow-at-v24-freshness-v2",
         String(lastCheck.current),
@@ -154,7 +154,7 @@ export function MarketHub({
       setHeatmap(j);
       try {
         localStorage.setItem(
-          "stock-lens-market-heatmap-v24-freshness-v2",
+          "stock-lens-market-heatmap-v34-classification-v3",
           JSON.stringify(j),
         );
       } catch {}
@@ -164,7 +164,7 @@ export function MarketHub({
             setHeatmap(fresh);
             try {
               localStorage.setItem(
-                "stock-lens-market-heatmap-v24-freshness-v2",
+                "stock-lens-market-heatmap-v34-classification-v3",
                 JSON.stringify(fresh),
               );
             } catch {}
@@ -192,7 +192,7 @@ export function MarketHub({
       flowRef.current = next;
       try {
         localStorage.setItem(
-          "stock-lens-market-history-v23-anomaly-v1",
+          "stock-lens-market-history-v34-classification-v3",
           JSON.stringify(j),
         );
       } catch {}
@@ -210,7 +210,7 @@ export function MarketHub({
             flowRef.current = merged;
             try {
               localStorage.setItem(
-              "stock-lens-market-history-v23-anomaly-v1",
+              "stock-lens-market-history-v34-classification-v3",
                 JSON.stringify(fresh),
               );
             } catch {}

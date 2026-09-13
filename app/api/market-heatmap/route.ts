@@ -1,3 +1,5 @@
+import {classificationFor,classificationSnapshot} from '@/lib/classification-snapshot';
+import {readClassifiedFlow} from '@/lib/classified-flow-cache';
 import { memberToken, supabaseFailure } from "@/lib/supabase-server";
 import { CLASSIFICATION_VERSION, classifyStock } from "@/lib/market-themes";
 import { readSnapshot, writeSnapshot } from "@/lib/server-snapshot";
@@ -19,7 +21,7 @@ function normalStock(row: any) {
 }
 function build(flow: any) {
   const fetchedAt = new Date().toISOString(),
-    records = (flow?.rows || []).filter(normalStock).map((row: any) => {
+    records = [...new Map((flow?.rows || []).map((r:any)=>[String(r.id),r])).values()].filter(normalStock).map((row: any) => {
       const symbol = String(row.id);
       return canonicalMarketRecord(
         {
@@ -48,21 +50,7 @@ function build(flow: any) {
         record.status === "valid" && record.tradeDate === flow.date,
     )
     .map((record: any) => {
-      const row = (flow.rows || []).find(
-          (x: any) => String(x.id) === record.symbol,
-        ),
-        inferred = classifyStock(record.symbol, null),
-        c = row?.classificationConfidence
-          ? {
-              primarySector: row.primarySector,
-              theme: row.theme,
-              subSector: row.subSector,
-              classificationSource: row.classificationSource,
-              classificationConfidence: row.classificationConfidence,
-              lastVerified: row.lastVerified,
-            }
-          : inferred,
-        trusted = c.classificationConfidence !== "Low";
+      const c=classificationFor(record.symbol),trusted=c.classificationConfidence!=='Low';
       return {
         ...record,
         turnoverValue: record.turnoverValue,
@@ -70,6 +58,7 @@ function build(flow: any) {
         primarySector: trusted ? c.primarySector : "其他／待分類",
         theme: trusted ? c.theme : "待分類",
         subSector: trusted ? c.subSector : "待分類",
+        tags:c.tags,
         classificationSource: c.classificationSource,
         classificationConfidence: c.classificationConfidence,
         lastVerified: c.lastVerified,
@@ -88,6 +77,9 @@ function build(flow: any) {
     marketRecordVersion: MARKET_RECORD_VERSION,
     rawFetchedAt: flow.rawFetchedAt || null,
     snapshotGeneratedAt: fetchedAt,
+    classificationGeneratedAt:classificationSnapshot.generatedAt,
+    classificationSourceVersion:classificationSnapshot.sourceVersion,
+    marketTurnover:stocks.reduce((sum:any,s:any)=>sum+s.turnoverValue,0),
     count: stocks.length,
     unavailableCount: records.length - stocks.length,
   };
@@ -110,7 +102,7 @@ export async function GET(req: Request) {
           snapshotUpdatedAt: new Date(stored.updatedAt).toISOString(),
         });
     }
-    const flow = await readSnapshot<any>(flowKey);
+    const flow = await readClassifiedFlow("summary");
     if (!flow?.data?.rows?.length) throw Error("尚無最近有效成交資料快照");
     const data = build(flow.data);
     if (data.stocks.length < 100)

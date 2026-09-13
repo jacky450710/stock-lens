@@ -1,3 +1,4 @@
+import {readClassifiedFlow} from '@/lib/classified-flow-cache';
 import { memberToken, supabaseFailure } from "@/lib/supabase-server";
 import {
   CLASSIFICATION_VERSION,
@@ -160,7 +161,7 @@ export async function GET(req: Request) {
         },
       );
     if (!force && !background) {
-      const stored = await readSnapshot<any>(snapshotKey);
+      const stored = await readClassifiedFlow(mode);
       if (stored?.data?.rows?.length) {
         cache.set(snapshotKey, { at: stored.updatedAt, data: stored.data });
         return Response.json(
