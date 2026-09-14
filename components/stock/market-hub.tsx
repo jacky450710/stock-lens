@@ -57,10 +57,10 @@ export function MarketHub({
     try {
       setWatch(JSON.parse(localStorage.getItem("stock-lens-watch") || "[]"));
       const saved = JSON.parse(
-          localStorage.getItem("stock-lens-market-flow-v34-classification-v3") || "null",
+          localStorage.getItem("stock-lens-market-flow-v35-anomaly-v2") || "null",
         ),
         history = JSON.parse(
-          localStorage.getItem("stock-lens-market-history-v34-classification-v3") || "null",
+          localStorage.getItem("stock-lens-market-history-v35-anomaly-v2") || "null",
         ),
         savedHeatmap = JSON.parse(
           localStorage.getItem("stock-lens-market-heatmap-v34-classification-v3") || "null",
@@ -112,7 +112,7 @@ export function MarketHub({
     flowRef.current = next;
     lastCheck.current = Date.now();
     try {
-      localStorage.setItem("stock-lens-market-flow-v34-classification-v3", JSON.stringify(j));
+      localStorage.setItem("stock-lens-market-flow-v35-anomaly-v2", JSON.stringify(j));
       localStorage.setItem(
         "stock-lens-market-flow-at-v24-freshness-v2",
         String(lastCheck.current),
@@ -192,7 +192,7 @@ export function MarketHub({
       flowRef.current = next;
       try {
         localStorage.setItem(
-          "stock-lens-market-history-v34-classification-v3",
+          "stock-lens-market-history-v35-anomaly-v2",
           JSON.stringify(j),
         );
       } catch {}
@@ -210,7 +210,7 @@ export function MarketHub({
             flowRef.current = merged;
             try {
               localStorage.setItem(
-              "stock-lens-market-history-v34-classification-v3",
+              "stock-lens-market-history-v35-anomaly-v2",
                 JSON.stringify(fresh),
               );
             } catch {}
@@ -672,7 +672,7 @@ function AnomalyRanking({
       if (!a) return false;
       if (field === "trust") return anomalyCandidates(a, targetDirection, "trust").length > 0;
       if (field === "institutionalAnomalyScore") {
-        return anomalyCandidates(a, targetDirection).length > 0;
+        return anomalyCandidates(a, targetDirection, 'total').length > 0;
       }
       if (kind === "coBuy") return a.coBuyScore !== null && a.foreign.net! > 0 && a.trust.net! > 0 && a.foreign.zScore! >= 0 && a.trust.zScore! >= 0;
       return a.coSellScore !== null && a.foreign.net! < 0 && a.trust.net! < 0 && a.foreign.zScore! <= 0 && a.trust.zScore! <= 0;
@@ -690,12 +690,12 @@ function AnomalyRanking({
     {!co && <div className="combo-tabs" role="group" aria-label="異常方向"><button aria-pressed={direction === "buy"} onClick={() => onDirection("buy")}>異常買超</button><button aria-pressed={direction === "sell"} onClick={() => onDirection("sell")}>異常賣超</button></div>}
     <div className="ranking-summary"><b>法人日：{coverage?.institutionalDate || rows[0]?.institutionalDate || "未取得"}</b><span>行情日：{rows[0]?.quoteDate || "未取得"} · 已取得完整 20 日歷史 {coverage?.eligible ?? rows.length} 檔（上市 {coverage?.twse ?? 0}、上櫃 {coverage?.tpex ?? 0}）。</span></div>
     {!rows.length ? <div className="rank-empty">{coverage?.unavailableReason || "法人異常歷史資料建置中，資料不足時不顯示或以 0 補值。"}</div> : <div className="rank-table anomaly-table">{ranked.map((row: any, index: number) => {
-      const a = row.anomaly, primary = kind === "trust" ? anomalyCandidates(a, targetDirection, "trust")[0]?.value : kind === "institutional" ? anomalyCandidates(a, targetDirection).sort((x, y) => (y.value.score || 0) - (x.value.score || 0))[0]?.value : null;
+      const a = row.anomaly, primary = kind === "trust" ? anomalyCandidates(a, targetDirection, "trust")[0]?.value : kind === "institutional" ? anomalyCandidates(a, targetDirection,'total')[0]?.value : null;
       const totalScore = kind === "trust" ? a.trust.score : kind === "institutional" ? primary?.score : a[field];
       const title = kind === "coBuy" ? (totalScore >= 85 ? "🟡🔥 強烈土洋同買" : "🟡 土洋同買") : kind === "coSell" ? (totalScore >= 85 ? "🔴⚠ 強烈土洋同賣" : "🔴 土洋同賣") : kind === "trust" ? (targetDirection === "buy" ? "🔥 投信異常買超" : "⚠ 投信異常賣超") : (targetDirection === "buy" ? "🔥 法人異常買超" : "⚠ 法人異常賣超");
       const continuity = kind === "trust" ? a.trust.continuity5D : primary?.continuity5D;
       const syncDays = Math.min(a.foreign.continuity5D[targetDirection === "buy" ? "buyDays" : "sellDays"], a.trust.continuity5D[targetDirection === "buy" ? "buyDays" : "sellDays"]);
-      const primaryName = primary === a.foreign ? "外資" : primary === a.trust ? "投信" : "自營商";
+      const primaryName = primary === a.total ? "三大法人" : primary === a.foreign ? "外資" : primary === a.trust ? "投信" : "自營商";
       return <button key={`${row.id}-${kind}-${targetDirection}`} onClick={() => onPick(row.id)}><em>{index + 1}</em><span><b>{row.name}</b><small>{row.id} · {row.changePct === null ? "漲跌未取得" : `${row.changePct >= 0 ? "+" : ""}${row.changePct.toFixed(2)}%`}</small><strong className={targetDirection === "buy" ? "red" : "green"}>{title}</strong><small>今日：{kind === "trust" || kind === "institutional" ? `${primaryName} ${signed(primary?.net)}` : `外 ${signed(a.foreign.net)} · 投 ${signed(a.trust.net)}`}</small><small>{kind === "coBuy" || kind === "coSell" ? `外資 ${a.foreign.score?.toFixed(0) ?? "—"} · 投信 ${a.trust.score?.toFixed(0) ?? "—"} · 同步 ${syncDays} / 5` : `Z ${primary?.zScore?.toFixed(2) ?? "—"}σ · 參與率 ${primary?.participationRate?.toFixed(2) ?? "—"}% · 近5日 ${signed(continuity?.cumulative)}`}</small></span><div className="combo-values"><b>分數 {totalScore?.toFixed(0) ?? "—"}</b><small>{kind === "coBuy" ? "Co-Buy" : kind === "coSell" ? "Co-Sell" : "Anomaly"}</small></div></button>;
     })}</div>}
     {rows.length > 0 && !ranked.length && <div className="rank-empty">目前資料不足以形成此方向的異常訊號。</div>}

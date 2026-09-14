@@ -6,6 +6,12 @@ const chunkSize=60_000;
 
 function db(){return (env as any).DB as D1Database|undefined}
 
+export async function snapshotKeys(prefix:string,limit=2000):Promise<string[]>{
+ const binding=db();if(!binding)return [];
+ const result=await binding.prepare('SELECT key FROM data_snapshots WHERE key >= ? AND key < ? ORDER BY key LIMIT ?').bind(prefix,prefix+'\uffff',limit).all<{key:string}>();
+ return (result.results||[]).map((row:{key:string})=>row.key);
+}
+
 export async function readSnapshot<T>(key:string):Promise<{data:T;dataDate:string|null;updatedAt:number}|null>{
  try{const binding=db();if(!binding)return null;const row=await binding.prepare('SELECT payload,data_date,updated_at FROM data_snapshots WHERE key=?').bind(key).first<StoredSnapshot>();if(!row?.payload)return null;let payload=row.payload;if(payload.startsWith('@chunks:')){const parts=payload.split(':'),chunkKey=parts.length===2?key:parts.slice(1,-1).join(':'),result=await binding.prepare('SELECT payload FROM data_snapshot_chunks WHERE key=? ORDER BY chunk_index').bind(chunkKey).all<StoredChunk>();payload=(result.results||[]).map(x=>x.payload).join('');if(!payload)return null}return{data:JSON.parse(payload) as T,dataDate:row.data_date,updatedAt:Number(row.updated_at)||0}}
  catch(e){console.error('Snapshot read failed',key,e);return null}

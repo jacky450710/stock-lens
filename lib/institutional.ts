@@ -192,6 +192,10 @@ export function toChipRows(rows: NormalizedInstitutional[], id: string) {
     buy: buy ?? Math.max(net, 0),
     sell: sell ?? Math.max(-net, 0),
     stock_id: id,
+    source:r.source,
+    // Official total includes foreign-dealer activity; retain aggregate identity
+    // for the canonical anomaly layer without altering existing display fields.
+    ...(name==='Foreign_Investor'?{canonicalForeignNet:r.total-r.trust-r.dealer}:{}),
   });
   return [
     mk("Foreign_Investor", r.foreignBuy, r.foreignSell, r.foreign),

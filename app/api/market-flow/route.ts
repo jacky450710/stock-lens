@@ -12,6 +12,7 @@ import { buildSectorSnapshots } from "@/lib/sector-snapshot";
 import { MARKET_RECORD_VERSION } from "@/lib/canonical-market";
 import { parseTpexDaily, parseTwseMiIndex } from "@/lib/market-daily";
 import { anomalyRowsFromReplay } from "@/lib/institutional-anomaly";
+import {readAnomalySummary} from '@/lib/institutional-anomaly-snapshot';
 import { latestValidTradingDay } from "@/lib/latest-trading-day";
 
 type FlowRow = {
@@ -383,7 +384,8 @@ export async function GET(req: Request) {
       latest.rows = [...latest.rows, ...tpexRows];
     }
     const sectorFrames = mode === "history" ? buildSectorSnapshots(replay) : [];
-    const anomalies = mode === "history" ? anomalyRowsFromReplay(replay, rows) : [];
+    const anomalySnapshot=mode==='history'?await readAnomalySummary():null;
+    const anomalies = anomalySnapshot?.rows||[];
     const tpexDate =
       tpexNorm
         .map((x) => x.date)
@@ -411,10 +413,10 @@ export async function GET(req: Request) {
       anomalyCoverage: {
         requiredSessions: 20,
         quoteDate: marketDate,
-        institutionalDate: replay.at(-1)?.date || null,
+        institutionalDate: anomalySnapshot?.tradeDate || null,
         eligible: anomalies.length,
-        twse: anomalies.filter((row) => row.market === "上市").length,
-        tpex: anomalies.filter((row) => row.market === "上櫃").length,
+        twse: anomalies.filter((row:any) => row.market === "上市" && row.anomaly.institutionalAnomalyScore!==null).length,
+        tpex: anomalies.filter((row:any) => row.market === "上櫃" && row.anomaly.institutionalAnomalyScore!==null).length,
         unavailableReason:
           mode !== "history"
             ? "請載入歷史法人資料後計算"
