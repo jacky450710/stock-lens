@@ -18,13 +18,16 @@ export async function attachAnomaly(data:any){
  const s=await stockAnomalySnapshot(data);
  return {...data,institutionalAnomaly:s.anomaly,institutionalAnomalies:s.records,anomalyVersion:s.version,anomalyGeneratedAt:s.generatedAt,anomalyInstitutionalDataDate:s.tradeDate};
 }
-export async function readAnomalySummary(){
- if(listing&&Date.now()-listing.at<60000)return listing.data;
+export async function readAnomalySummary(force=false){
+ if(!force&&listing&&Date.now()-listing.at<60000)return listing.data;
+ if(!force){const cached=await readSnapshot<any>(`institutional-anomaly:summary:${ANOMALY_VERSION}:v2`);if(cached){listing={at:Date.now(),data:cached.data};return cached.data}}
  const keys=await snapshotKeys(prefix),snapshots:any[]=[];
  for(let i=0;i<keys.length;i+=8){const results=await Promise.all(keys.slice(i,i+8).map(k=>readSnapshot<any>(k)));for(const r of results)if(r?.data)snapshots.push(r.data)}
  const tradeDate=snapshots.map(s=>s.tradeDate).filter(Boolean).sort().at(-1)??null;
  const selected=snapshots.filter(s=>s.tradeDate===tradeDate),records=selected.flatMap(s=>s.records);
  const rows=selected.map(s=>({id:s.symbol,name:s.name,market:s.market,quoteDate:s.priceDataDate,institutionalDate:s.tradeDate,changePct:null,anomaly:s.anomaly}));
- const data={version:ANOMALY_VERSION,tradeDate,generatedAt:selected.map(s=>s.generatedAt).sort().at(-1)??null,records,rows,coverage:{snapshots:snapshots.length,currentDateStocks:selected.length,eligible:rows.filter(r=>r.anomaly.institutionalAnomalyScore!==null).length,twse:rows.filter(r=>r.market==='上市'&&r.anomaly.institutionalAnomalyScore!==null).length,tpex:rows.filter(r=>r.market==='上櫃'&&r.anomaly.institutionalAnomalyScore!==null).length,institutionalDate:tradeDate,unavailableReason:records.some(r=>r.anomalyScore!==null)?null:'目前資料不足，無法計算異常分數'}};
+ const historyCounts={twse:snapshots.filter(s=>s.market==='上市').reduce((n,s)=>n+(s.canonicalDays?.length||0),0),tpex:snapshots.filter(s=>s.market==='上櫃').reduce((n,s)=>n+(s.canonicalDays?.length||0),0)};
+ const data={version:ANOMALY_VERSION,scoringVersion:ANOMALY_VERSION,priceDataDate:selected.map(s=>s.priceDataDate).filter(Boolean).sort().at(-1)??null,institutionalDataDate:tradeDate,historyCounts,tradeDate,generatedAt:selected.map(s=>s.generatedAt).sort().at(-1)??null,records,rows,coverage:{snapshots:snapshots.length,currentDateStocks:selected.length,eligible:rows.filter(r=>r.anomaly.institutionalAnomalyScore!==null).length,twse:rows.filter(r=>r.market==='上市'&&r.anomaly.institutionalAnomalyScore!==null).length,tpex:rows.filter(r=>r.market==='上櫃'&&r.anomaly.institutionalAnomalyScore!==null).length,institutionalDate:tradeDate,unavailableReason:records.some(r=>r.anomalyScore!==null)?null:'目前資料不足，無法計算異常分數'}};
+ await writeSnapshot(`institutional-anomaly:summary:${ANOMALY_VERSION}:v2`,data,tradeDate);
  listing={at:Date.now(),data};return data;
 }

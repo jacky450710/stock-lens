@@ -1,3 +1,4 @@
+import {refreshAnomalyUniverse} from '../lib/institutional-history-sync';
 /** Cloudflare Worker entry point for the vinext-starter template. */
 import { handleImageOptimization, DEFAULT_DEVICE_SIZES, DEFAULT_IMAGE_SIZES } from "vinext/server/image-optimization";
 import handler from "vinext/server/app-router-entry";
@@ -40,7 +41,10 @@ const worker = {
       }, allowedWidths);
     }
 
-    return handler.fetch(request, env, ctx);
+    const response = await handler.fetch(request, env, ctx);
+    if(url.pathname === '/api/institutional-anomaly' && !url.searchParams.has('symbol') && url.searchParams.get('refresh') !== '1')
+      ctx.waitUntil(refreshAnomalyUniverse(false).catch(error => console.error('Institutional history background sync failed', error)));
+    return response;
   },
 };
 
