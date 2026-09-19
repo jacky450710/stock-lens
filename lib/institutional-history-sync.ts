@@ -1,3 +1,4 @@
+import {marketSourceProxy} from './market-source-proxy';
 import {env} from 'cloudflare:workers';
 import {parseTwseT86,parseTpex,toChipRows,type NormalizedInstitutional} from './institutional';
 import {latestValidTradingDay} from './latest-trading-day';
@@ -16,14 +17,14 @@ async function officialLatest(force:boolean){
  if(!force&&cached&&Date.now()-cached.updatedAt<15*60_000)return cached.data;
  const results=await Promise.allSettled([
   latestValidTradingDay(async date=>parseTwseT86(await json(`https://www.twse.com.tw/rwd/zh/fund/T86?response=json&selectType=ALLBUT0999&date=${date}`)),(r,date)=>r.length>100&&r.every(x=>x.date===date)),
-  json('https://www.tpex.org.tw/openapi/v1/tpex_3insti_daily_trading').then(parseTpex)
+  marketSourceProxy({kind:'tpex-institutional'},18000).then(parseTpex)
  ]);
- const tw=results[0].status==='fulfilled'?results[0].value.data:[];
- const tp=results[1].status==='fulfilled'?results[1].value:[];
- if(!tw.length||!tp.length)throw Error('上市或上櫃官方法人資料尚未完整取得');
+ const tw=results[0].status==='fulfilled'?results[0].value.data:(cached?.data.rows||[]).filter((r:any)=>r.market==='上市');
+ const tp=results[1].status==='fulfilled'?results[1].value:(cached?.data.rows||[]).filter((r:any)=>r.market==='上櫃');
+ if(!tw.length&&!tp.length)throw Error('官方法人資料暫時無法取得');
  const rows=[...tw,...tp].filter(r=>validSymbols.has(r.id));
- const data={rows,checkedAt:new Date().toISOString(),dates:{twse:tw[0].date,tpex:tp[0].date}};
- await writeSnapshot(sourceKey,data,[tw[0].date,tp[0].date].sort().at(-1)!);return data;
+ const data={rows,checkedAt:new Date().toISOString(),dates:{twse:tw[0]?.date??null,tpex:tp[0]?.date??null},sourceStatus:{twse:results[0].status,tpex:results[1].status}};
+ await writeSnapshot(sourceKey,data,[tw[0]?.date,tp[0]?.date].filter(Boolean).sort().at(-1)!);return data;
 }
 export function historyRequestStart(data:any,latestDate:string,now=Date.now()){
  const floor=new Date(now-65*86400000).toISOString().slice(0,10);
@@ -66,7 +67,8 @@ export function refreshAnomalyUniverse(force=false):Promise<any>{
   for(const r of rows)priority.set(r.id,r);
   const queue=[...priority.values()].filter(r=>old.completed[r.id]!==r.date&&(!old.errors[r.id]?.at||Date.now()-old.errors[r.id].at>15*60_000));
   const selected=queue.slice(0,8);
-  const results=await Promise.allSettled(selected.map(async r=>{
+  const results:PromiseSettledResult<string>[]=[];
+  for(let offset=0;offset<selected.length;offset+=2)results.push(...await Promise.allSettled(selected.slice(offset,offset+2).map(async r=>{
    const saved=await readSnapshot<any>(`institutional-history:stock:${r.id}`);
    const base=saved?.data||(await readSnapshot<any>(`stock:${r.id}`))?.data||{};
    const start=historyRequestStart(base,r.date);
@@ -75,7 +77,7 @@ export function refreshAnomalyUniverse(force=false):Promise<any>{
    if(snapshot.tradeDate!==r.date||snapshot.canonicalDays.length<21)throw Error('有效法人歷史尚不足 21 個交易日');
    await writeSnapshot(`institutional-history:stock:${r.id}`,data,r.date);
    old.completed[r.id]=r.date;delete old.errors[r.id];return r.id;
-  }));
+  })));
   results.forEach((r,i)=>{if(r.status==='rejected')old.errors[selected[i].id]={at:Date.now(),reason:r.reason instanceof Error?r.reason.message:'歷史補齊失敗'}});
   const progress={...old,checkedAt:new Date().toISOString(),sourceDates:official.dates,universe:rows.length,remaining:queue.length-selected.length,processed:results.filter(r=>r.status==='fulfilled').length};
   await writeSnapshot(progressKey,progress,[official.dates.twse,official.dates.tpex].sort().at(-1)!);
