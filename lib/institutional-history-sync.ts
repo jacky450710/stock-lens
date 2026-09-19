@@ -10,7 +10,7 @@ const sourceKey='institutional-history:official-v1';
 const progressKey='institutional-history:progress-v1';
 const validSymbols=new Set(catalog.stocks.filter(s=>/^\d{4}$/.test(s.id)&&!s.id.startsWith('0')).map(s=>s.id));
 let pending:Promise<any>|null=null;
-async function json(url:string){return requestMarketJSON(new URL(url),{symbol:'market',market:'TWSE/TPEx'})}
+async function json(url:string){return requestMarketJSON(new URL(url),{symbol:'market',market:'TWSE/TPEx'},{Accept:'application/json,text/plain,*/*','User-Agent':'Mozilla/5.0 (compatible; StockLens/1.0)',Referer:'https://www.twse.com.tw/'})}
 async function officialLatest(force:boolean){
  const cached=await readSnapshot<any>(sourceKey);
  if(!force&&cached&&Date.now()-cached.updatedAt<15*60_000)return cached.data;

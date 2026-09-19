@@ -19,5 +19,5 @@ export async function readSnapshot<T>(key:string):Promise<{data:T;dataDate:strin
 
 export async function writeSnapshot(key:string,data:unknown,dataDate:string|null){
  try{const binding=db();if(!binding)return;const payload=JSON.stringify(data),chunks=Array.from({length:Math.ceil(payload.length/chunkSize)},(_,i)=>payload.slice(i*chunkSize,(i+1)*chunkSize)),updatedAt=Date.now(),chunkKey=`${key}:${updatedAt}`;for(let i=0;i<chunks.length;i+=20)await binding.batch(chunks.slice(i,i+20).map((chunk,j)=>binding.prepare('INSERT INTO data_snapshot_chunks (key,chunk_index,payload) VALUES (?,?,?)').bind(chunkKey,i+j,chunk)));await binding.prepare('INSERT INTO data_snapshots (key,payload,data_date,updated_at) VALUES (?,?,?,?) ON CONFLICT(key) DO UPDATE SET payload=excluded.payload,data_date=excluded.data_date,updated_at=excluded.updated_at').bind(key,`@chunks:${chunkKey}:${chunks.length}`,dataDate,updatedAt).run();await binding.prepare('DELETE FROM data_snapshot_chunks WHERE key LIKE ? AND key != ?').bind(`${key}:%`,chunkKey).run()}
- catch(e){console.error('Snapshot write failed',key,e)}
+ catch(e){console.error('Snapshot write failed',key,e instanceof Error?e.message:String(e),e instanceof Error&&e.cause instanceof Error?e.cause.message:'')}
 }
