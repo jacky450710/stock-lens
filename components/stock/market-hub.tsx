@@ -324,7 +324,7 @@ export function MarketHub({
   const rows = flow?.rows || [];
   return (
     <>
-      <section id="market-hub" className="market-hub" hidden={detailOpen}>
+      <section id="market-hub" className="market-hub" hidden={detailOpen && tab !== 'today'}>
         {tab !== "today" && (
           <div className="market-hub-head">
             <div>

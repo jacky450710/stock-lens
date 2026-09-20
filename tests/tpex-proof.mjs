@@ -11,4 +11,20 @@ for(const r of read.rows)assert.equal(r.total,r.foreign+r.trust+r.dealer);
 const proof={date,httpStatus:200,officialRows:raw.tables[0].data.length,ordinaryRows:read.rows.length,quarantine:read.quarantine.length,parse:'PASS',normalize:'PASS',sqliteWriteRead:'PASS',productionD1:'UNVERIFIED'};
 writeFileSync('reports/tpex-history-proof.json',JSON.stringify(proof,null,2));console.log(proof);
 
-const calendar=await m.finalizeTpexHistory();assert.equal(calendar.readyDates,1);assert.equal(calendar.complete30D,0);console.log('calendar readiness and derived lookup SQLite proof PASS');
+await assert.rejects(m.finalizeTpexHistory(),/CALENDAR_INCOMPLETE/);
+const empty={date:'20260913',stat:'ok',tables:[{fields:['代號'],data:[],totalCount:0},{}]};
+assert.equal(m.isTpexNoData('2026-09-13',empty),true);
+assert.equal(m.isTpexNoData('2026-09-14',empty),false);
+assert.equal(m.isTpexNoData('2026-09-13',{...empty,stat:'error'}),false);
+assert.equal(m.isTpexNoData('2026-09-13',{...empty,tables:[{}]}),false);
+console.log('empty-table classification and incomplete-calendar guard PASS');
+
+if(process.env.TWSE_PROOF_FILE){
+ const rawTw=JSON.parse(readFileSync(process.env.TWSE_PROOF_FILE,'utf8'));
+ const built=await build({entryPoints:['lib/institutional-market-history.ts'],bundle:true,platform:'node',format:'esm',write:false,plugins:[{name:'env',setup(b){b.onResolve({filter:/^cloudflare:workers$/},()=>({path:'env',namespace:'proof'}));b.onLoad({filter:/.*/,namespace:'proof'},()=>({contents:'export const env={DB:globalThis.__proofDB};'}));}}]});
+ const market=await import('data:text/javascript;base64,'+Buffer.from(built.outputFiles[0].text).toString('base64'));
+ const stored=await market.storeTwseDay('2026-09-17',rawTw);
+ for(const row of stored.rows)assert.equal(row.total,row.foreign+row.trust+row.dealer);
+ assert.ok(stored.recordCount>1000);assert.equal(stored.quarantine.length,0);
+ console.log('TWSE official parse, totals, SQLite write/read PASS',stored.recordCount);
+}

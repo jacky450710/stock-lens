@@ -7,7 +7,7 @@ Deno.serve(async(req:Request)=>{
    const id=u.searchParams.get('id')||'';if(!/^\\d{4,6}$/.test(id))throw Error('invalid id');
    target='https://mis.twse.com.tw/stock/api/getStockInfo.jsp?ex_ch='+encodeURIComponent('tse_'+id+'.tw|otc_'+id+'.tw')+'&json=1&delay=0&_='+Date.now();
   }else if(kind==='t86'){
-   const date=u.searchParams.get('date')||'';if(!/^20\\d{6}$/.test(date))throw Error('invalid date');
+   const date=u.searchParams.get('date')||'';if(!/^20\d{6}$/.test(date))throw Error('invalid date');
    target='https://www.twse.com.tw/rwd/zh/fund/T86?response=json&selectType=ALL&date='+date;
   }else if(kind==='tpex-institutional'){
    target='https://www.tpex.org.tw/openapi/v1/tpex_3insti_daily_trading';

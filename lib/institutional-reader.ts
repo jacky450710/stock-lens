@@ -1,5 +1,5 @@
-import {tpexUniverse,tpexCalendarKey} from './institutional-tpex-history';
-const tpexSymbols=new Set(tpexUniverse.map(s=>s.id));
+import {marketUniverse} from './institutional-market-history';
+const symbolMarkets=new Map([...marketUniverse('TPEx').map(s=>[s.id,'TPEx'] as const),...marketUniverse('TWSE').map(s=>[s.id,'TWSE'] as const)]);
 import {ANOMALY_VERSION} from './institutional-anomaly';
 import {readSnapshot} from './server-snapshot';
 import {analyzeFlow} from './flow-analysis';
@@ -18,9 +18,10 @@ export async function readInstitutionalStock(symbol:string){
  const snapshot=saved?.data;
  let days=[...(snapshot?.canonicalDays||[])];
  let institutionalTradingDates:string[]|undefined;
- if(tpexSymbols.has(symbol)){const calendar=(await cached(tpexCalendarKey))?.data;if(calendar?.status==='READY'){const index=(await cached(`institutional-history:TPEx:index:${calendar.generation}:${Number(symbol)%20}`))?.data;const stock=index?.[symbol];if(stock){days=stock.days;institutionalTradingDates=calendar.dates;}}}
+ const market=symbolMarkets.get(symbol);
+ if(market){const calendar=(await cached(`institutional-history:calendar:${market}`))?.data;if(calendar?.status==='READY'){const index=(await cached(`institutional-history:${market}:index:${calendar.generation}:${Number(symbol)%20}`))?.data;const stock=index?.[symbol];if(stock){days=stock.days;institutionalTradingDates=calendar.dates;}}}
  const latest=official?.data?.rows?.find((r:any)=>String(r.id)===symbol);
- if(latest&&(!days.length||latest.date>=days.at(-1).date)){
+ if(latest&&(!days.length||latest.date>days.at(-1).date)){
   const day={date:latest.date,foreign:latest.foreign??null,trust:latest.trust??null,dealer:latest.dealer??null,total:latest.total??null,volume:null,turnoverValue:null};
   const index=days.findIndex(d=>d.date===day.date);if(index>=0)days[index]={...days[index],...day};else days.push(day);
  }
