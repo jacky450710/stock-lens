@@ -32,17 +32,9 @@ const worker = {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
     if(request.method==='GET'&&(url.pathname==='/api/institutional-anomaly'||url.pathname==='/api/stock-summary')){
-      const started=performance.now(),edge=(caches as any).default;
-      const force=url.searchParams.get('refresh')==='1';
-      const key=new Request(url.toString(),{method:'GET'});
-      if(!force&&edge){const hit=await edge.match(key);if(hit){const headers=new Headers(hit.headers);headers.set('Server-Timing',`edge;dur=${(performance.now()-started).toFixed(1)}`);headers.set('X-Snapshot-Cache','HIT');return new Response(hit.body,{status:hit.status,headers})}}
+      const started=performance.now();
       const response=await (url.pathname==='/api/stock-summary'?summaryGET:anomalyGET)(request);
-      if(response.ok&&edge){
-        const target=new URL(url);target.searchParams.delete('refresh');
-        const cached=new Response(response.clone().body,{status:response.status,headers:response.headers});cached.headers.set('Cache-Control','public, max-age=30');
-        ctx.waitUntil(edge.put(new Request(target.toString()),cached));
-      }
-      const headers=new Headers(response.headers);headers.set('X-Snapshot-Cache','MISS');headers.append('Server-Timing',`read;dur=${(performance.now()-started).toFixed(1)}`);
+      const headers=new Headers(response.headers);headers.append('Server-Timing',`read;dur=${(performance.now()-started).toFixed(1)}`);
       return new Response(response.body,{status:response.status,headers});
     }
 
