@@ -16,11 +16,17 @@ export function analyzeFlow(bars:Bar[],rows:ChipRow[],source:string,now=new Date
  const net=complete?investors.reduce((s,g)=>s+g.net!,0):null,pct=last&&prev&&prev.close>0?(last.close/prev.close-1)*100:null;
  // A stock's last five stored rows are not evidence of five consecutive market sessions.
  // Only a source-verified institutional calendar may authorize a rolling total.
- const expected=[...new Set(verifiedInstitutionalDates||[])].filter(d=>/^\d{4}-\d{2}-\d{2}$/.test(d)&&d<=String(displayDate)).sort().slice(-5);
- const calendarVerified=expected.length===5&&expected.at(-1)===displayDate;
- const history=calendarVerified?expected.map(date=>({date,groups:at(date)})):[];
- const rollingInvestors=groups.map((g,i)=>({label:g.label,net:history.length===5&&history.every(d=>d.groups[i].net!==null)?history.reduce((s,d)=>s+d.groups[i].net!,0):null}));
- const rolling=history.length===5&&history.every(d=>d.groups.every(g=>g.net!==null))?history.reduce((s,d)=>s+d.groups.reduce((v,g)=>v+g.net!,0),0):null;
+ const verifiedDates=[...new Set(verifiedInstitutionalDates||[])].filter(d=>/^\d{4}-\d{2}-\d{2}$/.test(d)&&d<=String(displayDate)).sort();
+ const institutionalPeriods=[5,10,20,30].map(period=>{
+  const dates=verifiedDates.slice(-period);
+  const calendarVerified=dates.length===period&&dates.at(-1)===displayDate;
+  const history=calendarVerified?dates.map(date=>({date,groups:groups.map((g,i)=>({label:g.label,net:Number.isFinite(canonical.get(date)?.[['foreign','trust','dealer'][i]])?canonical.get(date)[['foreign','trust','dealer'][i]]:null}))})):[];
+  const investors=groups.map((g,i)=>({label:g.label,net:history.length===period&&history.every(d=>d.groups[i].net!==null)?history.reduce((s,d)=>s+d.groups[i].net!,0):null}));
+  const complete=calendarVerified&&investors.every(g=>g.net!==null);
+  const total=complete?investors.reduce((sum,g)=>sum+g.net!,0):null;
+  return {period,dates:calendarVerified?dates:[],complete,investors,total};
+ });
+ const five=institutionalPeriods[0],rollingInvestors=five.investors,rolling=five.total;
  let headline=usedLatest?`法人最新資料日 ${displayDate}`:'同日籌碼尚未齊全',advice=usedLatest?'最新法人資料尚未更新到行情日；先顯示最近有效交易日，不以 0 或「未取得」取代。價格與法人日期不同，暫不做價漲／買超的同日因果判讀。':'等待與行情日期一致的完整法人資料，再判讀價量與籌碼。',tone='neutral';
  const taipei=new Date(now.getTime()+8*3600000),provisional=date===taipei.toISOString().slice(0,10)&&(taipei.getUTCHours()*60+taipei.getUTCMinutes()<870);
  if(!complete&&date<taipei.toISOString().slice(0,10)){headline='歷史籌碼擷取或欄位不完整';advice='此日期已過盤後；目前是資料來源連線或欄位缺漏。請重新查詢，缺漏補齊前不產生籌碼方向建議。'}
@@ -34,6 +40,6 @@ export function analyzeFlow(bars:Bar[],rows:ChipRow[],source:string,now=new Date
  }
  const split=investors[0].net!==null&&investors[1].net!==null&&investors[0].net*investors[1].net<0;
  const status=provisional?'provisional':complete?(usedLatest?'fallback':'complete'):'missing';
- return {date,quoteDate:date,displayDate,usedLatest,latestDate,source,status,candidateDates,investors,latestInvestors:investors,complete,net,pct,rolling,rollingInvestors,rollingVerified:calendarVerified&&rolling!==null,historyDates:history.map(d=>d.date),ratio:!usedLatest&&net!==null&&last&&last.volume>0?net/last.volume*100:null,headline,advice,tone,split,provisional};
+ return {date,quoteDate:date,displayDate,usedLatest,latestDate,source,status,candidateDates,investors,latestInvestors:investors,complete,net,pct,rolling,rollingInvestors,rollingVerified:five.complete,historyDates:five.dates,institutionalPeriods,ratio:!usedLatest&&net!==null&&last&&last.volume>0?net/last.volume*100:null,headline,advice,tone,split,provisional};
 }
 export type FlowAnalysis=ReturnType<typeof analyzeFlow>;
