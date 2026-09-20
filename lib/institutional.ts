@@ -84,7 +84,22 @@ export function parseTwseT86(j: any): NormalizedInstitutional[] {
     .filter((r: NormalizedInstitutional) => /^\d{4,6}$/.test(r.id));
 }
 
-export function parseTpex(rows: any[]): NormalizedInstitutional[] {
+export function parseTpex(rows: any[] | any): NormalizedInstitutional[] {
+  if (!Array.isArray(rows)) {
+    const report=rows, table=report?.tables?.[0];
+    if(report?.stat!=='ok'||!table||!Array.isArray(table.data))throw Error('TPEX_HISTORY_SCHEMA_INVALID');
+    // Official dailyTrade CSV grouped headers verified against the JSON 24-column layout.
+    if(table.fields?.length!==24||table.fields[0]!=='代號'||table.fields[23]!=='三大法人買賣超股數合計')throw Error('TPEX_HISTORY_COLUMNS_CHANGED');
+    rows=table.data.filter((r:any[])=>r.length===24&&r.slice(2).every(v=>/^-?\d+$/.test(clean(v)))&&num(r[8])-num(r[9])===num(r[10])&&num(r[11])-num(r[12])===num(r[13])&&num(r[20])-num(r[21])===num(r[22])&&num(r[10])+num(r[13])+num(r[22])===num(r[23])).map((r:any[])=>({
+      Date:report.date,Code:r[0],Name:r[1],
+      'ForeignInvestors-Difference':r[10],
+      'Foreign Investors include Mainland Area Investors (Foreign Dealers excluded)-Total Buy':r[8],
+      'Foreign Investors include Mainland Area Investors (Foreign Dealers excluded)-Total Sell':r[9],
+      'InvestmentTrust-Difference':r[13],'SecuritiesInvestmentTrustCompanies-TotalBuy':r[11],'SecuritiesInvestmentTrustCompanies-TotalSell':r[12],
+      'Dealers-Difference':r[22],'Dealers-TotalBuy':r[20],'Dealers-TotalSell':r[21],TotalDifference:r[23],
+      _historical:true
+    }));
+  }
   return (Array.isArray(rows) ? rows : [])
     .map((r: any) => {
       const id = clean(
@@ -139,7 +154,7 @@ export function parseTpex(rows: any[]): NormalizedInstitutional[] {
         trust,
         dealer,
         total,
-        source: "TPEx 三大法人 OpenAPI",
+        source: r._historical ? "TPEx 官方 dailyTrade" : "TPEx 三大法人 OpenAPI",
         market: "上櫃" as const,
         _complete: complete,
         foreignBuy: num(
