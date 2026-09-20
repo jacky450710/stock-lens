@@ -54,18 +54,18 @@ export function mergeHistory(base:any,chips:any[],prices:any[],official:Normaliz
  return {...base,id:official.id,name:official.name,market:official.market,bars,chips:[...chipMap.values()].sort((a,b)=>a.date.localeCompare(b.date)),priceDataDate:bars.at(-1)?.date??null,chipDiagnostics:{source:`${official.source} + FinMind 歷史（股／元）`},fetchedAt:new Date().toISOString()};
 }
 /** Bounded incremental backfill. A refresh never downloads 20 days × the entire market. */
-export function refreshAnomalyUniverse(force=false,symbols?:string[]):Promise<any>{
+export function refreshAnomalyUniverse(force=false):Promise<any>{
  if(pending)return pending;
  pending=(async()=>{
   const old=(await readSnapshot<any>(progressKey))?.data||{completed:{},errors:{}};
-  if(!force&&!symbols?.length&&old.checkedAt&&Date.now()-Date.parse(old.checkedAt)<60_000)return old;
-  const official=await officialLatest(force&&!symbols?.length),rows:NormalizedInstitutional[]=official.rows;
+  if(!force&&old.checkedAt&&Date.now()-Date.parse(old.checkedAt)<60_000)return old;
+  const official=await officialLatest(force),rows:NormalizedInstitutional[]=official.rows;
   const priority=new Map<string,NormalizedInstitutional>();
   for(const market of ['上市','上櫃'])for(const field of ['total','trust'] as const)for(const sign of [1,-1])for(const r of rows.filter(r=>r.market===market&&r[field]*sign>0).sort((a,b)=>sign*(b[field]-a[field])).slice(0,5))priority.set(r.id,r);
   const storedKeys=await snapshotKeys('stock:');
   for(const key of storedKeys){const r=rows.find(r=>r.id===key.slice(6));if(r)priority.set(r.id,r)}
   for(const r of rows)priority.set(r.id,r);
-  const queue=[...priority.values()].filter(r=>(!symbols?.length||symbols.includes(r.id))&&old.completed[r.id]!==r.date&&(!old.errors[r.id]?.at||Date.now()-old.errors[r.id].at>15*60_000));
+  const queue=[...priority.values()].filter(r=>old.completed[r.id]!==r.date&&(!old.errors[r.id]?.at||Date.now()-old.errors[r.id].at>15*60_000));
   const selected=queue.slice(0,8);
   const results:PromiseSettledResult<string>[]=[];
   for(let offset=0;offset<selected.length;offset+=2)results.push(...await Promise.allSettled(selected.slice(offset,offset+2).map(async r=>{
