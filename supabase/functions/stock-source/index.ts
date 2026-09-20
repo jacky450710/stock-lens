@@ -11,6 +11,11 @@ Deno.serve(async(req:Request)=>{
    target='https://www.twse.com.tw/rwd/zh/fund/T86?response=json&selectType=ALL&date='+date;
   }else if(kind==='tpex-institutional'){
    target='https://www.tpex.org.tw/openapi/v1/tpex_3insti_daily_trading';
+   const date=u.searchParams.get('date');
+   if(date){
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(Date.parse(date))||new Date(date).toISOString().slice(0,10)!==date)throw Error('invalid historical date');
+    target='https://www.tpex.org.tw/www/zh-tw/insti/dailyTrade?'+new URLSearchParams({date:date.replaceAll('-','/'),type:'Daily',response:'json'});
+   }
   }else if(kind==='yahoo'){
    const id=u.searchParams.get('id')||'',market=u.searchParams.get('market')||'';if(!/^\\d{4,6}$/.test(id)||!['TW','TWO'].includes(market))throw Error('invalid symbol');
    target='https://query1.finance.yahoo.com/v8/finance/chart/'+id+'.'+market+'?range=1y&interval=1d';
