@@ -8,11 +8,14 @@ function daily(rows:ChipRow[],date:string){
  return groups.map(g=>{const values=g.names.map(name=>{const r=byName.get(name),buy=number(r?.buy),sell=number(r?.sell);return buy===null||sell===null?null:buy-sell});return {label:g.label,net:values.every(v=>v!==null)?values.reduce<number>((s,v)=>s+v!,0):null}});
 }
 export function hasCompleteChips(rows:ChipRow[],date:string){return daily(rows,date).every(g=>g.net!==null)}
-export function analyzeFlow(bars:Bar[],rows:ChipRow[],source:string,now=new Date()){
- const last=bars.at(-1),prev=bars.at(-2),date=last?.date||'',candidateDates=[...new Set(rows.filter(r=>r.name==='Foreign_Dealer_Self'||groups.some(g=>g.names.includes(r.name))).map(r=>r.date).filter(d=>d<=date))].sort().reverse(),latestDate=candidateDates.find(d=>hasCompleteChips(rows,d))||null;
- const sameDay=daily(rows,date),sameDayComplete=sameDay.every(g=>g.net!==null),displayDate=sameDayComplete?date:latestDate,investors=displayDate?daily(rows,displayDate):sameDay,complete=investors.every(g=>g.net!==null),usedLatest=!!(displayDate&&displayDate!==date);
+export function analyzeFlow(bars:Bar[],rows:ChipRow[],source:string,now=new Date(),canonicalDays?:any[]){
+ const canonical=new Map((canonicalDays||[]).map(d=>[d.date,d]));
+ const at=(date:string)=>{const d=canonical.get(date);return d?['foreign','trust','dealer'].map((key,i)=>({label:groups[i].label,net:Number.isFinite(d[key])?d[key]:null})):daily(rows,date)};
+ const last=bars.at(-1),prev=bars.at(-2),date=last?.date||'',candidateDates=[...new Set([...canonical.keys(),...rows.filter(r=>r.name==='Foreign_Dealer_Self'||groups.some(g=>g.names.includes(r.name))).map(r=>r.date)])].sort().reverse(),latestDate=candidateDates.find(d=>at(d).some(g=>g.net!==null))||null;
+ const displayDate=latestDate,investors=displayDate?at(displayDate):at(date),complete=investors.every(g=>g.net!==null),usedLatest=!!(displayDate&&displayDate!==date);
  const net=complete?investors.reduce((s,g)=>s+g.net!,0):null,pct=last&&prev&&prev.close>0?(last.close/prev.close-1)*100:null;
- const history=bars.slice(-5).map(b=>({date:b.date,groups:daily(rows,b.date)}));
+ const history=candidateDates.filter(d=>d<=String(displayDate)).slice(0,5).reverse().map(date=>({date,groups:at(date)}));
+ const rollingInvestors=groups.map((g,i)=>({label:g.label,net:history.length===5&&history.every(d=>d.groups[i].net!==null)?history.reduce((s,d)=>s+d.groups[i].net!,0):null}));
  const rolling=history.length===5&&history.every(d=>d.groups.every(g=>g.net!==null))?history.reduce((s,d)=>s+d.groups.reduce((v,g)=>v+g.net!,0),0):null;
  let headline=usedLatest?`法人最新資料日 ${displayDate}`:'同日籌碼尚未齊全',advice=usedLatest?'最新法人資料尚未更新到行情日；先顯示最近有效交易日，不以 0 或「未取得」取代。價格與法人日期不同，暫不做價漲／買超的同日因果判讀。':'等待與行情日期一致的完整法人資料，再判讀價量與籌碼。',tone='neutral';
  const taipei=new Date(now.getTime()+8*3600000),provisional=date===taipei.toISOString().slice(0,10)&&(taipei.getUTCHours()*60+taipei.getUTCMinutes()<870);
@@ -27,6 +30,6 @@ export function analyzeFlow(bars:Bar[],rows:ChipRow[],source:string,now=new Date
  }
  const split=investors[0].net!==null&&investors[1].net!==null&&investors[0].net*investors[1].net<0;
  const status=provisional?'provisional':complete?(usedLatest?'fallback':'complete'):'missing';
- return {date,quoteDate:date,displayDate,usedLatest,latestDate,source,status,candidateDates,investors,latestInvestors:daily(rows,latestDate||''),complete,net,pct,rolling,historyDates:history.map(d=>d.date),ratio:!usedLatest&&net!==null&&last&&last.volume>0?net/last.volume*100:null,headline,advice,tone,split,provisional};
+ return {date,quoteDate:date,displayDate,usedLatest,latestDate,source,status,candidateDates,investors,latestInvestors:investors,complete,net,pct,rolling,rollingInvestors,historyDates:history.map(d=>d.date),ratio:!usedLatest&&net!==null&&last&&last.volume>0?net/last.volume*100:null,headline,advice,tone,split,provisional};
 }
 export type FlowAnalysis=ReturnType<typeof analyzeFlow>;

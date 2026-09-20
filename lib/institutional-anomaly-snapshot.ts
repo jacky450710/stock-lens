@@ -20,7 +20,7 @@ export async function attachAnomaly(data:any){
 }
 export async function readAnomalySummary(force=false){
  if(!force&&listing&&Date.now()-listing.at<60000)return listing.data;
- if(!force){const cached=await readSnapshot<any>(`institutional-anomaly:summary:${ANOMALY_VERSION}:v2`);if(cached){listing={at:Date.now(),data:cached.data};return cached.data}}
+ if(!force){const cached=await readSnapshot<any>(`institutional-anomaly:summary:${ANOMALY_VERSION}:v2`);if(cached){listing={at:Date.now(),data:cached.data};return cached.data}return {version:ANOMALY_VERSION,records:[],rows:[],tradeDate:null,status:'SNAPSHOT_NOT_READY'}}
  const keys=await snapshotKeys(prefix),snapshots:any[]=[];
  for(let i=0;i<keys.length;i+=8){const results=await Promise.all(keys.slice(i,i+8).map(k=>readSnapshot<any>(k)));for(const r of results)if(r?.data)snapshots.push(r.data)}
  const tradeDate=snapshots.map(s=>s.tradeDate).filter(Boolean).sort().at(-1)??null;

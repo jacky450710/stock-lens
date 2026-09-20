@@ -13,6 +13,7 @@ import { FundFlowMap } from "./fund-flow-map";
 import { MarketHeatmap } from "./market-heatmap";
 import { accessToken } from "@/lib/supabase-client";
 import { selectAnomalyRanking } from "@/lib/anomaly-ranking";
+import { stockSummary } from "@/lib/stock-client-cache";
 
 const fmt = (v: number) => Math.round(v / 1000).toLocaleString("zh-TW");
 const tabs = [
@@ -28,12 +29,14 @@ export function MarketHub({
   activeTab,
   onTabChange,
   onRefreshStock,
+  detailOpen=false,
 }: {
   data: any;
   onAnalyze: (id: string) => void;
   activeTab: string;
   onTabChange: (tab: string) => void;
   onRefreshStock?: () => Promise<void>;
+  detailOpen?: boolean;
 }) {
   const isTrialEmbed = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("trialEmbed") === "1";
   useEffect(()=>{if(!isTrialEmbed)return;const navigate=(event:MessageEvent)=>{if(event.origin==='https://stock-lens-trial-jacky.jacky450710.chatgpt.site'&&event.source===window.parent&&event.data?.type==='stock-lens:navigate'&&tabs.some(t=>t[0]===event.data.tab))onTabChange(event.data.tab)};window.addEventListener('message',navigate);return()=>window.removeEventListener('message',navigate)},[isTrialEmbed,onTabChange]);
@@ -321,7 +324,7 @@ export function MarketHub({
   const rows = flow?.rows || [];
   return (
     <>
-      <section id="market-hub" className="market-hub">
+      <section id="market-hub" className="market-hub" hidden={detailOpen}>
         {tab !== "today" && (
           <div className="market-hub-head">
             <div>
@@ -375,7 +378,7 @@ export function MarketHub({
             refreshing={refreshing}
           />
         )}{" "}
-        {!flow && tab !== "today" && tab !== "watch" && (
+        {!flow && tab === "waterfall" && (
           <div className="hub-empty">
             <Activity className="spin" />
             正在整理最新法人資料…
@@ -393,12 +396,12 @@ export function MarketHub({
             onPick={onAnalyze}
           />
         )}{" "}
-        {tab === "ranking" && flow && (
+        {tab === "ranking" && (
           <Ranking
             rows={rows}
-            anomalies={flow.anomalies || []}
-            anomalyCoverage={flow.anomalyCoverage}
-            historyDays={flow.historyDays || 1}
+            anomalies={flow?.anomalies || []}
+            anomalyCoverage={flow?.anomalyCoverage}
+            historyDays={flow?.historyDays || 1}
             onPick={onAnalyze}
           />
         )}{" "}
@@ -680,6 +683,8 @@ function AnomalyRanking({kind, direction, onKind, onDirection, onPick}: any) {
   }, []);
   const institution = kind === 'trust' ? 'trust' : 'total';
   const ranked = useMemo(() => selectAnomalyRanking(snapshot, institution, direction).slice(0, 30), [snapshot, institution, direction]);
+  const visibleIds=ranked.slice(0,3).map((r:any)=>r.symbol).join(',');
+  useEffect(()=>{const timer=window.setTimeout(()=>{for(const id of visibleIds.split(',').filter(Boolean))void stockSummary(id).catch(()=>{})},200);return()=>clearTimeout(timer)},[visibleIds]);
   const label = institution === 'trust' ? '投信' : '三大法人';
   const coverage = snapshot?.coverage;
   return <>
