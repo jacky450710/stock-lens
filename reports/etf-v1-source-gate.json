@@ -1,0 +1,212 @@
+{
+  "task": "ETF V1 source capability gate",
+  "status": "BLOCKED",
+  "sourceVersion": "V45",
+  "sourceCommit": "6ae7fe0703fe55e6d4ad9dae20ebe0b93149b5ba",
+  "checkedAt": "2026-09-23T06:01:37.197213+00:00",
+  "existingModules": [
+    "app/api/etf-flow/route.ts",
+    "components/stock/etf-ranking.tsx",
+    "app/api/search/route.ts",
+    "lib/data/stocks.json"
+  ],
+  "existingSource": "JoJoRadar (existing third-party provider; no new provider added)",
+  "existingConfiguredFunds": {
+    "passive": "0050",
+    "active": "00981A"
+  },
+  "catalogSymbols": [
+    "0050",
+    "0056",
+    "00878"
+  ],
+  "productionChecks": {
+    "passive": {
+      "status": 503,
+      "response": {
+        "error": "ETF 持股異動來源暫時無法取得",
+        "detail": "持股異動欄位暫時未解析到可核實資料",
+        "fund": {
+          "id": "0050",
+          "name": "元大台灣50"
+        },
+        "source": "https://www.jojoradar.com/0050"
+      }
+    },
+    "active": {
+      "status": 200,
+      "response": {
+        "kind": "active",
+        "fund": {
+          "id": "00981A",
+          "name": "主動統一台股增長"
+        },
+        "rows": [
+          {
+            "id": "2327",
+            "name": "國巨*",
+            "shares": 25107000,
+            "weight": 4.94,
+            "delta": 120000
+          },
+          {
+            "id": "2308",
+            "name": "台達電",
+            "shares": 7420000,
+            "weight": 4.86,
+            "delta": 180000
+          },
+          {
+            "id": "6669",
+            "name": "緯穎",
+            "shares": 5582561,
+            "weight": 4.07,
+            "delta": -74000
+          },
+          {
+            "id": "3665",
+            "name": "貿聯-KY",
+            "shares": 3943848,
+            "weight": 3.05,
+            "delta": -337000
+          },
+          {
+            "id": "6274",
+            "name": "台燿",
+            "shares": 5696000,
+            "weight": 2.83,
+            "delta": 150000
+          },
+          {
+            "id": "4958",
+            "name": "臻鼎-KY",
+            "shares": 3543000,
+            "weight": 0.6,
+            "delta": 831000
+          },
+          {
+            "id": "6510",
+            "name": "精測",
+            "shares": 400000,
+            "weight": 0.51,
+            "delta": -46000
+          },
+          {
+            "id": "2368",
+            "name": "金像電",
+            "shares": 1363000,
+            "weight": 0.49,
+            "delta": 129000
+          },
+          {
+            "id": "3264",
+            "name": "欣銓",
+            "shares": 5182000,
+            "weight": 0.49,
+            "delta": -1446000
+          }
+        ],
+        "source": "https://www.jojoradar.com/00981A",
+        "method": "公開每日持股股數增減；作為 ETF 加減碼方向推估，不等同實際逐筆成交。",
+        "fetchedAt": "2026-09-23T05:59:54.217Z"
+      }
+    }
+  },
+  "sameProviderProbes": [
+    {
+      "url": "https://www.jojoradar.com/0050/history",
+      "status": "200",
+      "bytes": 53407,
+      "title": [
+        "&#20803;&#22823;&#21488;&#28771;50&#65288;0050&#65289; &#27511;&#21490;&#32000;&#37636;"
+      ],
+      "relevant": [
+        [
+          "登入",
+          " new Date()); gtag('config', 'G-1PCQXHJB9K'); MENU JoJoRadar &#10005; 登入 首頁 Stock 行事曆 大盤指數 ETF Tracker 大盤籌碼 AI Life 精選 🐰 99Stock 使用教學 人類護眼模式 (() => { const toggle = document.getElementById(\"nav-toggle\"); const drawer = document.querySelector("
+        ]
+      ]
+    },
+    {
+      "url": "https://www.jojoradar.com/0050/diff",
+      "status": "200",
+      "bytes": 31491,
+      "title": [
+        "&#20803;&#22823;&#21488;&#28771;50&#65288;0050&#65289; &#24046;&#30064;&#32317;&#35261;"
+      ],
+      "relevant": [
+        [
+          "登入",
+          " new Date()); gtag('config', 'G-1PCQXHJB9K'); MENU JoJoRadar &#10005; 登入 首頁 Stock 行事曆 大盤指數 ETF Tracker 大盤籌碼 AI Life 精選 🐰 99Stock 使用教學 人類護眼模式 (() => { const toggle = document.getElementById(\"nav-toggle\"); const drawer = document.querySelector("
+        ]
+      ]
+    },
+    {
+      "url": "https://www.jojoradar.com/0056",
+      "status": "404",
+      "bytes": 1081,
+      "title": [
+        "404 Not Found"
+      ],
+      "relevant": []
+    },
+    {
+      "url": "https://www.jojoradar.com/00878",
+      "status": "404",
+      "bytes": 1081,
+      "title": [
+        "404 Not Found"
+      ],
+      "relevant": []
+    }
+  ],
+  "capabilities": {
+    "0050": "Source main page contains holdings; /diff has previous/current weights and disclosure dates 2026-09-21 to 2026-09-22; current production parser returns 503. /history lists dated ingestion records.",
+    "00981A": "Existing production API yields 9 share-change rows; this is not verified as full holdings.",
+    "0056": "Symbol/name exist in catalog, but no configured holdings adapter; same-provider /0056 returns HTTP 404.",
+    "00878": "Symbol/name exist in catalog, but no configured holdings adapter; same-provider /00878 returns HTTP 404."
+  },
+  "knownParserLimitations": [
+    "Whole-page regex requires signed, comma-formatted share delta; zero/unsigned/small deltas are excluded.",
+    "API rows are not validated as full holdings universe.",
+    "Response lacks tradeDate/disclosureDate and previousWeight/currentWeight/weightChange.",
+    "Fund object exposes only id and name, no canonical issuer/benchmark/AUM.",
+    "Fixed active/passive mapping covers only two funds; no generalized ETF classification registry."
+  ],
+  "blocker": "Existing project adapter and observed provider paths do not support required 0056/00878 holdings and changes. No alternate provider connected; broader provider capability is UNVERIFIED, not asserted nonexistent.",
+  "acceptance": {
+    "fundBasicData": "FAIL - required canonical fields missing",
+    "holdings": "FAIL - required three funds not supported",
+    "holdingChanges": "FAIL - required three funds not supported; 0050 source-level comparison available",
+    "activePassive": "FAIL for requested ETF V1 registry; existing fixed two-fund mapping only",
+    "addedReduced": "FAIL for complete requested universe",
+    "search": "0050/0056/00878 present in current catalog; ETF-specific UI not implemented"
+  },
+  "productEdits": [],
+  "build": "NOT RUN",
+  "published": "NOT PUBLISHED - source capability gate failed",
+  "scopePreserved": [
+    "institutional30D",
+    "Heatmap",
+    "Kline",
+    "Trial"
+  ],
+  "rawResponseHashes": {
+    "0050": "9b82a991ae2a8ce363e50035609af6d7bfeae6b8b12257beb8256df7f3ced59e",
+    "0050-history": "0f60016718afbc0b747d58d1cf3a51a26a496d6ca8b89d55b05e6587700532f5",
+    "0050-diff": "c318820caa9552ae2366dfb6fbed7c77c8052efa8f8c0ee2a07da40be97f0d97",
+    "0056": "d6fd6b08ba1e1b229955da29baef22497095016328092c6804092135c3e23174",
+    "00878": "d6fd6b08ba1e1b229955da29baef22497095016328092c6804092135c3e23174"
+  },
+  "sites": {
+    "unlocked": {
+      "url": "https://stock-lens-unlocked-jacky.jacky450710.chatgpt.site",
+      "version": 45
+    },
+    "trial": {
+      "url": "https://stock-lens-trial-jacky.jacky450710.chatgpt.site",
+      "version": 13,
+      "sharedCore": 45
+    }
+  }
+}
