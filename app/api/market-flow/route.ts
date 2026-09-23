@@ -14,6 +14,7 @@ import { parseTpexDaily, parseTwseMiIndex } from "@/lib/market-daily";
 import { anomalyRowsFromReplay } from "@/lib/institutional-anomaly";
 import {readAnomalySummary} from '@/lib/institutional-anomaly-snapshot';
 import { latestValidTradingDay } from "@/lib/latest-trading-day";
+import { writeStarMap } from "@/lib/star-map-snapshot";
 
 type FlowRow = {
   id: string;
@@ -445,6 +446,7 @@ export async function GET(req: Request) {
     };
     cache.set(snapshotKey, { at: Date.now(), data });
     await writeSnapshot(snapshotKey, data, data.date);
+    if (mode === "history") await writeStarMap(data);
     return Response.json(data, {
       headers: {
         "Cache-Control": force

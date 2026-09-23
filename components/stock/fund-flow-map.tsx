@@ -450,7 +450,7 @@ export function FundFlowMap({
       s.x = clamp(50 + (s.strength / xScale) * span, edge, 100 - edge);
       s.y = historyReady
         ? clamp(50 - (s.acceleration / yScale) * span, edge, 100 - edge)
-        : 50;
+        : Number.NaN;
       s.size = 38 + ((importance[i] - minI) / (maxI - minI || 1)) * 27;
       s.quadrant = historyReady
         ? s.strength >= 0
@@ -752,7 +752,7 @@ export function FundFlowMap({
                 <span className="axis-label x-right">資金流入 →</span>
                 <span className="axis-label y-top">↑ 資金加速</span>
                 <span className="axis-label y-bottom">↓ 資金減速</span>
-                {visible.map((s) => {
+                {visible.filter((s) => Number.isFinite(s.y)).map((s) => {
                   const diameter = bubbleDiameter(s.size, mobile);
                   return (
                     <button

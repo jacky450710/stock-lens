@@ -42,6 +42,7 @@ export function MarketHub({
   useEffect(()=>{if(!isTrialEmbed)return;const navigate=(event:MessageEvent)=>{if(event.origin==='https://stock-lens-trial-jacky.jacky450710.chatgpt.site'&&event.source===window.parent&&event.data?.type==='stock-lens:navigate'&&tabs.some(t=>t[0]===event.data.tab))onTabChange(event.data.tab)};window.addEventListener('message',navigate);return()=>window.removeEventListener('message',navigate)},[isTrialEmbed,onTabChange]);
   const tab = activeTab,
     [flow, setFlow] = useState<any>(null),
+    [starFlow, setStarFlow] = useState<any>(null),
     [heatmap, setHeatmap] = useState<any>(null),
     [error, setError] = useState(""),
     [watch, setWatch] = useState<string[]>([]),
@@ -67,7 +68,10 @@ export function MarketHub({
         ),
         savedHeatmap = JSON.parse(
           localStorage.getItem("stock-lens-market-heatmap-v34-classification-v3") || "null",
-        );
+        ),
+        savedStar = JSON.parse(localStorage.getItem("stock-lens-star-map-complete-v1") || "null");
+      if (savedStar?.historyComplete && savedStar?.rows?.length && savedStar?.sectorFrames?.length >= 10)
+        setStarFlow(savedStar);
       if (savedHeatmap?.stocks?.length) setHeatmap(savedHeatmap);
       if (saved?.rows?.length) {
         const merged = history?.historyComplete
@@ -175,6 +179,16 @@ export function MarketHub({
           .catch(() => {});
     } catch {}
   }
+  async function loadStarMap() {
+    try {
+      const j = await request('/api/star-map');
+      if (!j.historyComplete || !j.rows?.length || !j.sectorFrames?.length) return;
+      setStarFlow(j);
+      try { localStorage.setItem('stock-lens-star-map-complete-v1', JSON.stringify(j)); } catch {}
+    } catch {
+      // Keep the last complete star map until the history snapshot is ready.
+    }
+  }
   async function loadHistory(force = false) {
     if (historyBusy.current || (!force && flowRef.current?.historyComplete))
       return;
@@ -193,6 +207,7 @@ export function MarketHub({
         };
       setFlow(next);
       flowRef.current = next;
+      if (j.historyComplete) void loadStarMap();
       try {
         localStorage.setItem(
           "stock-lens-market-history-v35-anomaly-v2",
@@ -250,10 +265,6 @@ export function MarketHub({
     initialLoad.current = true;
     load(false);
     loadHeatmap(false);
-    // Heatmap paints from its compact snapshot first.  The 20-session anomaly
-    // result is deliberately fetched after first interaction-ready paint.
-    const timer = window.setTimeout(() => void loadHistory(false), 1200);
-    return () => window.clearTimeout(timer);
   }, []);
   useEffect(() => {
     const refresh = () => refreshFn.current();
@@ -262,7 +273,11 @@ export function MarketHub({
       window.removeEventListener("stock-lens-force-refresh", refresh);
   }, []);
   useEffect(() => {
-    if (tab === "waterfall" || tab === "ranking") loadHistory(false);
+    if (tab === "waterfall") {
+      void loadStarMap();
+      if (!starFlow) void loadHistory(false);
+    }
+    if (tab === "ranking") loadHistory(false);
   }, [tab]);
   useEffect(() => {
     let start: number | null = null,
@@ -378,20 +393,20 @@ export function MarketHub({
             refreshing={refreshing}
           />
         )}{" "}
-        {!flow && tab === "waterfall" && (
+        {!starFlow && tab === "waterfall" && (
           <div className="hub-empty">
             <Activity className="spin" />
             正在整理最新法人資料…
           </div>
         )}
-        {tab === "waterfall" && flow && (
+        {tab === "waterfall" && starFlow && (
           <FundFlowMap
-            days={flow.replay || []}
-            frames={flow.sectorFrames || []}
-            rows={rows}
-            date={flow.date}
-            source={flow.source}
-            fetchedAt={flow.fetchedAt}
+            days={starFlow.replay || []}
+            frames={starFlow.sectorFrames || []}
+            rows={starFlow.rows}
+            date={starFlow.date}
+            source={starFlow.source}
+            fetchedAt={starFlow.fetchedAt}
             historyLoading={historyLoading}
             onPick={onAnalyze}
           />
