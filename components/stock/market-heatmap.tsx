@@ -143,7 +143,9 @@ export function MarketHeatmap({
             {refreshing ? "更新中…" : "↻ 強制重新整理"}
           </button>
           <b>資料日期 {snapshot.dataDate}</b>
-          {snapshot.status==='official_data_pending'&&<span role="status">{snapshot.requestedDate} 官方行情尚未完整發布；仍顯示 {snapshot.dataDate} 資料</span>}
+          {snapshot.status==='official_data_pending'&&<span role="status">{snapshot.dataDate >= snapshot.requestedDate
+            ? `部分官方來源尚待同步；顯示已取得的 ${snapshot.dataDate} 快照`
+            : `${snapshot.requestedDate} 官方行情尚未完整發布；仍顯示 ${snapshot.dataDate} 資料`}</span>}
           {snapshot.institutionalDate&&snapshot.institutionalDate!==snapshot.dataDate&&<span>法人資料日 {snapshot.institutionalDate}</span>}
           <span>
             最後檢查{" "}
