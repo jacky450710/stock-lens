@@ -38,7 +38,8 @@ export async function GET(req: Request) {
       || await readClassifiedFlow('history');
     const complete = await writeStarMap(history?.data);
     if (!complete) return Response.json({ error: '完整星圖快照尚未產生' }, { status: 503 });
-    return Response.json({ ...complete, cacheStatus: 'snapshot' }, {
+    const updated = await readStarMap();
+    return Response.json({ ...complete, cacheStatus: 'snapshot', snapshotUpdatedAt: updated ? new Date(updated.updatedAt).toISOString() : null }, {
       headers: { 'Server-Timing': `snapshot;dur=${readMs.toFixed(1)}, migration;dur=${(performance.now() - started - readMs).toFixed(1)}`, 'Cache-Control': 'public, max-age=30, stale-while-revalidate=300' },
     });
   } catch (error) {

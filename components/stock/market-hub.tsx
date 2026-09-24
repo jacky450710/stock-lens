@@ -413,7 +413,7 @@ export function MarketHub({
             rows={starFlow.rows}
             date={starFlow.date}
             source={starFlow.source}
-            fetchedAt={starFlow.fetchedAt}
+            fetchedAt={starFlow.snapshotUpdatedAt || starFlow.fetchedAt}
             historyLoading={historyLoading}
             onPick={onAnalyze}
           />
