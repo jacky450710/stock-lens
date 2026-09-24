@@ -185,6 +185,12 @@ export function MarketHub({
       if (!j.historyComplete || !j.rows?.length || !j.sectorFrames?.length) return;
       setStarFlow(j);
       try { localStorage.setItem('stock-lens-star-map-complete-v1', JSON.stringify(j)); } catch {}
+      request('/api/star-map?background=1').then(fresh=>{
+        if(fresh.historyComplete && fresh.rows?.length && fresh.sectorFrames?.length && fresh.date>=j.date){
+          setStarFlow(fresh);
+          try { localStorage.setItem('stock-lens-star-map-complete-v1', JSON.stringify(fresh)); } catch {}
+        }
+      }).catch(()=>{});
     } catch {
       // Keep the last complete star map until the history snapshot is ready.
     }

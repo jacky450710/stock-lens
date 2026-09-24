@@ -250,6 +250,7 @@ function snapshotFrame(
   for (const frame of picked)
     for (const s of frame.sectors) {
       if (majorFilter !== "全部" && s.major !== majorFilter) continue;
+      if (s.acceleration === null || !Number.isFinite(s.acceleration)) continue;
       const old = groups.get(s.name) || {
         name: s.name,
         major: s.major,
@@ -379,15 +380,15 @@ export function FundFlowMap({
             major,
           )
         : [],
-      base: Sector[] = fromSnapshot.length
+      base: Sector[] = frames.length
         ? fromSnapshot
         : sectorFrame(normalized, index, period, kind, major),
-      recent = fromSnapshot.length
+      recent = frames.length
         ? []
         : Array.from({ length: 5 }, (_, i) =>
             dailyStrength(normalized, index - i, kind, major),
           ),
-      prior = fromSnapshot.length
+      prior = frames.length
         ? []
         : Array.from({ length: 5 }, (_, i) =>
             dailyStrength(normalized, index - 5 - i, kind, major),
@@ -405,7 +406,7 @@ export function FundFlowMap({
             dealer: r.dealer,
           },
         }));
-      if (!fromSnapshot.length) {
+      if (!frames.length) {
         const avg = (set: Map<string, number>[]) => {
           const vals = set
             .map((m) => m.get(s.name))

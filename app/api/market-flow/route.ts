@@ -15,6 +15,7 @@ import { anomalyRowsFromReplay } from "@/lib/institutional-anomaly";
 import {readAnomalySummary} from '@/lib/institutional-anomaly-snapshot';
 import { latestValidTradingDay } from "@/lib/latest-trading-day";
 import { writeStarMap } from "@/lib/star-map-snapshot";
+import { latestInstitutionalDay } from "@/lib/institutional-latest";
 
 type FlowRow = {
   id: string;
@@ -186,8 +187,13 @@ export async function refreshMarketFlow(req: Request) {
       const previous=await readClassifiedFlow('summary');
       if(previous?.data?.rows?.length)return Response.json({...previous.data,status:'official_data_pending',requestedDate,latestOfficialDate:latestMarket.date,sourceLatestDate:String(latestMarket.data.payload?.date||latestMarket.date),parsedLatestDate:latestMarket.date,checkedAt:new Date().toISOString(),cacheStatus:'official_data_pending'},{headers:{'Cache-Control':'no-store'}});
     }
-    const latestInstitutional=await latestValidTradingDay(fetchT86,(value,requested)=>Array.isArray(value?.data)&&value.data.length>100&&String(value?.date||requested.replaceAll('-',''))===requested.replaceAll('-','')),
-      t86:any=latestInstitutional.data,
+    const [latestInstitutional,latestTpexInstitutional]=await Promise.all([latestInstitutionalDay('TWSE',force),latestInstitutionalDay('TPEx',force)]);
+    if(!latestInstitutional||!latestTpexInstitutional||latestInstitutional.date!==latestTpexInstitutional.date){
+      const previous=await readClassifiedFlow(mode);
+      if(previous?.data?.rows?.length)return Response.json({...previous.data,cacheStatus:'official_data_pending',latestOfficialInstitutionalDate:latestInstitutional?.date||null,latestOfficialTpexInstitutionalDate:latestTpexInstitutional?.date||null},{headers:{'Cache-Control':'no-store'}});
+      throw Error('兩市場最新完整法人資料尚未同步');
+    }
+    const t86:any=await fetchT86(latestInstitutional.date.replaceAll('-','')),
       sourceDate=String(t86.date||latestInstitutional.date.replaceAll('-','')),
       marketDate=latestMarket.date,
       twDaily=latestMarket.data;
@@ -301,8 +307,9 @@ export async function refreshMarketFlow(req: Request) {
       .filter(
         (r) => /^\d{4,6}$/.test(r.id) && !/^0/.test(r.id) && twCm.has(r.id),
       );
-    const tpexNorm = parseTpex(tpexInstRaw);
-    const tpexRows: FlowRow[] = tpexNorm
+    const tpexNorm = parseTpex(tpexInstRaw).filter(r=>r.date===latestInstitutional.date);
+    const completeTpex=tpexNorm.length>=100?tpexNorm:latestTpexInstitutional.rows;
+    const tpexRows: FlowRow[] = completeTpex
       .map((r) => {
         const p: any = tpexPm.get(r.id),
           c: any = tpexCm.get(r.id),
@@ -398,7 +405,7 @@ export async function refreshMarketFlow(req: Request) {
     const anomalySnapshot=mode==='history'?await readAnomalySummary():null;
     const anomalies = anomalySnapshot?.rows||[];
     const tpexDate =
-      tpexNorm
+      completeTpex
         .map((x) => x.date)
         .filter(Boolean)
         .sort()
