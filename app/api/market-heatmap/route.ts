@@ -1,5 +1,6 @@
 import {classificationFor,classificationSnapshot} from '@/lib/classification-snapshot';
 import {readClassifiedFlow} from '@/lib/classified-flow-cache';
+import {refreshMarketFlow} from '@/app/api/market-flow/route';
 import { memberToken, supabaseFailure } from "@/lib/supabase-server";
 import { CLASSIFICATION_VERSION, classifyStock } from "@/lib/market-themes";
 import { readSnapshot, writeSnapshot } from "@/lib/server-snapshot";
@@ -102,9 +103,15 @@ export async function GET(req: Request) {
           snapshotUpdatedAt: new Date(stored.updatedAt).toISOString(),
         });
     }
-    const flow = await readClassifiedFlow("summary");
+    const refreshed = force ? await refreshMarketFlow(new Request(new URL('/api/market-flow?refresh=1',req.url),{headers:req.headers})) : null;
+    if(refreshed&&!refreshed.ok)return refreshed;
+    const flow = refreshed ? {data:await refreshed.json()} : await readClassifiedFlow("summary");
     if (!flow?.data?.rows?.length) throw Error("尚無最近有效成交資料快照");
-    const data = build(flow.data);
+    if(flow.data.status==='official_data_pending'){
+      const previous=await readSnapshot<any>(snapshotKey);
+      if(previous?.data?.stocks?.length)return Response.json({...previous.data,status:'official_data_pending',requestedDate:flow.data.requestedDate,latestOfficialDate:flow.data.latestOfficialDate,sourceLatestDate:flow.data.sourceLatestDate,parsedLatestDate:flow.data.parsedLatestDate,checkedAt:flow.data.checkedAt,cacheStatus:'official_data_pending'},{headers:{'Cache-Control':'no-store'}});
+    }
+    const data = {...build(flow.data),status:flow.data.status||'ready',requestedDate:flow.data.requestedDate,latestOfficialDate:flow.data.latestOfficialDate,sourceLatestDate:flow.data.sourceLatestDate,parsedLatestDate:flow.data.parsedLatestDate};
     if (data.stocks.length < 100)
       throw Error("INVALID_MARKET_DATA：有效行情筆數不足，保留前次已驗證快照");
     memory.set(snapshotKey, { at: Date.now(), data });

@@ -15,7 +15,9 @@ export function validDailyBar(b:Bar):boolean {
 export function canonicalDaily(input:(Bar & Partial<DailyRecord>)[],symbol:string,market:string,source:string,now=new Date()):DailyRecord[] {
   const taipei=new Date(now.getTime()+8*3600000),today=taipei.toISOString().slice(0,10);
   const closed=taipei.getUTCHours()*60+taipei.getUTCMinutes()>=870;
-  const rows=[...new Map(input.filter(b=>b.date<today||(b.date===today&&closed)).map(b=>[b.date,b])).values()].sort((a,b)=>a.date.localeCompare(b.date));
+  // A validated official daily close may arrive before the conservative 14:30
+  // cutoff. Keep excluding today's unverified FinMind/Yahoo bars until then.
+  const rows=[...new Map(input.filter(b=>b.date<today||(b.date===today&&(closed||/^TWSE MI_INDEX|^TPEx 每日收盤/.test(b.source||'')))).map(b=>[b.date,b])).values()].sort((a,b)=>a.date.localeCompare(b.date));
   return rows.map(b=>{
     if(!validDailyBar(b))throw Error(`INVALID_DAILY_OHLCV: ${symbol} ${b.date}`);
     if(b.symbol && b.symbol!==symbol)throw Error('DAILY_SYMBOL_MISMATCH');

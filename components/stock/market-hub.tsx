@@ -361,6 +361,7 @@ export function MarketHub({
               {flow && (
                 <small>
                   資料日 {flow.date}
+                  {flow.status==='official_data_pending'&&<> · {flow.requestedDate} 官方行情待發布</>}
                   <br />
                   更新{" "}
                   {new Date(flow.fetchedAt).toLocaleString("zh-TW", {

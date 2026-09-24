@@ -17,3 +17,10 @@ test('intraday is excluded, same bar becomes eligible only after completion',()=
  assert.equal(canonicalDaily(input,'2308','上市','test',new Date('2025-01-03T03:00:00Z')).at(-1).date,b.date);
  assert.equal(canonicalDaily(input,'2308','上市','test',new Date('2025-01-03T07:00:00Z')).at(-1).date,'2025-01-03');
 });
+test('verified TWSE close is eligible after 13:30 while an unverified same-day bar is not',()=>{
+ const now=new Date('2026-09-24T05:38:00Z'),prior={...b,date:'2026-09-23'};
+ const today={...b,date:'2026-09-24',open:20,high:23,low:19,close:22,volume:200};
+ assert.equal(canonicalDaily([prior,{...today,source:'FinMind TaiwanStockPrice'}],'2308','上市','test',now).at(-1).date,'2026-09-23');
+ const verified=canonicalDaily([prior,{...today,source:'TWSE MI_INDEX 指定交易日'}],'2308','上市','test',now).at(-1);
+ assert.deepEqual([verified.date,verified.open,verified.high,verified.low,verified.close,verified.volume],['2026-09-24',20,23,19,22,200]);
+});

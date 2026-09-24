@@ -62,7 +62,7 @@ export default function Home(){const [input,setInput]=useState('2383'),[sourceDa
   try{
    let j=await read(force);if(sequence!==requestSequence.current)return;setData(j);setBusy(false);
    if(!force&&j.needsRevalidation){setRefreshingStock(true);setRefreshMessage('重新整理中…');j=await read(true);if(sequence!==requestSequence.current)return;setData(j)}
-   setRefreshMessage('更新完成 '+new Date(j.checkedAt||j.fetchedAt).toLocaleTimeString('zh-TW',{timeZone:'Asia/Taipei',hour12:false}));
+   setRefreshMessage(j.status==='official_data_pending'?`${j.requestedDate} 官方收盤資料尚未發布；目前仍為 ${j.priceDataDate}`:'更新完成 '+new Date(j.checkedAt||j.fetchedAt).toLocaleTimeString('zh-TW',{timeZone:'Asia/Taipei',hour12:false}));
   }catch(e:any){if(sequence===requestSequence.current){setError(e.message||'連線失敗');setRefreshMessage('更新失敗：'+(e.message||'連線失敗'))}}
   finally{refreshLock.current=false;if(sequence===requestSequence.current){setBusy(false);setRefreshingStock(false)}}
  }

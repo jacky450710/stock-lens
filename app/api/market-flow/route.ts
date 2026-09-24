@@ -144,7 +144,7 @@ function streak(
   }
   return count * sign;
 }
-export async function GET(req: Request) {
+export async function refreshMarketFlow(req: Request) {
   try {
     await memberToken(req);
     const params = new URL(req.url).searchParams,
@@ -180,8 +180,13 @@ export async function GET(req: Request) {
         );
       }
     }
-    const latestMarket=await latestValidTradingDay(fetchTwseDaily,(value,requested)=>value.rows.length>100&&value.rows.every((row:any)=>row.tradeDate===requested)),
-      latestInstitutional=await latestValidTradingDay(fetchT86,(value,requested)=>Array.isArray(value?.data)&&value.data.length>100&&String(value?.date||requested.replaceAll('-',''))===requested.replaceAll('-','')),
+    const latestMarket=await latestValidTradingDay(fetchTwseDaily,(value,requested)=>value.rows.length>100&&value.rows.every((row:any)=>row.tradeDate===requested));
+    const requestedDate=taipeiDate(),pending=latestMarket.date<requestedDate&&new Date(Date.now()+8*3600000).getUTCDay()>0&&new Date(Date.now()+8*3600000).getUTCDay()<6;
+    if(mode==='summary'&&pending){
+      const previous=await readClassifiedFlow('summary');
+      if(previous?.data?.rows?.length)return Response.json({...previous.data,status:'official_data_pending',requestedDate,latestOfficialDate:latestMarket.date,sourceLatestDate:String(latestMarket.data.payload?.date||latestMarket.date),parsedLatestDate:latestMarket.date,checkedAt:new Date().toISOString(),cacheStatus:'official_data_pending'},{headers:{'Cache-Control':'no-store'}});
+    }
+    const latestInstitutional=await latestValidTradingDay(fetchT86,(value,requested)=>Array.isArray(value?.data)&&value.data.length>100&&String(value?.date||requested.replaceAll('-',''))===requested.replaceAll('-','')),
       t86:any=latestInstitutional.data,
       sourceDate=String(t86.date||latestInstitutional.date.replaceAll('-','')),
       marketDate=latestMarket.date,
@@ -209,6 +214,11 @@ export async function GET(req: Request) {
       ]),
     );
     const parsedTpexPrices = parseTpexDaily(tpexPrices);
+    const tpexPriceDate=parsedTpexPrices.map(p=>p.tradeDate).filter(Boolean).sort().at(-1)||null;
+    if(mode==='summary'&&(!tpexPriceDate||tpexPriceDate<marketDate)){
+      const previous=await readClassifiedFlow('summary');
+      if(previous?.data?.rows?.length)return Response.json({...previous.data,status:'official_data_pending',requestedDate:marketDate,latestOfficialDate:tpexPriceDate,sourceLatestDate:String(latestMarket.data.payload?.date||marketDate),parsedLatestDate:marketDate,tpexSourceLatestDate:tpexPriceDate,checkedAt:new Date().toISOString(),cacheStatus:'official_data_pending'},{headers:{'Cache-Control':'no-store'}});
+    }
     const tpexPm = new Map(parsedTpexPrices.map((p) => [p.symbol, p]));
     const tpexCm = new Map(
       (Array.isArray(tpexCompanies) ? tpexCompanies : []).map((c: any) => [
@@ -400,6 +410,12 @@ export async function GET(req: Request) {
       marketDate,
       institutionalDate: latestInstitutional.date,
       checkedAt: new Date().toISOString(),
+      status: pending?'official_data_pending':'ready',
+      requestedDate,
+      latestOfficialDate:marketDate,
+      sourceLatestDate:String(latestMarket.data.payload?.date||marketDate),
+      parsedLatestDate:marketDate,
+      tpexSourceLatestDate:tpexPriceDate,
       tpexDate,
       rows: mode === "history" ? leaders.slice(0, 1) : leaders,
       count: rows.length,
@@ -444,8 +460,7 @@ export async function GET(req: Request) {
       ),
       cacheStatus: "refreshed",
     };
-    cache.set(snapshotKey, { at: Date.now(), data });
-    await writeSnapshot(snapshotKey, data, data.date);
+    if(!pending){cache.set(snapshotKey, { at: Date.now(), data });await writeSnapshot(snapshotKey, data, data.date)}
     if (mode === "history") await writeStarMap(data);
     return Response.json(data, {
       headers: {
@@ -458,3 +473,4 @@ export async function GET(req: Request) {
     return supabaseFailure(e);
   }
 }
+export async function GET(req:Request){return refreshMarketFlow(req)}
