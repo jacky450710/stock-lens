@@ -58,7 +58,7 @@ async function stockData(req:Request){const url=new URL(req.url),id=url.searchPa
  const news:any[]=[],newsStatuses:string[]=['背景載入'];
 
  const company=val(5).find(x=>x['公司代號']===id);
- const ready=await readInstitutionalStock(id),chips:any[]=[],chipSource=ready.source,chipAttempts:string[]=['shared canonical snapshot'];
+ const ready=await readInstitutionalStock(id,force),chips:any[]=[],chipSource=ready.source,chipAttempts:string[]=['latest official daily record'];
 
  const roc=(s:string)=>s&&s.length===7?`${Number(s.slice(0,3))+1911}-${s.slice(3,5)}-${s.slice(5)}`:s;
  const pv=val(6).find(x=>x.Code===id),rv=val(7).find(x=>x['公司代號']===id);const per=val(3).at(-1)||(pv?{date:roc(pv.Date),PER:Number(pv.PEratio)||null,PBR:Number(pv.PBratio)||null,dividend_yield:Number(pv.DividendYield)||null}:null);
