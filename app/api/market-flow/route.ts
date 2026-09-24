@@ -183,10 +183,9 @@ export async function refreshMarketFlow(req: Request) {
     }
     const latestMarket=await latestValidTradingDay(fetchTwseDaily,(value,requested)=>value.rows.length>100&&value.rows.every((row:any)=>row.tradeDate===requested));
     const requestedDate=taipeiDate(),pending=latestMarket.date<requestedDate&&new Date(Date.now()+8*3600000).getUTCDay()>0&&new Date(Date.now()+8*3600000).getUTCDay()<6;
-    if(mode==='summary'&&pending){
-      const previous=await readClassifiedFlow('summary');
-      if(previous?.data?.rows?.length)return Response.json({...previous.data,status:'official_data_pending',requestedDate,latestOfficialDate:latestMarket.date,sourceLatestDate:String(latestMarket.data.payload?.date||latestMarket.date),parsedLatestDate:latestMarket.date,checkedAt:new Date().toISOString(),cacheStatus:'official_data_pending'},{headers:{'Cache-Control':'no-store'}});
-    }
+    // The next trading day may be pending even while the last available
+    // session is still receiving official corrections. Rebuild that session
+    // from its live payload; never re-label an older snapshot with checkedAt.
     const [latestInstitutional,latestTpexInstitutional]=await Promise.all([latestInstitutionalDay('TWSE',force),latestInstitutionalDay('TPEx',force)]);
     if(!latestInstitutional||!latestTpexInstitutional||latestInstitutional.date!==latestTpexInstitutional.date){
       const previous=await readClassifiedFlow(mode);
@@ -467,7 +466,8 @@ export async function refreshMarketFlow(req: Request) {
       ),
       cacheStatus: "refreshed",
     };
-    if(!pending){cache.set(snapshotKey, { at: Date.now(), data });await writeSnapshot(snapshotKey, data, data.date)}
+    cache.set(snapshotKey, { at: Date.now(), data });
+    await writeSnapshot(snapshotKey, data, data.date);
     if (mode === "history") await writeStarMap(data);
     return Response.json(data, {
       headers: {

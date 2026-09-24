@@ -107,7 +107,7 @@ export async function GET(req: Request) {
     if(refreshed&&!refreshed.ok)return refreshed;
     const flow = refreshed ? {data:await refreshed.json()} : await readClassifiedFlow("summary");
     if (!flow?.data?.rows?.length) throw Error("尚無最近有效成交資料快照");
-    if(flow.data.status==='official_data_pending'){
+    if(flow.data.status==='official_data_pending'&&flow.data.cacheStatus==='official_data_pending'){
       const previous=await readSnapshot<any>(snapshotKey);
       if(previous?.data?.stocks?.length)return Response.json({...previous.data,status:'official_data_pending',requestedDate:flow.data.requestedDate,latestOfficialDate:flow.data.latestOfficialDate,sourceLatestDate:flow.data.sourceLatestDate,parsedLatestDate:flow.data.parsedLatestDate,checkedAt:flow.data.checkedAt,cacheStatus:'official_data_pending'},{headers:{'Cache-Control':'no-store'}});
     }
