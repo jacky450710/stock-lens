@@ -209,7 +209,7 @@ export function MarketHeatmap({
                       aria-label={`${r.item.symbol} ${r.item.name}，成交值 ${amount(r.item.turnoverValue)}，漲跌幅 ${r.item.changePercent.toFixed(2)}%`}
                     >
                       <b>{r.item.symbol}</b>
-                      {(large||medium) && <strong>{r.item.name}</strong>}
+                      <strong>{r.item.name}</strong>
                       {large && <span>{amount(r.item.turnoverValue)}</span>}
                       {large && r.height>148 && signal && <small className={`heatmap-anomaly ${signal.side === "buy" ? "heatmap-anomaly-buy" : "heatmap-anomaly-sell"}`}>{signal.label}</small>}
                       {large && (
@@ -218,7 +218,7 @@ export function MarketHeatmap({
                           {r.item.changePercent.toFixed(2)}%
                         </em>
                       )}
-                      {!large && (
+                      {medium && (
                         <em>
                           {r.item.changePercent >= 0 ? "+" : ""}
                           {r.item.changePercent.toFixed(1)}%

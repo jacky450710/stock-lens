@@ -206,7 +206,11 @@ export async function refreshMarketFlow(req: Request) {
         ).catch(() => []),
         json(
           "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes",
-        ).catch(() => []),
+          45000,
+        ).catch((error) => {
+          console.error('TPEx daily close quotes unavailable', error instanceof Error ? error.message : String(error));
+          return [];
+        }),
         json("https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap03_O").catch(
           () => [],
         ),

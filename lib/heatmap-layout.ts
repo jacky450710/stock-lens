@@ -22,7 +22,9 @@ export function heatmapLayout(all:HeatmapStock[],width:number,height:number,mobi
  let chosen=[...unique].sort((a,b)=>b.turnoverValue-a.turnoverValue).filter(s=>s.turnoverValue>=threshold.minTurnoverValue&&s.turnoverValue/marketTotal>=threshold.minTurnoverShare).slice(0,mobile?(expanded?65:32):(expanded?180:60));
  function layout(){const groups=new Map<string,HeatmapStock[]>();for(const s of chosen){const key=sectorKey(s);groups.set(key,[...(groups.get(key)||[]),s])}
  return squareTreemap([...groups].map(([name,stocks])=>({item:{name,stocks,total:totals.get(name)!},weight:stocks.reduce((a,s)=>a+s.turnoverValue,0)})),0,0,width,height).map(g=>({...g,header:g.height*.16,tiles:squareTreemap(g.item.stocks.map(s=>({item:s,weight:s.turnoverValue})),g.x,g.y+g.height*.16,g.width,g.height*.84)}));}
- let rects=layout();for(let pass=0;pass<180;pass++){const rejected=new Set(rects.flatMap(g=>g.tiles.filter(r=>r.width*r.height<threshold.minTileArea||r.width<threshold.minWidth||r.height<threshold.minHeight).map(r=>r.item.symbol)));if(!rejected.size)break;const smallest=[...chosen].reverse().find(s=>rejected.has(s.symbol))!;chosen=chosen.filter(s=>s.symbol!==smallest.symbol);rects=layout()}
+ // Every rendered tile needs room for two readable lines: code and full name.
+ // Drop tiles that cannot fit, while keeping each remaining tile weighted by turnover.
+ let rects=layout();for(let pass=0;pass<180;pass++){const rejected=new Set(rects.flatMap(g=>g.tiles.filter(r=>r.width*r.height<threshold.minTileArea||r.width<Math.max(threshold.minWidth,96,[...r.item.name].length*14+20)||r.height<Math.max(threshold.minHeight,58)).map(r=>r.item.symbol)));if(!rejected.size)break;const smallest=[...chosen].reverse().find(s=>rejected.has(s.symbol))!;chosen=chosen.filter(s=>s.symbol!==smallest.symbol);rects=layout()}
  return {groups:rects,marketTotal,sectorTotals:Object.fromEntries(totals),includedCount:unique.length,visibleCount:chosen.length};
 }
 export function tileTier(width:number,height:number,name:string){const fitsName=width>=Math.max(80,[...name].length*14+16);return fitsName&&height>=116?'large':fitsName&&height>=78?'medium':'small'}
