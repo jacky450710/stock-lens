@@ -16,15 +16,13 @@ function squareTreemap<T>(items:{item:T;weight:number}[],x:number,y:number,width
 }
 export const heatmapTileThreshold=(mobile:boolean,marketTurnover:number)=>({minTileArea:mobile?3000:2800,minWidth:mobile?60:60,minHeight:mobile?50:50,minTurnoverShare:mobile?.0018:.0008,minTurnoverValue:mobile?350_000_000:180_000_000,marketTurnover});
 export const sectorKey=(s:HeatmapStock)=>s.classificationConfidence.toLowerCase()==='low'?'其他／待分類':s.primarySector||'其他／待分類';
-export function heatmapLayout(all:HeatmapStock[],width:number,height:number,mobile:boolean,expanded:boolean){
- const unique=[...new Map(all.map(s=>[String(s.symbol),s])).values()],totals=new Map<string,number>();for(const s of unique)totals.set(sectorKey(s),(totals.get(sectorKey(s))||0)+s.turnoverValue);
- const marketTotal=unique.reduce((a,s)=>a+s.turnoverValue,0),threshold=heatmapTileThreshold(mobile,marketTotal);
- let chosen=[...unique].sort((a,b)=>b.turnoverValue-a.turnoverValue).filter(s=>s.turnoverValue>=threshold.minTurnoverValue&&s.turnoverValue/marketTotal>=threshold.minTurnoverShare).slice(0,mobile?(expanded?65:32):(expanded?180:60));
+export function heatmapLayout(filtered:HeatmapStock[],width:number,height:number,mobile:boolean,expanded:boolean,limit:number|'all'=expanded?200:mobile?60:80,universe:HeatmapStock[]=filtered){
+ const unique=[...new Map(filtered.map(s=>[String(s.symbol),s])).values()];
+ const full=[...new Map(universe.map(s=>[String(s.symbol),s])).values()],totals=new Map<string,number>();for(const s of full)totals.set(sectorKey(s),(totals.get(sectorKey(s))||0)+s.turnoverValue);
+ const marketTotal=full.reduce((a,s)=>a+s.turnoverValue,0);
+ const sorted=[...unique].sort((a,b)=>b.turnoverValue-a.turnoverValue),chosen=limit==='all'?sorted:sorted.slice(0,limit);
  function layout(){const groups=new Map<string,HeatmapStock[]>();for(const s of chosen){const key=sectorKey(s);groups.set(key,[...(groups.get(key)||[]),s])}
- return squareTreemap([...groups].map(([name,stocks])=>({item:{name,stocks,total:totals.get(name)!},weight:stocks.reduce((a,s)=>a+s.turnoverValue,0)})),0,0,width,height).map(g=>({...g,header:g.height*.16,tiles:squareTreemap(g.item.stocks.map(s=>({item:s,weight:s.turnoverValue})),g.x,g.y+g.height*.16,g.width,g.height*.84)}));}
- // Every rendered tile needs room for two readable lines: code and full name.
- // Drop tiles that cannot fit, while keeping each remaining tile weighted by turnover.
- let rects=layout();for(let pass=0;pass<180;pass++){const rejected=new Set(rects.flatMap(g=>g.tiles.filter(r=>r.width*r.height<threshold.minTileArea||r.width<Math.max(threshold.minWidth,96,[...r.item.name].length*14+20)||r.height<Math.max(threshold.minHeight,58)).map(r=>r.item.symbol)));if(!rejected.size)break;const smallest=[...chosen].reverse().find(s=>rejected.has(s.symbol))!;chosen=chosen.filter(s=>s.symbol!==smallest.symbol);rects=layout()}
- return {groups:rects,marketTotal,sectorTotals:Object.fromEntries(totals),includedCount:unique.length,visibleCount:chosen.length};
+ return squareTreemap([...groups].map(([name,stocks])=>({item:{name,stocks,total:totals.get(name)!},weight:stocks.reduce((a,s)=>a+s.turnoverValue,0)})),0,0,width,height).map(g=>{const header=g.height>=44?Math.min(28,Math.max(18,g.height*.12)):0;return {...g,header,tiles:squareTreemap(g.item.stocks.map(s=>({item:s,weight:s.turnoverValue})),g.x,g.y+header,g.width,g.height-header)}});}
+ return {groups:layout(),marketTotal,sectorTotals:Object.fromEntries(totals),includedCount:unique.length,visibleCount:chosen.length};
 }
-export function tileTier(width:number,height:number,name:string){const fitsName=width>=Math.max(80,[...name].length*14+16);return fitsName&&height>=116?'large':fitsName&&height>=78?'medium':'small'}
+export function tileTier(width:number,height:number,name:string){const fitsName=width>=Math.max(72,[...name].length*14+16);return fitsName&&height>=116?'large':fitsName&&height>=78?'medium':fitsName&&height>=43?'small':width>=52&&height>=28?'tiny':'none'}
