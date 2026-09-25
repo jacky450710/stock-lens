@@ -20,6 +20,17 @@ import {binaryTreemap,heatmapTileThreshold,heatmapLayout,tileTier} from '@/lib/h
 export {binaryTreemap,heatmapTileThreshold};
 const amount = (v: number) =>
   `${(v / 1e8).toLocaleString("zh-TW", { maximumFractionDigits: v >= 1e10 ? 0 : 1 })}億`;
+// Choose text only after turnover has fixed the rectangle. Keep the existing
+// 14px label font and leave the treemap geometry untouched.
+function tileLabels(width: number, height: number, name: string, tier: ReturnType<typeof tileTier>) {
+  const inset = tier === 'tiny' || tier === 'none' ? 6 : 14;
+  const nameWidth = [...name].reduce((sum, char) => sum + (/[^\u0000-\u007f]/.test(char) ? 14 : 9), 0);
+  const showName = width - 2 >= nameWidth + inset && height - 2 >= (tier === 'tiny' || tier === 'none' ? 24 : 30);
+  const showCode = showName
+    ? (tier === 'large' || tier === 'medium' || (height >= 52 && width >= 62))
+    : width >= 52 && height >= 28;
+  return {showName,showCode};
+}
 export const tone = (v: number) =>
   v <= -5
     ? "down-5"
@@ -147,7 +158,10 @@ export function MarketHeatmap({
   const anomalyBySymbol = useMemo(() => new Map(anomalies.map(row => [String(row.id), primaryAnomalySignal(row.anomaly)])), [anomalies]);
   const layout = useMemo(()=>heatmapLayout(filteredStocks,width,height,mobile,expanded,expanded?limit:mobile?60:80,allStocks),[filteredStocks,width,height,mobile,expanded,limit,allStocks]);
   const groupRects=layout.groups,groups=groupRects;
-  const unlabeled = useMemo(()=>expanded?groups.flatMap(g=>g.tiles.filter(r=>tileTier(r.width,r.height,r.item.name)==='none').map(r=>r.item)):[],[expanded,groups]);
+  const unlabeled = useMemo(()=>expanded?groups.flatMap(g=>g.tiles.filter(r=>{
+    const labels=tileLabels(r.width,r.height,r.item.name,tileTier(r.width,r.height,r.item.name));
+    return !labels.showName&&!labels.showCode;
+  }).map(r=>r.item)):[],[expanded,groups]);
   const detail = activeTile ? allStocks.find(s=>s.symbol===activeTile) : null;
   const detailText = (s: Stock) => `${s.symbol} ${s.name}｜${s.primarySector}${s.subSector ? `／${s.subSector}` : ''}｜成交值 ${amount(s.turnoverValue)}｜漲跌幅 ${s.changePercent.toFixed(2)}%｜成交量 ${s.volume?.toLocaleString('zh-TW') ?? '—'} 股｜資料日期 ${snapshot.dataDate}`;
   return (
@@ -226,7 +240,8 @@ export function MarketHeatmap({
                   </div>
                 )}
                 {inside.map((r) => {
-                  const tier=tileTier(r.width,r.height,r.item.name),large=tier==='large',medium=tier==='medium',small=tier==='small',tiny=tier==='tiny';
+                  const tier=tileTier(r.width,r.height,r.item.name),large=tier==='large',medium=tier==='medium';
+                  const {showName,showCode}=tileLabels(r.width,r.height,r.item.name,tier);
                   const signal = anomalyBySymbol.get(String(r.item.symbol));
                   return (
                     <button
@@ -245,8 +260,8 @@ export function MarketHeatmap({
                       aria-label={detailText(r.item)}
                       title={detailText(r.item)}
                     >
-                      {(large||medium||small) && <strong>{r.item.name}</strong>}
-                      {(large||medium||tiny) && <b>{r.item.symbol}</b>}
+                      {showName && <strong>{r.item.name}</strong>}
+                      {showCode && <b>{r.item.symbol}</b>}
                       {large && <span>{amount(r.item.turnoverValue)}</span>}
                       {large && r.height>148 && signal && <small className={`heatmap-anomaly ${signal.side === "buy" ? "heatmap-anomaly-buy" : "heatmap-anomaly-sell"}`}>{signal.label}</small>}
                       {large && (
