@@ -240,7 +240,7 @@ export function MarketHeatmap({
                       }}
                       onClick={() => {
                         if (window.matchMedia('(hover: none)').matches && activeTile !== r.item.symbol) setActiveTile(r.item.symbol);
-                        else onPick(r.item.symbol);
+                        else {setActiveTile(null);onPick(r.item.symbol)}
                       }}
                       aria-label={detailText(r.item)}
                       title={detailText(r.item)}
@@ -281,7 +281,7 @@ export function MarketHeatmap({
         <span>{detail.primarySector}{detail.subSector ? `／${detail.subSector}` : ''}</span>
         <span>成交值 {amount(detail.turnoverValue)} · 漲跌幅 {detail.changePercent.toFixed(2)}%</span>
         <span>成交量 {detail.volume?.toLocaleString('zh-TW') ?? '—'} 股 · 資料日期 {snapshot.dataDate}</span>
-        <button onClick={()=>onPick(detail.symbol)}>查看個股分析 →</button>
+        <button onClick={()=>{setActiveTile(null);onPick(detail.symbol)}}>查看個股分析 →</button>
       </div>}
       <div className="heatmap-footer">
         <div className="heatmap-legend">
