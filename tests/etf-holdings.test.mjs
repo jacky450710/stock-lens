@@ -1,9 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { transformSync } from 'esbuild';
-const source = fs.readFileSync(new URL('../lib/etf-holdings.ts', import.meta.url), 'utf8');
-const { parseFullHoldings, compareFullHoldings, ETF_SOURCES } = await import('data:text/javascript;base64,' + Buffer.from(transformSync(source, { loader: 'ts', format: 'esm' }).code).toString('base64'));
+const { parseFullHoldings, compareFullHoldings, ETF_SOURCES } = await import('../lib/etf-holdings.ts');
 for (const symbol of ['0050', '00981A']) {
   test(`${symbol}: complete captured 50-stock table including unchanged rows`, () => {
     const html = fs.readFileSync(new URL(`./fixtures/etf/${symbol}.html`, import.meta.url), 'utf8');
@@ -21,10 +19,12 @@ test('partial changes cannot pass as complete holdings', () => {
 });
 test('weight changes use two full dates, include exits and entries', () => {
   const row = (stockSymbol, weight) => ({ stockSymbol, weight });
-  const previous = { etfSymbol: '0050', disclosureDate: '2026-09-22', complete: true, records: [row('2330', 50), row('2308', 10)] };
+  const previous = { etfSymbol: '0050', disclosureDate: '2026-09-22', complete: true, expectedCount: 2, records: [row('2330', 50), row('2308', 10)] };
   const current = { ...previous, disclosureDate: '2026-09-23', records: [row('2330', 51), row('2317', 9)] };
-  assert.deepEqual(compareFullHoldings(previous, current).map(r => [r.stockSymbol, r.weightChange, r.change]), [['2330', 1, 'added'], ['2308', -10, 'reduced'], ['2317', 9, 'added']]);
+  assert.deepEqual(compareFullHoldings(previous, current).map(r => [r.stockSymbol, r.weightChange, r.changeType]), [['2330', 1, 'added'], ['2308', -10, 'removed'], ['2317', 9, 'new']]);
   assert.throws(() => compareFullHoldings({ ...previous, complete: false }, current));
+  assert.throws(() => compareFullHoldings({ ...previous, expectedCount: 3 }, current), /Incomplete/);
+  assert.throws(() => compareFullHoldings({ ...previous, records: [row('2330', 50), row('2330', 50)] }, current), /Incomplete/);
 });
 test('unverified funds never construct guessed third-party routes', () => {
   assert.equal(ETF_SOURCES['0056'].holdings, null);
