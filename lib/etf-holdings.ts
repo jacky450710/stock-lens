@@ -7,7 +7,7 @@ export const ETF_SOURCES = {
 } as const;
 export type EtfSymbol = keyof typeof ETF_SOURCES;
 export type Holding = { etfSymbol: string; stockSymbol: string; stockName: string; weight: number; shares: number | null; disclosureDate: string; source: string; fetchedAt: string; shareChange: number | null };
-export type HoldingsSnapshot = { etfSymbol: string; disclosureDate: string; complete: true; records: Holding[] };
+export type HoldingsSnapshot = { etfSymbol: string; disclosureDate: string; complete: true; expectedCount: number; records: Holding[] };
 const decode = (s: string) => s.replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)));
 function numeric(s: string | undefined): number | null {
   if (s === undefined || !/^[+−-]?\d[\d,]*(?:\.\d+)?$/.test(s.trim())) return null;
@@ -37,10 +37,17 @@ export function parseFullHoldings(html: string, symbol: EtfSymbol, fetchedAt = n
   const records = [...bySymbol.values()];
   if (records.length !== expected) throw Error(`Incomplete full holdings: ${records.length}/${expected}`);
   if (records.reduce((sum, row) => sum + row.weight, 0) > 101) throw Error('Invalid weight total');
-  return { etfSymbol: symbol, disclosureDate: date, complete: true, records };
+  return { etfSymbol: symbol, disclosureDate: date, complete: true, expectedCount: expected, records };
 }
 export function compareFullHoldings(previous: HoldingsSnapshot, current: HoldingsSnapshot) {
   if (!previous.complete || !current.complete || previous.etfSymbol !== current.etfSymbol || previous.disclosureDate >= current.disclosureDate) throw Error('Two distinct full snapshots required');
+  for (const snapshot of [previous, current]) {
+    if (!Number.isInteger(snapshot.expectedCount) || snapshot.expectedCount <= 0 || snapshot.records.length !== snapshot.expectedCount ||
+      new Set(snapshot.records.map(r => r.stockSymbol)).size !== snapshot.expectedCount ||
+      snapshot.records.some(r => !Number.isFinite(r.weight) || r.weight < 0 || r.weight > 100)) {
+      throw Error('Incomplete full holdings snapshot');
+    }
+  }
   const before = new Map(previous.records.map(r => [r.stockSymbol, r]));
   const after = new Map(current.records.map(r => [r.stockSymbol, r]));
   return [...new Set([...before.keys(), ...after.keys()])].map(stockSymbol => {
@@ -48,6 +55,7 @@ export function compareFullHoldings(previous: HoldingsSnapshot, current: Holding
     const previousWeight = before.get(stockSymbol)?.weight ?? 0;
     const currentWeight = after.get(stockSymbol)?.weight ?? 0;
     const weightChange = Math.round((currentWeight - previousWeight) * 1e8) / 1e8;
-    return { stockSymbol, previousWeight, currentWeight, weightChange, change: weightChange > 0 ? 'added' : weightChange < 0 ? 'reduced' : 'unchanged' };
+    const changeType = !before.has(stockSymbol) ? 'new' : !after.has(stockSymbol) ? 'removed' : weightChange > 0 ? 'added' : weightChange < 0 ? 'reduced' : 'unchanged';
+    return { stockSymbol, previousWeight, currentWeight, weightChange, changeType };
   });
 }
