@@ -20,16 +20,52 @@ import {binaryTreemap,heatmapTileThreshold,heatmapLayout,tileTier} from '@/lib/h
 export {binaryTreemap,heatmapTileThreshold};
 const amount = (v: number) =>
   `${(v / 1e8).toLocaleString("zh-TW", { maximumFractionDigits: v >= 1e10 ? 0 : 1 })}億`;
-// Choose text only after turnover has fixed the rectangle. Keep the existing
-// 14px label font and leave the treemap geometry untouched.
-function tileLabels(width: number, height: number, name: string, tier: ReturnType<typeof tileTier>) {
-  const inset = tier === 'tiny' || tier === 'none' ? 6 : 14;
-  const nameWidth = [...name].reduce((sum, char) => sum + (/[^\u0000-\u007f]/.test(char) ? 14 : 9), 0);
-  const showName = width - 2 >= nameWidth + inset && height - 2 >= (tier === 'tiny' || tier === 'none' ? 24 : 30);
-  const showCode = showName
-    ? (tier === 'large' || tier === 'medium' || (height >= 52 && width >= 62))
-    : width >= 52 && height >= 28;
-  return {showName,showCode};
+const MIN_READABLE_FONT_SIZE = 11;
+// The treemap has already assigned this rectangle solely from turnoverValue.
+// Fit text within it; two lines are allowed before falling back to the symbol.
+function tileLabels(width: number, height: number, name: string, symbol: string, tier: ReturnType<typeof tileTier>) {
+  const compact = tier === 'tiny' || tier === 'none';
+  const padding = tier === 'none' ? 0 : tier === 'tiny' ? 2 : 6;
+  const border = compact ? 0 : 1;
+  const availableWidth = Math.max(0,width-2-2*(padding+border)-2);
+  const availableHeight = Math.max(0,height-2-2*(padding+border));
+  const baseFont = tier === 'large' ? 14 : tier === 'medium' ? 13 : 12;
+  const glyphWidth = (char: string, font: number) =>
+    /[\u2e80-\uffff]/u.test(char) ? font : /[\s.\-]/u.test(char) ? font*.48 : font*.67;
+  const wrapName = (font: number, maxLines: number) => {
+    const lines = [''];
+    let lineWidth = 0;
+    for (const char of [...name.trim()]) {
+      const charWidth = glyphWidth(char,font);
+      if (charWidth > availableWidth || !availableWidth) return null;
+      if (lineWidth+charWidth > availableWidth && lines.at(-1)) {
+        if (lines.length === maxLines) return null;
+        lines.push('');
+        lineWidth = 0;
+      }
+      lines[lines.length-1] += char;
+      lineWidth += charWidth;
+    }
+    return lines[0] ? lines : null;
+  };
+  let nameLines: string[] | null = null, nameFontSize = MIN_READABLE_FONT_SIZE;
+  // Keep a normal one-line name where possible, then shrink, then wrap.
+  for (const maxLines of [1,2]) {
+    for (let font=baseFont;font>=MIN_READABLE_FONT_SIZE;font--) {
+      const lines=wrapName(font,maxLines);
+      if (lines && lines.length*font*1.2 <= availableHeight) {
+        nameLines=lines;
+        nameFontSize=font;
+        break;
+      }
+    }
+    if (nameLines) break;
+  }
+  const codeFontSize = tier === 'large' ? 14 : tier === 'medium' ? 13 : tier === 'small' ? 12 : MIN_READABLE_FONT_SIZE;
+  const codeFits = [...symbol].reduce((sum,char)=>sum+glyphWidth(char,codeFontSize),0) <= availableWidth;
+  const nameHeight = (nameLines?.length||0)*nameFontSize*1.2;
+  const showCode = codeFits && availableHeight >= nameHeight+(nameLines?2:0)+codeFontSize*1.2;
+  return {nameLines,nameFontSize,codeFontSize,showName:!!nameLines,showCode};
 }
 export const tone = (v: number) =>
   v <= -5
@@ -159,7 +195,7 @@ export function MarketHeatmap({
   const layout = useMemo(()=>heatmapLayout(filteredStocks,width,height,mobile,expanded,expanded?limit:mobile?60:80,allStocks),[filteredStocks,width,height,mobile,expanded,limit,allStocks]);
   const groupRects=layout.groups,groups=groupRects;
   const unlabeled = useMemo(()=>expanded?groups.flatMap(g=>g.tiles.filter(r=>{
-    const labels=tileLabels(r.width,r.height,r.item.name,tileTier(r.width,r.height,r.item.name));
+    const labels=tileLabels(r.width,r.height,r.item.name,r.item.symbol,tileTier(r.width,r.height,r.item.name));
     return !labels.showName&&!labels.showCode;
   }).map(r=>r.item)):[],[expanded,groups]);
   const detail = activeTile ? allStocks.find(s=>s.symbol===activeTile) : null;
@@ -241,7 +277,7 @@ export function MarketHeatmap({
                 )}
                 {inside.map((r) => {
                   const tier=tileTier(r.width,r.height,r.item.name),large=tier==='large',medium=tier==='medium';
-                  const {showName,showCode}=tileLabels(r.width,r.height,r.item.name,tier);
+                  const {nameLines,nameFontSize,codeFontSize,showName,showCode}=tileLabels(r.width,r.height,r.item.name,r.item.symbol,tier);
                   const signal = anomalyBySymbol.get(String(r.item.symbol));
                   return (
                     <button
@@ -260,8 +296,8 @@ export function MarketHeatmap({
                       aria-label={detailText(r.item)}
                       title={detailText(r.item)}
                     >
-                      {showName && <strong>{r.item.name}</strong>}
-                      {showCode && <b>{r.item.symbol}</b>}
+                      {showName && <strong className="heatmap-stock-name" style={{fontSize:nameFontSize}}>{nameLines!.join('\n')}</strong>}
+                      {showCode && <b style={{fontSize:codeFontSize}}>{r.item.symbol}</b>}
                       {large && <span>{amount(r.item.turnoverValue)}</span>}
                       {large && r.height>148 && signal && <small className={`heatmap-anomaly ${signal.side === "buy" ? "heatmap-anomaly-buy" : "heatmap-anomaly-sell"}`}>{signal.label}</small>}
                       {large && (
