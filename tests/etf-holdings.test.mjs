@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-const { parseFullHoldings, compareFullHoldings, ETF_SOURCES } = await import('../lib/etf-holdings.ts');
-for (const symbol of ['0050', '00981A']) {
+const { parseFullHoldings, parseYuantaFullHoldings, yuantaDailyUrl, compareFullHoldings, ETF_SOURCES } = await import('../lib/etf-holdings.ts');
+for (const symbol of ['00981A']) {
   test(`${symbol}: complete captured 50-stock table including unchanged rows`, () => {
     const html = fs.readFileSync(new URL(`./fixtures/etf/${symbol}.html`, import.meta.url), 'utf8');
     const snapshot = parseFullHoldings(html, symbol);
@@ -12,6 +12,37 @@ for (const symbol of ['0050', '00981A']) {
     assert.equal(new Set(snapshot.records.map(r => r.stockSymbol)).size, 50);
     assert.throws(() => parseFullHoldings(html.replace(/<tr\b[^>]*>/, ''), symbol), /Incomplete/);
     assert.throws(() => compareFullHoldings(snapshot, snapshot), /distinct/);
+  });
+}
+for (const symbol of ['0050', '0056']) {
+  test(`${symbol}: two complete official Yuanta dates and guarded changes`, () => {
+    const read = date => JSON.parse(fs.readFileSync(new URL(`./fixtures/etf/yuanta-${symbol}-${date}.json`, import.meta.url), 'utf8'));
+    const before = read('20260923'), after = read('20260924');
+    const previous = parseYuantaFullHoldings(before, symbol), current = parseYuantaFullHoldings(after, symbol);
+    assert.equal(previous.disclosureDate, '2026-09-23');
+    assert.equal(current.disclosureDate, '2026-09-24');
+    assert.equal(previous.expectedCount, 50);
+    assert.equal(current.expectedCount, 50);
+    assert.equal(new Set(previous.records.map(r => r.stockSymbol)).size, 50);
+    assert.equal(new Set(current.records.map(r => r.stockSymbol)).size, 50);
+    const changes = compareFullHoldings(previous, current);
+    const counts = changes.reduce((result, row) => (result[row.changeType]++, result), { new: 0, added: 0, reduced: 0, unchanged: 0, removed: 0 });
+    assert.deepEqual(counts, symbol === '0050'
+      ? { new: 0, added: 20, reduced: 12, unchanged: 18, removed: 0 }
+      : { new: 0, added: 11, reduced: 22, unchanged: 17, removed: 0 });
+    assert(yuantaDailyUrl(symbol, '20260923').includes('ndate=20260923'));
+    const partial = structuredClone(after);
+    partial.FundWeights.StockWeights.pop();
+    assert.throws(() => parseYuantaFullHoldings(partial, symbol), /Incomplete/);
+    const duplicated = structuredClone(after);
+    duplicated.FundWeights.StockWeights[1].code = duplicated.FundWeights.StockWeights[0].code;
+    assert.throws(() => parseYuantaFullHoldings(duplicated, symbol), /Incomplete/);
+    const wrongTotal = structuredClone(after);
+    wrongTotal.FundWeights.Summary.stkvalues = 1;
+    assert.throws(() => parseYuantaFullHoldings(wrongTotal, symbol), /asset total/);
+    const emptyDay = structuredClone(after);
+    emptyDay.FundWeights.StockWeights = [];
+    assert.throws(() => parseYuantaFullHoldings(emptyDay, symbol), /Incomplete official full holdings: 0\/50/);
   });
 }
 test('partial changes cannot pass as complete holdings', () => {
@@ -26,7 +57,7 @@ test('weight changes use two full dates, include exits and entries', () => {
   assert.throws(() => compareFullHoldings({ ...previous, expectedCount: 3 }, current), /Incomplete/);
   assert.throws(() => compareFullHoldings({ ...previous, records: [row('2330', 50), row('2330', 50)] }, current), /Incomplete/);
 });
-test('unverified funds never construct guessed third-party routes', () => {
-  assert.equal(ETF_SOURCES['0056'].holdings, null);
+test('unverified fund never constructs a guessed third-party route', () => {
+  assert.equal(ETF_SOURCES['0056'].adapter, 'yuanta-full');
   assert.equal(ETF_SOURCES['00878'].holdings, null);
 });

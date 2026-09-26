@@ -1,13 +1,54 @@
 /** Source mapping is explicit: a changes feed is never a full holdings source. */
 export const ETF_SOURCES = {
-  '0050': { name: '元大台灣50', issuer: '元大投信', type: 'passive', basic: 'https://www.yuantaetfs.com/product/detail/0050/ratio', holdings: 'https://www.jojoradar.com/0050', adapter: 'jojo-full', previous: null, changes: 'https://www.jojoradar.com/0050/diff' },
-  '0056': { name: '元大高股息', issuer: '元大投信', type: 'passive', basic: 'https://www.yuantaetfs.com/product/detail/0056/ratio', holdings: null, adapter: null, previous: null, changes: null },
+  '0050': { name: '元大台灣50', issuer: '元大投信', type: 'passive', basic: 'https://www.yuantaetfs.com/product/detail/0050/ratio', holdings: 'https://etfapi.yuantaetfs.com/ectranslation/api/bridge', adapter: 'yuanta-full', previous: 'ndate', changes: null },
+  '0056': { name: '元大高股息', issuer: '元大投信', type: 'passive', basic: 'https://www.yuantaetfs.com/product/detail/0056/ratio', holdings: 'https://etfapi.yuantaetfs.com/ectranslation/api/bridge', adapter: 'yuanta-full', previous: 'ndate', changes: null },
   '00878': { name: '國泰永續高股息', issuer: '國泰投信', type: 'passive', basic: 'https://www.cathaysite.com.tw/ETF/detail/ECN', holdings: null, adapter: null, previous: null, changes: null },
   '00981A': { name: '主動統一台股增長', issuer: '統一投信', type: 'active', basic: 'https://www.ezmoney.com.tw/ETF/Fund/Info?fundCode=49YTW', holdings: 'https://www.jojoradar.com/00981A', adapter: 'jojo-full', previous: null, changes: 'https://www.jojoradar.com/00981A/diff' },
 } as const;
 export type EtfSymbol = keyof typeof ETF_SOURCES;
 export type Holding = { etfSymbol: string; stockSymbol: string; stockName: string; weight: number; shares: number | null; disclosureDate: string; source: string; fetchedAt: string; shareChange: number | null };
 export type HoldingsSnapshot = { etfSymbol: string; disclosureDate: string; complete: true; expectedCount: number; records: Holding[] };
+export function yuantaDailyUrl(symbol: '0050' | '0056', ndate = ''): string {
+  const url = new URL(ETF_SOURCES[symbol].holdings);
+  url.search = new URLSearchParams({
+    APIType: 'ETFAPI', CompanyName: 'YUANTAFUNDS', PageName: `/tradeInfo/pcf/${symbol}`,
+    DeviceId: 'null', FuncId: 'PCF/Daily', AppName: 'ETF', Device: '3', Platform: 'ETF',
+    ticker: symbol, ndate,
+  }).toString();
+  return url.toString();
+}
+/** Validates the entire issuer array against its independent in-kind basket and asset total. */
+export function parseYuantaFullHoldings(payload: unknown, symbol: '0050' | '0056', fetchedAt = new Date().toISOString()): HoldingsSnapshot {
+  const data = payload as Record<string, any>;
+  const date = data?.PCF?.trandate;
+  const stocks = data?.FundWeights?.StockWeights;
+  const basket = data?.InKind?.FundComposition;
+  const summary = data?.FundWeights?.Summary;
+  if (data?.PCF?.markcd !== symbol || !/^\d{8}$/.test(date) || !Array.isArray(stocks) || !Array.isArray(basket) ||
+      !Number.isFinite(summary?.stkvalues) || !Number.isFinite(summary?.fundsize) || summary.fundsize <= 0) {
+    throw Error('Missing official full holdings metadata');
+  }
+  const basketSymbols = basket.map((row: any) => row?.stkcd);
+  const expectedCount = basketSymbols.length;
+  if (!expectedCount || new Set(basketSymbols).size !== expectedCount) throw Error('Invalid in-kind stock count');
+  const disclosureDate = `${date.slice(0, 4)}-${date.slice(4, 6)}-${date.slice(6)}`;
+  const source = yuantaDailyUrl(symbol, date);
+  const records: Holding[] = stocks.map((row: any) => {
+    if (!/^\d{4,6}[A-Z]?$/.test(row?.code) || !row?.name || !Number.isFinite(row?.qty) || row.qty < 0 ||
+        !Number.isFinite(row?.weights) || row.weights < 0 || row.weights > 100) throw Error('Invalid official stock row');
+    return { etfSymbol: symbol, stockSymbol: row.code, stockName: row.name, shares: row.qty,
+      weight: row.weights, disclosureDate, source, fetchedAt, shareChange: null };
+  });
+  const unique = new Set(records.map(row => row.stockSymbol));
+  if (records.length !== expectedCount || unique.size !== expectedCount || basketSymbols.some((id: string) => !unique.has(id))) {
+    throw Error(`Incomplete official full holdings: ${records.length}/${expectedCount}`);
+  }
+  const weightTotal = records.reduce((sum, row) => sum + row.weight, 0);
+  const assetPercent = 100 * summary.stkvalues / summary.fundsize;
+  // Issuer weights are rounded to two decimals; allow at most 0.005pp per row plus 0.05pp.
+  if (Math.abs(weightTotal - assetPercent) > 0.05 + expectedCount * 0.005) throw Error('Stock weights disagree with official asset total');
+  return { etfSymbol: symbol, disclosureDate, complete: true, expectedCount, records };
+}
 const decode = (s: string) => s.replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)));
 function numeric(s: string | undefined): number | null {
   if (s === undefined || !/^[+−-]?\d[\d,]*(?:\.\d+)?$/.test(s.trim())) return null;
