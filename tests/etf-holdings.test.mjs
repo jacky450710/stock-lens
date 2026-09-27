@@ -3,6 +3,33 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 const { parseFullHoldings, parseYuantaFullHoldings, yuantaDailyUrl, compareFullHoldings, ETF_SOURCES } = await import('../lib/etf-holdings.ts');
 const { cathayUrl, parseCathayFullHoldings } = await import('../lib/cathay-holdings.ts');
+const { parseUniFullHoldings, uniPageUrl, uniExcelUrl } = await import('../lib/unipresident-holdings.ts');
+test('00981A: official embedded 50 stocks match independent Excel and asset ratio', () => {
+  const html = fs.readFileSync(new URL('./fixtures/etf/unipresident-00981A-20260924.html', import.meta.url), 'utf8');
+  const excel = fs.readFileSync(new URL('./fixtures/etf/unipresident-00981A-20260924.xlsx', import.meta.url));
+  const snapshot = parseUniFullHoldings(html, excel);
+  assert.equal(snapshot.disclosureDate, '2026-09-24');
+  assert.equal(snapshot.expectedCount, 50);
+  assert.equal(snapshot.records.length, 50);
+  assert.equal(new Set(snapshot.records.map(r => r.stockSymbol)).size, 50);
+  assert.equal(snapshot.records.reduce((sum, r) => sum + r.weight, 0).toFixed(2), '97.02');
+  assert.equal(snapshot.records.find(r => r.stockSymbol === '8358').weight, 0); // Issuer explicitly reports 0.00% for a 1,000-share holding.
+  assert.equal(snapshot.records.find(r => r.stockSymbol === '8358').shares, 1000);
+  assert.equal(new URL(uniPageUrl).searchParams.get('fundCode'), '49YTW');
+  assert.equal(new URL(uniExcelUrl).searchParams.get('fundCode'), '49YTW');
+  // A preview with valid JSON still cannot pass an independently counted Excel.
+  const assetTag = html.match(/<div id="DataAsset" data-content="([^"]*)"/)[1];
+  const assets = JSON.parse(assetTag.replaceAll('&quot;', '"').replaceAll('&amp;', '&'));
+  assets.find(a => a.AssetCode === 'ST').Details.pop();
+  const partial = html.replace(assetTag, JSON.stringify(assets).replaceAll('&', '&amp;').replaceAll('"', '&quot;'));
+  assert.throws(() => parseUniFullHoldings(partial, excel), /Incomplete/);
+  const duplicateAssets = JSON.parse(assetTag.replaceAll('&quot;', '"').replaceAll('&amp;', '&'));
+  duplicateAssets.find(a => a.AssetCode === 'ST').Details[1].DetailCode = duplicateAssets.find(a => a.AssetCode === 'ST').Details[0].DetailCode;
+  const duplicated = html.replace(assetTag, JSON.stringify(duplicateAssets).replaceAll('&', '&amp;').replaceAll('"', '&quot;'));
+  assert.throws(() => parseUniFullHoldings(duplicated, excel), /Incomplete/);
+  assert.throws(() => parseUniFullHoldings(html.replace('49YTW', 'INVALID'), excel), /Incorrect official/);
+  assert.throws(() => parseUniFullHoldings(html, excel.subarray(0, 100)), /Excel/);
+});
 test('00878: official Cathay stock API and Excel independently certify 29 stocks', () => {
   const fixture = file => fs.readFileSync(new URL(`./fixtures/etf/${file}`, import.meta.url));
   const stocks = JSON.parse(fixture('cathay-00878-20260924.json'));

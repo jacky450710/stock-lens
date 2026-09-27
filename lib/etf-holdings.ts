@@ -3,7 +3,7 @@ export const ETF_SOURCES = {
   '0050': { name: '元大台灣50', issuer: '元大投信', type: 'passive', basic: 'https://www.yuantaetfs.com/product/detail/0050/ratio', holdings: 'https://etfapi.yuantaetfs.com/ectranslation/api/bridge', adapter: 'yuanta-full', previous: 'ndate', changes: null },
   '0056': { name: '元大高股息', issuer: '元大投信', type: 'passive', basic: 'https://www.yuantaetfs.com/product/detail/0056/ratio', holdings: 'https://etfapi.yuantaetfs.com/ectranslation/api/bridge', adapter: 'yuanta-full', previous: 'ndate', changes: null },
   '00878': { name: '國泰永續高股息', issuer: '國泰投信', type: 'passive', basic: 'https://www.cathaysite.com.tw/ETF/detail/ECN', holdings: 'https://cwapi.cathaysite.com.tw/api/ETF/GetETFDetailStockList', adapter: 'cathay-full', previous: null, changes: null },
-  '00981A': { name: '主動統一台股增長', issuer: '統一投信', type: 'active', basic: 'https://www.ezmoney.com.tw/ETF/Fund/Info?fundCode=49YTW', holdings: 'https://www.jojoradar.com/00981A', adapter: 'jojo-full', previous: null, changes: 'https://www.jojoradar.com/00981A/diff' },
+  '00981A': { name: '主動統一台股增長', issuer: '統一投信', type: 'active', basic: 'https://www.ezmoney.com.tw/ETF/Fund/Info?fundCode=49YTW', holdings: 'https://www.ezmoney.com.tw/ETF/Fund/Info?fundCode=49YTW', adapter: 'unipresident-full', previous: null, changes: 'https://www.jojoradar.com/00981A/diff' },
 } as const;
 export type EtfSymbol = keyof typeof ETF_SOURCES;
 export type Holding = { etfSymbol: string; stockSymbol: string; stockName: string; weight: number; shares: number | null; disclosureDate: string; source: string; fetchedAt: string; shareChange: number | null };

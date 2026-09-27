@@ -1,5 +1,6 @@
 import { ETF_SOURCES, compareFullHoldings, parseFullHoldings, parseYuantaFullHoldings, yuantaDailyUrl, type EtfSymbol, type HoldingsSnapshot } from '@/lib/etf-holdings';
 import { cathayUrl, parseCathayFullHoldings } from '@/lib/cathay-holdings';
+import { fetchUniFullHoldings } from '@/lib/unipresident-holdings';
 const cache = new Map<string, { at: number; data: unknown }>();
 async function fetchYuanta(symbol: '0050' | '0056', date = ''): Promise<HoldingsSnapshot> {
   const source = yuantaDailyUrl(symbol, date);
@@ -53,6 +54,7 @@ export async function GET(req: Request) {
     let snapshot: HoldingsSnapshot;
     if (isYuanta) snapshot = await fetchYuanta(symbol);
     else if (symbol === '00878') snapshot = await fetchCathay();
+    else if (symbol === '00981A') snapshot = await fetchUniFullHoldings();
     else {
       const r = await fetch(fund.holdings, { cache: 'no-store', headers: { 'User-Agent': 'Mozilla/5.0 StockLens/1.0', 'Accept-Language': 'zh-TW,zh;q=0.9' }, signal: AbortSignal.timeout(15000) });
       if (!r.ok) throw Error(`Upstream HTTP ${r.status}`);
