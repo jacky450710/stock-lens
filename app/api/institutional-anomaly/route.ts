@@ -2,8 +2,15 @@ import {backfillTwseDay,finalizeInstitutionalHistory} from '@/lib/institutional-
 import {backfillTpexDay,finalizeTpexHistory} from '@/lib/institutional-tpex-history';
 import {readInstitutionalStock} from '@/lib/institutional-reader';
 import {readInstitutionalRanking} from '@/lib/institutional-ranking-snapshot';
+import {readSnapshot} from '@/lib/server-snapshot';
+import {phase10aDiagnostic} from '@/lib/phase10a-diagnostic';
 export async function GET(req:Request){
  try{const params=new URL(req.url).searchParams;
+ if(params.get('diagnostic')==='phase10a'){
+  const snapshot=await readSnapshot<any>('institutional-ranking:canonical-daily:v1');
+  if(!snapshot)return Response.json({status:'SNAPSHOT_UNAVAILABLE'},{status:503,headers:{'Cache-Control':'no-store'}});
+  return Response.json(phase10aDiagnostic(snapshot),{headers:{'Cache-Control':'no-store'}});
+ }
  if(params.get('refresh')==='1'&&params.get('twseDate')){const date=params.get('twseDate')!;if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||Date.parse(date)<Date.now()-100*86400000||Date.parse(date)>Date.now())return Response.json({error:'日期超出增量範圍'},{status:400});return Response.json(await backfillTwseDay(date),{headers:{'Cache-Control':'no-store'}})}
  if(params.get('refresh')==='1'&&params.get('twseFinalize')==='1')return Response.json(await finalizeInstitutionalHistory('TWSE'),{headers:{'Cache-Control':'no-store'}});
  if(params.get('refresh')==='1'&&params.get('tpexDate')){const date=params.get('tpexDate')!;if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||Date.parse(date)<Date.now()-100*86400000||Date.parse(date)>Date.now())return Response.json({error:'日期超出增量範圍'},{status:400});return Response.json(await backfillTpexDay(date),{headers:{'Cache-Control':'no-store'}})}
