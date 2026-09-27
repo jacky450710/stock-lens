@@ -1,0 +1,244 @@
+diff --git a/app/api/institutional-anomaly/route.ts b/app/api/institutional-anomaly/route.ts
+index 5cb2ecd..0f1be5c 100644
+--- a/app/api/institutional-anomaly/route.ts
++++ b/app/api/institutional-anomaly/route.ts
+@@ -9,17 +9,19 @@ import {readAnomalyIntelligenceV1} from '@/lib/anomaly-intelligence-reader';
+ import {CLASSIFICATION_VERSION} from '@/lib/market-themes';
+ import {MARKET_RECORD_VERSION, type CanonicalMarketRecord} from '@/lib/canonical-market';
+ import {readAnomalyRankingV1} from '@/lib/anomaly-intelligence-ranking-reader';
++import {readAnomalyRankingForUi} from '@/lib/anomaly-intelligence-ranking-reader';
+ export async function GET(req:Request){
+  try{const params=new URL(req.url).searchParams;
+  if(params.get('mode')==='phase10c'){
+-  const started=performance.now(),dataset=await readAnomalyRankingV1();
+-  return Response.json({status:dataset.status,dataDate:dataset.dataDate,priceDataDate:dataset.priceDataDate,
+-   institutionalSource:dataset.institutionalSource,etfSource:dataset.etfSource,
+-   buyCount:dataset.abnormalBuy.length,sellCount:dataset.abnormalSell.length,
+-   abnormalBuy:dataset.abnormalBuy.slice(0,30),abnormalSell:dataset.abnormalSell.slice(0,30),
+-   trustBuy:dataset.abnormalBuy.filter(row=>row.trustNet!==null&&row.trustNet>0).slice(0,30),
+-   trustSell:dataset.abnormalSell.filter(row=>row.trustNet!==null&&row.trustNet<0).slice(0,30),
+-  },{headers:{'Cache-Control':'public, max-age=60, s-maxage=60','Server-Timing':`ranking;dur=${(performance.now()-started).toFixed(1)}`}});
++  const started=performance.now(),timing:Record<string,number>={};
++  const dataset=await readAnomalyRankingForUi(timing);
++  timing.rankingDatasetRead=performance.now()-started;
++  const serializeStarted=performance.now(),body=JSON.stringify(dataset);
++  timing.serialization=performance.now()-serializeStarted;
++  timing.totalApi=performance.now()-started;
++  const metrics=Object.entries(timing).map(([key,value])=>`${key};dur=${value.toFixed(1)}`).join(', ');
++  return new Response(body,{headers:{'Content-Type':'application/json; charset=utf-8',
++   'Cache-Control':'no-store','Server-Timing':metrics}});
+  }
+  if(params.get('diagnostic')==='phase10b'){
+   const dataset=await readAnomalyRankingV1();
+diff --git a/lib/anomaly-intelligence-ranking-reader.ts b/lib/anomaly-intelligence-ranking-reader.ts
+index e6e1bd2..bbbce35 100644
+--- a/lib/anomaly-intelligence-ranking-reader.ts
++++ b/lib/anomaly-intelligence-ranking-reader.ts
+@@ -1,15 +1,56 @@
+ import { CLASSIFICATION_VERSION } from './market-themes.ts';
+ import { MARKET_RECORD_VERSION, type CanonicalMarketRecord } from './canonical-market.ts';
+-import { readSnapshot } from './server-snapshot.ts';
++import { readSnapshot, readSnapshotDate, writeSnapshot } from './server-snapshot.ts';
+ import { readAnomalyIntelligenceV1 } from './anomaly-intelligence-reader.ts';
+ import { buildAnomalyRankingV1 } from './anomaly-intelligence-ranking-v1.ts';
++import { matchingRankingDates, type UiAnomalyRanking } from './anomaly-ranking-cache-guard.ts';
+ 
+ /** Read only existing canonical snapshots and Phase 10A signals; no history or new snapshot. */
+-export async function readAnomalyRankingV1() {
+-  const intelligence = await readAnomalyIntelligenceV1();
++export async function readAnomalyRankingV1(timing?: Record<string,number>) {
++  const intelligence = await readAnomalyIntelligenceV1(undefined,undefined,timing);
+   const key = `market-heatmap:${CLASSIFICATION_VERSION}:${MARKET_RECORD_VERSION}:freshness-v2`;
++  const started=performance.now();
+   const priceSnapshot = await readSnapshot<{ stocks: CanonicalMarketRecord[]; dataDate: string }>(key);
++  if(timing)timing.rankingPriceRead=performance.now()-started;
+   if (!priceSnapshot?.data?.stocks?.length || priceSnapshot.dataDate !== priceSnapshot.data.dataDate)
+     throw Error('Latest canonical price snapshot unavailable');
+-  return buildAnomalyRankingV1(intelligence, priceSnapshot.data.stocks, priceSnapshot.data.dataDate);
++  return buildAnomalyRankingV1(intelligence, priceSnapshot.data.stocks, priceSnapshot.data.dataDate,timing);
++}
++
++const rankingKey='anomaly-intelligence:phase10b-ranking-ui:v1';
++const priceKey=`market-heatmap:${CLASSIFICATION_VERSION}:${MARKET_RECORD_VERSION}:freshness-v2`;
++type FullRanking=Awaited<ReturnType<typeof readAnomalyRankingV1>>;
++type UiRanking=UiAnomalyRanking;
++
++let pending:Promise<UiRanking>|null=null;
++/** Keep only the original top 30 for the existing UI; reuse exactly Phase 10B ordering. */
++export async function readAnomalyRankingForUi(timing?:Record<string,number>):Promise<UiRanking>{
++  if(pending)return pending;
++  pending=(async()=>{
++    const [institutionalDate,marketDate,saved]=await Promise.all([
++      readSnapshotDate('institutional-ranking:canonical-daily:v1'),readSnapshotDate(priceKey),
++      readSnapshot<UiRanking>(rankingKey),
++    ]);
++    if(!institutionalDate||!marketDate||institutionalDate!==marketDate)
++      throw Error('Latest institutional and price dates do not match');
++    if(matchingRankingDates(saved?.data??null,institutionalDate,marketDate)&&saved?.dataDate===institutionalDate){
++      if(timing)timing.cacheHit=1;
++      return saved!.data;
++    }
++    if(timing)timing.cacheHit=0;
++    const full=await readAnomalyRankingV1(timing);
++    if(full.status!=='READY'||full.dataDate!==institutionalDate||full.priceDataDate!==marketDate)
++      throw Error('Ranking cohort changed before snapshot was verified');
++    const ui:UiRanking={...full,buyCount:full.abnormalBuy.length,sellCount:full.abnormalSell.length,
++      abnormalBuy:full.abnormalBuy.slice(0,30),abnormalSell:full.abnormalSell.slice(0,30),
++      trustBuy:full.abnormalBuy.filter(row=>row.trustNet!==null&&row.trustNet>0).slice(0,30),
++      trustSell:full.abnormalSell.filter(row=>row.trustNet!==null&&row.trustNet<0).slice(0,30)};
++    // Date may advance while this cohort is computed. Never publish stale pointers.
++    const [nowInstitutional,nowMarket]=await Promise.all([
++      readSnapshotDate('institutional-ranking:canonical-daily:v1'),readSnapshotDate(priceKey)]);
++    if(!matchingRankingDates(ui,nowInstitutional,nowMarket))throw Error('Ranking inputs changed before publication');
++    await writeSnapshot(rankingKey,ui,ui.dataDate);
++    return ui;
++  })();
++  try{return await pending}finally{pending=null}
+ }
+diff --git a/lib/anomaly-intelligence-ranking-v1.ts b/lib/anomaly-intelligence-ranking-v1.ts
+index e5eceeb..75595a4 100644
+--- a/lib/anomaly-intelligence-ranking-v1.ts
++++ b/lib/anomaly-intelligence-ranking-v1.ts
+@@ -13,7 +13,9 @@ export function buildAnomalyRankingV1(
+   intelligence: Awaited<ReturnType<typeof readAnomalyIntelligenceV1>>,
+   prices: readonly CanonicalMarketRecord[],
+   priceSnapshotDate: string,
++  timing?: Record<string,number>,
+ ) {
++  const joinedAt=performance.now();
+   const institutionalDate = intelligence.institutionalDataDate;
+   if (intelligence.priceDataDate !== priceSnapshotDate || priceSnapshotDate !== institutionalDate)
+     return { dataDate: institutionalDate, priceDataDate: priceSnapshotDate,
+@@ -49,7 +51,11 @@ export function buildAnomalyRankingV1(
+     const tier = Number(b.institutionalSignals.includes(signal)) - Number(a.institutionalSignals.includes(signal));
+     return tier || Math.abs(b.participationRatio!) - Math.abs(a.participationRatio!) || a.symbol.localeCompare(b.symbol);
+   };
++  if(timing)timing.priceJoin=performance.now()-joinedAt;
++  const sortStarted=performance.now();
++  const abnormalBuy=buy.sort(order('buy')),abnormalSell=sell.sort(order('sell'));
++  if(timing)timing.buySellSorting=performance.now()-sortStarted;
+   return { dataDate: institutionalDate, priceDataDate: priceSnapshotDate,
+     institutionalSource: intelligence.institutionalSource, etfSource: intelligence.etfSource,
+-    status: 'READY' as const, abnormalBuy: buy.sort(order('buy')), abnormalSell: sell.sort(order('sell')) };
++    status: 'READY' as const, abnormalBuy, abnormalSell };
+ }
+diff --git a/lib/anomaly-intelligence-reader.ts b/lib/anomaly-intelligence-reader.ts
+index 0ff219d..295caf2 100644
+--- a/lib/anomaly-intelligence-reader.ts
++++ b/lib/anomaly-intelligence-reader.ts
+@@ -10,28 +10,41 @@ import { calculateAnomalyIntelligenceV1, type CanonicalInstitutionalDaily } from
+ export async function readAnomalyIntelligenceV1(
+   supplied?: { data: CanonicalInstitutionalDaily; dataDate: string | null },
+   origin = 'https://stock-lens-unlocked-jacky.jacky450710.chatgpt.site',
++  timing?: Record<string,number>,
+ ) {
++  const dailyStarted=performance.now();
+   const snapshot = supplied ?? await readSnapshot<CanonicalInstitutionalDaily>('institutional-ranking:canonical-daily:v1');
++  if(timing)timing.canonicalDailyRead=performance.now()-dailyStarted;
+   const institutional = snapshot?.data;
+   if (!institutional || snapshot?.dataDate !== institutional.tradeDate ||
+     institutional.institutionalDataDate !== institutional.tradeDate || !institutional.dailyRows?.length)
+     throw Error('Latest canonical institutional daily unavailable');
+   const priceKey = `market-heatmap:${CLASSIFICATION_VERSION}:${MARKET_RECORD_VERSION}:freshness-v2`;
++  const inputStarted=performance.now();
+   const [priceSnapshot, etfResults] = await Promise.all([
+-    readSnapshot<{ stocks: CanonicalMarketRecord[]; dataDate: string }>(priceKey),
++    readSnapshot<{ stocks: CanonicalMarketRecord[]; dataDate: string }>(priceKey).then(value=>{
++      if(timing)timing.canonicalPriceRead=performance.now()-inputStarted;
++      return value;
++    }),
+     Promise.allSettled(['0050', '0056', '00878', '00981A'].map(async symbol => {
+       const response = await etfFlow(new Request(`${origin}/api/etf-flow?symbol=${symbol}`));
+       if (!response.ok) throw Error(`Canonical ETF ${symbol} unavailable`);
+       return await response.json() as EtfData;
+-    })),
++    })).then(value=>{
++      if(timing)timing.canonicalEtfReads=performance.now()-inputStarted;
++      return value;
++    }),
+   ]);
++  if(timing)timing.priceAndEtfReads=performance.now()-inputStarted;
+   let etf = null;
+   if (etfResults.every(result => result.status === 'fulfilled')) {
+     try { etf = resonanceFromCanonicalResponses(etfResults.map(result => (result as PromiseFulfilledResult<EtfData>).value)); }
+     catch { /* Only ETF signals are withheld when either full snapshot or date cohort fails. */ }
+   }
+   const prices = priceSnapshot?.data?.stocks?.filter(row => row.tradeDate === priceSnapshot.data.dataDate) ?? [];
++  const signalStarted=performance.now();
+   const rows = calculateAnomalyIntelligenceV1(institutional, prices, etf);
++  if(timing)timing.phase10aSignals=performance.now()-signalStarted;
+   return {
+     version: 'anomaly-intelligence-v1',
+     institutionalDataDate: institutional.tradeDate,
+diff --git a/lib/anomaly-ranking-cache-guard.ts b/lib/anomaly-ranking-cache-guard.ts
+new file mode 100644
+index 0000000..1b56a2a
+--- /dev/null
++++ b/lib/anomaly-ranking-cache-guard.ts
+@@ -0,0 +1,21 @@
++import type { AnomalyRankingRow } from './anomaly-intelligence-ranking-v1.ts';
++
++export type UiAnomalyRanking = {
++  status:'READY'|'DATE_MISMATCH';dataDate:string;priceDataDate:string;
++  institutionalSource:string;etfSource:string;
++  buyCount:number;sellCount:number;
++  abnormalBuy:AnomalyRankingRow[];abnormalSell:AnomalyRankingRow[];
++  trustBuy:AnomalyRankingRow[];trustSell:AnomalyRankingRow[];
++};
++
++export function matchingRankingDates(dataset:UiAnomalyRanking|null,institutionalDate:string|null,marketDate:string|null):boolean{
++  return !!dataset&&dataset.status==='READY'&&!!institutionalDate&&
++    dataset.dataDate===institutionalDate&&dataset.priceDataDate===marketDate&&
++    institutionalDate===marketDate&&
++    Array.isArray(dataset.abnormalBuy)&&Array.isArray(dataset.abnormalSell)&&
++    Array.isArray(dataset.trustBuy)&&Array.isArray(dataset.trustSell)&&
++    Number.isInteger(dataset.buyCount)&&Number.isInteger(dataset.sellCount)&&
++    dataset.buyCount>=dataset.abnormalBuy.length&&dataset.sellCount>=dataset.abnormalSell.length&&
++    [...dataset.abnormalBuy,...dataset.abnormalSell,...dataset.trustBuy,...dataset.trustSell]
++      .every(row=>row.priceDataDate===marketDate&&row.institutionalDataDate===institutionalDate);
++}
+diff --git a/lib/server-snapshot.ts b/lib/server-snapshot.ts
+index 15974ee..fd0f1e5 100644
+--- a/lib/server-snapshot.ts
++++ b/lib/server-snapshot.ts
+@@ -5,6 +5,12 @@ type StoredChunk={payload:string};
+ // At most 48 KB UTF-8 per parameter, including non-ASCII Chinese text.
+ const chunkSize=16_000;
+ function db(){return (env as any).DB as D1Database|undefined}
++/** Inspect the active snapshot pointer without loading or parsing its chunked payload. */
++export async function readSnapshotDate(key:string):Promise<string|null>{
++ const binding=db();if(!binding)return null;
++ const row=await binding.prepare('SELECT data_date FROM data_snapshots WHERE key=?').bind(key).first<{data_date:string|null}>();
++ return row?.data_date??null;
++}
+ export async function snapshotKeys(prefix:string,limit=2000):Promise<string[]>{
+  const binding=db();if(!binding)return [];
+  const result=await binding.prepare('SELECT key FROM data_snapshots WHERE key >= ? AND key < ? ORDER BY key LIMIT ?').bind(prefix,prefix+'\uffff',limit).all<{key:string}>();
+diff --git a/tests/anomaly-ranking-cache-guard.test.mjs b/tests/anomaly-ranking-cache-guard.test.mjs
+new file mode 100644
+index 0000000..651adca
+--- /dev/null
++++ b/tests/anomaly-ranking-cache-guard.test.mjs
+@@ -0,0 +1,22 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import {matchingRankingDates} from '../lib/anomaly-ranking-cache-guard.ts';
++
++const date='2026-09-24';
++const row={symbol:'3293',direction:'buy',priceDataDate:date,institutionalDataDate:date};
++const saved={status:'READY',dataDate:date,priceDataDate:date,
++  buyCount:759,sellCount:1031,abnormalBuy:[row],abnormalSell:[],trustBuy:[],trustSell:[]};
++
++test('a verified same-date ranking is reusable without recalculating 1,843 signals',()=>{
++ assert.equal(matchingRankingDates(saved,date,date),true);
++ assert.equal(matchingRankingDates(saved,'2026-09-25',date),false);
++ assert.equal(matchingRankingDates(saved,date,'2026-09-25'),false);
++});
++
++test('incomplete or stale ranking cannot masquerade as a current cohort',()=>{
++ assert.equal(matchingRankingDates({...saved,status:'DATE_MISMATCH'},date,date),false);
++ assert.equal(matchingRankingDates({...saved,buyCount:0},date,date),false);
++ assert.equal(matchingRankingDates({...saved,trustBuy:null},date,date),false);
++ assert.equal(matchingRankingDates({...saved,abnormalBuy:[{...row,institutionalDataDate:'2026-09-18'}]},date,date),false);
++ assert.equal(matchingRankingDates(saved,null,date),false);
++});
