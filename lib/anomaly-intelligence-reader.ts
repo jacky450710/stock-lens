@@ -1,15 +1,21 @@
 import { GET as etfFlow } from '../app/api/etf-flow/route.ts';
 import { CLASSIFICATION_VERSION } from './market-themes.ts';
 import { MARKET_RECORD_VERSION, type CanonicalMarketRecord } from './canonical-market.ts';
-import { readInstitutionalRanking } from './institutional-ranking-snapshot.ts';
 import { readSnapshot } from './server-snapshot.ts';
 import { resonanceFromCanonicalResponses } from './etf-resonance-view.ts';
 import type { EtfData } from './etf-view.ts';
-import { calculateAnomalyIntelligenceV1 } from './anomaly-intelligence-v1.ts';
+import { calculateAnomalyIntelligenceV1, type CanonicalInstitutionalDaily } from './anomaly-intelligence-v1.ts';
 
 /** Read the existing official daily inputs. No backfill, history scoring or new holdings adapter. */
-export async function readAnomalyIntelligenceV1(origin = 'https://stock-lens-unlocked-jacky.jacky450710.chatgpt.site') {
-  const institutional = await readInstitutionalRanking();
+export async function readAnomalyIntelligenceV1(
+  supplied?: { data: CanonicalInstitutionalDaily; dataDate: string | null },
+  origin = 'https://stock-lens-unlocked-jacky.jacky450710.chatgpt.site',
+) {
+  const snapshot = supplied ?? await readSnapshot<CanonicalInstitutionalDaily>('institutional-ranking:canonical-daily:v1');
+  const institutional = snapshot?.data;
+  if (!institutional || snapshot?.dataDate !== institutional.tradeDate ||
+    institutional.institutionalDataDate !== institutional.tradeDate || !institutional.dailyRows?.length)
+    throw Error('Latest canonical institutional daily unavailable');
   const priceKey = `market-heatmap:${CLASSIFICATION_VERSION}:${MARKET_RECORD_VERSION}:freshness-v2`;
   const [priceSnapshot, etfResults] = await Promise.all([
     readSnapshot<{ stocks: CanonicalMarketRecord[]; dataDate: string }>(priceKey),
