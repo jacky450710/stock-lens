@@ -3,7 +3,51 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 const { parseFullHoldings, parseYuantaFullHoldings, yuantaDailyUrl, compareFullHoldings, ETF_SOURCES } = await import('../lib/etf-holdings.ts');
 const { cathayUrl, parseCathayFullHoldings } = await import('../lib/cathay-holdings.ts');
-const { parseUniFullHoldings, uniPageUrl, uniExcelUrl } = await import('../lib/unipresident-holdings.ts');
+const { parseUniFullHoldings, parseUniHistoricalPcf, uniPageUrl, uniExcelUrl, uniPcfExcelUrl } = await import('../lib/unipresident-holdings.ts');
+test('00878: prior Cathay official holdings and two-date changes', () => {
+  const fixture = file => fs.readFileSync(new URL(`./fixtures/etf/${file}`, import.meta.url));
+  const snapshot = date => parseCathayFullHoldings(
+    JSON.parse(fixture(`cathay-00878-${date}.json`)),
+    JSON.parse(fixture(`cathay-00878-assets-${date}.json`)),
+    fixture(`cathay-00878-${date}.xlsx`));
+  const previous = snapshot('20260923'), current = snapshot('20260924');
+  assert.equal(previous.disclosureDate, '2026-09-23');
+  assert.equal(previous.expectedCount, 29);
+  assert.equal(previous.records.length, 29);
+  assert.equal(new Set(previous.records.map(r => r.stockSymbol)).size, 29);
+  const counts = compareFullHoldings(previous, current).reduce((acc, row) => (acc[row.changeType]++, acc),
+    { new: 0, added: 0, reduced: 0, unchanged: 0, removed: 0 });
+  assert.deepEqual(counts, { new: 0, added: 11, reduced: 12, unchanged: 6, removed: 0 });
+  const partial = JSON.parse(fixture('cathay-00878-20260923.json'));
+  partial.result.pop();
+  assert.throws(() => parseCathayFullHoldings(partial, JSON.parse(fixture('cathay-00878-assets-20260923.json')),
+    fixture('cathay-00878-20260923.xlsx')), /Incomplete/);
+});
+test('00981A: historic PCF announcement and Excel certify the prior trade date', () => {
+  const fixture = file => fs.readFileSync(new URL(`./fixtures/etf/${file}`, import.meta.url));
+  const payload = JSON.parse(fixture('unipresident-00981A-pcf-20260924.json'));
+  const excel = fixture('unipresident-00981A-pcf-20260924.xlsx');
+  const previous = parseUniHistoricalPcf(payload, excel, '2026-09-24');
+  const current = parseUniFullHoldings(fixture('unipresident-00981A-20260924.html').toString(),
+    fixture('unipresident-00981A-20260924.xlsx'));
+  assert.equal(previous.disclosureDate, '2026-09-23');
+  assert.equal(previous.expectedCount, 50);
+  assert.equal(previous.records.length, 50);
+  assert.equal(new Set(previous.records.map(r => r.stockSymbol)).size, 50);
+  assert.equal(previous.records.reduce((sum, r) => sum + r.weight, 0).toFixed(2), '97.85');
+  const counts = compareFullHoldings(previous, current).reduce((acc, row) => (acc[row.changeType]++, acc),
+    { new: 0, added: 0, reduced: 0, unchanged: 0, removed: 0 });
+  assert.deepEqual(counts, { new: 0, added: 9, reduced: 14, unchanged: 27, removed: 0 });
+  assert.equal(new URL(uniPcfExcelUrl('2026-09-24')).searchParams.get('date'), '115/09/24');
+  const partial = structuredClone(payload);
+  partial.asset.find(a => a.AssetCode === 'ST').Details.pop();
+  assert.throws(() => parseUniHistoricalPcf(partial, excel, '2026-09-24'), /Incomplete/);
+  const duplicate = structuredClone(payload);
+  const details = duplicate.asset.find(a => a.AssetCode === 'ST').Details;
+  details[1].DetailCode = details[0].DetailCode;
+  assert.throws(() => parseUniHistoricalPcf(duplicate, excel, '2026-09-24'), /Incomplete/);
+  assert.throws(() => parseUniHistoricalPcf(payload, excel, '2026-09-23'), /announcement date/);
+});
 test('00981A: official embedded 50 stocks match independent Excel and asset ratio', () => {
   const html = fs.readFileSync(new URL('./fixtures/etf/unipresident-00981A-20260924.html', import.meta.url), 'utf8');
   const excel = fs.readFileSync(new URL('./fixtures/etf/unipresident-00981A-20260924.xlsx', import.meta.url));

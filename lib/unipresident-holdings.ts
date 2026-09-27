@@ -7,14 +7,15 @@ export const uniPageUrl = `${base}/ETF/Fund/Info?fundCode=${fundCode}`;
 export const uniExcelUrl = `${base}/ETF/Fund/AssetExcelNPOI?fundCode=${fundCode}`;
 
 /** The issuer's first response redirects to the same URL while setting a session cookie. */
-async function officialGet(url: string): Promise<Response> {
+async function officialRequest(url: string, init: RequestInit = {}): Promise<Response> {
   let cookie = '';
   for (let attempt = 0; attempt < 2; attempt++) {
-    const response = await fetch(url, { redirect: 'manual', cache: 'no-store', headers: cookie ? { Cookie: cookie } : {}, signal: AbortSignal.timeout(18000) });
+    const response = await fetch(url, { ...init, redirect: 'manual', cache: 'no-store',
+      headers: { ...init.headers, ...(cookie ? { Cookie: cookie } : {}) }, signal: AbortSignal.timeout(18000) });
     if (response.status === 200) return response;
     const location = response.headers.get('location');
     const setCookie = response.headers.get('set-cookie')?.split(';')[0] ?? '';
-    if (attempt === 0 && response.status === 302 && location === url && /^__nxquid=[^;]+$/.test(setCookie)) {
+    if (attempt === 0 && (response.status === 302 || response.status === 307) && location === url && /^__nxquid=[^;]+$/.test(setCookie)) {
       cookie = setCookie;
       continue;
     }
@@ -22,11 +23,31 @@ async function officialGet(url: string): Promise<Response> {
   }
   throw Error('Uni-President official redirect did not resolve');
 }
+const officialGet = (url: string) => officialRequest(url);
 
 export async function fetchUniFullHoldings(): Promise<HoldingsSnapshot> {
   const [page, excel] = await Promise.all([officialGet(uniPageUrl), officialGet(uniExcelUrl)]);
   if (!excel.headers.get('content-type')?.includes('spreadsheetml.sheet')) throw Error('Official Uni-President Excel missing');
   return parseUniFullHoldings(await page.text(), Buffer.from(await excel.arrayBuffer()));
+}
+
+/** PCF posting day is the day after the underlying stock holdings trade date. */
+export function uniPcfExcelUrl(announcementDate: string): string {
+  const rocDate = `${Number(announcementDate.slice(0, 4)) - 1911}/${announcementDate.slice(5, 7)}/${announcementDate.slice(8, 10)}`;
+  const url = new URL('/ETF/Transaction/PCFExcelNPOI', base);
+  url.search = new URLSearchParams({ fundCode, date: rocDate, specificDate: 'true' }).toString();
+  return url.toString();
+}
+export async function fetchUniHistoricalPcf(announcementDate: string): Promise<HoldingsSnapshot> {
+  const rocDate = `${Number(announcementDate.slice(0, 4)) - 1911}/${announcementDate.slice(5, 7)}/${announcementDate.slice(8, 10)}`;
+  const [response, excel] = await Promise.all([
+    officialRequest(`${base}/ETF/Transaction/GetPCF`, { method: 'POST',
+      headers: { 'Content-Type': 'application/json; charset=utf-8' },
+      body: JSON.stringify({ fundCode, date: rocDate, specificDate: true }) }),
+    officialGet(uniPcfExcelUrl(announcementDate)),
+  ]);
+  if (!excel.headers.get('content-type')?.includes('spreadsheetml.sheet')) throw Error('Official historical PCF Excel missing');
+  return parseUniHistoricalPcf(await response.json(), Buffer.from(await excel.arrayBuffer()), announcementDate);
 }
 
 function decodeEntities(value: string): string {
@@ -132,6 +153,61 @@ export function parseUniFullHoldings(html: string, excel: Buffer, fetchedAt = ne
   const assetRatio = 100 * stock.Value / nav.Value;
   if (Math.abs(amountTotal - stock.Value) > 0.01 || Math.abs(weightTotal - assetRatio) > 0.05 + expectedCount * 0.005) {
     throw Error('Uni-President holdings disagree with official stock assets');
+  }
+  return { etfSymbol: '00981A', disclosureDate, complete: true, expectedCount, records };
+}
+
+function pcfDate(value: unknown): string {
+  if (typeof value !== 'string' || !/^\/Date\(\d+\)\/$/.test(value)) throw Error('Invalid official PCF date');
+  // The issuer encodes Taiwan local midnight as UTC 16:00 of the prior day.
+  return new Date(Number(value.slice(6, -2)) + 8 * 3600000).toISOString().slice(0, 10);
+}
+
+export function parseUniHistoricalPcf(payload: unknown, excel: Buffer, announcementDate: string, fetchedAt = new Date().toISOString()): HoldingsSnapshot {
+  const data = payload as { fund?: Record<string, any>; pcf?: Array<Record<string, any>>; asset?: Array<Record<string, any>> };
+  if (data?.fund?.sFundCode !== fundCode || data.fund.sStockNo?.trim() !== '00981A' ||
+      !Array.isArray(data.pcf) || !Array.isArray(data.asset)) throw Error('Missing official historical PCF');
+  const nav = data.pcf.find(row => row.PCFCode === 'NAV');
+  const stock = data.asset.find(row => row.AssetCode === 'ST');
+  if (!nav || !stock || !Number.isFinite(nav.Amount) || nav.Amount <= 0 || !Number.isFinite(stock.Value) ||
+      stock.Value <= 0 || !Array.isArray(stock.Details) || pcfDate(nav.PostDate) !== announcementDate) {
+    throw Error('Official PCF announcement date or asset totals unavailable');
+  }
+  const disclosureDate = pcfDate(nav.TranDate);
+  if (disclosureDate >= announcementDate || stock.FundCode !== fundCode) throw Error('Official PCF trade date unavailable');
+  const rows = excelRows(excel);
+  const rocDate = `${Number(announcementDate.slice(0, 4)) - 1911}/${announcementDate.slice(5, 7)}/${announcementDate.slice(8, 10)}`;
+  if (rows[0]?.A !== `${data.fund.sFundName}${rocDate} 申購買回清單公告` ||
+      rows.find(row => row.A?.trim() === '基金淨資產價值(元)')?.B !== `NTD ${nav.Amount.toLocaleString('en-US')}`) {
+    throw Error('Official historical PCF Excel date or NAV mismatch');
+  }
+  const first = rows.findIndex(row => row.A === '股票代號' && row.B === '股票名稱' && row.C === '股數' && row.D === '持股權重');
+  if (first < 0) throw Error('Missing historical PCF Excel stock section');
+  const excelStocks = rows.slice(first + 1);
+  const expectedCount = excelStocks.length;
+  if (!expectedCount || excelStocks.some(row => !row.A || !row.B || !row.C || !row.D)) throw Error('Incomplete historical PCF Excel');
+  const source = `${base}/ETF/Transaction/PCF`;
+  const records: Holding[] = stock.Details.map((row: any) => {
+    if (row?.FundCode !== fundCode || row.AssetCode !== 'ST' || pcfDate(row.TranDate) !== disclosureDate ||
+        typeof row.DetailCode !== 'string' || !/^\d{4,6}[A-Z]?$/.test(row.DetailCode) ||
+        typeof row.DetailName !== 'string' || !row.DetailName || !Number.isSafeInteger(row.Share) || row.Share < 0 ||
+        !Number.isFinite(row.NavRate) || row.NavRate < 0 || row.NavRate > 100 || !Number.isFinite(row.Amount) || row.Amount < 0) {
+      throw Error('Invalid historical PCF stock row');
+    }
+    return { etfSymbol: '00981A', stockSymbol: row.DetailCode, stockName: row.DetailName,
+      shares: row.Share, weight: row.NavRate, disclosureDate, source, fetchedAt, shareChange: null };
+  });
+  if (records.length !== expectedCount || new Set(records.map(row => row.stockSymbol)).size !== expectedCount ||
+      new Set(excelStocks.map(row => row.A)).size !== expectedCount ||
+      excelStocks.some((row, i) => row.A !== records[i].stockSymbol || row.B !== records[i].stockName ||
+        number(row.C) !== records[i].shares || number(row.D.slice(0, -1)) !== records[i].weight)) {
+    throw Error(`Incomplete historical PCF holdings: ${records.length}/${expectedCount}`);
+  }
+  const amountTotal = stock.Details.reduce((sum: number, row: any) => sum + row.Amount, 0);
+  const weightTotal = records.reduce((sum, row) => sum + row.weight, 0);
+  if (Math.abs(amountTotal - stock.Value) > 0.01 ||
+      Math.abs(weightTotal - 100 * stock.Value / nav.Amount) > 0.05 + expectedCount * 0.005) {
+    throw Error('Historical PCF holdings disagree with official assets');
   }
   return { etfSymbol: '00981A', disclosureDate, complete: true, expectedCount, records };
 }

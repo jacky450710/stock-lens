@@ -1,6 +1,6 @@
 import { ETF_SOURCES, compareFullHoldings, parseFullHoldings, parseYuantaFullHoldings, yuantaDailyUrl, type EtfSymbol, type HoldingsSnapshot } from '@/lib/etf-holdings';
 import { cathayUrl, parseCathayFullHoldings } from '@/lib/cathay-holdings';
-import { fetchUniFullHoldings } from '@/lib/unipresident-holdings';
+import { fetchUniFullHoldings, fetchUniHistoricalPcf } from '@/lib/unipresident-holdings';
 const cache = new Map<string, { at: number; data: unknown }>();
 async function fetchYuanta(symbol: '0050' | '0056', date = ''): Promise<HoldingsSnapshot> {
   const source = yuantaDailyUrl(symbol, date);
@@ -8,9 +8,9 @@ async function fetchYuanta(symbol: '0050' | '0056', date = ''): Promise<Holdings
   if (!response.ok) throw Error(`Yuanta HTTP ${response.status}`);
   return parseYuantaFullHoldings(await response.json(), symbol);
 }
-async function fetchCathay(): Promise<HoldingsSnapshot> {
+async function fetchCathay(date?: string): Promise<HoldingsSnapshot> {
   const opts = { cache: 'no-store' as const, signal: AbortSignal.timeout(15000) };
-  const assetResponse = await fetch(cathayUrl('GetETFAssets'), opts);
+  const assetResponse = await fetch(cathayUrl('GetETFAssets', date), opts);
   if (!assetResponse.ok) throw Error(`Cathay assets HTTP ${assetResponse.status}`);
   const assets = await assetResponse.json();
   const latestDate = assets?.result?.preDate;
@@ -23,6 +23,31 @@ async function fetchCathay(): Promise<HoldingsSnapshot> {
   if (!stockResponse.ok || !excelResponse.ok) throw Error(`Cathay holdings HTTP ${stockResponse.status}; Excel HTTP ${excelResponse.status}`);
   if (!excelResponse.headers.get('content-type')?.includes('spreadsheetml.sheet')) throw Error('Cathay official Excel unavailable');
   return parseCathayFullHoldings(await stockResponse.json(), assets, Buffer.from(await excelResponse.arrayBuffer()));
+}
+async function previousCathay(current: HoldingsSnapshot): Promise<HoldingsSnapshot> {
+  const start = Date.parse(`${current.disclosureDate}T00:00:00Z`);
+  for (let days = 1; days <= 10; days++) {
+    const candidate = new Date(start - days * 86400000);
+    if (candidate.getUTCDay() === 0 || candidate.getUTCDay() === 6) continue;
+    const date = candidate.toISOString().slice(0, 10);
+    const snapshot = await fetchCathay(date);
+    if (snapshot.disclosureDate < current.disclosureDate) return snapshot;
+  }
+  throw Error('No earlier complete official Cathay snapshot within ten calendar days');
+}
+async function previousUni(current: HoldingsSnapshot): Promise<HoldingsSnapshot> {
+  const start = Date.parse(`${current.disclosureDate}T00:00:00Z`);
+  for (let days = 0; days <= 10; days++) {
+    const date = new Date(start - days * 86400000).toISOString().slice(0, 10);
+    try {
+      const snapshot = await fetchUniHistoricalPcf(date);
+      if (snapshot.disclosureDate < current.disclosureDate) return snapshot;
+    } catch (error) {
+      // Nontrading announcement days can have no PCF. Do not accept partial PCF data.
+      if (!/Missing official historical PCF|Official PCF announcement date or asset totals unavailable/.test(String(error))) throw error;
+    }
+  }
+  throw Error('No earlier complete official Uni-President PCF within ten calendar days');
 }
 async function previousYuanta(symbol: '0050' | '0056', current: HoldingsSnapshot): Promise<HoldingsSnapshot> {
   const start = Date.parse(`${current.disclosureDate}T00:00:00Z`);
@@ -64,6 +89,12 @@ export async function GET(req: Request) {
     if (isYuanta) {
       try { previous = await previousYuanta(symbol, snapshot); }
       catch (error) { console.error('Previous Yuanta full holdings unavailable', { symbol, error: String(error) }); }
+    } else if (symbol === '00878') {
+      try { previous = await previousCathay(snapshot); }
+      catch (error) { console.error('Previous Cathay full holdings unavailable', { symbol, error: String(error) }); }
+    } else if (symbol === '00981A') {
+      try { previous = await previousUni(snapshot); }
+      catch (error) { console.error('Previous Uni-President full holdings unavailable', { symbol, error: String(error) }); }
     }
     const weightChanges = previous ? compareFullHoldings(previous, snapshot) : null;
     const data = {
@@ -74,7 +105,7 @@ export async function GET(req: Request) {
       rows: snapshot.records.filter(r => r.shareChange !== null).map(r => ({ id: r.stockSymbol, name: r.stockName, shares: r.shares, weight: r.weight, delta: r.shareChange })),
       previousHoldings: previous?.records ?? null, weightChanges, changeStatus: weightChanges ? 'READY' : 'DATA_UNAVAILABLE',
       source: isYuanta ? yuantaDailyUrl(symbol, snapshot.disclosureDate.replaceAll('-', '')) : fund.holdings, fetchedAt,
-      method: weightChanges ? '元大官方 PCF/Daily 兩期完整股票持股比重相減；非實際買賣股數。' : '未取得兩期完整持股，不推算權重變化。',
+      method: weightChanges ? `${fund.issuer}官方兩期完整股票持股比重相減；非實際買賣股數。` : '未取得兩期完整持股，不推算權重變化。',
     };
     cache.set(symbol, { at: Date.now(), data });
     return Response.json(data, { headers: { 'Cache-Control': 'no-store' } });
