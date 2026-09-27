@@ -1,0 +1,138 @@
+diff --git a/app/api/institutional-anomaly/route.ts b/app/api/institutional-anomaly/route.ts
+index c16e8b5..5cb2ecd 100644
+--- a/app/api/institutional-anomaly/route.ts
++++ b/app/api/institutional-anomaly/route.ts
+@@ -11,6 +11,16 @@ import {MARKET_RECORD_VERSION, type CanonicalMarketRecord} from '@/lib/canonical
+ import {readAnomalyRankingV1} from '@/lib/anomaly-intelligence-ranking-reader';
+ export async function GET(req:Request){
+  try{const params=new URL(req.url).searchParams;
++ if(params.get('mode')==='phase10c'){
++  const started=performance.now(),dataset=await readAnomalyRankingV1();
++  return Response.json({status:dataset.status,dataDate:dataset.dataDate,priceDataDate:dataset.priceDataDate,
++   institutionalSource:dataset.institutionalSource,etfSource:dataset.etfSource,
++   buyCount:dataset.abnormalBuy.length,sellCount:dataset.abnormalSell.length,
++   abnormalBuy:dataset.abnormalBuy.slice(0,30),abnormalSell:dataset.abnormalSell.slice(0,30),
++   trustBuy:dataset.abnormalBuy.filter(row=>row.trustNet!==null&&row.trustNet>0).slice(0,30),
++   trustSell:dataset.abnormalSell.filter(row=>row.trustNet!==null&&row.trustNet<0).slice(0,30),
++  },{headers:{'Cache-Control':'public, max-age=60, s-maxage=60','Server-Timing':`ranking;dur=${(performance.now()-started).toFixed(1)}`}});
++ }
+  if(params.get('diagnostic')==='phase10b'){
+   const dataset=await readAnomalyRankingV1();
+   return Response.json({status:dataset.status,dataDate:dataset.dataDate,priceDataDate:dataset.priceDataDate,
+diff --git a/app/globals.css b/app/globals.css
+index 4dd7f7f..d187ecb 100644
+--- a/app/globals.css
++++ b/app/globals.css
+@@ -42,6 +42,7 @@ html[data-theme=dark] .sector-summary>div{background:#17231f;border-color:#34494
+ .combo-tabs{display:grid;grid-template-columns:repeat(4,minmax(72px,1fr));max-width:500px;border:1px solid #d4dfdc;border-radius:13px;overflow:hidden;margin-bottom:14px;background:#eef4f2}.combo-tabs button{min-height:44px;border:0;border-right:1px solid #d4dfdc;background:transparent;color:#536a63;font-size:15px}.combo-tabs button:last-child{border-right:0}.combo-tabs button[aria-pressed=true]{background:#dce8e4;color:#172d27;font-weight:800}.ranking-summary{margin-bottom:14px;padding:13px 15px;border-left:4px solid #b89218;border-radius:10px;background:#f2f6f4;color:#536760;font-size:14px;line-height:1.7}.ranking-summary b{color:#233b34;font-size:17px}.ranking-summary span{display:block;color:#6c7e78;font-size:13px}.combo-values{display:grid;gap:4px;text-align:right;white-space:nowrap}.combo-values b{font-size:13px}.streak-note{color:#9a7214!important}.rank-empty{padding:35px 15px;text-align:center;color:#6f817b;font-size:15px}.rank-table>button:has(.combo-values){grid-template-columns:36px minmax(0,1fr) auto}
+ html[data-theme=dark] .combo-tabs{background:#14201d;border-color:#344740}html[data-theme=dark] .combo-tabs button{color:#a9bbb5;border-color:#344740}html[data-theme=dark] .combo-tabs button[aria-pressed=true]{background:#294039;color:#eff7f4}html[data-theme=dark] .ranking-summary{background:#1b2824;color:#afc0ba;border-left-color:#d9ad32}html[data-theme=dark] .ranking-summary b{color:#f1f7f5}html[data-theme=dark] .ranking-summary span{color:#91a49e}
+ @media(max-width:760px){.rank-tabs{padding-bottom:11px}.combo-tabs{width:100%;max-width:none;margin-bottom:12px}.combo-tabs button{min-width:0;font-size:14px}.ranking-summary{font-size:14px}.rank-table>button:has(.combo-values){grid-template-columns:32px minmax(0,1fr) auto;padding:11px 9px;gap:8px}.combo-values b{font-size:12px}}
++.anomaly-table small{white-space:normal;overflow-wrap:anywhere;line-height:1.45}.anomaly-table .combo-values{white-space:normal;max-width:96px}
+ 
+ /* Limit-up/down emphasis and clearly separated live-quote timestamps. */
+ .quote-grid>.panel.limit-up-panel{border:3px solid #d6364b;box-shadow:0 0 0 3px #d6364b18,0 9px 26px #d6364b16}.quote-grid>.panel.limit-down-panel{border:3px solid #168348;box-shadow:0 0 0 3px #16834818,0 9px 26px #16834816}.live-price-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding-right:18px}.live-price-row .price{min-width:0}.limit-badge{flex:none;padding:6px 10px;border-radius:999px;color:#fff;font-size:13px;letter-spacing:.08em}.limit-up-badge{background:#d6364b}.limit-down-badge{background:#168348}.quote-status{padding-top:0}
+diff --git a/components/stock/market-hub.tsx b/components/stock/market-hub.tsx
+index be91c78..8710e4b 100644
+--- a/components/stock/market-hub.tsx
++++ b/components/stock/market-hub.tsx
+@@ -12,7 +12,6 @@ import { EtfRanking } from "./etf-ranking";
+ import { FundFlowMap } from "./fund-flow-map";
+ import { MarketHeatmap } from "./market-heatmap";
+ import { accessToken } from "@/lib/supabase-client";
+-import { selectAnomalyRanking } from "@/lib/anomaly-ranking";
+ import { stockSummary } from "@/lib/stock-client-cache";
+ 
+ const fmt = (v: number) => (v / 1000).toLocaleString("zh-TW", {maximumFractionDigits:3});
+@@ -512,6 +511,22 @@ function Ranking({
+   const [rankingView, setRankingView] = useState("institution");
+   const [anomalyView, setAnomalyView] = useState<"institutional" | "trust">("institutional");
+   const [anomalyDirection, setAnomalyDirection] = useState<"buy" | "sell">("buy");
++  const [anomalyDataset,setAnomalyDataset]=useState<any>(null);
++  const [anomalyError,setAnomalyError]=useState('');
++  const [anomalyLoading,setAnomalyLoading]=useState(false);
++  async function loadAnomalyDataset(){
++    setAnomalyLoading(true);
++    try {
++      const response=await fetch('/api/institutional-anomaly?mode=phase10c',{cache:'no-store'});
++      const next=await response.json();
++      if(!response.ok||next.status!=='READY'||next.dataDate!==next.priceDataDate||
++        !['abnormalBuy','abnormalSell','trustBuy','trustSell'].every(key=>Array.isArray(next[key])))
++        throw Error('今日異常籌碼資料尚未驗證');
++      setAnomalyDataset(next);setAnomalyError('');
++    } catch(e:any){setAnomalyDataset(null);setAnomalyError(e.message||'今日異常籌碼資料尚未驗證')}
++    finally{setAnomalyLoading(false)}
++  }
++  useEffect(()=>{void loadAnomalyDataset()},[]);
+   const [kind, setKind] = useState<
+     "total" | "foreign" | "trust" | "dealer" | "combo"
+   >("total");
+@@ -574,9 +589,10 @@ function Ranking({
+         <EtfRanking onPick={onPick} />
+       ) : rankingView === "anomaly" ? (
+         <AnomalyRanking
+-          snapshot={snapshot}
+-          error={error}
+-          onRefresh={onRefresh}
++          dataset={anomalyDataset}
++          error={anomalyError}
++          loading={anomalyLoading}
++          onRefresh={loadAnomalyDataset}
+           kind={anomalyView}
+           direction={anomalyDirection}
+           onKind={setAnomalyView}
+@@ -692,15 +708,12 @@ const signed = (value: any, digits = 0) =>
+     ? `${value >= 0 ? "+" : ""}${value.toLocaleString("zh-TW", { maximumFractionDigits: digits })}`
+     : "資料未取得";
+ 
+-function AnomalyRanking({kind, direction, onKind, onDirection, onPick, snapshot, error, onRefresh}: any) {
+-  const [loading,setLoading]=useState(false);
+-  const refresh=async()=>{setLoading(true);try{await onRefresh()}finally{setLoading(false)}};
+-  const institution = kind === 'trust' ? 'trust' : 'total';
+-  const ranked = useMemo(() => selectAnomalyRanking(snapshot, institution, direction).slice(0, 30), [snapshot, institution, direction]);
++function AnomalyRanking({kind, direction, onKind, onDirection, onPick, dataset, error, loading, onRefresh}: any) {
++  const ranked = kind==='trust'
++    ? (direction==='buy' ? dataset?.trustBuy??[] : dataset?.trustSell??[])
++    : (direction==='buy' ? dataset?.abnormalBuy??[] : dataset?.abnormalSell??[]);
+   const visibleIds=ranked.slice(0,3).map((r:any)=>r.symbol).join(',');
+   useEffect(()=>{const timer=window.setTimeout(()=>{for(const id of visibleIds.split(',').filter(Boolean))void stockSummary(id).catch(()=>{})},200);return()=>clearTimeout(timer)},[visibleIds]);
+-  const label = institution === 'trust' ? '投信' : '三大法人';
+-  const coverage = snapshot?.coverage;
+   return <>
+     <div className="rank-tabs rank-tabs-scroll" role="group" aria-label="異常籌碼分類">
+       {[['institutional', '法人異常'], ['trust', '投信異常']].map(([id, title]) => <button key={id} aria-pressed={kind === id} onClick={() => onKind(id)}>{title}</button>)}
+@@ -709,19 +722,23 @@ function AnomalyRanking({kind, direction, onKind, onDirection, onPick, snapshot,
+       <button aria-pressed={direction === 'buy'} onClick={() => onDirection('buy')}>異常買超</button>
+       <button aria-pressed={direction === 'sell'} onClick={() => onDirection('sell')}>異常賣超</button>
+     </div>
+-    <button disabled={loading} onClick={refresh}>{loading ? '更新中…' : '↻ 更新法人異常資料'}</button>
+-    <div className="ranking-summary"><b>法人日：{snapshot?.tradeDate || '未取得'}</b>
+-      <span>行情日：{snapshot?.priceDataDate || '未取得'} · 快照產生：{snapshot?.generatedAt ? new Date(snapshot.generatedAt).toLocaleString('zh-TW', {timeZone: 'Asia/Taipei'}) : '未取得'} · 可計算 {coverage?.eligible ?? '—'} 檔（上市 {coverage?.twse ?? '—'}、上櫃 {coverage?.tpex ?? '—'}）</span>
++    <button disabled={loading} onClick={onRefresh}>{loading ? '更新中…' : '↻ 更新法人異常資料'}</button>
++    <div className="ranking-summary"><b>法人日：{dataset?.dataDate || '未取得'}</b>
++      <span>行情日：{dataset?.priceDataDate || '未取得'} · 買超 {dataset?.buyCount ?? '—'} 檔 · 賣超 {dataset?.sellCount ?? '—'} 檔</span>
+     </div>
+-    {!snapshot && !error && <div className="rank-empty" role="status">正在核對最新法人資料…</div>}
+-    <div className="rank-table anomaly-table">{ranked.map((row: any, index: number) => <button key={`${row.symbol}:${row.institution}:${row.tradeDate}`} onClick={() => onPick(row.symbol)}>
+-      <em>{index + 1}</em><span><b>{row.name}</b><small>{row.symbol} · {label}</small>
+-        <strong className={direction === 'buy' ? 'red' : 'green'}>{direction === 'buy' ? '🔥' : '⚠'} {label}異常{direction === 'buy' ? '買超' : '賣超'}</strong>
+-        <small>今日：{signed(row.netBuySell)} 股</small>
+-        <small>Z {signed(row.zScore, 2)}σ · 參與率 {row.participation?.toFixed(2) ?? '—'}%</small>
+-        <small>近5日 {row.continuity?.buyDays ?? '—'}買 / {row.continuity?.sellDays ?? '—'}賣</small>
+-      </span><div className="combo-values"><b>分數 {row.anomalyScore.toFixed(0)}</b><small>Anomaly Score</small></div>
++    {!dataset && !error && <div className="rank-empty" role="status">正在核對最新法人資料…</div>}
++    {error && <div className="rank-empty" role="alert">{error}</div>}
++    <div className="rank-table anomaly-table">{ranked.map((row: any, index: number) => <button key={`${row.symbol}:${row.institutionalDataDate}`} onClick={() => onPick(row.symbol)}>
++      <em>{index + 1}</em><span><b>{row.name}</b><small>{row.symbol} · {kind==='trust'?'投信觀察':'三大法人'} · {row.priceDataDate}</small>
++        <strong className={row.direction === 'buy' ? 'red' : 'green'}>{row.direction === 'buy' ? '▲' : '▼'} 法人異常{row.direction === 'buy' ? '買超' : '賣超'}</strong>
++        <small>合計 {signed(row.totalNet)} 股 · 外 {signed(row.foreignNet)} / 投 {signed(row.trustNet)} / 自 {signed(row.dealerNet)} 股</small>
++        <small>收盤 {signed(row.close,2)} 元 · 漲跌 {signed(row.changePercent,2)}% · 成交 {signed(row.turnoverValue)} 元</small>
++        <small>估算法人淨額 {signed(row.institutionalEstimatedAmount)} 元 · 參與率 {signed(row.participationRatio,2)}%</small>
++        <small>訊號：{row.institutionalSignals.join('、')}{row.etfSignals.length?` · ${row.etfSignals.join('、')}`:''}</small>
++        <small>依據：{row.reasons.join('；')}</small>
++        <small>法人資料日 {row.institutionalDataDate} · 行情日 {row.priceDataDate}</small>
++      </span><div className="combo-values"><b>{signed(row.signalStrength.absoluteParticipationPct,2)}%</b><small>同日參與率強度</small></div>
+     </button>)}</div>
+-    {!loading && !error && snapshot && !ranked.length && <div className="rank-empty">{coverage?.eligible ? '目前沒有符合此法人與方向的異常訊號。' : coverage?.unavailableReason||'歷史資料未完整驗證，暫不計算異常分數。'}</div>}
++    {!loading && !error && dataset && !ranked.length && <div className="rank-empty">目前沒有符合此法人與方向的異常訊號。</div>}
+   </>;
+ }
