@@ -13,7 +13,9 @@ export function buildAnomalyRankingV1(
   intelligence: Awaited<ReturnType<typeof readAnomalyIntelligenceV1>>,
   prices: readonly CanonicalMarketRecord[],
   priceSnapshotDate: string,
+  timing?: Record<string,number>,
 ) {
+  const joinedAt=performance.now();
   const institutionalDate = intelligence.institutionalDataDate;
   if (intelligence.priceDataDate !== priceSnapshotDate || priceSnapshotDate !== institutionalDate)
     return { dataDate: institutionalDate, priceDataDate: priceSnapshotDate,
@@ -49,7 +51,11 @@ export function buildAnomalyRankingV1(
     const tier = Number(b.institutionalSignals.includes(signal)) - Number(a.institutionalSignals.includes(signal));
     return tier || Math.abs(b.participationRatio!) - Math.abs(a.participationRatio!) || a.symbol.localeCompare(b.symbol);
   };
+  if(timing)timing.priceJoin=performance.now()-joinedAt;
+  const sortStarted=performance.now();
+  const abnormalBuy=buy.sort(order('buy')),abnormalSell=sell.sort(order('sell'));
+  if(timing)timing.buySellSorting=performance.now()-sortStarted;
   return { dataDate: institutionalDate, priceDataDate: priceSnapshotDate,
     institutionalSource: intelligence.institutionalSource, etfSource: intelligence.etfSource,
-    status: 'READY' as const, abnormalBuy: buy.sort(order('buy')), abnormalSell: sell.sort(order('sell')) };
+    status: 'READY' as const, abnormalBuy, abnormalSell };
 }

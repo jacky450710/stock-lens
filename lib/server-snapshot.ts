@@ -5,6 +5,12 @@ type StoredChunk={payload:string};
 // At most 48 KB UTF-8 per parameter, including non-ASCII Chinese text.
 const chunkSize=16_000;
 function db(){return (env as any).DB as D1Database|undefined}
+/** Inspect the active snapshot pointer without loading or parsing its chunked payload. */
+export async function readSnapshotDate(key:string):Promise<string|null>{
+ const binding=db();if(!binding)return null;
+ const row=await binding.prepare('SELECT data_date FROM data_snapshots WHERE key=?').bind(key).first<{data_date:string|null}>();
+ return row?.data_date??null;
+}
 export async function snapshotKeys(prefix:string,limit=2000):Promise<string[]>{
  const binding=db();if(!binding)return [];
  const result=await binding.prepare('SELECT key FROM data_snapshots WHERE key >= ? AND key < ? ORDER BY key LIMIT ?').bind(prefix,prefix+'\uffff',limit).all<{key:string}>();
