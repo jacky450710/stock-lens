@@ -8,8 +8,20 @@ import {phase10aSignalDiagnostic} from '@/lib/phase10a-diagnostic';
 import {readAnomalyIntelligenceV1} from '@/lib/anomaly-intelligence-reader';
 import {CLASSIFICATION_VERSION} from '@/lib/market-themes';
 import {MARKET_RECORD_VERSION, type CanonicalMarketRecord} from '@/lib/canonical-market';
+import {readAnomalyRankingV1} from '@/lib/anomaly-intelligence-ranking-reader';
 export async function GET(req:Request){
  try{const params=new URL(req.url).searchParams;
+ if(params.get('diagnostic')==='phase10b'){
+  const dataset=await readAnomalyRankingV1();
+  return Response.json({status:dataset.status,dataDate:dataset.dataDate,priceDataDate:dataset.priceDataDate,
+   institutionalSource:dataset.institutionalSource,etfSource:dataset.etfSource,
+   buyCount:dataset.abnormalBuy.length,sellCount:dataset.abnormalSell.length,
+   topBuy:dataset.abnormalBuy.slice(0,3),topSell:dataset.abnormalSell.slice(0,3),
+   control3293:dataset.abnormalBuy.find(row=>row.symbol==='3293')??null,
+   control4771:dataset.abnormalSell.find(row=>row.symbol==='4771')??null,
+   stale6770:dataset.abnormalBuy.concat(dataset.abnormalSell).find(row=>row.symbol==='6770')??null,
+  },{headers:{'Cache-Control':'no-store'}});
+ }
  if(params.get('diagnostic')==='phase10a'){
   const snapshot=await readSnapshot<any>('institutional-ranking:canonical-daily:v1');
   if(!snapshot)return Response.json({status:'SNAPSHOT_UNAVAILABLE'},{status:503,headers:{'Cache-Control':'no-store'}});
