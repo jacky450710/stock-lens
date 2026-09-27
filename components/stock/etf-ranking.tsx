@@ -1,12 +1,14 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { full, percent, selectEtfRows, verified, type EtfData, type EtfSymbol, type Filter } from '@/lib/etf-view';
+import { EtfResonance } from './etf-resonance';
 const symbols: EtfSymbol[] = ['0050', '0056', '00878', '00981A'];
 const filters: { key: Filter; label: string }[] = [
   { key: 'all', label: '全部' }, { key: 'added', label: '加碼' },
   { key: 'reduced', label: '減碼' }, { key: 'new', label: '新進' }, { key: 'removed', label: '移除' },
 ];
-export function EtfRanking() {
+export function EtfRanking({ onPick }: { onPick: (id: string) => void }) {
+  const [panel, setPanel] = useState<'holdings' | 'resonance'>('holdings');
   const [symbol, setSymbol] = useState<EtfSymbol>('0050');
   const [filter, setFilter] = useState<Filter>('all');
   const [data, setData] = useState<EtfData | null>(null);
@@ -30,6 +32,11 @@ export function EtfRanking() {
   const ready = verified(data);
   const visible = ready ? selectEtfRows(data, filter) : [];
   return <section className="etf-view" aria-label="ETF 個股動向">
+    <div className="etf-mode-tabs" role="group" aria-label="ETF 個股動向分類">
+      <button type="button" aria-pressed={panel === 'holdings'} onClick={() => setPanel('holdings')}>ETF 持股</button>
+      <button type="button" aria-pressed={panel === 'resonance'} onClick={() => setPanel('resonance')}>ETF 共振</button>
+    </div>
+    {panel === 'resonance' ? <EtfResonance onPick={onPick} /> : <>
     <div className="etf-picker" role="group" aria-label="選擇 ETF">
       {symbols.map(id => <button key={id} type="button" aria-pressed={symbol === id} onClick={() => { setSymbol(id); setFilter('all'); }}>{id}</button>)}
     </div>
@@ -65,6 +72,7 @@ export function EtfRanking() {
         {!visible.length && <p className="etf-notice">本期沒有{filters.find(item => item.key === filter)?.label}成分股。</p>}
         <p className="etf-source">{data.method}</p>
       </>}
+    </>}
     </>}
   </section>;
 }

@@ -571,7 +571,7 @@ function Ranking({
         </button>
       </div>
       {rankingView === "etf" ? (
-        <EtfRanking />
+        <EtfRanking onPick={onPick} />
       ) : rankingView === "anomaly" ? (
         <AnomalyRanking
           snapshot={snapshot}
