@@ -1,0 +1,13 @@
+diff --git a/components/stock/market-hub.tsx b/components/stock/market-hub.tsx
+index 1167746..be91c78 100644
+--- a/components/stock/market-hub.tsx
++++ b/components/stock/market-hub.tsx
+@@ -571,7 +571,7 @@ function Ranking({
+         </button>
+       </div>
+       {rankingView === "etf" ? (
+-        <EtfRanking />
++        <EtfRanking onPick={onPick} />
+       ) : rankingView === "anomaly" ? (
+         <AnomalyRanking
+           snapshot={snapshot}
