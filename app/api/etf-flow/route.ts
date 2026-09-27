@@ -1,10 +1,27 @@
 import { ETF_SOURCES, compareFullHoldings, parseFullHoldings, parseYuantaFullHoldings, yuantaDailyUrl, type EtfSymbol, type HoldingsSnapshot } from '@/lib/etf-holdings';
+import { cathayUrl, parseCathayFullHoldings } from '@/lib/cathay-holdings';
 const cache = new Map<string, { at: number; data: unknown }>();
 async function fetchYuanta(symbol: '0050' | '0056', date = ''): Promise<HoldingsSnapshot> {
   const source = yuantaDailyUrl(symbol, date);
   const response = await fetch(source, { cache: 'no-store', signal: AbortSignal.timeout(15000) });
   if (!response.ok) throw Error(`Yuanta HTTP ${response.status}`);
   return parseYuantaFullHoldings(await response.json(), symbol);
+}
+async function fetchCathay(): Promise<HoldingsSnapshot> {
+  const opts = { cache: 'no-store' as const, signal: AbortSignal.timeout(15000) };
+  const assetResponse = await fetch(cathayUrl('GetETFAssets'), opts);
+  if (!assetResponse.ok) throw Error(`Cathay assets HTTP ${assetResponse.status}`);
+  const assets = await assetResponse.json();
+  const latestDate = assets?.result?.preDate;
+  if (assets?.returnCode !== '2000' || !/^\d{4}\/\d{2}\/\d{2}$/.test(latestDate)) throw Error('Cathay disclosure date unavailable');
+  const date = latestDate.replaceAll('/', '-');
+  const [stockResponse, excelResponse] = await Promise.all([
+    fetch(cathayUrl('GetETFDetailStockList', date), opts),
+    fetch(cathayUrl('DownloadETFWeightExcel', date), opts),
+  ]);
+  if (!stockResponse.ok || !excelResponse.ok) throw Error(`Cathay holdings HTTP ${stockResponse.status}; Excel HTTP ${excelResponse.status}`);
+  if (!excelResponse.headers.get('content-type')?.includes('spreadsheetml.sheet')) throw Error('Cathay official Excel unavailable');
+  return parseCathayFullHoldings(await stockResponse.json(), assets, Buffer.from(await excelResponse.arrayBuffer()));
 }
 async function previousYuanta(symbol: '0050' | '0056', current: HoldingsSnapshot): Promise<HoldingsSnapshot> {
   const start = Date.parse(`${current.disclosureDate}T00:00:00Z`);
@@ -35,6 +52,7 @@ export async function GET(req: Request) {
     const fetchedAt = new Date().toISOString();
     let snapshot: HoldingsSnapshot;
     if (isYuanta) snapshot = await fetchYuanta(symbol);
+    else if (symbol === '00878') snapshot = await fetchCathay();
     else {
       const r = await fetch(fund.holdings, { cache: 'no-store', headers: { 'User-Agent': 'Mozilla/5.0 StockLens/1.0', 'Accept-Language': 'zh-TW,zh;q=0.9' }, signal: AbortSignal.timeout(15000) });
       if (!r.ok) throw Error(`Upstream HTTP ${r.status}`);

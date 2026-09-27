@@ -2,6 +2,25 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 const { parseFullHoldings, parseYuantaFullHoldings, yuantaDailyUrl, compareFullHoldings, ETF_SOURCES } = await import('../lib/etf-holdings.ts');
+const { cathayUrl, parseCathayFullHoldings } = await import('../lib/cathay-holdings.ts');
+test('00878: official Cathay stock API and Excel independently certify 29 stocks', () => {
+  const fixture = file => fs.readFileSync(new URL(`./fixtures/etf/${file}`, import.meta.url));
+  const stocks = JSON.parse(fixture('cathay-00878-20260924.json'));
+  const assets = JSON.parse(fixture('cathay-00878-assets-20260924.json'));
+  const excel = fixture('cathay-00878-20260924.xlsx');
+  const snapshot = parseCathayFullHoldings(stocks, assets, excel);
+  assert.equal(snapshot.disclosureDate, '2026-09-24');
+  assert.equal(snapshot.expectedCount, 29);
+  assert.equal(snapshot.records.length, 29);
+  assert.equal(new Set(snapshot.records.map(r => r.stockSymbol)).size, 29);
+  assert(Math.abs(snapshot.records.reduce((sum, r) => sum + r.weight, 0) - 97.33) < 1e-6);
+  assert(snapshot.records.every(r => Number.isSafeInteger(r.shares) && r.shares > 0));
+  assert.equal(new URL(cathayUrl('GetETFDetailStockList', '2026-09-24')).searchParams.get('FundCode'), 'CN');
+  assert.equal(new URL(cathayUrl('DownloadETFWeightExcel', '2026-09-24')).searchParams.get('SearchDate'), '2026-09-24');
+  assert.throws(() => parseCathayFullHoldings({ ...stocks, result: stocks.result.slice(0, 10) }, assets, excel), /Incomplete/);
+  assert.throws(() => parseCathayFullHoldings({ ...stocks, result: [stocks.result[0], ...stocks.result.slice(0, 28)] }, assets, excel), /Incomplete/);
+  assert.throws(() => parseCathayFullHoldings(stocks, { ...assets, result: { ...assets.result, preDate: '2026/09/23' } }, excel), /date disagrees/);
+});
 for (const symbol of ['00981A']) {
   test(`${symbol}: complete captured 50-stock table including unchanged rows`, () => {
     const html = fs.readFileSync(new URL(`./fixtures/etf/${symbol}.html`, import.meta.url), 'utf8');
@@ -59,5 +78,5 @@ test('weight changes use two full dates, include exits and entries', () => {
 });
 test('unverified fund never constructs a guessed third-party route', () => {
   assert.equal(ETF_SOURCES['0056'].adapter, 'yuanta-full');
-  assert.equal(ETF_SOURCES['00878'].holdings, null);
+  assert.equal(ETF_SOURCES['00878'].adapter, 'cathay-full');
 });
