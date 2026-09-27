@@ -1,6 +1,7 @@
-import { ETF_SOURCES, compareFullHoldings, parseFullHoldings, parseYuantaFullHoldings, yuantaDailyUrl, type EtfSymbol, type HoldingsSnapshot } from '@/lib/etf-holdings';
+import { ETF_SOURCES, compareFullHoldings, parseYuantaFullHoldings, yuantaDailyUrl, type EtfSymbol, type HoldingsSnapshot } from '@/lib/etf-holdings';
 import { cathayUrl, parseCathayFullHoldings } from '@/lib/cathay-holdings';
 import { fetchUniFullHoldings, fetchUniHistoricalPcf } from '@/lib/unipresident-holdings';
+import verifiedSnapshots from '@/lib/etf-verified-snapshots.json';
 const cache = new Map<string, { at: number; data: unknown }>();
 async function fetchYuanta(symbol: '0050' | '0056', date = ''): Promise<HoldingsSnapshot> {
   const source = yuantaDailyUrl(symbol, date);
@@ -15,10 +16,10 @@ async function fetchCathay(date?: string): Promise<HoldingsSnapshot> {
   const assets = await assetResponse.json();
   const latestDate = assets?.result?.preDate;
   if (assets?.returnCode !== '2000' || !/^\d{4}\/\d{2}\/\d{2}$/.test(latestDate)) throw Error('Cathay disclosure date unavailable');
-  const date = latestDate.replaceAll('/', '-');
+  const resolvedDate = latestDate.replaceAll('/', '-');
   const [stockResponse, excelResponse] = await Promise.all([
-    fetch(cathayUrl('GetETFDetailStockList', date), opts),
-    fetch(cathayUrl('DownloadETFWeightExcel', date), opts),
+    fetch(cathayUrl('GetETFDetailStockList', resolvedDate), opts),
+    fetch(cathayUrl('DownloadETFWeightExcel', resolvedDate), opts),
   ]);
   if (!stockResponse.ok || !excelResponse.ok) throw Error(`Cathay holdings HTTP ${stockResponse.status}; Excel HTTP ${excelResponse.status}`);
   if (!excelResponse.headers.get('content-type')?.includes('spreadsheetml.sheet')) throw Error('Cathay official Excel unavailable');
@@ -65,6 +66,24 @@ async function previousYuanta(symbol: '0050' | '0056', current: HoldingsSnapshot
   }
   throw Error('No earlier complete official Yuanta snapshot within ten calendar days');
 }
+function serveSnapshots(symbol: EtfSymbol, snapshot: HoldingsSnapshot, previous: HoldingsSnapshot, archived: boolean) {
+  const fund = ETF_SOURCES[symbol];
+  const weightChanges = compareFullHoldings(previous, snapshot);
+  const data = {
+    status: 'READY', kind: fund.type === 'active' ? 'active' : 'passive',
+    fund: { id: symbol, name: fund.name, issuer: fund.issuer, type: fund.type, source: fund.basic },
+    holdings: snapshot.records, complete: true, disclosureDate: snapshot.disclosureDate,
+    expectedCount: snapshot.expectedCount,
+    weightTotal: snapshot.records.reduce((total, row) => total + row.weight, 0),
+    previousHoldings: previous.records, previousDisclosureDate: previous.disclosureDate,
+    previousExpectedCount: previous.expectedCount, weightChanges, changeStatus: 'READY',
+    source: snapshot.records[0]?.source ?? fund.holdings, fetchedAt: new Date().toISOString(),
+    archived,
+    method: `${fund.issuer}官方兩期完整股票持股比重相減；非實際買賣股數。${archived ? ' 官方即時來源暫不可用，顯示已驗證的歷史完整快照。' : ''}`,
+  };
+  cache.set(symbol, { at: Date.now(), data });
+  return Response.json(data, { headers: { 'Cache-Control': 'no-store' } });
+}
 export async function GET(req: Request) {
   const url = new URL(req.url);
   const requested = url.searchParams.get('symbol') ?? (url.searchParams.get('kind') === 'active' ? '00981A' : '0050');
@@ -72,19 +91,12 @@ export async function GET(req: Request) {
   const symbol = requested as EtfSymbol, fund = ETF_SOURCES[symbol];
   const hit = cache.get(symbol);
   if (url.searchParams.get('refresh') !== '1' && hit && Date.now() - hit.at < 15 * 60_000) return Response.json(hit.data);
-  if (!fund.holdings) return Response.json({ status: 'DATA_UNAVAILABLE', fund: { id: symbol, name: fund.name }, source: fund.basic, holdings: [], complete: false, reason: '完整持股來源尚未驗證' });
   try {
     const isYuanta = symbol === '0050' || symbol === '0056';
-    const fetchedAt = new Date().toISOString();
     let snapshot: HoldingsSnapshot;
     if (isYuanta) snapshot = await fetchYuanta(symbol);
     else if (symbol === '00878') snapshot = await fetchCathay();
-    else if (symbol === '00981A') snapshot = await fetchUniFullHoldings();
-    else {
-      const r = await fetch(fund.holdings, { cache: 'no-store', headers: { 'User-Agent': 'Mozilla/5.0 StockLens/1.0', 'Accept-Language': 'zh-TW,zh;q=0.9' }, signal: AbortSignal.timeout(15000) });
-      if (!r.ok) throw Error(`Upstream HTTP ${r.status}`);
-      snapshot = parseFullHoldings(await r.text(), symbol, fetchedAt);
-    }
+    else snapshot = await fetchUniFullHoldings();
     let previous: HoldingsSnapshot | null = null;
     if (isYuanta) {
       try { previous = await previousYuanta(symbol, snapshot); }
@@ -96,21 +108,16 @@ export async function GET(req: Request) {
       try { previous = await previousUni(snapshot); }
       catch (error) { console.error('Previous Uni-President full holdings unavailable', { symbol, error: String(error) }); }
     }
-    const weightChanges = previous ? compareFullHoldings(previous, snapshot) : null;
-    const data = {
-      status: 'READY', kind: fund.type === 'active' ? 'active' : 'passive',
-      fund: { id: symbol, name: fund.name, issuer: fund.issuer, type: fund.type, source: fund.basic },
-      holdings: snapshot.records, complete: true, disclosureDate: snapshot.disclosureDate,
-      // Compatibility for the existing share-change ranking; full holdings are separately exposed.
-      rows: snapshot.records.filter(r => r.shareChange !== null).map(r => ({ id: r.stockSymbol, name: r.stockName, shares: r.shares, weight: r.weight, delta: r.shareChange })),
-      previousHoldings: previous?.records ?? null, weightChanges, changeStatus: weightChanges ? 'READY' : 'DATA_UNAVAILABLE',
-      source: isYuanta ? yuantaDailyUrl(symbol, snapshot.disclosureDate.replaceAll('-', '')) : fund.holdings, fetchedAt,
-      method: weightChanges ? `${fund.issuer}官方兩期完整股票持股比重相減；非實際買賣股數。` : '未取得兩期完整持股，不推算權重變化。',
-    };
-    cache.set(symbol, { at: Date.now(), data });
-    return Response.json(data, { headers: { 'Cache-Control': 'no-store' } });
+    if (!previous) throw Error('Earlier complete official snapshot unavailable');
+    return serveSnapshots(symbol, snapshot, previous, false);
   } catch (error) {
-    console.error('ETF holdings request/parse failed', { symbol, source: fund.holdings, error: String(error) });
-    return Response.json({ status: 'REQUEST_FAILED', error: 'ETF 持股資料暫時無法取得', complete: false, fund: { id: symbol, name: fund.name } }, { status: 502 });
+    console.error('Live ETF holdings unavailable; trying previously verified official snapshots', { symbol, source: fund.holdings, error: String(error) });
+    try {
+      const [previous, snapshot] = verifiedSnapshots[symbol] as HoldingsSnapshot[];
+      return serveSnapshots(symbol, snapshot, previous, true);
+    } catch (fallbackError) {
+      console.error('Archived full snapshots failed verification', { symbol, error: String(fallbackError) });
+      return Response.json({ status: 'REQUEST_FAILED', error: 'ETF 持股資料暫時無法取得', complete: false, fund: { id: symbol, name: fund.name } }, { status: 502 });
+    }
   }
 }
