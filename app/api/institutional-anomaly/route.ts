@@ -11,6 +11,16 @@ import {MARKET_RECORD_VERSION, type CanonicalMarketRecord} from '@/lib/canonical
 import {readAnomalyRankingV1} from '@/lib/anomaly-intelligence-ranking-reader';
 export async function GET(req:Request){
  try{const params=new URL(req.url).searchParams;
+ if(params.get('mode')==='phase10c'){
+  const started=performance.now(),dataset=await readAnomalyRankingV1();
+  return Response.json({status:dataset.status,dataDate:dataset.dataDate,priceDataDate:dataset.priceDataDate,
+   institutionalSource:dataset.institutionalSource,etfSource:dataset.etfSource,
+   buyCount:dataset.abnormalBuy.length,sellCount:dataset.abnormalSell.length,
+   abnormalBuy:dataset.abnormalBuy.slice(0,30),abnormalSell:dataset.abnormalSell.slice(0,30),
+   trustBuy:dataset.abnormalBuy.filter(row=>row.trustNet!==null&&row.trustNet>0).slice(0,30),
+   trustSell:dataset.abnormalSell.filter(row=>row.trustNet!==null&&row.trustNet<0).slice(0,30),
+  },{headers:{'Cache-Control':'public, max-age=60, s-maxage=60','Server-Timing':`ranking;dur=${(performance.now()-started).toFixed(1)}`}});
+ }
  if(params.get('diagnostic')==='phase10b'){
   const dataset=await readAnomalyRankingV1();
   return Response.json({status:dataset.status,dataDate:dataset.dataDate,priceDataDate:dataset.priceDataDate,

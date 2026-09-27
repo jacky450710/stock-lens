@@ -12,7 +12,6 @@ import { EtfRanking } from "./etf-ranking";
 import { FundFlowMap } from "./fund-flow-map";
 import { MarketHeatmap } from "./market-heatmap";
 import { accessToken } from "@/lib/supabase-client";
-import { selectAnomalyRanking } from "@/lib/anomaly-ranking";
 import { stockSummary } from "@/lib/stock-client-cache";
 
 const fmt = (v: number) => (v / 1000).toLocaleString("zh-TW", {maximumFractionDigits:3});
@@ -512,6 +511,22 @@ function Ranking({
   const [rankingView, setRankingView] = useState("institution");
   const [anomalyView, setAnomalyView] = useState<"institutional" | "trust">("institutional");
   const [anomalyDirection, setAnomalyDirection] = useState<"buy" | "sell">("buy");
+  const [anomalyDataset,setAnomalyDataset]=useState<any>(null);
+  const [anomalyError,setAnomalyError]=useState('');
+  const [anomalyLoading,setAnomalyLoading]=useState(false);
+  async function loadAnomalyDataset(){
+    setAnomalyLoading(true);
+    try {
+      const response=await fetch('/api/institutional-anomaly?mode=phase10c',{cache:'no-store'});
+      const next=await response.json();
+      if(!response.ok||next.status!=='READY'||next.dataDate!==next.priceDataDate||
+        !['abnormalBuy','abnormalSell','trustBuy','trustSell'].every(key=>Array.isArray(next[key])))
+        throw Error('今日異常籌碼資料尚未驗證');
+      setAnomalyDataset(next);setAnomalyError('');
+    } catch(e:any){setAnomalyDataset(null);setAnomalyError(e.message||'今日異常籌碼資料尚未驗證')}
+    finally{setAnomalyLoading(false)}
+  }
+  useEffect(()=>{void loadAnomalyDataset()},[]);
   const [kind, setKind] = useState<
     "total" | "foreign" | "trust" | "dealer" | "combo"
   >("total");
@@ -574,9 +589,10 @@ function Ranking({
         <EtfRanking onPick={onPick} />
       ) : rankingView === "anomaly" ? (
         <AnomalyRanking
-          snapshot={snapshot}
-          error={error}
-          onRefresh={onRefresh}
+          dataset={anomalyDataset}
+          error={anomalyError}
+          loading={anomalyLoading}
+          onRefresh={loadAnomalyDataset}
           kind={anomalyView}
           direction={anomalyDirection}
           onKind={setAnomalyView}
@@ -692,15 +708,12 @@ const signed = (value: any, digits = 0) =>
     ? `${value >= 0 ? "+" : ""}${value.toLocaleString("zh-TW", { maximumFractionDigits: digits })}`
     : "資料未取得";
 
-function AnomalyRanking({kind, direction, onKind, onDirection, onPick, snapshot, error, onRefresh}: any) {
-  const [loading,setLoading]=useState(false);
-  const refresh=async()=>{setLoading(true);try{await onRefresh()}finally{setLoading(false)}};
-  const institution = kind === 'trust' ? 'trust' : 'total';
-  const ranked = useMemo(() => selectAnomalyRanking(snapshot, institution, direction).slice(0, 30), [snapshot, institution, direction]);
+function AnomalyRanking({kind, direction, onKind, onDirection, onPick, dataset, error, loading, onRefresh}: any) {
+  const ranked = kind==='trust'
+    ? (direction==='buy' ? dataset?.trustBuy??[] : dataset?.trustSell??[])
+    : (direction==='buy' ? dataset?.abnormalBuy??[] : dataset?.abnormalSell??[]);
   const visibleIds=ranked.slice(0,3).map((r:any)=>r.symbol).join(',');
   useEffect(()=>{const timer=window.setTimeout(()=>{for(const id of visibleIds.split(',').filter(Boolean))void stockSummary(id).catch(()=>{})},200);return()=>clearTimeout(timer)},[visibleIds]);
-  const label = institution === 'trust' ? '投信' : '三大法人';
-  const coverage = snapshot?.coverage;
   return <>
     <div className="rank-tabs rank-tabs-scroll" role="group" aria-label="異常籌碼分類">
       {[['institutional', '法人異常'], ['trust', '投信異常']].map(([id, title]) => <button key={id} aria-pressed={kind === id} onClick={() => onKind(id)}>{title}</button>)}
@@ -709,19 +722,23 @@ function AnomalyRanking({kind, direction, onKind, onDirection, onPick, snapshot,
       <button aria-pressed={direction === 'buy'} onClick={() => onDirection('buy')}>異常買超</button>
       <button aria-pressed={direction === 'sell'} onClick={() => onDirection('sell')}>異常賣超</button>
     </div>
-    <button disabled={loading} onClick={refresh}>{loading ? '更新中…' : '↻ 更新法人異常資料'}</button>
-    <div className="ranking-summary"><b>法人日：{snapshot?.tradeDate || '未取得'}</b>
-      <span>行情日：{snapshot?.priceDataDate || '未取得'} · 快照產生：{snapshot?.generatedAt ? new Date(snapshot.generatedAt).toLocaleString('zh-TW', {timeZone: 'Asia/Taipei'}) : '未取得'} · 可計算 {coverage?.eligible ?? '—'} 檔（上市 {coverage?.twse ?? '—'}、上櫃 {coverage?.tpex ?? '—'}）</span>
+    <button disabled={loading} onClick={onRefresh}>{loading ? '更新中…' : '↻ 更新法人異常資料'}</button>
+    <div className="ranking-summary"><b>法人日：{dataset?.dataDate || '未取得'}</b>
+      <span>行情日：{dataset?.priceDataDate || '未取得'} · 買超 {dataset?.buyCount ?? '—'} 檔 · 賣超 {dataset?.sellCount ?? '—'} 檔</span>
     </div>
-    {!snapshot && !error && <div className="rank-empty" role="status">正在核對最新法人資料…</div>}
-    <div className="rank-table anomaly-table">{ranked.map((row: any, index: number) => <button key={`${row.symbol}:${row.institution}:${row.tradeDate}`} onClick={() => onPick(row.symbol)}>
-      <em>{index + 1}</em><span><b>{row.name}</b><small>{row.symbol} · {label}</small>
-        <strong className={direction === 'buy' ? 'red' : 'green'}>{direction === 'buy' ? '🔥' : '⚠'} {label}異常{direction === 'buy' ? '買超' : '賣超'}</strong>
-        <small>今日：{signed(row.netBuySell)} 股</small>
-        <small>Z {signed(row.zScore, 2)}σ · 參與率 {row.participation?.toFixed(2) ?? '—'}%</small>
-        <small>近5日 {row.continuity?.buyDays ?? '—'}買 / {row.continuity?.sellDays ?? '—'}賣</small>
-      </span><div className="combo-values"><b>分數 {row.anomalyScore.toFixed(0)}</b><small>Anomaly Score</small></div>
+    {!dataset && !error && <div className="rank-empty" role="status">正在核對最新法人資料…</div>}
+    {error && <div className="rank-empty" role="alert">{error}</div>}
+    <div className="rank-table anomaly-table">{ranked.map((row: any, index: number) => <button key={`${row.symbol}:${row.institutionalDataDate}`} onClick={() => onPick(row.symbol)}>
+      <em>{index + 1}</em><span><b>{row.name}</b><small>{row.symbol} · {kind==='trust'?'投信觀察':'三大法人'} · {row.priceDataDate}</small>
+        <strong className={row.direction === 'buy' ? 'red' : 'green'}>{row.direction === 'buy' ? '▲' : '▼'} 法人異常{row.direction === 'buy' ? '買超' : '賣超'}</strong>
+        <small>合計 {signed(row.totalNet)} 股 · 外 {signed(row.foreignNet)} / 投 {signed(row.trustNet)} / 自 {signed(row.dealerNet)} 股</small>
+        <small>收盤 {signed(row.close,2)} 元 · 漲跌 {signed(row.changePercent,2)}% · 成交 {signed(row.turnoverValue)} 元</small>
+        <small>估算法人淨額 {signed(row.institutionalEstimatedAmount)} 元 · 參與率 {signed(row.participationRatio,2)}%</small>
+        <small>訊號：{row.institutionalSignals.join('、')}{row.etfSignals.length?` · ${row.etfSignals.join('、')}`:''}</small>
+        <small>依據：{row.reasons.join('；')}</small>
+        <small>法人資料日 {row.institutionalDataDate} · 行情日 {row.priceDataDate}</small>
+      </span><div className="combo-values"><b>{signed(row.signalStrength.absoluteParticipationPct,2)}%</b><small>同日參與率強度</small></div>
     </button>)}</div>
-    {!loading && !error && snapshot && !ranked.length && <div className="rank-empty">{coverage?.eligible ? '目前沒有符合此法人與方向的異常訊號。' : coverage?.unavailableReason||'歷史資料未完整驗證，暫不計算異常分數。'}</div>}
+    {!loading && !error && dataset && !ranked.length && <div className="rank-empty">目前沒有符合此法人與方向的異常訊號。</div>}
   </>;
 }
