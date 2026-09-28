@@ -13,8 +13,8 @@ export type FullRankingSnapshotV1 = {
   priceDataDate: string;
   institutionalSource: string;
   etfSource: string;
-  abnormalBuy: FullRankingRecord[];
-  abnormalSell: FullRankingRecord[];
+  buyRecords: FullRankingRecord[];
+  sellRecords: FullRankingRecord[];
 };
 type CalculatedRanking = {
   status: 'READY' | 'DATE_MISMATCH';
@@ -48,17 +48,18 @@ export function fullRankingSnapshotV1(full: CalculatedRanking, expectedDate: str
   });
   return {sourceVersion:FULL_RANKING_SOURCE_VERSION,dataDate:expectedDate,priceDataDate:expectedDate,
     institutionalSource:full.institutionalSource,etfSource:full.etfSource,
-    abnormalBuy:project(full.abnormalBuy,'buy'),abnormalSell:project(full.abnormalSell,'sell')};
+    buyRecords:project(full.abnormalBuy,'buy'),sellRecords:project(full.abnormalSell,'sell')};
 }
 
 export function validFullRankingSnapshotV1(snapshot: FullRankingSnapshotV1, expectedDate: string): boolean {
   try {
     if(snapshot.sourceVersion !== FULL_RANKING_SOURCE_VERSION ||
        !snapshot.institutionalSource || !snapshot.etfSource) return false;
-    const checked = fullRankingSnapshotV1({...snapshot,status:'READY'},expectedDate);
-    return checked.abnormalBuy.every((row,index)=>row.rankingPosition===index+1 &&
-      snapshot.abnormalBuy[index].rankingPosition===index+1 && row.sourceVersion===snapshot.abnormalBuy[index].sourceVersion) &&
-      checked.abnormalSell.every((row,index)=>row.rankingPosition===index+1 &&
-      snapshot.abnormalSell[index].rankingPosition===index+1 && row.sourceVersion===snapshot.abnormalSell[index].sourceVersion);
+    const checked = fullRankingSnapshotV1({...snapshot,status:'READY',
+      abnormalBuy:snapshot.buyRecords,abnormalSell:snapshot.sellRecords},expectedDate);
+    return checked.buyRecords.every((row,index)=>row.rankingPosition===index+1 &&
+      snapshot.buyRecords[index].rankingPosition===index+1 && row.sourceVersion===snapshot.buyRecords[index].sourceVersion) &&
+      checked.sellRecords.every((row,index)=>row.rankingPosition===index+1 &&
+      snapshot.sellRecords[index].rankingPosition===index+1 && row.sourceVersion===snapshot.sellRecords[index].sourceVersion);
   } catch {return false}
 }
