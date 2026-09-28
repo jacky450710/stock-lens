@@ -79,23 +79,23 @@ function loadReader(snapshot,readIntelligence){
 
 test('full pre-projection Phase 10B cohort survives real chunk writer/read path',async()=>{
  const full=fullRankingSnapshotV1(result,date);
- assert.equal(full.abnormalBuy.length,759);
- assert.equal(full.abnormalSell.length,1031);
- assert.equal(full.abnormalBuy[0].symbol,'3293');
- assert.equal(full.abnormalSell[0].symbol,'4771');
- assert.equal(full.abnormalBuy.at(-1).rankingPosition,759);
- assert.equal(full.abnormalSell.at(-1).rankingPosition,1031);
- assert.equal(new Set([...full.abnormalBuy,...full.abnormalSell]
+ assert.equal(full.buyRecords.length,759);
+ assert.equal(full.sellRecords.length,1031);
+ assert.equal(full.buyRecords[0].symbol,'3293');
+ assert.equal(full.sellRecords[0].symbol,'4771');
+ assert.equal(full.buyRecords.at(-1).rankingPosition,759);
+ assert.equal(full.sellRecords.at(-1).rankingPosition,1031);
+ assert.equal(new Set([...full.buyRecords,...full.sellRecords]
    .map(row=>`${date}:${row.symbol}:${row.direction}`)).size,1790);
  const {sql,writeSnapshot,readSnapshot}=inMemoryD1();
  const written=await writeSnapshot(FULL_RANKING_SNAPSHOT_KEY,full,date);
  assert(written.writtenChunks>8,'large cohort must span multiple D1 batches');
  const stored=await readSnapshot(FULL_RANKING_SNAPSHOT_KEY);
  assert.equal(stored.dataDate,date);
- assert.equal(stored.data.abnormalBuy.length,759);
- assert.equal(stored.data.abnormalSell.length,1031);
- assert.deepEqual(JSON.parse(JSON.stringify(stored.data.abnormalBuy[0])),full.abnormalBuy[0]);
- assert.deepEqual(JSON.parse(JSON.stringify(stored.data.abnormalSell[0])),full.abnormalSell[0]);
+ assert.equal(stored.data.buyRecords.length,759);
+ assert.equal(stored.data.sellRecords.length,1031);
+ assert.deepEqual(JSON.parse(JSON.stringify(stored.data.buyRecords[0])),full.buyRecords[0]);
+ assert.deepEqual(JSON.parse(JSON.stringify(stored.data.sellRecords[0])),full.sellRecords[0]);
  assert(validFullRankingSnapshotV1(stored.data,date));
  const marker=sql.prepare('SELECT payload FROM data_snapshots WHERE key=?').get(FULL_RANKING_SNAPSHOT_KEY);
  assert.match(marker.payload,/^@chunks:/);
@@ -110,7 +110,7 @@ test('date mismatch, stale row, duplicate key and missing value stop full snapsh
    result.abnormalBuy[0],result.abnormalBuy[0]]},date),/ROW_INVALID/);
  assert.throws(()=>fullRankingSnapshotV1({...result,abnormalSell:[
    {...result.abnormalSell[0],turnoverValue:null}]},date),/ROW_INVALID/);
- assert.equal(validFullRankingSnapshotV1({...fullRankingSnapshotV1(result,date),abnormalBuy:[]},'2026-09-25'),false);
+ assert.equal(validFullRankingSnapshotV1({...fullRankingSnapshotV1(result,date),buyRecords:[]},'2026-09-25'),false);
 });
 
 test('the live reader writes full cohort first and retains Top 30 UI snapshot unchanged',async()=>{
@@ -133,10 +133,10 @@ test('the live reader writes full cohort first and retains Top 30 UI snapshot un
  assert.equal(ui.abnormalSell.length,30);
  const savedFull=await reader.readFullRankingSnapshotV1();
  assert(savedFull);
- assert.equal(savedFull.abnormalBuy.length,759);
- assert.equal(savedFull.abnormalSell.length,1031);
- assert.equal(savedFull.abnormalBuy[0].symbol,'3293');
- assert.equal(savedFull.abnormalSell[0].symbol,'4771');
+ assert.equal(savedFull.buyRecords.length,759);
+ assert.equal(savedFull.sellRecords.length,1031);
+ assert.equal(savedFull.buyRecords[0].symbol,'3293');
+ assert.equal(savedFull.sellRecords[0].symbol,'4771');
  const savedUi=await snapshot.readSnapshot('anomaly-intelligence:phase10b-ranking-ui:v1');
  assert.deepEqual(JSON.parse(JSON.stringify(savedUi.data)),JSON.parse(JSON.stringify(ui)));
  await reader.readAnomalyRankingForUi();
