@@ -1,0 +1,145 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {DatabaseSync} from 'node:sqlite';
+import {webcrypto} from 'node:crypto';
+import vm from 'node:vm';
+import ts from 'typescript';
+import {fullRankingSnapshotV1,validFullRankingSnapshotV1,FULL_RANKING_SNAPSHOT_KEY}
+  from '../lib/full-ranking-snapshot-v1.ts';
+import * as fullSchema from '../lib/full-ranking-snapshot-v1.ts';
+import {matchingRankingDates} from '../lib/anomaly-ranking-cache-guard.ts';
+import {calculateAnomalyIntelligenceV1} from '../lib/anomaly-intelligence-v1.ts';
+import {buildAnomalyRankingV1} from '../lib/anomaly-intelligence-ranking-v1.ts';
+import {canonicalMarketRecord} from '../lib/canonical-market.ts';
+
+const date='2026-09-24';
+function calculatedControl(direction,id,name){
+ const amount=direction==='buy'?100000:-100000;
+ const daily={id,name,tradeDate:date,foreign:amount*.7,trust:amount*.2,dealer:amount*.1,total:amount};
+ const price=canonicalMarketRecord({symbol:id,name,tradeDate:date,close:100,previousClose:99,
+   change:1,turnoverValue:100000000,source:'fixture'}, {symbol:id,tradeDate:date});
+ const row=calculateAnomalyIntelligenceV1({tradeDate:date,institutionalDataDate:date,dailyRows:[daily]},[price],null)[0];
+ return {row,price};
+}
+const buy=calculatedControl('buy','3293','鈊象');
+const sell=calculatedControl('sell','4771','望隼');
+const buys=[buy.row,...Array.from({length:758},(_,i)=>({...buy.row,symbol:String(4000+i),name:`買方${i}`}))];
+const sells=[sell.row,...Array.from({length:1030},(_,i)=>({...sell.row,symbol:String(6000+i),name:`賣方${i}`}))];
+const prices=[...buys.map(row=>({...buy.price,symbol:row.symbol,name:row.name})),
+  ...sells.map(row=>({...sell.price,symbol:row.symbol,name:row.name}))];
+const result=buildAnomalyRankingV1({institutionalDataDate:date,priceDataDate:date,
+  institutionalSource:'institutional-ranking:canonical-daily:v1.dailyRows',etfSource:'UNVERIFIED',
+  rows:[...buys,...sells]},prices,date);
+
+function inMemoryD1(){
+ const sql=new DatabaseSync(':memory:');
+ sql.exec('CREATE TABLE data_snapshots (key TEXT PRIMARY KEY,payload TEXT,data_date TEXT,updated_at INTEGER);'
+   +'CREATE TABLE data_snapshot_chunks (key TEXT,chunk_index INTEGER,payload TEXT);');
+ const DB={
+   prepare(query){let args=[];return {
+     bind(...values){args=values;return this},
+     first(){return sql.prepare(query).get(...args)??null},
+     all(){return {results:sql.prepare(query).all(...args)}},
+     run(){return sql.prepare(query).run(...args)},
+   }},
+   async batch(statements){return statements.map(statement=>statement.run())},
+ };
+ const source=readFileSync(new URL('../lib/server-snapshot.ts',import.meta.url),'utf8');
+ const compiled=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,
+   target:ts.ScriptTarget.ES2022}}).outputText;
+ const exports={};
+ vm.runInNewContext(compiled,{exports,require:(name)=>{
+   if(name==='cloudflare:workers')return {env:{DB}};
+   throw Error(`Unexpected import: ${name}`);
+ },crypto:webcrypto,console,Date,JSON,Number,Error});
+ return {sql,...exports};
+}
+
+function loadReader(snapshot,readIntelligence){
+ const source=readFileSync(new URL('../lib/anomaly-intelligence-ranking-reader.ts',import.meta.url),'utf8');
+ const compiled=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,
+   target:ts.ScriptTarget.ES2022}}).outputText;
+ const modules={
+   './market-themes.ts':{CLASSIFICATION_VERSION:'test'},
+   './canonical-market.ts':{MARKET_RECORD_VERSION:'test'},
+   './server-snapshot.ts':snapshot,
+   './anomaly-intelligence-reader.ts':{readAnomalyIntelligenceV1:readIntelligence},
+   './anomaly-intelligence-ranking-v1.ts':{buildAnomalyRankingV1},
+   './anomaly-ranking-cache-guard.ts':{matchingRankingDates},
+   './full-ranking-snapshot-v1.ts':fullSchema,
+ };
+ const exports={};
+ vm.runInNewContext(compiled,{exports,require:(name)=>{
+   if(!(name in modules))throw Error(`Unexpected import: ${name}`);
+   return modules[name];
+ },performance,Error,Promise,console});
+ return exports;
+}
+
+test('full pre-projection Phase 10B cohort survives real chunk writer/read path',async()=>{
+ const full=fullRankingSnapshotV1(result,date);
+ assert.equal(full.abnormalBuy.length,759);
+ assert.equal(full.abnormalSell.length,1031);
+ assert.equal(full.abnormalBuy[0].symbol,'3293');
+ assert.equal(full.abnormalSell[0].symbol,'4771');
+ assert.equal(full.abnormalBuy.at(-1).rankingPosition,759);
+ assert.equal(full.abnormalSell.at(-1).rankingPosition,1031);
+ assert.equal(new Set([...full.abnormalBuy,...full.abnormalSell]
+   .map(row=>`${date}:${row.symbol}:${row.direction}`)).size,1790);
+ const {sql,writeSnapshot,readSnapshot}=inMemoryD1();
+ const written=await writeSnapshot(FULL_RANKING_SNAPSHOT_KEY,full,date);
+ assert(written.writtenChunks>8,'large cohort must span multiple D1 batches');
+ const stored=await readSnapshot(FULL_RANKING_SNAPSHOT_KEY);
+ assert.equal(stored.dataDate,date);
+ assert.equal(stored.data.abnormalBuy.length,759);
+ assert.equal(stored.data.abnormalSell.length,1031);
+ assert.deepEqual(JSON.parse(JSON.stringify(stored.data.abnormalBuy[0])),full.abnormalBuy[0]);
+ assert.deepEqual(JSON.parse(JSON.stringify(stored.data.abnormalSell[0])),full.abnormalSell[0]);
+ assert(validFullRankingSnapshotV1(stored.data,date));
+ const marker=sql.prepare('SELECT payload FROM data_snapshots WHERE key=?').get(FULL_RANKING_SNAPSHOT_KEY);
+ assert.match(marker.payload,/^@chunks:/);
+ sql.close();
+});
+
+test('date mismatch, stale row, duplicate key and missing value stop full snapshot',()=>{
+ assert.throws(()=>fullRankingSnapshotV1(result,'2026-09-18'),/DATE_MISMATCH/);
+ assert.throws(()=>fullRankingSnapshotV1({...result,abnormalBuy:[
+   {...result.abnormalBuy[0],institutionalDataDate:'2026-09-18'}]},date),/ROW_INVALID/);
+ assert.throws(()=>fullRankingSnapshotV1({...result,abnormalBuy:[
+   result.abnormalBuy[0],result.abnormalBuy[0]]},date),/ROW_INVALID/);
+ assert.throws(()=>fullRankingSnapshotV1({...result,abnormalSell:[
+   {...result.abnormalSell[0],turnoverValue:null}]},date),/ROW_INVALID/);
+ assert.equal(validFullRankingSnapshotV1({...fullRankingSnapshotV1(result,date),abnormalBuy:[]},'2026-09-25'),false);
+});
+
+test('the live reader writes full cohort first and retains Top 30 UI snapshot unchanged',async()=>{
+ const snapshot=inMemoryD1();
+ await snapshot.writeSnapshot('institutional-ranking:canonical-daily:v1',
+   {tradeDate:date,dailyRows:[{id:'3293'}]},date);
+ await snapshot.writeSnapshot('market-heatmap:test:test:freshness-v2',
+   {dataDate:date,stocks:prices},date);
+ let calculations=0;
+ const reader=loadReader(snapshot,async()=>{calculations++;return {
+   institutionalDataDate:date,priceDataDate:date,
+   institutionalSource:result.institutionalSource,etfSource:result.etfSource,
+   rows:[...buys,...sells],
+ }});
+ const ui=await reader.readAnomalyRankingForUi();
+ assert.equal(calculations,1);
+ assert.equal(ui.buyCount,759);
+ assert.equal(ui.sellCount,1031);
+ assert.equal(ui.abnormalBuy.length,30);
+ assert.equal(ui.abnormalSell.length,30);
+ const savedFull=await reader.readFullRankingSnapshotV1();
+ assert(savedFull);
+ assert.equal(savedFull.abnormalBuy.length,759);
+ assert.equal(savedFull.abnormalSell.length,1031);
+ assert.equal(savedFull.abnormalBuy[0].symbol,'3293');
+ assert.equal(savedFull.abnormalSell[0].symbol,'4771');
+ const savedUi=await snapshot.readSnapshot('anomaly-intelligence:phase10b-ranking-ui:v1');
+ assert.deepEqual(JSON.parse(JSON.stringify(savedUi.data)),JSON.parse(JSON.stringify(ui)));
+ await reader.readAnomalyRankingForUi();
+ assert.equal(calculations,1,'unchanged-date UI reads must not recalculate');
+ snapshot.sql.close();
+});
