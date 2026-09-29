@@ -4,7 +4,9 @@ import {readFileSync} from 'node:fs';
 import {loadTS} from './load-ts.mjs';
 
 const {restoreKCanonical}=await loadTS('lib/restore-k-canonical.ts');
+const {normalizeCorporateActions}=await loadTS('lib/corporate-action-normalization.ts');
 const fixture=JSON.parse(readFileSync(new URL('./fixtures/phase3/2330.json',import.meta.url)));
+const structural=JSON.parse(readFileSync(new URL('./fixtures/restore-k-6949.json',import.meta.url)));
 
 test('captured 2330 reference actions adjust OHLC equally, accumulate, and preserve raw volume',()=>{
  const raw=fixture.bars,original=JSON.stringify(raw),result=restoreKCanonical(raw,fixture.actions,'2330');
@@ -29,4 +31,25 @@ test('explicit structural reference is calculable; unknown or unverified actions
  assert.ok(partial.records.every(b=>b.date>=raw[3].date));
  assert.throws(()=>restoreKCanonical([raw[1],raw[0]],[],'2330'),/INVALID_RAW_HISTORY/);
  assert.equal(restoreKCanonical(raw,[],'2330').status,'NO_VERIFIED_ACTIONS');
+});
+
+test('6949 actual pre-halt 1490 → 74.5 reference, resume 2026-09-07; raw and volume unchanged',()=>{
+ const raw=structural.bars,original=JSON.stringify(raw),normalized=normalizeCorporateActions('6949',raw,[]);
+ assert.equal(normalized.unsupported.length,0);assert.equal(normalized.actions.length,1);
+ const action=normalized.actions[0];
+ assert.equal(action.kind,'PAR_VALUE_CHANGE');assert.equal(action.beforePrice,1490);
+ assert.equal(action.afterPrice,74.5);assert.equal(action.afterPrice/action.beforePrice,0.05);
+ const r=restoreKCanonical(raw,normalized.actions,'6949');
+ assert.equal(r.unsupported.length,0);assert.equal(r.actions.length,1);
+ assert.ok(r.records.length>0);assert.equal(new Set(r.records.map(b=>b.date)).size,r.records.length);
+ assert.ok(r.records.every((b,i,a)=>i===0||b.date>a[i-1].date));
+ assert.ok(r.records.every(b=>b.date<='2026-09-30'&&b.open>0&&b.high>=Math.max(b.open,b.close)&&b.low<=Math.min(b.open,b.close)));
+ const before=r.records.find(b=>b.date==='2026-08-26'),after=r.records.find(b=>b.date==='2026-09-07');
+ assert.equal(before.close,74.5);assert.equal(before.adjustmentFactor,0.05);
+ assert.equal(after.adjustmentFactor,1);assert.equal(after.close,raw.find(b=>b.date===after.date).close);
+ assert.equal(before.volume,raw.find(b=>b.date===before.date).volume);
+ assert.equal(after.volume,raw.find(b=>b.date===after.date).volume);
+ assert.ok(!r.records.some(b=>b.date>='2026-08-27'&&b.date<'2026-09-07'));
+ assert.ok(Math.abs(after.close/before.close-1)<0.2,'no 20x false structural gap');
+ assert.equal(JSON.stringify(raw),original);
 });

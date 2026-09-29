@@ -1,7 +1,7 @@
 import {validDailyBar,type DailyRecord} from './canonical-daily';
 
 export type RestoreActionKind='EX_RIGHT_DIVIDEND'|'CAPITAL_REDUCTION'|'SPLIT'|'MERGER'|'PAR_VALUE_CHANGE';
-export type RestoreAction={date:string;beforePrice:number;afterPrice:number;factor:number;kind:RestoreActionKind;source:string};
+export type RestoreAction={date:string;beforePrice:number;afterPrice:number;factor:number;kind:RestoreActionKind;source:string;haltStart?:string};
 export type UnsupportedAction={date:string;reason:'UNSUPPORTED_ACTION'|'INVALID_REFERENCE'|'DATE_NOT_IN_HISTORY'|'PREVIOUS_CLOSE_MISMATCH'|'DUPLICATE_ACTION';source:string};
 const kinds=new Set<RestoreActionKind>(['EX_RIGHT_DIVIDEND','CAPITAL_REDUCTION','SPLIT','MERGER','PAR_VALUE_CHANGE']);
 const dateOK=(s:string)=>/^\d{4}-\d{2}-\d{2}$/.test(s)&&!Number.isNaN(Date.parse(s))&&new Date(s).toISOString().slice(0,10)===s;
@@ -21,16 +21,21 @@ export function restoreKCanonical(raw:DailyRecord[],input:unknown[],symbol:strin
   if(seen.has(date)){fail('DUPLICATE_ACTION');continue}seen.add(date);
   const index=raw.findIndex(b=>b.date>=date);
   if(index<1||raw[index].date!==date){fail('DATE_NOT_IN_HISTORY');continue}
-  const beforePrice=Number(a.beforePrice),afterPrice=Number(a.afterPrice),prior=raw[index-1].close;
+  const beforePrice=Number(a.beforePrice),afterPrice=Number(a.afterPrice);
+  const halted=kind==='PAR_VALUE_CHANGE'&&dateOK(a.haltStart)&&a.haltStart<date;
+  const lastTrade=halted?raw.slice(0,index).filter(b=>b.date<a.haltStart&&b.volume>0).at(-1):raw[index-1];
+  const prior=lastTrade?.close;
   if(!Number.isFinite(beforePrice)||!Number.isFinite(afterPrice)||beforePrice<=0||afterPrice<=0){fail('INVALID_REFERENCE');continue}
-  if(Math.abs(prior-beforePrice)>Math.max(.03,beforePrice*.0001)){fail('PREVIOUS_CLOSE_MISMATCH');continue}
-  actions.push({date,beforePrice,afterPrice,factor:afterPrice/beforePrice,kind,source});
+  if(prior===undefined||Math.abs(prior-beforePrice)>Math.max(.03,beforePrice*.0001)||
+   halted&&raw.some(b=>b.date>=a.haltStart&&b.date<date&&b.volume>0)){fail('PREVIOUS_CLOSE_MISMATCH');continue}
+  actions.push({date,beforePrice,afterPrice,factor:afterPrice/beforePrice,kind,source,...(halted?{haltStart:a.haltStart}:{})});
  }
  actions.sort((a,b)=>a.date.localeCompare(b.date));
  // An unknown action changes the price basis before its date. Exclude that
  // earlier interval rather than presenting a partially adjusted series as complete.
  const lastUnsupported=unsupported.filter(a=>dateOK(a.date)).map(a=>a.date).sort().at(-1);
- const safeRaw=lastUnsupported?raw.filter(b=>b.date>=lastUnsupported):raw;
+ const safeRaw=raw.filter(b=>(!lastUnsupported||b.date>=lastUnsupported)&&
+  !actions.some(a=>a.haltStart&&b.date>=a.haltStart&&b.date<a.date&&b.volume===0));
  // No source-proven coverage interval means the result is explicitly partial.
  if(!actions.length||!safeRaw.length)return {symbol,records:null,actions,unsupported,status:'NO_VERIFIED_ACTIONS' as const};
  const safeActions=actions.filter(a=>a.date>safeRaw[0].date);
