@@ -1,0 +1,69 @@
+diff --git a/lib/etf-resonance.ts b/lib/etf-resonance.ts
+index a6b8391..faf303b 100644
+--- a/lib/etf-resonance.ts
++++ b/lib/etf-resonance.ts
+@@ -47,7 +47,8 @@ export type EtfCapitalResonance = {
+ 
+ /**
+  * Consumes issuer-verified canonical snapshots and the existing two-date comparator.
+- * The largest exact date-pair cohort is used; ties select the newest end/start date.
++ * Each ETF compares its own latest verified pair. The displayed outer dates span
++ * those independent intervals; every holding retains its issuer dates.
+  * No holdings parser or independent change classification is defined here.
+  */
+ export function calculateEtfCapitalResonance(pairs: readonly EtfSnapshotPair[]): EtfCapitalResonance {
+@@ -62,23 +63,10 @@ export function calculateEtfCapitalResonance(pairs: readonly EtfSnapshotPair[]):
+     const changes = compareFullHoldings(previous, current);
+     return { symbol: symbol as EtfSymbol, previous, current, changes };
+   });
+-  const groups = new Map<string, typeof prepared>();
+-  for (const item of prepared) {
+-    const key = `${item.previous.disclosureDate}/${item.current.disclosureDate}`;
+-    groups.set(key, [...(groups.get(key) ?? []), item]);
+-  }
+-  const [selected = []] = [...groups.values()].sort((a, b) =>
+-    b.length - a.length ||
+-    b[0].current.disclosureDate.localeCompare(a[0].current.disclosureDate) ||
+-    b[0].previous.disclosureDate.localeCompare(a[0].previous.disclosureDate));
+-  const comparisonFrom = selected[0]?.previous.disclosureDate ?? null;
+-  const comparisonTo = selected[0]?.current.disclosureDate ?? null;
+-  const excludedEtfs: ExcludedEtf[] = prepared.filter(item => !selected.includes(item)).map(item => ({
+-    etfSymbol: item.symbol,
+-    previousDate: item.previous.disclosureDate,
+-    currentDate: item.current.disclosureDate,
+-    reason: `比較區間 ${item.previous.disclosureDate} → ${item.current.disclosureDate} 與所選 ${comparisonFrom} → ${comparisonTo} 不相容`,
+-  }));
++  const selected = prepared;
++  const comparisonFrom = selected.length ? selected.map(item => item.previous.disclosureDate).sort()[0] : null;
++  const comparisonTo = selected.length ? selected.map(item => item.current.disclosureDate).sort().at(-1)! : null;
++  const excludedEtfs: ExcludedEtf[] = [];
+   const byStock = new Map<string, { name: string; etfs: EtfResonanceHolding[] }>();
+   for (const item of selected) {
+     const fund = ETF_SOURCES[item.symbol];
+diff --git a/tests/etf-resonance-ui.test.mjs b/tests/etf-resonance-ui.test.mjs
+index 71dd63e..4f903d1 100644
+--- a/tests/etf-resonance-ui.test.mjs
++++ b/tests/etf-resonance-ui.test.mjs
+@@ -36,14 +36,20 @@ test('four real ETF responses preserve the canonical ranks and row values', () =
+   assert.deepEqual(rows.get('2308').activePassiveResonance, { matched: true, direction: 'added' });
+   assert(resonanceCards(actual, 'activePassive').every(row => row.activePassiveResonance.matched));
+ });
+-test('partial or incompatible dates stop the entire resonance view', () => {
++test('partial holdings stop resonance, while each complete ETF keeps its own dates', () => {
+   const responses = canonicalResponses();
+   responses[0].previousHoldings = responses[0].previousHoldings.slice(1);
+   assert.throws(() => resonanceFromCanonicalResponses(responses), /Incomplete/);
+   const incompatible = canonicalResponses();
+   incompatible[0] = { ...incompatible[0], disclosureDate: '2026-09-25',
+     holdings: incompatible[0].holdings.map(row => ({ ...row, disclosureDate: '2026-09-25' })) };
+-  assert.throws(() => resonanceFromCanonicalResponses(incompatible), /comparable interval/);
++  const independentlyDated = resonanceFromCanonicalResponses(incompatible);
++  assert.equal(independentlyDated.includedEtfs.length,4);
++  assert.equal(independentlyDated.excludedEtfs.length,0);
++  assert.equal(independentlyDated.comparisonTo,'2026-09-25');
++  const holding = independentlyDated.stocks.find(row => row.stockSymbol === '2454').etfs.find(row => row.etfSymbol === '0050');
++  assert.equal(holding.previousDate,'2026-09-23');
++  assert.equal(holding.currentDate,'2026-09-25');
+   const missing = canonicalResponses();
+   missing[0].changeStatus = 'DATA_UNAVAILABLE';
+   assert.throws(() => resonanceFromCanonicalResponses(missing), /Incomplete/);
