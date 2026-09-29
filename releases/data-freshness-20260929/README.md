@@ -1,0 +1,7 @@
+# Price canonical freshness checkpoint (2026-09-29)
+
+Site parent: 553190713c2dc36d9b1975781dfd100bc4edbc7f. Site source after request header repair: 0cb77208e4ede50cf4ab715297b21dc92fb77b9a (Unlocked Site version 67). The GitHub branch is an older shell than the Site source; apply the adjacent patch only to the matching Site parent and do not overwrite main or newer features.
+
+Before: official D1 institutional-ranking:canonical-daily:v1 dated 2026-09-29; market-flow summary, market-heatmap canonical price and star-map snapshots dated 2026-09-24. Worker logs show official TPEx daily close OpenAPI repeatedly redirected to /errors, so market-flow preserved its older snapshot. The request used a TWSE Referer and a simplified bot User-Agent. This change sends the existing official TPEx daily close route a TPEx Referer and browser User-Agent. No parser, canonical row, date guard or ranking logic changed.
+
+Targeted market-daily and canonical-market tests: 8/8 PASS. One Unlocked build PASS. Unlocked version 67 and unchanged Trial shell version 13 were published. At first post-release D1 read, price snapshots were still dated 2026-09-24; no completed post-release refresh had yet been observed. Do not report data freshness or downstream signals as PASS until the live source request and D1 date actually advance and the 2330/2303/2454 price values are checked. Do not fabricate 2026-09-29 holdings or full rankings.
