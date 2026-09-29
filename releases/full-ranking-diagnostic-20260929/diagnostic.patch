@@ -1,0 +1,117 @@
+diff --git a/app/api/institutional-anomaly/route.ts b/app/api/institutional-anomaly/route.ts
+index 0f1be5c..f4ed271 100644
+--- a/app/api/institutional-anomaly/route.ts
++++ b/app/api/institutional-anomaly/route.ts
+@@ -10,8 +10,15 @@ import {CLASSIFICATION_VERSION} from '@/lib/market-themes';
+ import {MARKET_RECORD_VERSION, type CanonicalMarketRecord} from '@/lib/canonical-market';
+ import {readAnomalyRankingV1} from '@/lib/anomaly-intelligence-ranking-reader';
+ import {readAnomalyRankingForUi} from '@/lib/anomaly-intelligence-ranking-reader';
++import {FULL_RANKING_SNAPSHOT_KEY, type FullRankingSnapshotV1} from '@/lib/full-ranking-snapshot-v1';
++import {fullRankingDiagnostic} from '@/lib/full-ranking-diagnostic';
+ export async function GET(req:Request){
+  try{const params=new URL(req.url).searchParams;
++ if(params.get('diagnostic')==='full-ranking-v1'){
++  const saved=await readSnapshot<FullRankingSnapshotV1>(FULL_RANKING_SNAPSHOT_KEY);
++  return Response.json(saved ? fullRankingDiagnostic(saved.data,saved.dataDate,saved.chunkCount) :
++    {snapshotExists:false},{headers:{'Cache-Control':'no-store'}});
++ }
+  if(params.get('mode')==='phase10c'){
+   const started=performance.now(),timing:Record<string,number>={};
+   const dataset=await readAnomalyRankingForUi(timing);
+diff --git a/lib/full-ranking-diagnostic.ts b/lib/full-ranking-diagnostic.ts
+new file mode 100644
+index 0000000..d82474f
+--- /dev/null
++++ b/lib/full-ranking-diagnostic.ts
+@@ -0,0 +1,29 @@
++import type { FullRankingSnapshotV1 } from './full-ranking-snapshot-v1.ts';
++
++/** Only a bounded readback summary; never returns the full ranking records. */
++export function fullRankingDiagnostic(snapshot: FullRankingSnapshotV1, dataDate: string | null, chunkCount: number) {
++  const buy = Array.isArray(snapshot?.buyRecords) ? snapshot.buyRecords : [];
++  const sell = Array.isArray(snapshot?.sellRecords) ? snapshot.sellRecords : [];
++  const keys = (rows: typeof buy, direction: 'buy' | 'sell') =>
++    rows.map(row => `${dataDate}:${row.symbol}:${direction}`);
++  const buyKeys = keys(buy, 'buy');
++  const sellKeys = keys(sell, 'sell');
++  const sample = (rows: typeof buy) => rows.slice(0, 3).map(row => ({
++    symbol: row.symbol, name: row.name, direction: row.direction,
++    rankingPosition: row.rankingPosition,
++    priceDataDate: row.priceDataDate, institutionalDataDate: row.institutionalDataDate,
++    participationRatio: row.participationRatio,
++    institutionalSignalsCount: row.institutionalSignals?.length ?? null,
++    etfSignalsCount: row.etfSignals?.length ?? null,
++    reasonsCount: row.reasons?.length ?? null,
++  }));
++  return {
++    snapshotExists: true, dataDate, chunkCount,
++    buyCount: buy.length, sellCount: sell.length,
++    buyUniqueKeys: new Set(buyKeys).size, sellUniqueKeys: new Set(sellKeys).size,
++    duplicateCount: buy.length + sell.length - new Set([...buyKeys, ...sellKeys]).size,
++    buySample: sample(buy), sellSample: sample(sell),
++    isTop30Truncated: buy.length <= 30 && sell.length <= 30,
++    sourceVersion: snapshot.sourceVersion ?? null,
++  };
++}
+diff --git a/lib/server-snapshot.ts b/lib/server-snapshot.ts
+index fd0f1e5..3e41d70 100644
+--- a/lib/server-snapshot.ts
++++ b/lib/server-snapshot.ts
+@@ -16,19 +16,21 @@ export async function snapshotKeys(prefix:string,limit=2000):Promise<string[]>{
+  const result=await binding.prepare('SELECT key FROM data_snapshots WHERE key >= ? AND key < ? ORDER BY key LIMIT ?').bind(prefix,prefix+'\uffff',limit).all<{key:string}>();
+  return (result.results||[]).map((row:{key:string})=>row.key);
+ }
+-export async function readSnapshot<T>(key:string):Promise<{data:T;dataDate:string|null;updatedAt:number}|null>{
++export async function readSnapshot<T>(key:string):Promise<{data:T;dataDate:string|null;updatedAt:number;chunkCount:number}|null>{
+  try{
+   const binding=db();if(!binding)return null;
+   const row=await binding.prepare('SELECT payload,data_date,updated_at FROM data_snapshots WHERE key=?').bind(key).first<StoredSnapshot>();
+   if(!row?.payload)return null;
+   let payload=row.payload;
++  let chunkCount=0;
+   if(payload.startsWith('@chunks:')){
+    const parts=payload.split(':'),chunkKey=parts.length===2?key:parts.slice(1,-1).join(':'),expected=Number(parts.at(-1));
+    const result=await binding.prepare('SELECT payload FROM data_snapshot_chunks WHERE key=? ORDER BY chunk_index').bind(chunkKey).all<StoredChunk>();
+    if(result.results?.length!==expected)throw Error('SNAPSHOT_CHUNK_COUNT_MISMATCH');
++   chunkCount=expected;
+    payload=(result.results||[]).map((x:StoredChunk)=>x.payload).join('');
+   }
+-  return {data:JSON.parse(payload) as T,dataDate:row.data_date,updatedAt:Number(row.updated_at)||0};
++  return {data:JSON.parse(payload) as T,dataDate:row.data_date,updatedAt:Number(row.updated_at)||0,chunkCount};
+  }catch(e){console.error('Snapshot read failed',key,e instanceof Error?e.message:String(e));return null}
+ }
+ export async function writeSnapshot(key:string,data:unknown,dataDate:string|null){
+diff --git a/tests/full-ranking-snapshot-v1.test.mjs b/tests/full-ranking-snapshot-v1.test.mjs
+index a095323..bee5ea6 100644
+--- a/tests/full-ranking-snapshot-v1.test.mjs
++++ b/tests/full-ranking-snapshot-v1.test.mjs
+@@ -8,6 +8,7 @@ import ts from 'typescript';
+ import {fullRankingSnapshotV1,validFullRankingSnapshotV1,FULL_RANKING_SNAPSHOT_KEY}
+   from '../lib/full-ranking-snapshot-v1.ts';
+ import * as fullSchema from '../lib/full-ranking-snapshot-v1.ts';
++import {fullRankingDiagnostic} from '../lib/full-ranking-diagnostic.ts';
+ import {matchingRankingDates} from '../lib/anomaly-ranking-cache-guard.ts';
+ import {calculateAnomalyIntelligenceV1} from '../lib/anomaly-intelligence-v1.ts';
+ import {buildAnomalyRankingV1} from '../lib/anomaly-intelligence-ranking-v1.ts';
+@@ -92,11 +93,21 @@ test('full pre-projection Phase 10B cohort survives real chunk writer/read path'
+  assert(written.writtenChunks>8,'large cohort must span multiple D1 batches');
+  const stored=await readSnapshot(FULL_RANKING_SNAPSHOT_KEY);
+  assert.equal(stored.dataDate,date);
++ assert.equal(stored.chunkCount,written.writtenChunks);
+  assert.equal(stored.data.buyRecords.length,759);
+  assert.equal(stored.data.sellRecords.length,1031);
+  assert.deepEqual(JSON.parse(JSON.stringify(stored.data.buyRecords[0])),full.buyRecords[0]);
+  assert.deepEqual(JSON.parse(JSON.stringify(stored.data.sellRecords[0])),full.sellRecords[0]);
+  assert(validFullRankingSnapshotV1(stored.data,date));
++ const diagnostic=fullRankingDiagnostic(stored.data,stored.dataDate,stored.chunkCount);
++ assert.deepEqual([diagnostic.buyCount,diagnostic.sellCount,diagnostic.buyUniqueKeys,
++   diagnostic.sellUniqueKeys,diagnostic.duplicateCount,diagnostic.isTop30Truncated],
++   [759,1031,759,1031,0,false]);
++ assert.equal(diagnostic.buySample[0].symbol,'3293');
++ assert.equal(diagnostic.sellSample[0].symbol,'4771');
++ assert.deepEqual(Object.keys(diagnostic.buySample[0]),[
++   'symbol','name','direction','rankingPosition','priceDataDate','institutionalDataDate',
++   'participationRatio','institutionalSignalsCount','etfSignalsCount','reasonsCount']);
+  const marker=sql.prepare('SELECT payload FROM data_snapshots WHERE key=?').get(FULL_RANKING_SNAPSHOT_KEY);
+  assert.match(marker.payload,/^@chunks:/);
+  sql.close();
