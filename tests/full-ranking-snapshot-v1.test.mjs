@@ -8,6 +8,7 @@ import ts from 'typescript';
 import {fullRankingSnapshotV1,validFullRankingSnapshotV1,FULL_RANKING_SNAPSHOT_KEY}
   from '../lib/full-ranking-snapshot-v1.ts';
 import * as fullSchema from '../lib/full-ranking-snapshot-v1.ts';
+import {fullRankingDiagnostic} from '../lib/full-ranking-diagnostic.ts';
 import {matchingRankingDates} from '../lib/anomaly-ranking-cache-guard.ts';
 import {calculateAnomalyIntelligenceV1} from '../lib/anomaly-intelligence-v1.ts';
 import {buildAnomalyRankingV1} from '../lib/anomaly-intelligence-ranking-v1.ts';
@@ -92,11 +93,21 @@ test('full pre-projection Phase 10B cohort survives real chunk writer/read path'
  assert(written.writtenChunks>8,'large cohort must span multiple D1 batches');
  const stored=await readSnapshot(FULL_RANKING_SNAPSHOT_KEY);
  assert.equal(stored.dataDate,date);
+ assert.equal(stored.chunkCount,written.writtenChunks);
  assert.equal(stored.data.buyRecords.length,759);
  assert.equal(stored.data.sellRecords.length,1031);
  assert.deepEqual(JSON.parse(JSON.stringify(stored.data.buyRecords[0])),full.buyRecords[0]);
  assert.deepEqual(JSON.parse(JSON.stringify(stored.data.sellRecords[0])),full.sellRecords[0]);
  assert(validFullRankingSnapshotV1(stored.data,date));
+ const diagnostic=fullRankingDiagnostic(stored.data,stored.dataDate,stored.chunkCount);
+ assert.deepEqual([diagnostic.buyCount,diagnostic.sellCount,diagnostic.buyUniqueKeys,
+   diagnostic.sellUniqueKeys,diagnostic.duplicateCount,diagnostic.isTop30Truncated],
+   [759,1031,759,1031,0,false]);
+ assert.equal(diagnostic.buySample[0].symbol,'3293');
+ assert.equal(diagnostic.sellSample[0].symbol,'4771');
+ assert.deepEqual(Object.keys(diagnostic.buySample[0]),[
+   'symbol','name','direction','rankingPosition','priceDataDate','institutionalDataDate',
+   'participationRatio','institutionalSignalsCount','etfSignalsCount','reasonsCount']);
  const marker=sql.prepare('SELECT payload FROM data_snapshots WHERE key=?').get(FULL_RANKING_SNAPSHOT_KEY);
  assert.match(marker.payload,/^@chunks:/);
  sql.close();

@@ -10,8 +10,15 @@ import {CLASSIFICATION_VERSION} from '@/lib/market-themes';
 import {MARKET_RECORD_VERSION, type CanonicalMarketRecord} from '@/lib/canonical-market';
 import {readAnomalyRankingV1} from '@/lib/anomaly-intelligence-ranking-reader';
 import {readAnomalyRankingForUi} from '@/lib/anomaly-intelligence-ranking-reader';
+import {FULL_RANKING_SNAPSHOT_KEY, type FullRankingSnapshotV1} from '@/lib/full-ranking-snapshot-v1';
+import {fullRankingDiagnostic} from '@/lib/full-ranking-diagnostic';
 export async function GET(req:Request){
  try{const params=new URL(req.url).searchParams;
+ if(params.get('diagnostic')==='full-ranking-v1'){
+  const saved=await readSnapshot<FullRankingSnapshotV1>(FULL_RANKING_SNAPSHOT_KEY);
+  return Response.json(saved ? fullRankingDiagnostic(saved.data,saved.dataDate,saved.chunkCount) :
+    {snapshotExists:false},{headers:{'Cache-Control':'no-store'}});
+ }
  if(params.get('mode')==='phase10c'){
   const started=performance.now(),timing:Record<string,number>={};
   const dataset=await readAnomalyRankingForUi(timing);

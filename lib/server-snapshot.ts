@@ -16,19 +16,21 @@ export async function snapshotKeys(prefix:string,limit=2000):Promise<string[]>{
  const result=await binding.prepare('SELECT key FROM data_snapshots WHERE key >= ? AND key < ? ORDER BY key LIMIT ?').bind(prefix,prefix+'\uffff',limit).all<{key:string}>();
  return (result.results||[]).map((row:{key:string})=>row.key);
 }
-export async function readSnapshot<T>(key:string):Promise<{data:T;dataDate:string|null;updatedAt:number}|null>{
+export async function readSnapshot<T>(key:string):Promise<{data:T;dataDate:string|null;updatedAt:number;chunkCount:number}|null>{
  try{
   const binding=db();if(!binding)return null;
   const row=await binding.prepare('SELECT payload,data_date,updated_at FROM data_snapshots WHERE key=?').bind(key).first<StoredSnapshot>();
   if(!row?.payload)return null;
   let payload=row.payload;
+  let chunkCount=0;
   if(payload.startsWith('@chunks:')){
    const parts=payload.split(':'),chunkKey=parts.length===2?key:parts.slice(1,-1).join(':'),expected=Number(parts.at(-1));
    const result=await binding.prepare('SELECT payload FROM data_snapshot_chunks WHERE key=? ORDER BY chunk_index').bind(chunkKey).all<StoredChunk>();
    if(result.results?.length!==expected)throw Error('SNAPSHOT_CHUNK_COUNT_MISMATCH');
+   chunkCount=expected;
    payload=(result.results||[]).map((x:StoredChunk)=>x.payload).join('');
   }
-  return {data:JSON.parse(payload) as T,dataDate:row.data_date,updatedAt:Number(row.updated_at)||0};
+  return {data:JSON.parse(payload) as T,dataDate:row.data_date,updatedAt:Number(row.updated_at)||0,chunkCount};
  }catch(e){console.error('Snapshot read failed',key,e instanceof Error?e.message:String(e));return null}
 }
 export async function writeSnapshot(key:string,data:unknown,dataDate:string|null){
