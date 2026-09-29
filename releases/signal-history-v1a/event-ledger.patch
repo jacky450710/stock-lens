@@ -1,0 +1,239 @@
+diff --git a/app/api/institutional-anomaly/route.ts b/app/api/institutional-anomaly/route.ts
+index f4ed271..c0ff7b0 100644
+--- a/app/api/institutional-anomaly/route.ts
++++ b/app/api/institutional-anomaly/route.ts
+@@ -12,6 +12,18 @@ import {readAnomalyRankingV1} from '@/lib/anomaly-intelligence-ranking-reader';
+ import {readAnomalyRankingForUi} from '@/lib/anomaly-intelligence-ranking-reader';
+ import {FULL_RANKING_SNAPSHOT_KEY, type FullRankingSnapshotV1} from '@/lib/full-ranking-snapshot-v1';
+ import {fullRankingDiagnostic} from '@/lib/full-ranking-diagnostic';
++import {captureSignalHistoryV1A,signalHistorySummary} from '@/lib/signal-history-ledger-v1a';
++export async function POST(req:Request){
++ if(new URL(req.url).searchParams.get('capture')!=='signal-history-v1a')
++  return Response.json({status:'NOT_FOUND'},{status:404});
++ try{
++  const {ledger,added,source}=await captureSignalHistoryV1A();
++  return Response.json(signalHistorySummary(ledger,source,added),
++    {headers:{'Cache-Control':'no-store'}});
++ }catch(e){console.error('Signal history capture failed',e);
++  return Response.json({status:'SIGNAL_HISTORY_CAPTURE_FAILED'},
++    {status:503,headers:{'Cache-Control':'no-store'}});}
++}
+ export async function GET(req:Request){
+  try{const params=new URL(req.url).searchParams;
+  if(params.get('diagnostic')==='full-ranking-v1'){
+diff --git a/lib/anomaly-intelligence-ranking-reader.ts b/lib/anomaly-intelligence-ranking-reader.ts
+index 8ad5f8d..5788622 100644
+--- a/lib/anomaly-intelligence-ranking-reader.ts
++++ b/lib/anomaly-intelligence-ranking-reader.ts
+@@ -6,6 +6,7 @@ import { buildAnomalyRankingV1 } from './anomaly-intelligence-ranking-v1.ts';
+ import { matchingRankingDates, type UiAnomalyRanking } from './anomaly-ranking-cache-guard.ts';
+ import { FULL_RANKING_SNAPSHOT_KEY, fullRankingSnapshotV1,
+   validFullRankingSnapshotV1, type FullRankingSnapshotV1 } from './full-ranking-snapshot-v1.ts';
++import { captureSignalHistoryV1A } from './signal-history-ledger-v1a.ts';
+ 
+ /** Read only existing canonical snapshots and Phase 10A signals; no history or new snapshot. */
+ export async function readAnomalyRankingV1(timing?: Record<string,number>) {
+@@ -65,6 +66,7 @@ export async function readAnomalyRankingForUi(timing?:Record<string,number>):Pro
+     // Persist the complete result from this same calculation before projecting Top 30.
+     // The reader above never recomputes historical rankings.
+     await writeSnapshot(FULL_RANKING_SNAPSHOT_KEY,fullSnapshot,fullSnapshot.dataDate);
++    await captureSignalHistoryV1A();
+     await writeSnapshot(rankingKey,ui,ui.dataDate);
+     return ui;
+   })();
+diff --git a/lib/signal-history-ledger-v1a.ts b/lib/signal-history-ledger-v1a.ts
+new file mode 100644
+index 0000000..206a775
+--- /dev/null
++++ b/lib/signal-history-ledger-v1a.ts
+@@ -0,0 +1,95 @@
++import { readSnapshot, writeSnapshot } from './server-snapshot.ts';
++import { FULL_RANKING_SNAPSHOT_KEY, validFullRankingSnapshotV1,
++  type FullRankingRecord, type FullRankingSnapshotV1 } from './full-ranking-snapshot-v1.ts';
++
++export const SIGNAL_HISTORY_V1A_PREFIX = 'signal-history:event-ledger:v1a:';
++export const signalHistoryKey = (date: string) => `${SIGNAL_HISTORY_V1A_PREFIX}${date}`;
++
++export type SignalEventV1A = Pick<FullRankingRecord,
++  'symbol' | 'name' | 'direction' | 'rankingPosition' | 'signalStrength' |
++  'institutionalSignals' | 'etfSignals' | 'reasons' | 'foreignNet' | 'trustNet' |
++  'dealerNet' | 'totalNet' | 'close' | 'turnoverValue' |
++  'institutionalEstimatedAmount' | 'participationRatio' | 'priceDataDate' |
++  'institutionalDataDate' | 'sourceVersion'> & { signalDate: string; capturedAt: string };
++
++export type SignalLedgerV1A = {
++  sourceVersion: 'signal-history-v1a';
++  signalDate: string;
++  sourceSnapshotKey: typeof FULL_RANKING_SNAPSHOT_KEY;
++  events: SignalEventV1A[];
++};
++
++const eventKey = (row: SignalEventV1A) => `${row.signalDate}:${row.symbol}:${row.direction}`;
++function requireLedger(ledger: SignalLedgerV1A, date: string, buy: number, sell: number) {
++  if (ledger.sourceVersion !== 'signal-history-v1a' || ledger.signalDate !== date ||
++      ledger.sourceSnapshotKey !== FULL_RANKING_SNAPSHOT_KEY || !Array.isArray(ledger.events) ||
++      ledger.events.length !== buy + sell ||
++      ledger.events.filter(x => x.direction === 'buy').length !== buy ||
++      ledger.events.filter(x => x.direction === 'sell').length !== sell ||
++      new Set(ledger.events.map(eventKey)).size !== ledger.events.length ||
++      ledger.events.some(x => x.signalDate !== date || x.priceDataDate !== date ||
++        x.institutionalDataDate !== date || !x.capturedAt)) throw Error('SIGNAL_LEDGER_INVALID');
++}
++
++function fromRecord(row: FullRankingRecord, signalDate: string, capturedAt: string): SignalEventV1A {
++  return {signalDate, symbol:row.symbol, name:row.name, direction:row.direction,
++    rankingPosition:row.rankingPosition, signalStrength:row.signalStrength,
++    institutionalSignals:row.institutionalSignals, etfSignals:row.etfSignals,
++    reasons:row.reasons, foreignNet:row.foreignNet, trustNet:row.trustNet,
++    dealerNet:row.dealerNet, totalNet:row.totalNet, close:row.close,
++    turnoverValue:row.turnoverValue, institutionalEstimatedAmount:row.institutionalEstimatedAmount,
++    participationRatio:row.participationRatio, priceDataDate:row.priceDataDate,
++    institutionalDataDate:row.institutionalDataDate, sourceVersion:row.sourceVersion,
++    capturedAt};
++}
++
++/** Source is the exact full snapshot readback. An existing day's ledger is never appended to. */
++export async function captureSignalHistoryV1A() {
++  const source = await readSnapshot<FullRankingSnapshotV1>(FULL_RANKING_SNAPSHOT_KEY);
++  const full = source?.data, date = source?.dataDate;
++  if (!full || !date || !validFullRankingSnapshotV1(full,date) || full.dataDate !== date)
++    throw Error('SIGNAL_HISTORY_SOURCE_OR_DATE_INVALID');
++  const buy = full.buyRecords.length, sell = full.sellRecords.length;
++  const key = signalHistoryKey(date);
++  const previous = await readSnapshot<SignalLedgerV1A>(key);
++  if (previous) {
++    requireLedger(previous.data,date,buy,sell);
++    if (previous.dataDate !== date) throw Error('SIGNAL_LEDGER_DATE_MISMATCH');
++    return {ledger:previous.data, added:0, source:full};
++  }
++  const capturedAt = new Date().toISOString();
++  const ledger: SignalLedgerV1A = {sourceVersion:'signal-history-v1a',signalDate:date,
++    sourceSnapshotKey:FULL_RANKING_SNAPSHOT_KEY,
++    events:[...full.buyRecords,...full.sellRecords].map(row => fromRecord(row,date,capturedAt))};
++  requireLedger(ledger,date,buy,sell);
++  await writeSnapshot(key,ledger,date);
++  const stored = await readSnapshot<SignalLedgerV1A>(key);
++  if (!stored || stored.dataDate !== date) throw Error('SIGNAL_LEDGER_READBACK_FAILED');
++  requireLedger(stored.data,date,buy,sell);
++  return {ledger:stored.data, added:stored.data.events.length, source:full};
++}
++
++export function signalHistorySummary(ledger: SignalLedgerV1A, source: FullRankingSnapshotV1, added: number) {
++  const buyEvents=ledger.events.filter(row => row.direction === 'buy');
++  const sellEvents=ledger.events.filter(row => row.direction === 'sell');
++  const fields=['signalDate','symbol','name','direction','rankingPosition','signalStrength',
++    'institutionalSignals','etfSignals','reasons','foreignNet','trustNet','dealerNet','totalNet',
++    'close','turnoverValue','institutionalEstimatedAmount','participationRatio',
++    'priceDataDate','institutionalDataDate','sourceVersion'] as const;
++  const same=(event: SignalEventV1A, original: FullRankingRecord) =>
++    fields.every(field => JSON.stringify(event[field]) ===
++      JSON.stringify(field === 'signalDate' ? source.dataDate : original[field]));
++  const sample=(events:SignalEventV1A[],records:FullRankingRecord[]) => events.slice(0,3).map((row,i)=>({
++    signalDate:row.signalDate,symbol:row.symbol,name:row.name,direction:row.direction,
++    rankingPosition:row.rankingPosition,priceDataDate:row.priceDataDate,
++    institutionalDataDate:row.institutionalDataDate,participationRatio:row.participationRatio,
++    institutionalSignals:row.institutionalSignals,etfSignals:row.etfSignals,reasons:row.reasons,
++    matchesFullSnapshot:same(row,records[i]),capturedAt:row.capturedAt,
++  }));
++  return {signalDate:ledger.signalDate,sourceSnapshotKey:ledger.sourceSnapshotKey,
++    buySource:source.buyRecords.length,sellSource:source.sellRecords.length,
++    buyEvents:buyEvents.length,sellEvents:sellEvents.length,total:ledger.events.length,
++    uniqueKeys:new Set(ledger.events.map(eventKey)).size,
++    duplicates:ledger.events.length-new Set(ledger.events.map(eventKey)).size,added,
++    buySample:sample(buyEvents,source.buyRecords),sellSample:sample(sellEvents,source.sellRecords)};
++}
+diff --git a/tests/full-ranking-snapshot-v1.test.mjs b/tests/full-ranking-snapshot-v1.test.mjs
+index bee5ea6..8c5aeff 100644
+--- a/tests/full-ranking-snapshot-v1.test.mjs
++++ b/tests/full-ranking-snapshot-v1.test.mjs
+@@ -57,7 +57,19 @@ function inMemoryD1(){
+  return {sql,...exports};
+ }
+ 
+-function loadReader(snapshot,readIntelligence){
++function loadLedger(snapshot){
++ const source=readFileSync(new URL('../lib/signal-history-ledger-v1a.ts',import.meta.url),'utf8');
++ const compiled=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,
++   target:ts.ScriptTarget.ES2022}}).outputText;
++ const exports={};
++ vm.runInNewContext(compiled,{exports,require:(name)=>{
++   if(name==='./server-snapshot.ts')return snapshot;
++   if(name==='./full-ranking-snapshot-v1.ts')return fullSchema;
++   throw Error(`Unexpected import: ${name}`);
++ },Date,JSON,Set,Error});
++ return exports;
++}
++function loadReader(snapshot,readIntelligence,ledger){
+  const source=readFileSync(new URL('../lib/anomaly-intelligence-ranking-reader.ts',import.meta.url),'utf8');
+  const compiled=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,
+    target:ts.ScriptTarget.ES2022}}).outputText;
+@@ -69,6 +81,7 @@ function loadReader(snapshot,readIntelligence){
+    './anomaly-intelligence-ranking-v1.ts':{buildAnomalyRankingV1},
+    './anomaly-ranking-cache-guard.ts':{matchingRankingDates},
+    './full-ranking-snapshot-v1.ts':fullSchema,
++   './signal-history-ledger-v1a.ts':ledger,
+  };
+  const exports={};
+  vm.runInNewContext(compiled,{exports,require:(name)=>{
+@@ -131,11 +144,12 @@ test('the live reader writes full cohort first and retains Top 30 UI snapshot un
+  await snapshot.writeSnapshot('market-heatmap:test:test:freshness-v2',
+    {dataDate:date,stocks:prices},date);
+  let calculations=0;
++ const ledger=loadLedger(snapshot);
+  const reader=loadReader(snapshot,async()=>{calculations++;return {
+    institutionalDataDate:date,priceDataDate:date,
+    institutionalSource:result.institutionalSource,etfSource:result.etfSource,
+    rows:[...buys,...sells],
+- }});
++ }},ledger);
+  const ui=await reader.readAnomalyRankingForUi();
+  assert.equal(calculations,1);
+  assert.equal(ui.buyCount,759);
+@@ -148,9 +162,47 @@ test('the live reader writes full cohort first and retains Top 30 UI snapshot un
+  assert.equal(savedFull.sellRecords.length,1031);
+  assert.equal(savedFull.buyRecords[0].symbol,'3293');
+  assert.equal(savedFull.sellRecords[0].symbol,'4771');
++ const savedLedger=await snapshot.readSnapshot(ledger.signalHistoryKey(date));
++ assert.equal(savedLedger.data.events.length,1790);
+  const savedUi=await snapshot.readSnapshot('anomaly-intelligence:phase10b-ranking-ui:v1');
+  assert.deepEqual(JSON.parse(JSON.stringify(savedUi.data)),JSON.parse(JSON.stringify(ui)));
+  await reader.readAnomalyRankingForUi();
+  assert.equal(calculations,1,'unchanged-date UI reads must not recalculate');
+  snapshot.sql.close();
+ });
++
++test('Signal History stores each full-snapshot event once and preserves source values',async()=>{
++ const snapshot=inMemoryD1(),full=fullRankingSnapshotV1(result,date);
++ const ledger=loadLedger(snapshot);
++ await snapshot.writeSnapshot(FULL_RANKING_SNAPSHOT_KEY,full,date);
++ const first=await ledger.captureSignalHistoryV1A();
++ const second=await ledger.captureSignalHistoryV1A();
++ const saved=await snapshot.readSnapshot(ledger.signalHistoryKey(date));
++ assert.equal(first.added,1790);
++ assert.equal(second.added,0);
++ assert.equal(saved.data.events.length,1790);
++ assert.deepEqual(JSON.parse(JSON.stringify(second.ledger)),JSON.parse(JSON.stringify(first.ledger)));
++ const summary=ledger.signalHistorySummary(saved.data,full,second.added);
++ assert.deepEqual([summary.buyEvents,summary.sellEvents,summary.total,summary.uniqueKeys,
++   summary.duplicates,summary.added],[759,1031,1790,1790,0,0]);
++ assert(summary.buySample.every(row=>row.matchesFullSnapshot));
++ assert(summary.sellSample.every(row=>row.matchesFullSnapshot));
++ assert.equal(summary.buySample[0].symbol,'3293');
++ assert.equal(summary.sellSample[0].symbol,'4771');
++ assert.equal(summary.buySample[0].signalDate,date);
++ assert.equal(summary.buySample[0].priceDataDate,date);
++ assert.equal(summary.buySample[0].institutionalDataDate,date);
++ assert.equal(summary.buySample[0].etfSignals.length,0);
++ assert.notEqual(summary.buySample[0].capturedAt,date);
++ assert.match(snapshot.sql.prepare('SELECT payload FROM data_snapshots WHERE key=?')
++   .get(ledger.signalHistoryKey(date)).payload,/^@chunks:/);
++ snapshot.sql.close();
++});
++
++test('Signal History rejects stale source date without writing a ledger',async()=>{
++ const snapshot=inMemoryD1(),ledger=loadLedger(snapshot),full=fullRankingSnapshotV1(result,date);
++ await snapshot.writeSnapshot(FULL_RANKING_SNAPSHOT_KEY,full,'2026-09-25');
++ await assert.rejects(()=>ledger.captureSignalHistoryV1A(),/SOURCE_OR_DATE_INVALID/);
++ assert.equal(await snapshot.readSnapshot(ledger.signalHistoryKey('2026-09-25')),null);
++ snapshot.sql.close();
++});
