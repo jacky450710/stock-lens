@@ -1,0 +1,456 @@
+# Performance V1A request and cache optimization
+
+Production Site source commit: b1ab4d165fd95936b4fc827e4e965e7ecff5229e (Unlocked v72).
+Base Site source commit: 51bc69698611b8ec1d0ce8a02c33018e8edfbf1a (Unlocked v71).
+
+This GitHub checkpoint branch intentionally keeps its older Site shell. Apply this patch to the identified Site source; do not overwrite unrelated production code with the older branch.
+
+Changes: canonical ETF pairs persist through existing D1 snapshot chunks; verified snapshot serves before official revalidation, client cache dedupes holdings/resonance; ranking and Star Map remount reuse same-date cache; market-flow remains the necessary source for heatmap rebuild without a second official fetch; stock secondary read begins from selected symbol in parallel.
+
+Targeted tests: 12/12 PASS. One build PASS. Existing Unlocked and Trial Sites deployed. Production dates: 0050/0056 2026-09-24 to 2026-09-29, 00878/00981A 2026-09-23 to 2026-09-24. Heatmap/Star Map 2026-09-29; Phase 10B BUY 854 SELL 983.
+
+---
+diff --git a/app/api/etf-flow/route.ts b/app/api/etf-flow/route.ts
+index bc12da8..7d10648 100644
+--- a/app/api/etf-flow/route.ts
++++ b/app/api/etf-flow/route.ts
+@@ -2,7 +2,10 @@ import { ETF_SOURCES, compareFullHoldings, parseYuantaFullHoldings, yuantaDailyU
+ import { cathayUrl, parseCathayFullHoldings } from '@/lib/cathay-holdings';
+ import { fetchUniFullHoldings, fetchUniHistoricalPcf } from '@/lib/unipresident-holdings';
+ import verifiedSnapshots from '@/lib/etf-verified-snapshots.json';
++import { readSnapshot, writeSnapshot } from '@/lib/server-snapshot';
++import { verified, type EtfData } from '@/lib/etf-view';
+ const cache = new Map<string, { at: number; data: unknown }>();
++const snapshotKey = (symbol: EtfSymbol) => `etf-flow:canonical-pair:v1:${symbol}`;
+ async function fetchYuanta(symbol: '0050' | '0056', date = ''): Promise<HoldingsSnapshot> {
+   const source = yuantaDailyUrl(symbol, date);
+   const response = await fetch(source, { cache: 'no-store', signal: AbortSignal.timeout(15000) });
+@@ -66,7 +69,7 @@ async function previousYuanta(symbol: '0050' | '0056', current: HoldingsSnapshot
+   }
+   throw Error('No earlier complete official Yuanta snapshot within ten calendar days');
+ }
+-function serveSnapshots(symbol: EtfSymbol, snapshot: HoldingsSnapshot, previous: HoldingsSnapshot, archived: boolean) {
++async function serveSnapshots(symbol: EtfSymbol, snapshot: HoldingsSnapshot, previous: HoldingsSnapshot, archived: boolean) {
+   const fund = ETF_SOURCES[symbol];
+   const weightChanges = compareFullHoldings(previous, snapshot);
+   const data = {
+@@ -81,6 +84,8 @@ function serveSnapshots(symbol: EtfSymbol, snapshot: HoldingsSnapshot, previous:
+     archived,
+     method: `${fund.issuer}官方兩期完整股票持股比重相減；非實際買賣股數。${archived ? ' 官方即時來源暫不可用，顯示已驗證的歷史完整快照。' : ''}`,
+   };
++  if (!verified(data as EtfData)) throw Error('Incomplete canonical ETF pair');
++  await writeSnapshot(snapshotKey(symbol), data, snapshot.disclosureDate);
+   cache.set(symbol, { at: Date.now(), data });
+   return Response.json(data, { headers: { 'Cache-Control': 'no-store' } });
+ }
+@@ -91,6 +96,12 @@ export async function GET(req: Request) {
+   const symbol = requested as EtfSymbol, fund = ETF_SOURCES[symbol];
+   const hit = cache.get(symbol);
+   if (url.searchParams.get('refresh') !== '1' && hit && Date.now() - hit.at < 15 * 60_000) return Response.json(hit.data);
++  const saved = await readSnapshot<EtfData>(snapshotKey(symbol));
++  const usable = saved && saved.dataDate === saved.data.disclosureDate && verified(saved.data) ? saved.data : null;
++  if (url.searchParams.get('refresh') !== '1' && usable) {
++    cache.set(symbol, { at: Date.now(), data: usable });
++    return Response.json({ ...usable, cacheStatus: 'snapshot' }, { headers: { 'Cache-Control': 'no-store' } });
++  }
+   try {
+     const isYuanta = symbol === '0050' || symbol === '0056';
+     let snapshot: HoldingsSnapshot;
+@@ -109,12 +120,15 @@ export async function GET(req: Request) {
+       catch (error) { console.error('Previous Uni-President full holdings unavailable', { symbol, error: String(error) }); }
+     }
+     if (!previous) throw Error('Earlier complete official snapshot unavailable');
+-    return serveSnapshots(symbol, snapshot, previous, false);
++    if (usable && snapshot.disclosureDate < usable.disclosureDate)
++      return Response.json({ ...usable, cacheStatus: 'snapshot' }, { headers: { 'Cache-Control': 'no-store' } });
++    return await serveSnapshots(symbol, snapshot, previous, false);
+   } catch (error) {
+     console.error('Live ETF holdings unavailable; trying previously verified official snapshots', { symbol, source: fund.holdings, error: String(error) });
++    if (usable) return Response.json({ ...usable, cacheStatus: 'snapshot' }, { headers: { 'Cache-Control': 'no-store' } });
+     try {
+       const [previous, snapshot] = verifiedSnapshots[symbol] as HoldingsSnapshot[];
+-      return serveSnapshots(symbol, snapshot, previous, true);
++      return await serveSnapshots(symbol, snapshot, previous, true);
+     } catch (fallbackError) {
+       console.error('Archived full snapshots failed verification', { symbol, error: String(fallbackError) });
+       return Response.json({ status: 'REQUEST_FAILED', error: 'ETF 持股資料暫時無法取得', complete: false, fund: { id: symbol, name: fund.name } }, { status: 502 });
+diff --git a/app/api/market-heatmap/route.ts b/app/api/market-heatmap/route.ts
+index 3a0c801..85d5851 100644
+--- a/app/api/market-heatmap/route.ts
++++ b/app/api/market-heatmap/route.ts
+@@ -90,11 +90,12 @@ export async function GET(req: Request) {
+   try {
+     await memberToken(req);
+     const p = new URL(req.url).searchParams,
+-      force = p.get("refresh") === "1" || p.get("background") === "1";
++      force = p.get("refresh") === "1" || p.get("background") === "1",
++      rebuild = p.get("rebuild") === "1";
+     const hit = memory.get(snapshotKey);
+-    if (!force && hit && Date.now() - hit.at < 300_000)
++    if (!force && !rebuild && hit && Date.now() - hit.at < 300_000)
+       return Response.json({ ...hit.data, cacheStatus: "memory" });
+-    if (!force) {
++    if (!force && !rebuild) {
+       const stored = await readSnapshot<any>(snapshotKey);
+       if (stored?.data?.stocks?.length)
+         return Response.json({
+diff --git a/app/page.tsx b/app/page.tsx
+index 340cae9..c8d941b 100644
+--- a/app/page.tsx
++++ b/app/page.tsx
+@@ -45,7 +45,7 @@ export default function Home(){const [input,setInput]=useState('2383'),[sourceDa
+   const request=fetch('/api/stock?history=1&id='+encodeURIComponent(sourceData.id)+(force?'&refresh=1':''),{cache:'no-store'}).then(async r=>{const j=await r.json();if(!r.ok)throw Error(j.error||'歷史資料取得失敗');if(generation===historyGeneration.current)setHistoryData(j)}).catch(e=>{if(generation===historyGeneration.current)setHistoryError('還原價格資料暫時無法取得，請稍後重試')}).finally(()=>{if(generation===historyGeneration.current){historyRequest.current=null;setHistoryBusy(false)}});historyRequest.current=request;
+  }
+  const [secondary,setSecondary]=useState<any>(null);
+- useEffect(()=>{setSecondary(null);if(!sourceData?.id||!sourceData.secondaryPending)return;let active=true;fetch('/api/stock?id='+encodeURIComponent(sourceData.id)+'&secondary=1').then(r=>{if(!r.ok)throw Error('公司資料暫時無法取得');return r.json()}).then(j=>{if(active)setSecondary(j)}).catch(()=>{if(active)setSecondary({secondaryError:true})});return()=>{active=false}},[sourceData?.id,sourceData?.secondaryPending]);
++ useEffect(()=>{setSecondary(null);if(!detailOpen||!/^[0-9]{4,6}$/.test(selectedId))return;let active=true;fetch('/api/stock?id='+encodeURIComponent(selectedId)+'&secondary=1').then(r=>{if(!r.ok)throw Error('公司資料暫時無法取得');return r.json()}).then(j=>{if(active)setSecondary(j)}).catch(()=>{if(active)setSecondary({secondaryError:true})});return()=>{active=false}},[selectedId,detailOpen]);
+  const unit={day:'日',week:'週',month:'月'}[timeframe],modeLabel=(priceMode==='adjusted'?'還原':'一般')+unit+' K';
+  const view=useMemo(()=>{if(!sourceData)return null;const bars=priceMode==='adjusted'?historyData?.adjusted:historyData?.raw||sourceData.bars;if(!bars?.length)return null;return chartView(bars,sourceData.id,timeframe,priceMode,historyData?.adjustmentVersion)},[sourceData,historyData,timeframe,priceMode]);
+  const count=visibleBarCount(view?.bars||[],CHART_RANGES[timeframe][ranges[timeframe]].months);
+diff --git a/components/stock/etf-ranking.tsx b/components/stock/etf-ranking.tsx
+index 5914633..3266f6d 100644
+--- a/components/stock/etf-ranking.tsx
++++ b/components/stock/etf-ranking.tsx
+@@ -2,6 +2,7 @@
+ import { useEffect, useState } from 'react';
+ import { full, percent, selectEtfRows, verified, type EtfData, type EtfSymbol, type Filter } from '@/lib/etf-view';
+ import { EtfResonance } from './etf-resonance';
++import { getEtfFlow, peekEtfFlow } from '@/lib/etf-client-cache';
+ const symbols: EtfSymbol[] = ['0050', '0056', '00878', '00981A'];
+ const filters: { key: Filter; label: string }[] = [
+   { key: 'all', label: '全部' }, { key: 'added', label: '加碼' },
+@@ -11,23 +12,19 @@ export function EtfRanking({ onPick }: { onPick: (id: string) => void }) {
+   const [panel, setPanel] = useState<'holdings' | 'resonance'>('holdings');
+   const [symbol, setSymbol] = useState<EtfSymbol>('0050');
+   const [filter, setFilter] = useState<Filter>('all');
+-  const [data, setData] = useState<EtfData | null>(null);
+-  const [loading, setLoading] = useState(true);
++  const [data, setData] = useState<EtfData | null>(() => peekEtfFlow('0050'));
++  const [loading, setLoading] = useState(() => !peekEtfFlow('0050'));
+   const [error, setError] = useState('');
+   const [revision, setRevision] = useState(0);
+   useEffect(() => {
+-    const controller = new AbortController();
+-    setLoading(true); setData(null); setError('');
+-    void fetch(`/api/etf-flow?symbol=${symbol}${revision ? '&refresh=1' : ''}`, { cache: 'no-store', signal: controller.signal })
+-      .then(async response => {
+-        const json = await response.json();
+-        if (!response.ok) throw Error(json.error || 'ETF 資料暫時無法取得');
+-        if (json.fund?.id !== symbol) throw Error('ETF 資料代號不符');
+-        setData(json);
+-      })
+-      .catch(err => { if (!controller.signal.aborted) setError(err.message || 'ETF 資料暫時無法取得'); })
+-      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+-    return () => controller.abort();
++    let active = true;
++    const cached = !revision ? peekEtfFlow(symbol) : null;
++    setData(cached); setLoading(!cached); setError('');
++    void getEtfFlow(symbol, revision > 0)
++      .then(json => { if (active) setData(json); })
++      .catch(err => { if (active) setError(err.message || 'ETF 資料暫時無法取得'); })
++      .finally(() => { if (active) setLoading(false); });
++    return () => { active = false; };
+   }, [symbol, revision]);
+   const ready = verified(data);
+   const visible = ready ? selectEtfRows(data, filter) : [];
+diff --git a/components/stock/etf-resonance.tsx b/components/stock/etf-resonance.tsx
+index 689d4a4..d0682cc 100644
+--- a/components/stock/etf-resonance.tsx
++++ b/components/stock/etf-resonance.tsx
+@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
+ import { type EtfData } from '@/lib/etf-view';
+ import { type EtfCapitalResonance, type EtfResonanceHolding, type StockEtfResonance } from '@/lib/etf-resonance';
+ import { resonanceCards, resonanceFromCanonicalResponses, type ResonanceFilter } from '@/lib/etf-resonance-view';
++import { getEtfFlow, peekEtfFlow } from '@/lib/etf-client-cache';
+ 
+ const symbols = ['0050', '0056', '00878', '00981A'];
+ const filters: { id: ResonanceFilter; name: string }[] = [
+@@ -47,24 +48,26 @@ function ResonanceCard({ row, onPick }: { row: StockEtfResonance; onPick: (id: s
+ }
+ 
+ export function EtfResonance({ onPick }: { onPick: (id: string) => void }) {
++  const cached = () => symbols.map(symbol => peekEtfFlow(symbol as EtfData['fund']['id']));
++  const cachedResult = () => {
++    const responses = cached();
++    if (responses.some(response => !response)) return null;
++    try { return resonanceFromCanonicalResponses(responses as EtfData[]); } catch { return null; }
++  };
+   const [filter, setFilter] = useState<ResonanceFilter>('all');
+-  const [result, setResult] = useState<EtfCapitalResonance | null>(null);
+-  const [loading, setLoading] = useState(true);
++  const [result, setResult] = useState<EtfCapitalResonance | null>(cachedResult);
++  const [loading, setLoading] = useState(() => !cachedResult());
+   const [error, setError] = useState(false);
+   useEffect(() => {
+-    const controller = new AbortController();
+-    void Promise.all(symbols.map(async symbol => {
+-      const response = await fetch(`/api/etf-flow?symbol=${symbol}`, { cache: 'no-store', signal: controller.signal });
+-      if (!response.ok) throw Error('ETF canonical API unavailable');
+-      return await response.json() as EtfData;
+-    })).then(responses => {
+-      if (!controller.signal.aborted) setResult(resonanceFromCanonicalResponses(responses));
++    let active = true;
++    void Promise.all(symbols.map(symbol => getEtfFlow(symbol as EtfData['fund']['id']))).then(responses => {
++      if (active) setResult(resonanceFromCanonicalResponses(responses));
+     }).catch(() => {
+-      if (!controller.signal.aborted) setError(true);
++      if (active) setError(true);
+     }).finally(() => {
+-      if (!controller.signal.aborted) setLoading(false);
++      if (active) setLoading(false);
+     });
+-    return () => controller.abort();
++    return () => { active = false; };
+   }, []);
+   const cards = result ? resonanceCards(result, filter) : [];
+   return <section className="etf-resonance" aria-label="ETF 共振">
+diff --git a/components/stock/market-hub.tsx b/components/stock/market-hub.tsx
+index 8710e4b..dc31919 100644
+--- a/components/stock/market-hub.tsx
++++ b/components/stock/market-hub.tsx
+@@ -15,6 +15,8 @@ import { accessToken } from "@/lib/supabase-client";
+ import { stockSummary } from "@/lib/stock-client-cache";
+ 
+ const fmt = (v: number) => (v / 1000).toLocaleString("zh-TW", {maximumFractionDigits:3});
++let anomalyCache: { data: any; at: number } | null = null;
++let anomalyPending: Promise<any> | null = null;
+ const tabs = [
+   ["today", "今日", House],
+   ["waterfall", "資金流向", GitBranch],
+@@ -51,6 +53,9 @@ export function MarketHub({
+     [historyLoading, setHistoryLoading] = useState(false);
+   const loading = useRef(false),
+     historyBusy = useRef(false),
++    starPending = useRef<Promise<void> | null>(null),
++    starReadAt = useRef(0),
++    starFlowRef = useRef<any>(null),
+     lastCheck = useRef(0),
+     initialLoad = useRef(false),
+     refreshFn = useRef<() => void>(() => {}),
+@@ -72,7 +77,7 @@ export function MarketHub({
+         ),
+         savedStar = JSON.parse(localStorage.getItem("stock-lens-star-map-complete-v1") || "null");
+       if (savedStar?.historyComplete && savedStar?.rows?.length && savedStar?.sectorFrames?.length >= 10)
+-        setStarFlow(savedStar);
++        { setStarFlow(savedStar); starFlowRef.current = savedStar; }
+       if (savedHeatmap?.stocks?.length) setHeatmap(savedHeatmap);
+       if (saved?.rows?.length) {
+         const merged = history?.historyComplete
+@@ -155,6 +160,7 @@ export function MarketHub({
+     }
+   }
+   async function loadRanking(force=false) {
++    if (!force && rankingSnapshot?.tradeDate && rankingSnapshot.tradeDate === flowRef.current?.institutionalDate) return;
+     try {
+       const snapshot=await request(`/api/institutional-anomaly${force?'?refresh=1':''}`);
+       if(!snapshot.tradeDate||!Array.isArray(snapshot.dailyRows)||!Array.isArray(snapshot.records))throw Error('法人排行榜快照不完整');
+@@ -168,7 +174,7 @@ export function MarketHub({
+   async function loadHeatmap(force = false) {
+     try {
+       const j = await request(
+-        `/api/market-heatmap${force ? "?refresh=1" : ""}`,
++        `/api/market-heatmap${force ? "?rebuild=1" : ""}`,
+       );
+       setHeatmap(j);
+       try {
+@@ -177,35 +183,31 @@ export function MarketHub({
+           JSON.stringify(j),
+         );
+       } catch {}
+-      if (!force && j.cacheStatus === "snapshot")
+-        request("/api/market-heatmap?background=1")
+-          .then((fresh) => {
+-            setHeatmap(fresh);
+-            try {
+-              localStorage.setItem(
+-                "stock-lens-market-heatmap-v34-classification-v3",
+-                JSON.stringify(fresh),
+-              );
+-            } catch {}
+-          })
+-          .catch(() => {});
++      // The market-flow refresh owns this derived snapshot's refresh.
++      // Rebuild only when a newer flow is already present.
++      if (!force && flowRef.current?.date > j.dataDate) void loadHeatmap(true);
+     } catch {}
+   }
+-  async function loadStarMap() {
+-    try {
++  function loadStarMap(): Promise<void> {
++    if (starPending.current) return starPending.current;
++    if (starFlowRef.current?.date && (!flowRef.current?.date || starFlowRef.current.date >= flowRef.current.date) && Date.now() - starReadAt.current < 300_000) return Promise.resolve();
++    const task = (async () => { try {
+       const j = await request('/api/star-map');
+       if (!j.historyComplete || !j.rows?.length || !j.sectorFrames?.length) return;
+-      setStarFlow(j);
++      setStarFlow(j); starFlowRef.current = j; starReadAt.current = Date.now();
+       try { localStorage.setItem('stock-lens-star-map-complete-v1', JSON.stringify(j)); } catch {}
++      if (flowRef.current?.date && j.date >= flowRef.current.date) return;
+       request('/api/star-map?background=1').then(fresh=>{
+         if(fresh.historyComplete && fresh.rows?.length && fresh.sectorFrames?.length && fresh.date>=j.date){
+-          setStarFlow(fresh);
++          setStarFlow(fresh); starFlowRef.current = fresh;
+           try { localStorage.setItem('stock-lens-star-map-complete-v1', JSON.stringify(fresh)); } catch {}
+         }
+       }).catch(()=>{});
+     } catch {
+       // Keep the last complete star map until the history snapshot is ready.
+-    }
++    } })().finally(() => { starPending.current = null; });
++    starPending.current = task;
++    return task;
+   }
+   async function loadHistory(force = false) {
+     if (historyBusy.current || (!force && flowRef.current?.historyComplete))
+@@ -292,7 +294,7 @@ export function MarketHub({
+   }, []);
+   useEffect(() => {
+     if (tab === "waterfall") {
+-      void loadStarMap();
++      if (!starFlowRef.current || (flowRef.current?.date && starFlowRef.current.date < flowRef.current.date) || Date.now() - starReadAt.current >= 300_000) void loadStarMap();
+       if (!starFlow) void loadHistory(false);
+     }
+     if (tab === "ranking") void loadRanking(false);
+@@ -511,22 +513,35 @@ function Ranking({
+   const [rankingView, setRankingView] = useState("institution");
+   const [anomalyView, setAnomalyView] = useState<"institutional" | "trust">("institutional");
+   const [anomalyDirection, setAnomalyDirection] = useState<"buy" | "sell">("buy");
+-  const [anomalyDataset,setAnomalyDataset]=useState<any>(null);
++  const [anomalyDataset,setAnomalyDataset]=useState<any>(() => {
++    const hit=anomalyCache;
++    return hit && hit.data?.dataDate === snapshot?.tradeDate ? hit.data : null;
++  });
+   const [anomalyError,setAnomalyError]=useState('');
+   const [anomalyLoading,setAnomalyLoading]=useState(false);
+-  async function loadAnomalyDataset(){
++  async function loadAnomalyDataset(force=false){
++    const hit=anomalyCache;
++    if (!force && hit && hit.data?.dataDate === snapshot?.tradeDate && Date.now() - hit.at < 300_000) {
++      setAnomalyDataset(hit.data); setAnomalyLoading(false); return;
++    }
+     setAnomalyLoading(true);
+     try {
+-      const response=await fetch('/api/institutional-anomaly?mode=phase10c',{cache:'no-store'});
+-      const next=await response.json();
+-      if(!response.ok||next.status!=='READY'||next.dataDate!==next.priceDataDate||
+-        !['abnormalBuy','abnormalSell','trustBuy','trustSell'].every(key=>Array.isArray(next[key])))
+-        throw Error('今日異常籌碼資料尚未驗證');
++      if (!anomalyPending) anomalyPending = (async () => {
++        const response=await fetch('/api/institutional-anomaly?mode=phase10c',{cache:'no-store'});
++        const next=await response.json();
++        if(!response.ok||next.status!=='READY'||next.dataDate!==next.priceDataDate||
++          !['abnormalBuy','abnormalSell','trustBuy','trustSell'].every(key=>Array.isArray(next[key])))
++          throw Error('今日異常籌碼資料尚未驗證');
++        return next;
++      })().finally(()=>{anomalyPending=null});
++      const next=await anomalyPending;
++      if (next.dataDate !== snapshot?.tradeDate) throw Error('今日異常籌碼日期尚未一致');
++      anomalyCache={data:next,at:Date.now()};
+       setAnomalyDataset(next);setAnomalyError('');
+     } catch(e:any){setAnomalyDataset(null);setAnomalyError(e.message||'今日異常籌碼資料尚未驗證')}
+     finally{setAnomalyLoading(false)}
+   }
+-  useEffect(()=>{void loadAnomalyDataset()},[]);
++  useEffect(()=>{if(snapshot?.tradeDate)void loadAnomalyDataset()},[snapshot?.tradeDate]);
+   const [kind, setKind] = useState<
+     "total" | "foreign" | "trust" | "dealer" | "combo"
+   >("total");
+@@ -592,7 +607,7 @@ function Ranking({
+           dataset={anomalyDataset}
+           error={anomalyError}
+           loading={anomalyLoading}
+-          onRefresh={loadAnomalyDataset}
++          onRefresh={()=>loadAnomalyDataset(true)}
+           kind={anomalyView}
+           direction={anomalyDirection}
+           onKind={setAnomalyView}
+diff --git a/lib/etf-client-cache.ts b/lib/etf-client-cache.ts
+new file mode 100644
+index 0000000..7e141d0
+--- /dev/null
++++ b/lib/etf-client-cache.ts
+@@ -0,0 +1,37 @@
++'use client';
++import { verified, type EtfData, type EtfSymbol } from './etf-view';
++
++const lifetime = 15 * 60_000;
++const entries = new Map<EtfSymbol, { data: EtfData; at: number }>();
++const pending = new Map<EtfSymbol, Promise<EtfData>>();
++const rechecked = new Map<EtfSymbol, number>();
++
++export function peekEtfFlow(symbol: EtfSymbol): EtfData | null {
++  const hit = entries.get(symbol);
++  return hit && Date.now() - hit.at < lifetime ? hit.data : null;
++}
++
++async function read(symbol: EtfSymbol, refresh: boolean): Promise<EtfData> {
++  const response = await fetch(`/api/etf-flow?symbol=${symbol}${refresh ? '&refresh=1' : ''}`, { cache: 'no-store' });
++  const data = await response.json() as EtfData & { cacheStatus?: string };
++  if (!response.ok || !verified(data) || data.fund.id !== symbol) throw Error('ETF 完整持股資料尚未驗證');
++  entries.set(symbol, { data, at: Date.now() });
++  if (!refresh && data.cacheStatus === 'snapshot' && Date.now() - (rechecked.get(symbol) ?? 0) >= lifetime) {
++    rechecked.set(symbol, Date.now());
++    // The verified snapshot is already available to render; source revalidation cannot block it.
++    window.setTimeout(() => { void getEtfFlow(symbol, true).catch(() => {}); }, 0);
++  }
++  return data;
++}
++
++export function getEtfFlow(symbol: EtfSymbol, refresh = false): Promise<EtfData> {
++  if (!refresh) {
++    const hit = peekEtfFlow(symbol);
++    if (hit) return Promise.resolve(hit);
++  }
++  const existing = pending.get(symbol);
++  if (existing) return existing;
++  const task = read(symbol, refresh).finally(() => pending.delete(symbol));
++  pending.set(symbol, task);
++  return task;
++}
+diff --git a/tests/performance-v1a-etf-cache.test.mjs b/tests/performance-v1a-etf-cache.test.mjs
+new file mode 100644
+index 0000000..9997d65
+--- /dev/null
++++ b/tests/performance-v1a-etf-cache.test.mjs
+@@ -0,0 +1,41 @@
++import { test } from 'node:test';
++import assert from 'node:assert/strict';
++import archived from '../lib/etf-verified-snapshots.json' with { type: 'json' };
++import { ETF_SOURCES, compareFullHoldings } from '../lib/etf-holdings.ts';
++import { loadTS } from './load-ts.mjs';
++const { getEtfFlow, peekEtfFlow } = await loadTS('lib/etf-client-cache.ts');
++
++function canonical(symbol) {
++  const [previous, current] = archived[symbol];
++  const fund = ETF_SOURCES[symbol];
++  return {
++    status: 'READY', complete: true, changeStatus: 'READY',
++    fund: { id: symbol, name: fund.name, issuer: fund.issuer, type: fund.type, source: fund.basic },
++    disclosureDate: current.disclosureDate, previousDisclosureDate: previous.disclosureDate,
++    expectedCount: current.expectedCount, previousExpectedCount: previous.expectedCount,
++    weightTotal: current.records.reduce((sum, row) => sum + row.weight, 0),
++    holdings: current.records, previousHoldings: previous.records,
++    weightChanges: compareFullHoldings(previous, current), method: '',
++  };
++}
++
++test('ETF holdings and resonance dedupe in-flight reads and return cached complete pairs on remount', async () => {
++  const originalFetch = globalThis.fetch;
++  const counts = new Map();
++  globalThis.fetch = async input => {
++    const symbol = new URL(input, 'https://example.test').searchParams.get('symbol');
++    counts.set(symbol, (counts.get(symbol) || 0) + 1);
++    return { ok: true, json: async () => canonical(symbol) };
++  };
++  try {
++    const symbols = ['0050', '0056', '00878', '00981A'];
++    const [holding, resonance] = await Promise.all([
++      getEtfFlow('0050'), Promise.all(symbols.map(symbol => getEtfFlow(symbol))),
++    ]);
++    assert.equal(holding, resonance[0]);
++    assert.deepEqual(symbols.map(symbol => counts.get(symbol)), [1, 1, 1, 1]);
++    assert.equal(peekEtfFlow('0050'), holding);
++    await Promise.all(symbols.map(symbol => getEtfFlow(symbol)));
++    assert.deepEqual(symbols.map(symbol => counts.get(symbol)), [1, 1, 1, 1]);
++  } finally { globalThis.fetch = originalFetch; }
++});
