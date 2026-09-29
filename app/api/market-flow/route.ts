@@ -66,10 +66,15 @@ const sourceHeaders = {
   "User-Agent": "Mozilla/5.0 (compatible; StockLens/1.0)",
   Referer: "https://www.twse.com.tw/",
 };
+const tpexPriceHeaders = {
+  ...sourceHeaders,
+  "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+  Referer: "https://www.tpex.org.tw/zh-tw/mainboard/trading/info/stock-pricing.html",
+};
 async function json(url: string, timeout = 18000) {
   const r = await fetch(url, {
     cache: "no-store",
-    headers: sourceHeaders,
+    headers: url.includes('/tpex_mainboard_daily_close_quotes') ? tpexPriceHeaders : sourceHeaders,
     signal: AbortSignal.timeout(timeout),
   });
   if (!r.ok) throw Error(`資料來源回應 ${r.status}`);
