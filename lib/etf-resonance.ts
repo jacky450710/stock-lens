@@ -47,7 +47,8 @@ export type EtfCapitalResonance = {
 
 /**
  * Consumes issuer-verified canonical snapshots and the existing two-date comparator.
- * The largest exact date-pair cohort is used; ties select the newest end/start date.
+ * Each ETF compares its own latest verified pair. The displayed outer dates span
+ * those independent intervals; every holding retains its issuer dates.
  * No holdings parser or independent change classification is defined here.
  */
 export function calculateEtfCapitalResonance(pairs: readonly EtfSnapshotPair[]): EtfCapitalResonance {
@@ -62,23 +63,10 @@ export function calculateEtfCapitalResonance(pairs: readonly EtfSnapshotPair[]):
     const changes = compareFullHoldings(previous, current);
     return { symbol: symbol as EtfSymbol, previous, current, changes };
   });
-  const groups = new Map<string, typeof prepared>();
-  for (const item of prepared) {
-    const key = `${item.previous.disclosureDate}/${item.current.disclosureDate}`;
-    groups.set(key, [...(groups.get(key) ?? []), item]);
-  }
-  const [selected = []] = [...groups.values()].sort((a, b) =>
-    b.length - a.length ||
-    b[0].current.disclosureDate.localeCompare(a[0].current.disclosureDate) ||
-    b[0].previous.disclosureDate.localeCompare(a[0].previous.disclosureDate));
-  const comparisonFrom = selected[0]?.previous.disclosureDate ?? null;
-  const comparisonTo = selected[0]?.current.disclosureDate ?? null;
-  const excludedEtfs: ExcludedEtf[] = prepared.filter(item => !selected.includes(item)).map(item => ({
-    etfSymbol: item.symbol,
-    previousDate: item.previous.disclosureDate,
-    currentDate: item.current.disclosureDate,
-    reason: `比較區間 ${item.previous.disclosureDate} → ${item.current.disclosureDate} 與所選 ${comparisonFrom} → ${comparisonTo} 不相容`,
-  }));
+  const selected = prepared;
+  const comparisonFrom = selected.length ? selected.map(item => item.previous.disclosureDate).sort()[0] : null;
+  const comparisonTo = selected.length ? selected.map(item => item.current.disclosureDate).sort().at(-1)! : null;
+  const excludedEtfs: ExcludedEtf[] = [];
   const byStock = new Map<string, { name: string; etfs: EtfResonanceHolding[] }>();
   for (const item of selected) {
     const fund = ETF_SOURCES[item.symbol];

@@ -36,14 +36,20 @@ test('four real ETF responses preserve the canonical ranks and row values', () =
   assert.deepEqual(rows.get('2308').activePassiveResonance, { matched: true, direction: 'added' });
   assert(resonanceCards(actual, 'activePassive').every(row => row.activePassiveResonance.matched));
 });
-test('partial or incompatible dates stop the entire resonance view', () => {
+test('partial holdings stop resonance, while each complete ETF keeps its own dates', () => {
   const responses = canonicalResponses();
   responses[0].previousHoldings = responses[0].previousHoldings.slice(1);
   assert.throws(() => resonanceFromCanonicalResponses(responses), /Incomplete/);
   const incompatible = canonicalResponses();
   incompatible[0] = { ...incompatible[0], disclosureDate: '2026-09-25',
     holdings: incompatible[0].holdings.map(row => ({ ...row, disclosureDate: '2026-09-25' })) };
-  assert.throws(() => resonanceFromCanonicalResponses(incompatible), /comparable interval/);
+  const independentlyDated = resonanceFromCanonicalResponses(incompatible);
+  assert.equal(independentlyDated.includedEtfs.length,4);
+  assert.equal(independentlyDated.excludedEtfs.length,0);
+  assert.equal(independentlyDated.comparisonTo,'2026-09-25');
+  const holding = independentlyDated.stocks.find(row => row.stockSymbol === '2454').etfs.find(row => row.etfSymbol === '0050');
+  assert.equal(holding.previousDate,'2026-09-23');
+  assert.equal(holding.currentDate,'2026-09-25');
   const missing = canonicalResponses();
   missing[0].changeStatus = 'DATA_UNAVAILABLE';
   assert.throws(() => resonanceFromCanonicalResponses(missing), /Incomplete/);
