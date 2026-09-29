@@ -12,6 +12,18 @@ import {readAnomalyRankingV1} from '@/lib/anomaly-intelligence-ranking-reader';
 import {readAnomalyRankingForUi} from '@/lib/anomaly-intelligence-ranking-reader';
 import {FULL_RANKING_SNAPSHOT_KEY, type FullRankingSnapshotV1} from '@/lib/full-ranking-snapshot-v1';
 import {fullRankingDiagnostic} from '@/lib/full-ranking-diagnostic';
+import {captureSignalHistoryV1A,signalHistorySummary} from '@/lib/signal-history-ledger-v1a';
+export async function POST(req:Request){
+ if(new URL(req.url).searchParams.get('capture')!=='signal-history-v1a')
+  return Response.json({status:'NOT_FOUND'},{status:404});
+ try{
+  const {ledger,added,source}=await captureSignalHistoryV1A();
+  return Response.json(signalHistorySummary(ledger,source,added),
+    {headers:{'Cache-Control':'no-store'}});
+ }catch(e){console.error('Signal history capture failed',e);
+  return Response.json({status:'SIGNAL_HISTORY_CAPTURE_FAILED'},
+    {status:503,headers:{'Cache-Control':'no-store'}});}
+}
 export async function GET(req:Request){
  try{const params=new URL(req.url).searchParams;
  if(params.get('diagnostic')==='full-ranking-v1'){

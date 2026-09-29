@@ -57,7 +57,19 @@ function inMemoryD1(){
  return {sql,...exports};
 }
 
-function loadReader(snapshot,readIntelligence){
+function loadLedger(snapshot){
+ const source=readFileSync(new URL('../lib/signal-history-ledger-v1a.ts',import.meta.url),'utf8');
+ const compiled=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,
+   target:ts.ScriptTarget.ES2022}}).outputText;
+ const exports={};
+ vm.runInNewContext(compiled,{exports,require:(name)=>{
+   if(name==='./server-snapshot.ts')return snapshot;
+   if(name==='./full-ranking-snapshot-v1.ts')return fullSchema;
+   throw Error(`Unexpected import: ${name}`);
+ },Date,JSON,Set,Error});
+ return exports;
+}
+function loadReader(snapshot,readIntelligence,ledger){
  const source=readFileSync(new URL('../lib/anomaly-intelligence-ranking-reader.ts',import.meta.url),'utf8');
  const compiled=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,
    target:ts.ScriptTarget.ES2022}}).outputText;
@@ -69,6 +81,7 @@ function loadReader(snapshot,readIntelligence){
    './anomaly-intelligence-ranking-v1.ts':{buildAnomalyRankingV1},
    './anomaly-ranking-cache-guard.ts':{matchingRankingDates},
    './full-ranking-snapshot-v1.ts':fullSchema,
+   './signal-history-ledger-v1a.ts':ledger,
  };
  const exports={};
  vm.runInNewContext(compiled,{exports,require:(name)=>{
@@ -131,11 +144,12 @@ test('the live reader writes full cohort first and retains Top 30 UI snapshot un
  await snapshot.writeSnapshot('market-heatmap:test:test:freshness-v2',
    {dataDate:date,stocks:prices},date);
  let calculations=0;
+ const ledger=loadLedger(snapshot);
  const reader=loadReader(snapshot,async()=>{calculations++;return {
    institutionalDataDate:date,priceDataDate:date,
    institutionalSource:result.institutionalSource,etfSource:result.etfSource,
    rows:[...buys,...sells],
- }});
+ }},ledger);
  const ui=await reader.readAnomalyRankingForUi();
  assert.equal(calculations,1);
  assert.equal(ui.buyCount,759);
@@ -148,9 +162,47 @@ test('the live reader writes full cohort first and retains Top 30 UI snapshot un
  assert.equal(savedFull.sellRecords.length,1031);
  assert.equal(savedFull.buyRecords[0].symbol,'3293');
  assert.equal(savedFull.sellRecords[0].symbol,'4771');
+ const savedLedger=await snapshot.readSnapshot(ledger.signalHistoryKey(date));
+ assert.equal(savedLedger.data.events.length,1790);
  const savedUi=await snapshot.readSnapshot('anomaly-intelligence:phase10b-ranking-ui:v1');
  assert.deepEqual(JSON.parse(JSON.stringify(savedUi.data)),JSON.parse(JSON.stringify(ui)));
  await reader.readAnomalyRankingForUi();
  assert.equal(calculations,1,'unchanged-date UI reads must not recalculate');
+ snapshot.sql.close();
+});
+
+test('Signal History stores each full-snapshot event once and preserves source values',async()=>{
+ const snapshot=inMemoryD1(),full=fullRankingSnapshotV1(result,date);
+ const ledger=loadLedger(snapshot);
+ await snapshot.writeSnapshot(FULL_RANKING_SNAPSHOT_KEY,full,date);
+ const first=await ledger.captureSignalHistoryV1A();
+ const second=await ledger.captureSignalHistoryV1A();
+ const saved=await snapshot.readSnapshot(ledger.signalHistoryKey(date));
+ assert.equal(first.added,1790);
+ assert.equal(second.added,0);
+ assert.equal(saved.data.events.length,1790);
+ assert.deepEqual(JSON.parse(JSON.stringify(second.ledger)),JSON.parse(JSON.stringify(first.ledger)));
+ const summary=ledger.signalHistorySummary(saved.data,full,second.added);
+ assert.deepEqual([summary.buyEvents,summary.sellEvents,summary.total,summary.uniqueKeys,
+   summary.duplicates,summary.added],[759,1031,1790,1790,0,0]);
+ assert(summary.buySample.every(row=>row.matchesFullSnapshot));
+ assert(summary.sellSample.every(row=>row.matchesFullSnapshot));
+ assert.equal(summary.buySample[0].symbol,'3293');
+ assert.equal(summary.sellSample[0].symbol,'4771');
+ assert.equal(summary.buySample[0].signalDate,date);
+ assert.equal(summary.buySample[0].priceDataDate,date);
+ assert.equal(summary.buySample[0].institutionalDataDate,date);
+ assert.equal(summary.buySample[0].etfSignals.length,0);
+ assert.notEqual(summary.buySample[0].capturedAt,date);
+ assert.match(snapshot.sql.prepare('SELECT payload FROM data_snapshots WHERE key=?')
+   .get(ledger.signalHistoryKey(date)).payload,/^@chunks:/);
+ snapshot.sql.close();
+});
+
+test('Signal History rejects stale source date without writing a ledger',async()=>{
+ const snapshot=inMemoryD1(),ledger=loadLedger(snapshot),full=fullRankingSnapshotV1(result,date);
+ await snapshot.writeSnapshot(FULL_RANKING_SNAPSHOT_KEY,full,'2026-09-25');
+ await assert.rejects(()=>ledger.captureSignalHistoryV1A(),/SOURCE_OR_DATE_INVALID/);
+ assert.equal(await snapshot.readSnapshot(ledger.signalHistoryKey('2026-09-25')),null);
  snapshot.sql.close();
 });

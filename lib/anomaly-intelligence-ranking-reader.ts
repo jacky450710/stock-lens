@@ -6,6 +6,7 @@ import { buildAnomalyRankingV1 } from './anomaly-intelligence-ranking-v1.ts';
 import { matchingRankingDates, type UiAnomalyRanking } from './anomaly-ranking-cache-guard.ts';
 import { FULL_RANKING_SNAPSHOT_KEY, fullRankingSnapshotV1,
   validFullRankingSnapshotV1, type FullRankingSnapshotV1 } from './full-ranking-snapshot-v1.ts';
+import { captureSignalHistoryV1A } from './signal-history-ledger-v1a.ts';
 
 /** Read only existing canonical snapshots and Phase 10A signals; no history or new snapshot. */
 export async function readAnomalyRankingV1(timing?: Record<string,number>) {
@@ -65,6 +66,7 @@ export async function readAnomalyRankingForUi(timing?:Record<string,number>):Pro
     // Persist the complete result from this same calculation before projecting Top 30.
     // The reader above never recomputes historical rankings.
     await writeSnapshot(FULL_RANKING_SNAPSHOT_KEY,fullSnapshot,fullSnapshot.dataDate);
+    await captureSignalHistoryV1A();
     await writeSnapshot(rankingKey,ui,ui.dataDate);
     return ui;
   })();
