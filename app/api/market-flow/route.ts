@@ -10,7 +10,7 @@ import { parseTpex, parseTwseT86 } from "@/lib/institutional";
 import { readSnapshot, writeSnapshot } from "@/lib/server-snapshot";
 import { buildSectorSnapshots } from "@/lib/sector-snapshot";
 import { MARKET_RECORD_VERSION } from "@/lib/canonical-market";
-import { parseTpexDaily, parseTwseMiIndex } from "@/lib/market-daily";
+import { parseTpexDaily, parseTpexDatedDaily, parseTwseMiIndex } from "@/lib/market-daily";
 import { anomalyRowsFromReplay } from "@/lib/institutional-anomaly";
 import {readAnomalySummary} from '@/lib/institutional-anomaly-snapshot';
 import { latestValidTradingDay } from "@/lib/latest-trading-day";
@@ -116,6 +116,34 @@ async function fetchTwseDaily(date: string) {
   }
   throw last || Error("TWSE 指定交易日行情無回應");
 }
+async function fetchTpexPrices(marketDate: string) {
+  try {
+    const rows = parseTpexDaily(await json("https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes", 15000));
+    if (rows.length > 100 && rows.every(row => row.tradeDate === marketDate)) return rows;
+    console.warn("TPEx latest OpenAPI date/count mismatch", marketDate, rows.length, rows.at(0)?.tradeDate);
+  } catch (error) {
+    console.warn("TPEx latest OpenAPI unavailable", error instanceof Error ? error.message : String(error));
+  }
+  const roc = Number(marketDate.slice(0, 4)) - 1911;
+  const requested = `${roc}/${marketDate.slice(5, 7)}/${marketDate.slice(8, 10)}`;
+  const url = `https://www.tpex.org.tw/web/stock/aftertrading/daily_close_quotes/stk_quote_result.php?l=zh-tw&d=${encodeURIComponent(requested)}&o=json`;
+  try {
+    const response = await fetch(url, { cache: "no-store", headers: {
+      ...tpexPriceHeaders, Accept: "application/json,text/plain,*/*",
+      Referer: "https://www.tpex.org.tw/zh-tw/mainboard/trading/info/pricing.html",
+    }, signal: AbortSignal.timeout(20000) });
+    const body = await response.text();
+    if (!response.ok) throw Error(`HTTP ${response.status}, final=${response.url}, type=${response.headers.get("content-type")}, body=${body.slice(0, 160)}`);
+    const rows = parseTpexDatedDaily(JSON.parse(body));
+    if (rows.length <= 100 || rows.some(row => row.tradeDate !== marketDate) ||
+        new Set(rows.map(row => row.symbol)).size !== rows.length)
+      throw Error(`日期或完整性未通過：${rows.length} 筆，${rows.at(0)?.tradeDate || "無日期"}`);
+    return rows;
+  } catch (error) {
+    console.error("TPEx dated official close quotes unavailable", url, error instanceof Error ? error.message : String(error));
+    return [];
+  }
+}
 function taipeiDate(offset = 0) {
   const d = new Date(Date.now() + 8 * 3600000 - offset * 86400000);
   return d.toISOString().slice(0, 10);
@@ -201,7 +229,7 @@ export async function refreshMarketFlow(req: Request) {
       sourceDate=String(t86.date||latestInstitutional.date.replaceAll('-','')),
       marketDate=latestMarket.date,
       twDaily=latestMarket.data;
-    const [twCompanies, tpexInstRaw, tpexPrices, tpexCompanies] =
+    const [twCompanies, tpexInstRaw, parsedTpexPrices, tpexCompanies] =
       await Promise.all([
         json("https://openapi.twse.com.tw/v1/opendata/t187ap03_L").catch(
           () => [],
@@ -209,13 +237,7 @@ export async function refreshMarketFlow(req: Request) {
         json(
           "https://www.tpex.org.tw/openapi/v1/tpex_3insti_daily_trading",
         ).catch(() => []),
-        json(
-          "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes",
-          45000,
-        ).catch((error) => {
-          console.error('TPEx daily close quotes unavailable', error instanceof Error ? error.message : String(error));
-          return [];
-        }),
+        fetchTpexPrices(marketDate),
         json("https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap03_O").catch(
           () => [],
         ),
@@ -227,7 +249,6 @@ export async function refreshMarketFlow(req: Request) {
         c,
       ]),
     );
-    const parsedTpexPrices = parseTpexDaily(tpexPrices);
     const tpexPriceDate=parsedTpexPrices.map(p=>p.tradeDate).filter(Boolean).sort().at(-1)||null;
     if(mode==='summary'&&(!tpexPriceDate||tpexPriceDate<marketDate)){
       const previous=await readClassifiedFlow('summary');

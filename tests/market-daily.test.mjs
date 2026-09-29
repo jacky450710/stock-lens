@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { loadTS } from "./load-ts.mjs";
 
-const { parseTpexDaily, parseTwseMiIndex } = await loadTS("lib/market-daily.ts");
+const { parseTpexDaily, parseTpexDatedDaily, parseTwseMiIndex } = await loadTS("lib/market-daily.ts");
 const { canonicalMarketRecord } = await loadTS("lib/canonical-market.ts");
 
 const fields = [
@@ -84,6 +84,20 @@ test("100 TWSE and TPEx records remain joined by symbol rather than array index"
     assert.equal(record.previousClose, i % 2 ? 198 + i : 202 + i);
     assert.equal(record.tradeDate, "2026-09-09");
   }
+});
+
+test("dated TPEx official response preserves its own date, signed change and turnover", () => {
+  const payload = { reportDate: "115/09/29", aaData: [
+    ["3105", "穩懋", "100.00", "-1.50", "102.00", "103.00", "99.00", "101", "1,000", "101,000"],
+    ["3260", "威剛", "105.00", "+2.00", "103", "106", "102", "104", "2,000", "210,000"],
+    ["006201", "ETF", "15", "+1", "14", "15", "14", "14", "10", "150"],
+  ] };
+  const rows = parseTpexDatedDaily(payload);
+  assert.equal(rows.length, 2);
+  assert.deepEqual([rows[0].tradeDate, rows[0].close, rows[0].previousClose, rows[0].turnoverValue],
+    ["2026-09-29", 100, 101.5, 101000]);
+  assert.equal(rows[1].changePercent, (2 / 103) * 100);
+  assert.deepEqual(parseTpexDatedDaily({ aaData: payload.aaData }), []);
 });
 
 test("raw parser, canonical snapshot, heatmap and stock card preserve 2344/7769 values", () => {

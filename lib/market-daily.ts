@@ -179,3 +179,28 @@ export function parseTpexDaily(payload: unknown): ParsedDailyMarket[] {
     })
     .filter((row: ParsedDailyMarket) => /^\d{4,6}$/.test(row.symbol));
 }
+
+// TPEx's dated daily-close export is an official alternative to the latest-only
+// OpenAPI feed. Its reportDate belongs to the response, never the request URL.
+export function parseTpexDatedDaily(payload: unknown): ParsedDailyMarket[] {
+  const report = payload && typeof payload === "object" ? payload as Record<string, unknown> : {};
+  const tradeDate = dailyDate(report.reportDate);
+  if (!tradeDate || !Array.isArray(report.aaData)) return [];
+  return report.aaData.map((row: unknown) => {
+    const cells = Array.isArray(row) ? row : [];
+    const symbol = text(cells[0]);
+    const close = marketNumber(cells[2]);
+    const change = marketNumber(cells[3]);
+    const previousClose = close !== null && change !== null ? close - change : null;
+    return {
+      symbol, name: text(cells[1]), tradeDate,
+      open: marketNumber(cells[4]), high: marketNumber(cells[5]),
+      low: marketNumber(cells[6]), close, previousClose, change,
+      changePercent: pct(close, previousClose), volume: marketNumber(cells[8]),
+      turnoverValue: marketNumber(cells[9]),
+      source: "TPEx 每日收盤指定日期官方資料", raw: { reportDate: report.reportDate, cells },
+    };
+  }).filter((row: ParsedDailyMarket) => /^\d{4}$/.test(row.symbol) &&
+    row.name && row.close !== null && row.previousClose !== null &&
+    row.turnoverValue !== null && row.turnoverValue >= 0);
+}
