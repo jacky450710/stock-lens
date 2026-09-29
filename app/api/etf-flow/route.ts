@@ -2,7 +2,10 @@ import { ETF_SOURCES, compareFullHoldings, parseYuantaFullHoldings, yuantaDailyU
 import { cathayUrl, parseCathayFullHoldings } from '@/lib/cathay-holdings';
 import { fetchUniFullHoldings, fetchUniHistoricalPcf } from '@/lib/unipresident-holdings';
 import verifiedSnapshots from '@/lib/etf-verified-snapshots.json';
+import { readSnapshot, writeSnapshot } from '@/lib/server-snapshot';
+import { verified, type EtfData } from '@/lib/etf-view';
 const cache = new Map<string, { at: number; data: unknown }>();
+const snapshotKey = (symbol: EtfSymbol) => `etf-flow:canonical-pair:v1:${symbol}`;
 async function fetchYuanta(symbol: '0050' | '0056', date = ''): Promise<HoldingsSnapshot> {
   const source = yuantaDailyUrl(symbol, date);
   const response = await fetch(source, { cache: 'no-store', signal: AbortSignal.timeout(15000) });
@@ -66,7 +69,7 @@ async function previousYuanta(symbol: '0050' | '0056', current: HoldingsSnapshot
   }
   throw Error('No earlier complete official Yuanta snapshot within ten calendar days');
 }
-function serveSnapshots(symbol: EtfSymbol, snapshot: HoldingsSnapshot, previous: HoldingsSnapshot, archived: boolean) {
+async function serveSnapshots(symbol: EtfSymbol, snapshot: HoldingsSnapshot, previous: HoldingsSnapshot, archived: boolean) {
   const fund = ETF_SOURCES[symbol];
   const weightChanges = compareFullHoldings(previous, snapshot);
   const data = {
@@ -81,6 +84,8 @@ function serveSnapshots(symbol: EtfSymbol, snapshot: HoldingsSnapshot, previous:
     archived,
     method: `${fund.issuer}官方兩期完整股票持股比重相減；非實際買賣股數。${archived ? ' 官方即時來源暫不可用，顯示已驗證的歷史完整快照。' : ''}`,
   };
+  if (!verified(data as EtfData)) throw Error('Incomplete canonical ETF pair');
+  await writeSnapshot(snapshotKey(symbol), data, snapshot.disclosureDate);
   cache.set(symbol, { at: Date.now(), data });
   return Response.json(data, { headers: { 'Cache-Control': 'no-store' } });
 }
@@ -91,6 +96,12 @@ export async function GET(req: Request) {
   const symbol = requested as EtfSymbol, fund = ETF_SOURCES[symbol];
   const hit = cache.get(symbol);
   if (url.searchParams.get('refresh') !== '1' && hit && Date.now() - hit.at < 15 * 60_000) return Response.json(hit.data);
+  const saved = await readSnapshot<EtfData>(snapshotKey(symbol));
+  const usable = saved && saved.dataDate === saved.data.disclosureDate && verified(saved.data) ? saved.data : null;
+  if (url.searchParams.get('refresh') !== '1' && usable) {
+    cache.set(symbol, { at: Date.now(), data: usable });
+    return Response.json({ ...usable, cacheStatus: 'snapshot' }, { headers: { 'Cache-Control': 'no-store' } });
+  }
   try {
     const isYuanta = symbol === '0050' || symbol === '0056';
     let snapshot: HoldingsSnapshot;
@@ -109,12 +120,15 @@ export async function GET(req: Request) {
       catch (error) { console.error('Previous Uni-President full holdings unavailable', { symbol, error: String(error) }); }
     }
     if (!previous) throw Error('Earlier complete official snapshot unavailable');
-    return serveSnapshots(symbol, snapshot, previous, false);
+    if (usable && snapshot.disclosureDate < usable.disclosureDate)
+      return Response.json({ ...usable, cacheStatus: 'snapshot' }, { headers: { 'Cache-Control': 'no-store' } });
+    return await serveSnapshots(symbol, snapshot, previous, false);
   } catch (error) {
     console.error('Live ETF holdings unavailable; trying previously verified official snapshots', { symbol, source: fund.holdings, error: String(error) });
+    if (usable) return Response.json({ ...usable, cacheStatus: 'snapshot' }, { headers: { 'Cache-Control': 'no-store' } });
     try {
       const [previous, snapshot] = verifiedSnapshots[symbol] as HoldingsSnapshot[];
-      return serveSnapshots(symbol, snapshot, previous, true);
+      return await serveSnapshots(symbol, snapshot, previous, true);
     } catch (fallbackError) {
       console.error('Archived full snapshots failed verification', { symbol, error: String(fallbackError) });
       return Response.json({ status: 'REQUEST_FAILED', error: 'ETF 持股資料暫時無法取得', complete: false, fund: { id: symbol, name: fund.name } }, { status: 502 });

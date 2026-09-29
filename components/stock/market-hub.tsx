@@ -15,6 +15,8 @@ import { accessToken } from "@/lib/supabase-client";
 import { stockSummary } from "@/lib/stock-client-cache";
 
 const fmt = (v: number) => (v / 1000).toLocaleString("zh-TW", {maximumFractionDigits:3});
+let anomalyCache: { data: any; at: number } | null = null;
+let anomalyPending: Promise<any> | null = null;
 const tabs = [
   ["today", "今日", House],
   ["waterfall", "資金流向", GitBranch],
@@ -51,6 +53,9 @@ export function MarketHub({
     [historyLoading, setHistoryLoading] = useState(false);
   const loading = useRef(false),
     historyBusy = useRef(false),
+    starPending = useRef<Promise<void> | null>(null),
+    starReadAt = useRef(0),
+    starFlowRef = useRef<any>(null),
     lastCheck = useRef(0),
     initialLoad = useRef(false),
     refreshFn = useRef<() => void>(() => {}),
@@ -72,7 +77,7 @@ export function MarketHub({
         ),
         savedStar = JSON.parse(localStorage.getItem("stock-lens-star-map-complete-v1") || "null");
       if (savedStar?.historyComplete && savedStar?.rows?.length && savedStar?.sectorFrames?.length >= 10)
-        setStarFlow(savedStar);
+        { setStarFlow(savedStar); starFlowRef.current = savedStar; }
       if (savedHeatmap?.stocks?.length) setHeatmap(savedHeatmap);
       if (saved?.rows?.length) {
         const merged = history?.historyComplete
@@ -155,6 +160,7 @@ export function MarketHub({
     }
   }
   async function loadRanking(force=false) {
+    if (!force && rankingSnapshot?.tradeDate && rankingSnapshot.tradeDate === flowRef.current?.institutionalDate) return;
     try {
       const snapshot=await request(`/api/institutional-anomaly${force?'?refresh=1':''}`);
       if(!snapshot.tradeDate||!Array.isArray(snapshot.dailyRows)||!Array.isArray(snapshot.records))throw Error('法人排行榜快照不完整');
@@ -168,7 +174,7 @@ export function MarketHub({
   async function loadHeatmap(force = false) {
     try {
       const j = await request(
-        `/api/market-heatmap${force ? "?refresh=1" : ""}`,
+        `/api/market-heatmap${force ? "?rebuild=1" : ""}`,
       );
       setHeatmap(j);
       try {
@@ -177,35 +183,31 @@ export function MarketHub({
           JSON.stringify(j),
         );
       } catch {}
-      if (!force && j.cacheStatus === "snapshot")
-        request("/api/market-heatmap?background=1")
-          .then((fresh) => {
-            setHeatmap(fresh);
-            try {
-              localStorage.setItem(
-                "stock-lens-market-heatmap-v34-classification-v3",
-                JSON.stringify(fresh),
-              );
-            } catch {}
-          })
-          .catch(() => {});
+      // The market-flow refresh owns this derived snapshot's refresh.
+      // Rebuild only when a newer flow is already present.
+      if (!force && flowRef.current?.date > j.dataDate) void loadHeatmap(true);
     } catch {}
   }
-  async function loadStarMap() {
-    try {
+  function loadStarMap(): Promise<void> {
+    if (starPending.current) return starPending.current;
+    if (starFlowRef.current?.date && (!flowRef.current?.date || starFlowRef.current.date >= flowRef.current.date) && Date.now() - starReadAt.current < 300_000) return Promise.resolve();
+    const task = (async () => { try {
       const j = await request('/api/star-map');
       if (!j.historyComplete || !j.rows?.length || !j.sectorFrames?.length) return;
-      setStarFlow(j);
+      setStarFlow(j); starFlowRef.current = j; starReadAt.current = Date.now();
       try { localStorage.setItem('stock-lens-star-map-complete-v1', JSON.stringify(j)); } catch {}
+      if (flowRef.current?.date && j.date >= flowRef.current.date) return;
       request('/api/star-map?background=1').then(fresh=>{
         if(fresh.historyComplete && fresh.rows?.length && fresh.sectorFrames?.length && fresh.date>=j.date){
-          setStarFlow(fresh);
+          setStarFlow(fresh); starFlowRef.current = fresh;
           try { localStorage.setItem('stock-lens-star-map-complete-v1', JSON.stringify(fresh)); } catch {}
         }
       }).catch(()=>{});
     } catch {
       // Keep the last complete star map until the history snapshot is ready.
-    }
+    } })().finally(() => { starPending.current = null; });
+    starPending.current = task;
+    return task;
   }
   async function loadHistory(force = false) {
     if (historyBusy.current || (!force && flowRef.current?.historyComplete))
@@ -292,7 +294,7 @@ export function MarketHub({
   }, []);
   useEffect(() => {
     if (tab === "waterfall") {
-      void loadStarMap();
+      if (!starFlowRef.current || (flowRef.current?.date && starFlowRef.current.date < flowRef.current.date) || Date.now() - starReadAt.current >= 300_000) void loadStarMap();
       if (!starFlow) void loadHistory(false);
     }
     if (tab === "ranking") void loadRanking(false);
@@ -511,22 +513,35 @@ function Ranking({
   const [rankingView, setRankingView] = useState("institution");
   const [anomalyView, setAnomalyView] = useState<"institutional" | "trust">("institutional");
   const [anomalyDirection, setAnomalyDirection] = useState<"buy" | "sell">("buy");
-  const [anomalyDataset,setAnomalyDataset]=useState<any>(null);
+  const [anomalyDataset,setAnomalyDataset]=useState<any>(() => {
+    const hit=anomalyCache;
+    return hit && hit.data?.dataDate === snapshot?.tradeDate ? hit.data : null;
+  });
   const [anomalyError,setAnomalyError]=useState('');
   const [anomalyLoading,setAnomalyLoading]=useState(false);
-  async function loadAnomalyDataset(){
+  async function loadAnomalyDataset(force=false){
+    const hit=anomalyCache;
+    if (!force && hit && hit.data?.dataDate === snapshot?.tradeDate && Date.now() - hit.at < 300_000) {
+      setAnomalyDataset(hit.data); setAnomalyLoading(false); return;
+    }
     setAnomalyLoading(true);
     try {
-      const response=await fetch('/api/institutional-anomaly?mode=phase10c',{cache:'no-store'});
-      const next=await response.json();
-      if(!response.ok||next.status!=='READY'||next.dataDate!==next.priceDataDate||
-        !['abnormalBuy','abnormalSell','trustBuy','trustSell'].every(key=>Array.isArray(next[key])))
-        throw Error('今日異常籌碼資料尚未驗證');
+      if (!anomalyPending) anomalyPending = (async () => {
+        const response=await fetch('/api/institutional-anomaly?mode=phase10c',{cache:'no-store'});
+        const next=await response.json();
+        if(!response.ok||next.status!=='READY'||next.dataDate!==next.priceDataDate||
+          !['abnormalBuy','abnormalSell','trustBuy','trustSell'].every(key=>Array.isArray(next[key])))
+          throw Error('今日異常籌碼資料尚未驗證');
+        return next;
+      })().finally(()=>{anomalyPending=null});
+      const next=await anomalyPending;
+      if (next.dataDate !== snapshot?.tradeDate) throw Error('今日異常籌碼日期尚未一致');
+      anomalyCache={data:next,at:Date.now()};
       setAnomalyDataset(next);setAnomalyError('');
     } catch(e:any){setAnomalyDataset(null);setAnomalyError(e.message||'今日異常籌碼資料尚未驗證')}
     finally{setAnomalyLoading(false)}
   }
-  useEffect(()=>{void loadAnomalyDataset()},[]);
+  useEffect(()=>{if(snapshot?.tradeDate)void loadAnomalyDataset()},[snapshot?.tradeDate]);
   const [kind, setKind] = useState<
     "total" | "foreign" | "trust" | "dealer" | "combo"
   >("total");
@@ -592,7 +607,7 @@ function Ranking({
           dataset={anomalyDataset}
           error={anomalyError}
           loading={anomalyLoading}
-          onRefresh={loadAnomalyDataset}
+          onRefresh={()=>loadAnomalyDataset(true)}
           kind={anomalyView}
           direction={anomalyDirection}
           onKind={setAnomalyView}

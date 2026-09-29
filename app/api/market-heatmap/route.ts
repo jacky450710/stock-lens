@@ -90,11 +90,12 @@ export async function GET(req: Request) {
   try {
     await memberToken(req);
     const p = new URL(req.url).searchParams,
-      force = p.get("refresh") === "1" || p.get("background") === "1";
+      force = p.get("refresh") === "1" || p.get("background") === "1",
+      rebuild = p.get("rebuild") === "1";
     const hit = memory.get(snapshotKey);
-    if (!force && hit && Date.now() - hit.at < 300_000)
+    if (!force && !rebuild && hit && Date.now() - hit.at < 300_000)
       return Response.json({ ...hit.data, cacheStatus: "memory" });
-    if (!force) {
+    if (!force && !rebuild) {
       const stored = await readSnapshot<any>(snapshotKey);
       if (stored?.data?.stocks?.length)
         return Response.json({

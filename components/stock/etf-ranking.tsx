@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import { full, percent, selectEtfRows, verified, type EtfData, type EtfSymbol, type Filter } from '@/lib/etf-view';
 import { EtfResonance } from './etf-resonance';
+import { getEtfFlow, peekEtfFlow } from '@/lib/etf-client-cache';
 const symbols: EtfSymbol[] = ['0050', '0056', '00878', '00981A'];
 const filters: { key: Filter; label: string }[] = [
   { key: 'all', label: '全部' }, { key: 'added', label: '加碼' },
@@ -11,23 +12,19 @@ export function EtfRanking({ onPick }: { onPick: (id: string) => void }) {
   const [panel, setPanel] = useState<'holdings' | 'resonance'>('holdings');
   const [symbol, setSymbol] = useState<EtfSymbol>('0050');
   const [filter, setFilter] = useState<Filter>('all');
-  const [data, setData] = useState<EtfData | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [data, setData] = useState<EtfData | null>(() => peekEtfFlow('0050'));
+  const [loading, setLoading] = useState(() => !peekEtfFlow('0050'));
   const [error, setError] = useState('');
   const [revision, setRevision] = useState(0);
   useEffect(() => {
-    const controller = new AbortController();
-    setLoading(true); setData(null); setError('');
-    void fetch(`/api/etf-flow?symbol=${symbol}${revision ? '&refresh=1' : ''}`, { cache: 'no-store', signal: controller.signal })
-      .then(async response => {
-        const json = await response.json();
-        if (!response.ok) throw Error(json.error || 'ETF 資料暫時無法取得');
-        if (json.fund?.id !== symbol) throw Error('ETF 資料代號不符');
-        setData(json);
-      })
-      .catch(err => { if (!controller.signal.aborted) setError(err.message || 'ETF 資料暫時無法取得'); })
-      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
-    return () => controller.abort();
+    let active = true;
+    const cached = !revision ? peekEtfFlow(symbol) : null;
+    setData(cached); setLoading(!cached); setError('');
+    void getEtfFlow(symbol, revision > 0)
+      .then(json => { if (active) setData(json); })
+      .catch(err => { if (active) setError(err.message || 'ETF 資料暫時無法取得'); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
   }, [symbol, revision]);
   const ready = verified(data);
   const visible = ready ? selectEtfRows(data, filter) : [];

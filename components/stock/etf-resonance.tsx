@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { type EtfData } from '@/lib/etf-view';
 import { type EtfCapitalResonance, type EtfResonanceHolding, type StockEtfResonance } from '@/lib/etf-resonance';
 import { resonanceCards, resonanceFromCanonicalResponses, type ResonanceFilter } from '@/lib/etf-resonance-view';
+import { getEtfFlow, peekEtfFlow } from '@/lib/etf-client-cache';
 
 const symbols = ['0050', '0056', '00878', '00981A'];
 const filters: { id: ResonanceFilter; name: string }[] = [
@@ -47,24 +48,26 @@ function ResonanceCard({ row, onPick }: { row: StockEtfResonance; onPick: (id: s
 }
 
 export function EtfResonance({ onPick }: { onPick: (id: string) => void }) {
+  const cached = () => symbols.map(symbol => peekEtfFlow(symbol as EtfData['fund']['id']));
+  const cachedResult = () => {
+    const responses = cached();
+    if (responses.some(response => !response)) return null;
+    try { return resonanceFromCanonicalResponses(responses as EtfData[]); } catch { return null; }
+  };
   const [filter, setFilter] = useState<ResonanceFilter>('all');
-  const [result, setResult] = useState<EtfCapitalResonance | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [result, setResult] = useState<EtfCapitalResonance | null>(cachedResult);
+  const [loading, setLoading] = useState(() => !cachedResult());
   const [error, setError] = useState(false);
   useEffect(() => {
-    const controller = new AbortController();
-    void Promise.all(symbols.map(async symbol => {
-      const response = await fetch(`/api/etf-flow?symbol=${symbol}`, { cache: 'no-store', signal: controller.signal });
-      if (!response.ok) throw Error('ETF canonical API unavailable');
-      return await response.json() as EtfData;
-    })).then(responses => {
-      if (!controller.signal.aborted) setResult(resonanceFromCanonicalResponses(responses));
+    let active = true;
+    void Promise.all(symbols.map(symbol => getEtfFlow(symbol as EtfData['fund']['id']))).then(responses => {
+      if (active) setResult(resonanceFromCanonicalResponses(responses));
     }).catch(() => {
-      if (!controller.signal.aborted) setError(true);
+      if (active) setError(true);
     }).finally(() => {
-      if (!controller.signal.aborted) setLoading(false);
+      if (active) setLoading(false);
     });
-    return () => controller.abort();
+    return () => { active = false; };
   }, []);
   const cards = result ? resonanceCards(result, filter) : [];
   return <section className="etf-resonance" aria-label="ETF 共振">
