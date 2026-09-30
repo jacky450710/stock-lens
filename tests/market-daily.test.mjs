@@ -2,7 +2,22 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { loadTS } from "./load-ts.mjs";
 
-const { parseTpexDaily, parseTpexDatedDaily, parseTwseMiIndex } = await loadTS("lib/market-daily.ts");
+const { parseTpexDaily, parseTpexDatedDaily, parseTpexOfficialCsv, parseTwseMiIndex } = await loadTS("lib/market-daily.ts");
+
+test("government TPEx CSV keeps response date, quoted amounts and canonical OHLC", () => {
+  const header='資料日期,代號,名稱,收盤,漲跌,開盤,最高,最低,成交股數,成交金額,成交筆數';
+  const body=[header,'115/09/30,3105,穩懋,100,-1.5,102,103,99,"1,000","101,000",100',
+    '115/09/30,3260,威剛,105,+2,103,106,102,"2,000","210,000",200'].join('\r\n');
+  const parsed=parseTpexOfficialCsv(body);
+  assert.equal(parsed.length,2);
+  assert.deepEqual([parsed[0].tradeDate,parsed[0].close,parsed[0].previousClose,parsed[0].turnoverValue],
+    ['2026-09-30',100,101.5,101000]);
+  assert.equal(parsed[1].changePercent,2/103*100);
+  assert.deepEqual(parseTpexOfficialCsv(body.replaceAll('115/09/30,','115/09/29,')).map(r=>r.tradeDate),
+    ['2026-09-29','2026-09-29']);
+  assert.deepEqual(parseTpexOfficialCsv(body.replaceAll('115/09/30,',',')),[]);
+  assert.equal(parseTpexOfficialCsv(body.replaceAll('成交金額,','成交金額(元),')).length,2);
+});
 const { canonicalMarketRecord } = await loadTS("lib/canonical-market.ts");
 
 const fields = [

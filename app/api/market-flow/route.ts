@@ -10,7 +10,7 @@ import { parseTpex, parseTwseT86 } from "@/lib/institutional";
 import { readSnapshot, writeSnapshot } from "@/lib/server-snapshot";
 import { buildSectorSnapshots } from "@/lib/sector-snapshot";
 import { MARKET_RECORD_VERSION } from "@/lib/canonical-market";
-import { parseTpexDaily, parseTpexDatedDaily, parseTwseMiIndex } from "@/lib/market-daily";
+import { parseTpexDaily, parseTpexDatedDaily, parseTpexOfficialCsv, parseTwseMiIndex } from "@/lib/market-daily";
 import { anomalyRowsFromReplay } from "@/lib/institutional-anomaly";
 import {readAnomalySummary} from '@/lib/institutional-anomaly-snapshot';
 import { latestValidTradingDay } from "@/lib/latest-trading-day";
@@ -124,6 +124,26 @@ async function fetchTpexPrices(marketDate: string) {
   } catch (error) {
     console.warn("TPEx latest OpenAPI unavailable", error instanceof Error ? error.message : String(error));
   }
+  // This is the CSV resource linked by the government's open-data dataset 11371.
+  // Its own 資料日期 is mandatory; never assign marketDate to undated CSV rows.
+  const rocDate=`${Number(marketDate.slice(0,4))-1911}/${marketDate.slice(5,7)}/${marketDate.slice(8,10)}`;
+  const csvUrl=`https://www.tpex.org.tw/web/stock/aftertrading/otc_quotes_no1430/stk_wn1430_result.php?l=zh-tw&d=${encodeURIComponent(rocDate)}&o=data&se=EW`;
+  try {
+    const response = await fetch(csvUrl, {cache:"no-store",redirect:"manual",headers:{
+      ...tpexPriceHeaders,Accept:"text/csv,text/plain,*/*",
+      Referer:"https://www.tpex.org.tw/zh-tw/mainboard/trading/info/pricing.html",
+    },signal:AbortSignal.timeout(15000)});
+    if(!response.ok)throw Error(`HTTP ${response.status}, type=${response.headers.get("content-type")}, location=${response.headers.get("location")}`);
+    const body=await response.text();
+    let rows:ReturnType<typeof parseTpexDaily>=[];
+    try {
+      const payload=JSON.parse(body);
+      rows=Array.isArray(payload)?parseTpexDaily(payload):parseTpexDatedDaily(payload);
+    } catch { rows=parseTpexOfficialCsv(body); }
+    if(rows.length>100&&rows.every(row=>row.tradeDate===marketDate)&&
+       new Set(rows.map(row=>row.symbol)).size===rows.length)return rows;
+    console.warn("TPEx government CSV date/count mismatch",marketDate,rows.length,rows.at(0)?.tradeDate);
+  }catch(error){console.warn("TPEx government CSV unavailable",error instanceof Error?error.message:String(error))}
   const roc = Number(marketDate.slice(0, 4)) - 1911;
   const requested = `${roc}/${marketDate.slice(5, 7)}/${marketDate.slice(8, 10)}`;
   const url = `https://www.tpex.org.tw/web/stock/aftertrading/daily_close_quotes/stk_quote_result.php?l=zh-tw&d=${encodeURIComponent(requested)}&o=json`;
@@ -225,7 +245,9 @@ export async function refreshMarketFlow(req: Request) {
       if(previous?.data?.rows?.length)return Response.json({...previous.data,cacheStatus:'official_data_pending',latestOfficialInstitutionalDate:latestInstitutional?.date||null,latestOfficialTpexInstitutionalDate:latestTpexInstitutional?.date||null},{headers:{'Cache-Control':'no-store'}});
       throw Error('兩市場最新完整法人資料尚未同步');
     }
-    const t86:any=await fetchT86(latestInstitutional.date.replaceAll('-','')),
+    // Reuse the just-validated official T86 payload. A second request during
+    // the same refresh often hits upstream throttling after discovery succeeds.
+    const t86:any=latestInstitutional.raw ?? await fetchT86(latestInstitutional.date.replaceAll('-','')),
       sourceDate=String(t86.date||latestInstitutional.date.replaceAll('-','')),
       marketDate=latestMarket.date,
       twDaily=latestMarket.data;

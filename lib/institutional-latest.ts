@@ -4,7 +4,7 @@ import {marketSourceProxy} from './market-source-proxy';
 import {readSnapshot,writeSnapshot} from './server-snapshot';
 
 type Market='TWSE'|'TPEx';
-type Latest={date:string;rows:NormalizedInstitutional[];source:string;checkedAt:string};
+type Latest={date:string;rows:NormalizedInstitutional[];source:string;checkedAt:string;raw?:unknown};
 const pending=new Map<Market,Promise<Latest|null>>();
 const memory=new Map<Market,{at:number,data:Latest}>();
 const maxAge=5*60_000;
@@ -19,18 +19,24 @@ async function twse(date:string){
  let error:unknown;
  for(const host of ['www.twse.com.tw','wwwc.twse.com.tw'])try{
   const raw=await json(`https://${host}/rwd/zh/fund/T86?response=json&selectType=ALLBUT0999&date=${date}`);
-  if(raw?.stat==='OK')return parseTwseT86(raw);
+  if(raw?.stat==='OK')return {raw,rows:parseTwseT86(raw)};
  }catch(e){error=e}
- try{const raw=await marketSourceProxy({kind:'t86',date});return parseTwseT86(raw)}catch(e){error=e}
+ try{const raw=await marketSourceProxy({kind:'t86',date});return {raw,rows:parseTwseT86(raw)}}catch(e){error=e}
  throw error||Error('TWSE T86 暫時無法取得');
 }
 async function fetchLatest(market:Market):Promise<Latest>{
  if(market==='TWSE'){
-  const latest=await latestValidTradingDay(twse,(rows,date)=>rows.length>100&&rows.every(row=>row.date===date),5);
-  return {date:latest.date,rows:latest.data,source:'TWSE T86',checkedAt:latest.checkedAt};
+  const latest=await latestValidTradingDay(twse,(result,date)=>result.rows.length>100&&result.rows.every(row=>row.date===date),5);
+  return {date:latest.date,rows:latest.data.rows,raw:latest.data.raw,source:'TWSE T86',checkedAt:latest.checkedAt};
  }
  const responses=await Promise.allSettled([json('https://www.tpex.org.tw/openapi/v1/tpex_3insti_daily_trading'),marketSourceProxy({kind:'tpex-institutional'})]);
  const parsed=responses.flatMap(result=>{if(result.status!=='fulfilled')return [];try{return parseTpex(result.value)}catch{return []}});
+ // The existing proxy also supports TPEx's official date-specific report.
+ // Try it only when the latest feed has not supplied today's complete cohort.
+ const today=taipeiTradingCandidates(1)[0];
+ if(!parsed.some(row=>row.date===today))try{
+  parsed.push(...parseTpex(await marketSourceProxy({kind:'tpex-institutional',date:today})));
+ }catch(e){console.warn('TPEx dated institutional source unavailable',e instanceof Error?e.message:String(e))}
  const date=parsed.map(row=>row.date).filter(d=>/^\d{4}-\d{2}-\d{2}$/.test(d)).sort().at(-1);
  if(!date||!taipeiTradingCandidates(5).includes(date))throw Error('TPEx 最新單日法人日期或欄位無效');
  const rows=parsed.filter(row=>row.date===date);

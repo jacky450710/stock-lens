@@ -204,3 +204,49 @@ export function parseTpexDatedDaily(payload: unknown): ParsedDailyMarket[] {
     row.name && row.close !== null && row.previousClose !== null &&
     row.turnoverValue !== null && row.turnoverValue >= 0);
 }
+
+/** The CSV linked by data.gov.tw/dataset/11371. Dates must be in the response. */
+export function parseTpexOfficialCsv(body: string): ParsedDailyMarket[] {
+  const lines: string[][] = [];
+  let cell = '', row: string[] = [], quoted = false;
+  for (let i = 0; i < body.length; i++) {
+    const char = body[i];
+    if (char === '"') {
+      if (quoted && body[i + 1] === '"') { cell += '"'; i++; }
+      else quoted = !quoted;
+    } else if (char === ',' && !quoted) { row.push(cell); cell = ''; }
+    else if ((char === '\n' || char === '\r') && !quoted) {
+      if (char === '\r' && body[i + 1] === '\n') i++;
+      row.push(cell); if (row.some(Boolean)) lines.push(row);
+      cell = ''; row = [];
+    } else cell += char;
+  }
+  if (quoted) return [];
+  row.push(cell); if (row.some(Boolean)) lines.push(row);
+  const head = lines.findIndex(cells => ['資料日期', '代號', '名稱', '收盤']
+    .every(field => cells.map(text).includes(field)));
+  if (head < 0) return [];
+  const fields = lines[head].map(text);
+  const at = (name: string) => fields.indexOf(name);
+  const turnoverField = at('成交金額') >= 0 ? '成交金額' : '成交金額(元)';
+  const required = ['資料日期', '代號', '名稱', '收盤', '漲跌', '開盤', '最高', '最低', '成交股數', turnoverField];
+  if (required.some(field => at(field) < 0)) return [];
+  return lines.slice(head + 1).map(cells => {
+    const raw = Object.fromEntries(fields.map((field, index) => [field, cells[index]]));
+    const symbol = text(cells[at('代號')]);
+    const close = marketNumber(cells[at('收盤')]);
+    const change = marketNumber(cells[at('漲跌')]);
+    const previousClose = close !== null && change !== null ? close - change : null;
+    return {
+      symbol, name: text(cells[at('名稱')]), tradeDate: dailyDate(cells[at('資料日期')]),
+      open: marketNumber(cells[at('開盤')]), high: marketNumber(cells[at('最高')]),
+      low: marketNumber(cells[at('最低')]), close, previousClose, change,
+      changePercent: pct(close, previousClose), volume: marketNumber(cells[at('成交股數')]),
+      turnoverValue: marketNumber(cells[at(turnoverField)]),
+      source: 'TPEx 政府開放資料上櫃股票收盤行情 CSV', raw,
+    };
+  }).filter(row => /^\d{4}$/.test(row.symbol) && row.tradeDate && row.name &&
+    row.close !== null && row.close > 0 && row.previousClose !== null &&
+    row.open !== null && row.high !== null && row.low !== null &&
+    row.turnoverValue !== null && row.turnoverValue >= 0);
+}
