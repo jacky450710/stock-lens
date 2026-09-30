@@ -9,7 +9,7 @@ export type IngestionDeps={
  read:(key:string)=>Promise<any>;write:(key:string,data:any,date:string)=>Promise<any>;
  acquire:(source:'TWSE'|'TPEx',date:string,attempts:string[])=>Promise<ParsedDailyMarket[]>;
  lock:(owner:string)=>Promise<boolean>;unlock:(owner:string)=>Promise<void>;
- project:(date:string,sources:SourceStage[],canonical:CanonicalMarketRecord[])=>Promise<Entry[]>;
+ project:(date:string,sources:SourceStage[],canonical:CanonicalMarketRecord[],storedOnly?:boolean)=>Promise<Entry[]>;
  promote:(entries:Entry[],owner:string,date:string)=>Promise<any>;
  afterPromotion?:(entries:Entry[])=>Promise<void>;
  now?:()=>number;
@@ -28,15 +28,37 @@ export function validateMarketSource(source:SourceStage,date:string){
  }
  return errors;
 }
+export function stagingEligibility(date:string,snapshot:any){
+ const errors:string[]=[];const stage=snapshot?.data as MarketStage|undefined;
+ if(!stage)return {eligible:false,errors:['STAGING_NOT_FOUND']};
+ if(snapshot.dataDate!==date||stage.requestedDate!==date)errors.push('STAGING_MANIFEST_DATE_MISMATCH');
+ if(!Array.isArray(stage.sources)||stage.sources.length!==2||!['TWSE','TPEx'].every(m=>stage.sources.some(s=>s.source===m)))return {eligible:false,errors:[...errors,'SOURCE_MANIFEST_MISMATCH']};
+ if(stage.status!=='COMPLETE')errors.push(`STAGING_STATUS:${stage.status}`);
+ for(const source of stage.sources){
+  if(!Array.isArray(source.normalizedRows)){errors.push(`${source.source}:ROWS_MISSING`);continue}
+  if(source.requestedDate!==date||source.responseDate!==date)errors.push(`${source.source}:MANIFEST_DATE_MISMATCH`);
+  if(source.rowCount!==source.normalizedRows.length||source.uniqueSymbols!==new Set(source.normalizedRows.map(r=>r.symbol)).size)errors.push(`${source.source}:MANIFEST_COUNT_MISMATCH`);
+  if(source.status!=='COMPLETE')errors.push(`${source.source}:STATUS:${source.status}`);
+  errors.push(...validateMarketSource(source,date).map(e=>`${source.source}:${e}`));
+ }
+ return {eligible:errors.length===0,errors};
+}
+export function validateTargetDate(date:string,now=Date.now()){
+ const parsed=Date.parse(date+'T00:00:00Z');
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(parsed)||new Date(parsed).toISOString().slice(0,10)!==date||date>new Date(now+8*3600000).toISOString().slice(0,10))throw Error('INVALID_TARGET_DATE');
+ return date;
+}
 /** Single engine for button/background/scheduler triggers. No UI or upstream calls elsewhere. */
 export function createMarketIngestion(deps:IngestionDeps){
  const flights=new Map<string,Promise<any>>();const now=deps.now||Date.now;
- async function promoteDailyMarketDate(date:string,stage:MarketStage,owner:string){
+ async function promoteDailyMarketDate(date:string,stage:MarketStage,owner:string,storedOnly=false){
+  const eligibility=stagingEligibility(date,{data:stage,dataDate:date});
+  if(!eligibility.eligible)throw Error(eligibility.errors.join(";"));
   if(stage.status!=='COMPLETE'||stage.sources.length!==2||new Set(stage.sources.map(s=>s.source)).size!==2||
    stage.sources.some(s=>s.status!=='COMPLETE'||validateMarketSource(s,date).length))throw Error('INCOMPLETE_MARKET_PROMOTION');
   const records=stage.sources.flatMap(s=>s.normalizedRows.map(r=>canonicalMarketRecord({...r,market:s.source==='TWSE'?'上市':'上櫃'},{symbol:r.symbol,tradeDate:date})));
   if(new Set(records.map(r=>r.symbol)).size!==records.length)throw Error('DUPLICATE_CROSS_MARKET_SYMBOL');
-  const entries=await deps.project(date,stage.sources,records);
+  const entries=await deps.project(date,stage.sources,records,storedOnly);
   if(!entries.length||entries.some(e=>e.dataDate!==date))throw Error('DERIVED_DATE_MISMATCH');
   const promoted={...stage,status:'PROMOTED',sources:stage.sources.map(s=>({...s,status:'PROMOTED'}))};
   entries.push({key:`market:canonical-daily:v2:${date}`,data:{dataDate:date,records},dataDate:date},
@@ -46,9 +68,8 @@ export function createMarketIngestion(deps:IngestionDeps){
   try{await deps.afterPromotion?.(entries)}catch(error){console.error('Post-promotion outcomes pending',String(error))}
   return {status:'PROMOTED',dataDate:date,sources:summary(stage.sources)};
  }
- async function execute(date:string){
-  const today=new Date(now()+8*3600000).toISOString().slice(0,10);
-  if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||date>today||new Date(date+'T00:00:00Z').toISOString().slice(0,10)!==date)throw Error('INVALID_TARGET_DATE');
+ async function execute(date:string,storedOnly=false){
+  validateTargetDate(date,now());
   const owner=crypto.randomUUID();
   if(!await deps.lock(owner))return {status:'IN_PROGRESS',requestedDate:date};
   try{
@@ -58,6 +79,13 @@ export function createMarketIngestion(deps:IngestionDeps){
     return {status:'UNCHANGED',dataDate:active.dataDate};
    }
    const previous=await deps.read(stageKey(date));
+   if(storedOnly||previous?.data?.status==='COMPLETE'){
+    const eligibility=stagingEligibility(date,previous);
+    if(!eligibility.eligible)return {status:'PROMOTION_REJECTED',requestedDate:date,...eligibility};
+    try{return await promoteDailyMarketDate(date,previous.data,owner,storedOnly)}catch(error){
+     return {status:'PROMOTION_FAILED',requestedDate:date,error:String(error)};
+    }
+   }
    if(previous?.data?.retryAfter>now())return {...previous.data, sources:summary(previous.data.sources),status:'RETRY_WAIT'};
    const sources=await Promise.all((['TWSE','TPEx'] as const).map(async source=>{
     const attempts:string[]=[];let rows:ParsedDailyMarket[]=[],failure:string|undefined;
@@ -79,10 +107,10 @@ export function createMarketIngestion(deps:IngestionDeps){
    }
   }finally{await deps.unlock(owner)}
  }
- function runDailyMarketIngestion(date:string){
+ function runDailyMarketIngestion(date:string,storedOnly=false){
   const existing=flights.get(date);if(existing)return existing;
-  const flight=execute(date).finally(()=>flights.delete(date));flights.set(date,flight);return flight;
+  const flight=execute(date,storedOnly).finally(()=>flights.delete(date));flights.set(date,flight);return flight;
  }
- return {runDailyMarketIngestion,promoteDailyMarketDate};
+ return {runDailyMarketIngestion,promoteDailyMarketDate,resumeStagedMarketPromotion:(date:string)=>runDailyMarketIngestion(date,true)};
 }
 export function summary(sources:SourceStage[]){return sources.map(({normalizedRows,...source})=>source)}

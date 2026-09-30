@@ -1,12 +1,14 @@
 import {readClassifiedFlow} from './classified-flow-cache';
+import {readSnapshot} from './server-snapshot';
 import {latestInstitutionalDay} from './institutional-latest';
 import {classifyStock,CLASSIFICATION_VERSION} from './market-themes';
 import {MARKET_RECORD_VERSION} from './canonical-market';
 import type {ParsedDailyMarket} from './market-daily';
 
 /** Existing Flow shape, projected from complete canonical prices, never another price fetch. */
-export async function buildMarketFlowFromDaily(input:{date:string;twse:{rows:ParsedDailyMarket[]};tpex:ParsedDailyMarket[]}){
- const [previous,twse,tpex]=await Promise.all([readClassifiedFlow('summary'),latestInstitutionalDay('TWSE'),latestInstitutionalDay('TPEx')]);
+export async function buildMarketFlowFromDaily(input:{date:string;twse:{rows:ParsedDailyMarket[]};tpex:ParsedDailyMarket[];storedOnly?:boolean}){
+ const institutional=async(market:'TWSE'|'TPEx')=>input.storedOnly?(await readSnapshot<NonNullable<Awaited<ReturnType<typeof latestInstitutionalDay>>>>(`institutional-latest-daily:${market}`))?.data||null:latestInstitutionalDay(market);
+ const [previous,twse,tpex]=await Promise.all([readClassifiedFlow('summary'),institutional('TWSE'),institutional('TPEx')]);
  const cached=new Map<string,any>((previous?.data?.rows||[]).map((r:any)=>[r.id,r]));
  const twInst=new Map((twse?.rows||[]).map(r=>[r.id,r])),tpInst=new Map((tpex?.rows||[]).map(r=>[r.id,r]));
  const fetchedAt=new Date().toISOString();

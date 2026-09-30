@@ -60,3 +60,24 @@ test('TPEx acquisition immediately falls through HTTP/error/date failures to off
   const attempts=[],rows=await fetchTpexDailyClose(date,s=>attempts.push(s));assert.equal(rows.length,101);assert.equal(urls.length,3);assert.ok(urls[1].includes('d=115%2F09%2F30'));assert.ok(attempts.some(s=>s.includes('429')));assert.ok(rows.every(r=>r.tradeDate===date));
  }finally{globalThis.fetch=original}
 });
+const {stagingEligibility,validateTargetDate}=await loadTS('lib/market-ingestion-v2.ts');
+function savedStage(){return {dataDate:date,data:{requestedDate:date,status:'COMPLETE',checkedAt:date,sources:['TWSE','TPEx'].map(source=>({source,requestedDate:date,responseDate:date,rowCount:101,uniqueSymbols:101,normalizedRows:sourceRows(source),status:'COMPLETE',errors:[],attempts:[],fetchedAt:date}))}}}
+test('historical target diagnostic validates stored manifest on the following day',()=>{
+ assert.equal(validateTargetDate(date,Date.parse('2026-10-01T00:00:00Z')),date);
+ assert.deepEqual(stagingEligibility(date,savedStage()),{eligible:true,errors:[]});
+ const s=savedStage();s.data.sources[1].rowCount=30;
+ assert.ok(stagingEligibility(date,s).errors.includes('TPEx:MANIFEST_COUNT_MISMATCH'));
+});
+test('stored staging promotion never acquires; pointer readback and rerun do not rebuild',async()=>{
+ let projects=0;const s=setup({acquire:async()=>{throw Error('MUST NOT FETCH')},project:async(d,_s,_c,storedOnly)=>{assert.equal(storedOnly,true);projects++;return ['flow','heatmap','star'].map(key=>({key,dataDate:d,data:{date:d}}))}});
+ s.snapshots.set(stageKey(date),savedStage());
+ assert.equal((await s.engine.resumeStagedMarketPromotion(date)).status,'PROMOTED');
+ const pointer=s.snapshots.get(LATEST_MARKET_KEY);assert.equal(pointer.dataDate,date);assert.equal(s.snapshots.get(pointer.data.canonicalKey).data.records.length,202);
+ for(const key of ['flow','heatmap','star'])assert.equal(s.snapshots.get(key).dataDate,date);
+ assert.equal((await s.engine.resumeStagedMarketPromotion(date)).status,'UNCHANGED');assert.equal(projects,1);assert.equal(s.counts().calls,0);assert.equal(s.counts().commits,1);
+});
+test('invalid or absent staged recovery rejects without acquisition or writes',async()=>{
+ const s=setup();assert.equal((await s.engine.resumeStagedMarketPromotion(date)).status,'PROMOTION_REJECTED');
+ const stage=savedStage();stage.data.sources[1].normalizedRows[0].tradeDate=prior;s.snapshots.set(stageKey(date),stage);
+ assert.equal((await s.engine.resumeStagedMarketPromotion(date)).status,'PROMOTION_REJECTED');assert.equal(s.counts().calls,0);assert.equal(s.counts().commits,0);
+});
