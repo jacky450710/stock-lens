@@ -53,3 +53,42 @@ export async function writeSnapshot(key:string,data:unknown,dataDate:string|null
  catch(e){console.error('Snapshot cleanup deferred',key,e instanceof Error?e.message:String(e))}
  return {writtenChunks:chunks.length,generatedAt:new Date(updatedAt).toISOString()};
 }
+
+export type SnapshotWrite = {key:string;data:unknown;dataDate:string|null};
+const ingestionLockKey='market-ingestion:v2:lease';
+/** Cross-isolate lease in the existing D1 store. Only its owner can publish. */
+export async function acquireMarketLease(owner:string,now=Date.now()){
+ const binding=db();if(!binding)throw Error('SNAPSHOT_DB_UNAVAILABLE');
+ const result=await binding.prepare('INSERT INTO data_snapshots (key,payload,data_date,updated_at) VALUES (?,?,NULL,?) ON CONFLICT(key) DO UPDATE SET payload=excluded.payload,updated_at=excluded.updated_at WHERE data_snapshots.updated_at < ?')
+ .bind(ingestionLockKey,JSON.stringify({owner}),now+180_000,now).run();
+ return Number(result.meta?.changes)===1;
+}
+export async function releaseMarketLease(owner:string){
+ const binding=db();if(!binding)return;
+ await binding.prepare('DELETE FROM data_snapshots WHERE key=? AND payload=?').bind(ingestionLockKey,JSON.stringify({owner})).run();
+}
+/** Stage all chunks first; switch every active snapshot pointer in ONE D1 transaction. */
+export async function writeMarketSnapshotBatch(entries:SnapshotWrite[],owner:string,targetDate:string){
+ const binding=db();if(!binding)throw Error('SNAPSHOT_DB_UNAVAILABLE');
+ if(new Set(entries.map(e=>e.key)).size!==entries.length)throw Error('DUPLICATE_SNAPSHOT_KEY');
+ const pointers:{key:string;payload:string;date:string|null}[]=[];
+ for(const entry of entries){
+  const payload=JSON.stringify(entry.data);if(typeof payload!=='string')throw Error('SNAPSHOT_SERIALIZATION_FAILED');
+  const chunks:string[]=[];
+  for(let start=0;start<payload.length;){let end=Math.min(start+chunkSize,payload.length);const c=payload.charCodeAt(end-1);if(end<payload.length&&c>=0xD800&&c<=0xDBFF)end--;chunks.push(payload.slice(start,end));start=end;}
+  const generation=`${entry.key}:${Date.now()}:${crypto.randomUUID()}`;
+  for(let i=0;i<chunks.length;i+=8)await binding.batch(chunks.slice(i,i+8).map((chunk,j)=>binding.prepare('INSERT INTO data_snapshot_chunks (key,chunk_index,payload) VALUES (?,?,?)').bind(generation,i+j,chunk)));
+  const verified=await binding.prepare('SELECT COUNT(*) AS count FROM data_snapshot_chunks WHERE key=?').bind(generation).first<{count:number}>();
+  if(Number(verified?.count)!==chunks.length)throw Error('SNAPSHOT_WRITE_COUNT_MISMATCH');
+  pointers.push({key:entry.key,payload:`@chunks:${generation}:${chunks.length}`,date:entry.dataDate});
+ }
+ const now=Date.now(),lease=JSON.stringify({owner});
+ // D1 batch executes transactionally. The same lease/date condition gates EVERY pointer.
+ const result=await binding.batch(pointers.map(p=>binding.prepare(`INSERT INTO data_snapshots (key,payload,data_date,updated_at)
+ SELECT ?,?,?,? WHERE EXISTS (SELECT 1 FROM data_snapshots WHERE key=? AND payload=? AND updated_at>?)
+ AND NOT EXISTS (SELECT 1 FROM data_snapshots WHERE key='market:latest-canonical:v2' AND data_date>?)
+ ON CONFLICT(key) DO UPDATE SET payload=excluded.payload,data_date=excluded.data_date,updated_at=excluded.updated_at`)
+ .bind(p.key,p.payload,p.date,now,ingestionLockKey,lease,now,targetDate)));
+ if(result.some(r=>Number(r.meta?.changes)!==1))throw Error('PROMOTION_LEASE_LOST_OR_NEWER_DATE');
+ return {promoted:true,count:entries.length};
+}
