@@ -2,7 +2,19 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { loadTS } from "./load-ts.mjs";
 
-const { parseTpexDaily, parseTpexDatedDaily, parseTpexOfficialCsv, parseTwseMiIndex } = await loadTS("lib/market-daily.ts");
+const { parseTpexDaily, parseTpexDatedDaily, parseTpexOfficialCsv, parseTpexOfficialHtml, parseTwseMiIndex } = await loadTS("lib/market-daily.ts");
+
+test('TPEx HTML and dataset CSV require their own report date', () => {
+  const columns='代號,名稱,收盤,漲跌,開盤,最高,最低,成交股數,成交金額(元),成交筆數';
+  const csv=`上櫃股票每日收盤行情\n資料日期:115/09/30\n${columns}\n3105,穩懋,100,-1.5,102,103,99,"1,000","101,000",100`;
+  const html=`<h2>資料日期:115/09/30</h2><table><tr>${columns.split(',').map(v=>`<th>${v}</th>`).join('')}</tr><tr>${['3105','穩懋','100','-1.5','102','103','99','1,000','101,000','100'].map(v=>`<td>${v}</td>`).join('')}</tr></table>`;
+  for (const rows of [parseTpexOfficialCsv(csv),parseTpexOfficialHtml(html)]) {
+    assert.equal(rows.length,1);
+    assert.deepEqual([rows[0].symbol,rows[0].tradeDate,rows[0].close,rows[0].turnoverValue],['3105','2026-09-30',100,101000]);
+  }
+  assert.deepEqual(parseTpexOfficialCsv(csv.replace('資料日期:115/09/30','無日期')),[]);
+  assert.deepEqual(parseTpexOfficialHtml(html.replace('資料日期:115/09/30','無日期')),[]);
+});
 
 test("government TPEx CSV keeps response date, quoted amounts and canonical OHLC", () => {
   const header='資料日期,代號,名稱,收盤,漲跌,開盤,最高,最低,成交股數,成交金額,成交筆數';

@@ -10,7 +10,7 @@ import { parseTpex, parseTwseT86 } from "@/lib/institutional";
 import { readSnapshot, writeSnapshot } from "@/lib/server-snapshot";
 import { buildSectorSnapshots } from "@/lib/sector-snapshot";
 import { MARKET_RECORD_VERSION } from "@/lib/canonical-market";
-import { parseTpexDaily, parseTpexDatedDaily, parseTpexOfficialCsv, parseTwseMiIndex } from "@/lib/market-daily";
+import { parseTpexDaily, parseTpexDatedDaily, parseTpexOfficialCsv, parseTpexOfficialHtml, parseTwseMiIndex } from "@/lib/market-daily";
 import { anomalyRowsFromReplay } from "@/lib/institutional-anomaly";
 import {readAnomalySummary} from '@/lib/institutional-anomaly-snapshot';
 import { latestValidTradingDay } from "@/lib/latest-trading-day";
@@ -124,26 +124,29 @@ async function fetchTpexPrices(marketDate: string) {
   } catch (error) {
     console.warn("TPEx latest OpenAPI unavailable", error instanceof Error ? error.message : String(error));
   }
-  // This is the CSV resource linked by the government's open-data dataset 11371.
-  // Its own 資料日期 is mandatory; never assign marketDate to undated CSV rows.
+  // Both exports come from TPEx. The CSV is the resource linked by dataset 11371;
+  // it is a different response format, not an independent network origin.
+  // Each parser must find 資料日期 in the actual response, never in the request.
   const rocDate=`${Number(marketDate.slice(0,4))-1911}/${marketDate.slice(5,7)}/${marketDate.slice(8,10)}`;
-  const csvUrl=`https://www.tpex.org.tw/web/stock/aftertrading/otc_quotes_no1430/stk_wn1430_result.php?l=zh-tw&d=${encodeURIComponent(rocDate)}&o=data&se=EW`;
-  try {
-    const response = await fetch(csvUrl, {cache:"no-store",redirect:"manual",headers:{
-      ...tpexPriceHeaders,Accept:"text/csv,text/plain,*/*",
-      Referer:"https://www.tpex.org.tw/zh-tw/mainboard/trading/info/pricing.html",
-    },signal:AbortSignal.timeout(15000)});
-    if(!response.ok)throw Error(`HTTP ${response.status}, type=${response.headers.get("content-type")}, location=${response.headers.get("location")}`);
-    const body=await response.text();
-    let rows:ReturnType<typeof parseTpexDaily>=[];
+  const reportBase='https://www.tpex.org.tw/web/stock/aftertrading/otc_quotes_no1430/stk_wn1430_result.php';
+  for(const output of ['htm','data'] as const){
+    const url=`${reportBase}?l=zh-tw&o=${output}&d=${encodeURIComponent(rocDate)}&se=EW&s=0,asc,0`;
     try {
-      const payload=JSON.parse(body);
-      rows=Array.isArray(payload)?parseTpexDaily(payload):parseTpexDatedDaily(payload);
-    } catch { rows=parseTpexOfficialCsv(body); }
-    if(rows.length>100&&rows.every(row=>row.tradeDate===marketDate)&&
-       new Set(rows.map(row=>row.symbol)).size===rows.length)return rows;
-    console.warn("TPEx government CSV date/count mismatch",marketDate,rows.length,rows.at(0)?.tradeDate);
-  }catch(error){console.warn("TPEx government CSV unavailable",error instanceof Error?error.message:String(error))}
+      const response=await fetch(url,{cache:'no-store',redirect:'manual',headers:{
+        ...tpexPriceHeaders,Accept:output==='htm'?'text/html,*/*':'text/csv,text/plain,*/*',
+        Referer:'https://www.tpex.org.tw/zh-tw/mainboard/trading/info/pricing.html',
+      },signal:AbortSignal.timeout(15000)});
+      const meta=`HTTP ${response.status}, final=${response.url}, type=${response.headers.get('content-type')}, location=${response.headers.get('location')}`;
+      if(!response.ok)throw Error(meta);
+      const body=await response.text();
+      const rows=output==='htm'?parseTpexOfficialHtml(body):parseTpexOfficialCsv(body);
+      const unique=new Set(rows.map(row=>row.symbol)).size;
+      const valid=rows.length>100&&unique===rows.length&&rows.every(row=>row.tradeDate===marketDate);
+      console.info('TPEx official daily close',output,meta,`requested=${marketDate}, rows=${rows.length}, unique=${unique}, responseDate=${rows.at(0)?.tradeDate||null}, valid=${valid}`);
+      if(valid)return rows;
+      throw Error(`${meta}, parser rows=${rows.length}, unique=${unique}, responseDate=${rows.at(0)?.tradeDate||null}, body=${body.slice(0,120)}`);
+    }catch(error){console.warn('TPEx official daily close unavailable',output,url,error instanceof Error?error.message:String(error));}
+  }
   const roc = Number(marketDate.slice(0, 4)) - 1911;
   const requested = `${roc}/${marketDate.slice(5, 7)}/${marketDate.slice(8, 10)}`;
   const url = `https://www.tpex.org.tw/web/stock/aftertrading/daily_close_quotes/stk_quote_result.php?l=zh-tw&d=${encodeURIComponent(requested)}&o=json`;

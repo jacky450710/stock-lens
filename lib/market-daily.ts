@@ -223,13 +223,15 @@ export function parseTpexOfficialCsv(body: string): ParsedDailyMarket[] {
   }
   if (quoted) return [];
   row.push(cell); if (row.some(Boolean)) lines.push(row);
-  const head = lines.findIndex(cells => ['資料日期', '代號', '名稱', '收盤']
+  const head = lines.findIndex(cells => ['代號', '名稱', '收盤']
     .every(field => cells.map(text).includes(field)));
   if (head < 0) return [];
   const fields = lines[head].map(text);
   const at = (name: string) => fields.indexOf(name);
+  const reportDate = dailyDate(body.match(/資料日期\s*[:：,]\s*"?(\d{2,3}\/\d{1,2}\/\d{1,2})/)?.[1]);
+  if (at('資料日期') < 0 && !reportDate) return [];
   const turnoverField = at('成交金額') >= 0 ? '成交金額' : '成交金額(元)';
-  const required = ['資料日期', '代號', '名稱', '收盤', '漲跌', '開盤', '最高', '最低', '成交股數', turnoverField];
+  const required = ['代號', '名稱', '收盤', '漲跌', '開盤', '最高', '最低', '成交股數', turnoverField];
   if (required.some(field => at(field) < 0)) return [];
   return lines.slice(head + 1).map(cells => {
     const raw = Object.fromEntries(fields.map((field, index) => [field, cells[index]]));
@@ -238,7 +240,7 @@ export function parseTpexOfficialCsv(body: string): ParsedDailyMarket[] {
     const change = marketNumber(cells[at('漲跌')]);
     const previousClose = close !== null && change !== null ? close - change : null;
     return {
-      symbol, name: text(cells[at('名稱')]), tradeDate: dailyDate(cells[at('資料日期')]),
+      symbol, name: text(cells[at('名稱')]), tradeDate: at('資料日期') >= 0 ? dailyDate(cells[at('資料日期')]) : reportDate,
       open: marketNumber(cells[at('開盤')]), high: marketNumber(cells[at('最高')]),
       low: marketNumber(cells[at('最低')]), close, previousClose, change,
       changePercent: pct(close, previousClose), volume: marketNumber(cells[at('成交股數')]),
@@ -249,4 +251,29 @@ export function parseTpexOfficialCsv(body: string): ParsedDailyMarket[] {
     row.close !== null && row.close > 0 && row.previousClose !== null &&
     row.open !== null && row.high !== null && row.low !== null &&
     row.turnoverValue !== null && row.turnoverValue >= 0);
+}
+
+/** Official TPEx dated HTML export (o=htm). Never infer the date from the URL. */
+export function parseTpexOfficialHtml(body: string): ParsedDailyMarket[] {
+  const plain = body.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, ' ');
+  const reportDate = plain.replace(/<[^>]+>/g, ' ').replace(/&nbsp;|&#160;/gi, ' ')
+    .match(/資料日期\s*[:：]\s*(\d{2,3}\/\d{1,2}\/\d{1,2})/)?.[1];
+  if (!reportDate || !dailyDate(reportDate)) return [];
+  const decode = (s: string) => s.replace(/&nbsp;|&#160;/gi, ' ')
+    .replace(/&amp;/gi, '&').replace(/&lt;/gi, '<').replace(/&gt;/gi, '>')
+    .replace(/&#(\d+);/g, (_, code) => String.fromCodePoint(Number(code)))
+    .replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+  const tableRows = [...plain.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)].map(match =>
+    [...match[1].matchAll(/<(?:td|th)\b[^>]*>([\s\S]*?)<\/(?:td|th)>/gi)]
+      .map(cell => decode(cell[1])));
+  const heading = tableRows.findIndex(cells => ['代號', '名稱', '收盤', '成交金額(元)']
+    .every(field => cells.includes(field)));
+  if (heading < 0) return [];
+  const columns = tableRows[heading];
+  const index = (field: string) => columns.indexOf(field);
+  const rows = tableRows.slice(heading + 1).filter(cells => /^\d{4}$/.test(cells[index('代號')] || ''));
+  const csv = ['資料日期,' + columns.join(','), ...rows.map(cells =>
+    [reportDate, ...cells].map(value => '"' + value.replaceAll('"', '""') + '"').join(','))].join('\n');
+  return parseTpexOfficialCsv(csv).map(row => ({...row, source: 'TPEx 每日收盤官方 HTML'}));
 }
