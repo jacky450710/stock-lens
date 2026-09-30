@@ -13,7 +13,12 @@ import {readAnomalyRankingForUi} from '@/lib/anomaly-intelligence-ranking-reader
 import {FULL_RANKING_SNAPSHOT_KEY, type FullRankingSnapshotV1} from '@/lib/full-ranking-snapshot-v1';
 import {fullRankingDiagnostic} from '@/lib/full-ranking-diagnostic';
 import {captureSignalHistoryV1A,signalHistorySummary} from '@/lib/signal-history-ledger-v1a';
+import {matureSignalOutcomesV1B,readOutcomeSummaryV1B} from '@/lib/signal-history-outcome-reader';
 export async function POST(req:Request){
+ if(new URL(req.url).searchParams.get('capture')==='signal-history-v1b'){
+  try{return Response.json({summaries:await matureSignalOutcomesV1B()},{headers:{'Cache-Control':'no-store'}})}
+  catch(e){console.error('Signal outcomes failed',e);return Response.json({status:'OUTCOME_CAPTURE_FAILED'},{status:503})}
+ }
  if(new URL(req.url).searchParams.get('capture')!=='signal-history-v1a')
   return Response.json({status:'NOT_FOUND'},{status:404});
  try{
@@ -26,6 +31,8 @@ export async function POST(req:Request){
 }
 export async function GET(req:Request){
  try{const params=new URL(req.url).searchParams;
+ if(params.get('diagnostic')==='signal-history-v1b')
+  return Response.json(await readOutcomeSummaryV1B(params.get('date')||'2026-09-29'),{headers:{'Cache-Control':'no-store'}});
  if(params.get('diagnostic')==='full-ranking-v1'){
   const saved=await readSnapshot<FullRankingSnapshotV1>(FULL_RANKING_SNAPSHOT_KEY);
   return Response.json(saved ? fullRankingDiagnostic(saved.data,saved.dataDate,saved.chunkCount) :

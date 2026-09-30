@@ -7,6 +7,7 @@ import { matchingRankingDates, type UiAnomalyRanking } from './anomaly-ranking-c
 import { FULL_RANKING_SNAPSHOT_KEY, fullRankingSnapshotV1,
   validFullRankingSnapshotV1, type FullRankingSnapshotV1 } from './full-ranking-snapshot-v1.ts';
 import { captureSignalHistoryV1A } from './signal-history-ledger-v1a.ts';
+import {matureSignalOutcomesV1B} from './signal-history-outcome-reader.ts';
 
 /** Read only existing canonical snapshots and Phase 10A signals; no history or new snapshot. */
 export async function readAnomalyRankingV1(timing?: Record<string,number>) {
@@ -67,6 +68,7 @@ export async function readAnomalyRankingForUi(timing?:Record<string,number>):Pro
     // The reader above never recomputes historical rankings.
     await writeSnapshot(FULL_RANKING_SNAPSHOT_KEY,fullSnapshot,fullSnapshot.dataDate);
     await captureSignalHistoryV1A();
+    try{await matureSignalOutcomesV1B()}catch(e){console.error('Signal outcomes pending',e)}
     await writeSnapshot(rankingKey,ui,ui.dataDate);
     return ui;
   })();

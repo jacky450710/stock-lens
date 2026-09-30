@@ -4,6 +4,7 @@ import {refreshMarketFlow} from '@/app/api/market-flow/route';
 import { memberToken, supabaseFailure } from "@/lib/supabase-server";
 import { CLASSIFICATION_VERSION, classifyStock } from "@/lib/market-themes";
 import { readSnapshot, writeSnapshot } from "@/lib/server-snapshot";
+import {captureOutcomePriceDay,matureSignalOutcomesV1B} from '@/lib/signal-history-outcome-reader';
 import {
   MARKET_RECORD_VERSION,
   canonicalMarketRecord,
@@ -117,6 +118,10 @@ export async function GET(req: Request) {
       throw Error("INVALID_MARKET_DATA：有效行情筆數不足，保留前次已驗證快照");
     memory.set(snapshotKey, { at: Date.now(), data });
     await writeSnapshot(snapshotKey, data, data.dataDate);
+    // A completed canonical close is the only V1B price input. Outcome failures
+    // cannot replace or delay the valid heatmap response.
+    try {await captureOutcomePriceDay(data);await matureSignalOutcomesV1B()}
+    catch(e){console.error('Signal outcomes pending',e instanceof Error?e.message:String(e))}
     return Response.json(
       { ...data, cacheStatus: "refreshed" },
       {

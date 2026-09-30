@@ -13,6 +13,7 @@ import {matchingRankingDates} from '../lib/anomaly-ranking-cache-guard.ts';
 import {calculateAnomalyIntelligenceV1} from '../lib/anomaly-intelligence-v1.ts';
 import {buildAnomalyRankingV1} from '../lib/anomaly-intelligence-ranking-v1.ts';
 import {canonicalMarketRecord} from '../lib/canonical-market.ts';
+import * as outcomeMath from '../lib/signal-history-outcome-v1b.ts';
 
 const date='2026-09-24';
 function calculatedControl(direction,id,name){
@@ -82,6 +83,7 @@ function loadReader(snapshot,readIntelligence,ledger){
    './anomaly-ranking-cache-guard.ts':{matchingRankingDates},
    './full-ranking-snapshot-v1.ts':fullSchema,
    './signal-history-ledger-v1a.ts':ledger,
+   './signal-history-outcome-reader.ts':{matureSignalOutcomesV1B:async()=>[]},
  };
  const exports={};
  vm.runInNewContext(compiled,{exports,require:(name)=>{
@@ -89,6 +91,21 @@ function loadReader(snapshot,readIntelligence,ledger){
    return modules[name];
  },performance,Error,Promise,console});
  return exports;
+}
+function loadOutcomes(snapshot,ledger){
+ const source=readFileSync(new URL('../lib/signal-history-outcome-reader.ts',import.meta.url),'utf8');
+ const compiled=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,
+  target:ts.ScriptTarget.ES2022}}).outputText,exports={};
+ const modules={
+  './market-themes.ts':{CLASSIFICATION_VERSION:'test'},
+  './canonical-market.ts':{MARKET_RECORD_VERSION:'test'},
+  './server-snapshot.ts':snapshot,
+  './signal-history-ledger-v1a.ts':ledger,
+  './signal-history-outcome-v1b.ts':outcomeMath,
+ };
+ vm.runInNewContext(compiled,{exports,require:name=>{
+  if(!(name in modules))throw Error(`Unexpected import: ${name}`);return modules[name]
+ },Date,JSON,Set,Error,console});return exports;
 }
 
 test('full pre-projection Phase 10B cohort survives real chunk writer/read path',async()=>{
@@ -204,5 +221,29 @@ test('Signal History rejects stale source date without writing a ledger',async()
  await snapshot.writeSnapshot(FULL_RANKING_SNAPSHOT_KEY,full,'2026-09-25');
  await assert.rejects(()=>ledger.captureSignalHistoryV1A(),/SOURCE_OR_DATE_INVALID/);
  assert.equal(await snapshot.readSnapshot(ledger.signalHistoryKey('2026-09-25')),null);
+ snapshot.sql.close();
+});
+
+test('V1B D1 snapshot starts pending and repeated capture does not alter V1A or duplicate outcomes',async()=>{
+ const snapshot=inMemoryD1(),ledger=loadLedger(snapshot),full=fullRankingSnapshotV1(result,date);
+ await snapshot.writeSnapshot(FULL_RANKING_SNAPSHOT_KEY,full,date);
+ const source=(await ledger.captureSignalHistoryV1A()).ledger,original=JSON.stringify(source);
+ const outcomes=loadOutcomes(snapshot,ledger);
+ const first=await outcomes.matureSignalOutcomesV1B();
+ assert.equal(first.length,1);assert.equal(first[0].total,1790);assert.equal(first[0].unique,1790);
+ assert.equal(first[0].outcome5D.pending,1790);assert.equal(first[0].outcome10D.pending,1790);
+ assert.equal(first[0].outcome20D.pending,1790);
+ const saved=(await snapshot.readSnapshot(outcomes.outcomeKey(date))).data;
+ assert.equal(saved.events.length,1790);
+ const second=await outcomes.matureSignalOutcomesV1B();assert.equal(second[0].changed,false);
+ const nextDate='2026-09-25',canonicalPrices=prices.map(row=>({...row,tradeDate:nextDate,status:'valid',close:102}));
+ await snapshot.writeSnapshot('market-heatmap:test:test:freshness-v2',
+  {dataDate:nextDate,stocks:canonicalPrices},nextDate);
+ assert.equal(await outcomes.captureOutcomePriceDay({dataDate:nextDate,stocks:canonicalPrices}),true);
+ assert.equal(await outcomes.captureOutcomePriceDay({dataDate:nextDate,stocks:canonicalPrices}),false);
+ assert.equal((await outcomes.matureSignalOutcomesV1B())[0].outcome5D.pending,1790);
+ await assert.rejects(()=>outcomes.captureOutcomePriceDay({dataDate:date,stocks:canonicalPrices}),/DATE_GUARD/);
+ assert.equal(JSON.stringify((await snapshot.readSnapshot(ledger.signalHistoryKey(date))).data),original);
+ assert.equal((await outcomes.readOutcomeSummaryV1B(date)).duplicates,0);
  snapshot.sql.close();
 });
