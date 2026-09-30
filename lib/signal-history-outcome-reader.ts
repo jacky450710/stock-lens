@@ -49,7 +49,8 @@ export async function matureSignalOutcomesV1B(){
   const changed=!existing||JSON.stringify(existing.data.events)!==JSON.stringify(events);
   if(changed){ledger.updatedAt=new Date().toISOString();await writeSnapshot(outcomeKey(date),ledger,date)}
   const counts=(n:5|10|20)=>({matured:events.filter(e=>e[`outcome${n}D`].status==='MATURED').length,
-   pending:events.filter(e=>e[`outcome${n}D`].status==='PENDING').length});
+   pending:events.filter(e=>e[`outcome${n}D`].status==='PENDING').length,
+   targetPriceMissing:events.filter(e=>e[`outcome${n}D`].status==='TARGET_PRICE_MISSING').length});
   summaries.push({signalDate:date,total:events.length,unique:new Set(events.map(e=>`${e.signalDate}:${e.symbol}:${e.direction}`)).size,
    outcome5D:counts(5),outcome10D:counts(10),outcome20D:counts(20),changed});
  }
@@ -64,7 +65,8 @@ export async function readOutcomeSummaryV1B(date:string){
   source.data.events.length!==outcomes.data.events.length)throw Error('OUTCOME_SNAPSHOT_UNAVAILABLE');
  const events=outcomes.data.events;
  const counts=(n:5|10|20)=>({pending:events.filter(e=>e[`outcome${n}D`].status==='PENDING').length,
-  matured:events.filter(e=>e[`outcome${n}D`].status==='MATURED').length});
+  matured:events.filter(e=>e[`outcome${n}D`].status==='MATURED').length,
+  targetPriceMissing:events.filter(e=>e[`outcome${n}D`].status==='TARGET_PRICE_MISSING').length});
  return {signalDate:date,total:events.length,unique:new Set(events.map(e=>`${e.signalDate}:${e.symbol}:${e.direction}`)).size,
   duplicates:events.length-new Set(events.map(e=>`${e.signalDate}:${e.symbol}:${e.direction}`)).size,
   outcome5D:counts(5),outcome10D:counts(10),outcome20D:counts(20)};

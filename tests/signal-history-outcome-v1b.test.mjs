@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {loadTS} from './load-ts.mjs';
 
-const {calculateEventOutcomes,hasUnverifiedGap}=await loadTS('lib/signal-history-outcome-v1b.ts');
+const {calculateEventOutcomes}=await loadTS('lib/signal-history-outcome-v1b.ts');
 const event=(date,symbol,direction='buy',close=100)=>({signalDate:date,priceDataDate:date,
  institutionalDataDate:date,symbol,direction,close,capturedAt:'2026-09-29T10:00:00Z',
  signalStrength:1,institutionalSignals:[],etfSignals:[],reasons:[]});
@@ -34,13 +34,30 @@ test('5/10/20 actual trading sessions mature once, preserve SELL raw return',()=
  assert.deepEqual(calculateEventOutcomes(signals,days,previous),twenty);
  assert.equal(JSON.stringify(signals),original);
 });
-test('missing weekday, absent close, duplicate event, future date cannot fabricate maturity',()=>{
- const date='2026-08-03',e=[event(date,'3293')],dates=weekdays(date,6);
- assert.equal(hasUnverifiedGap(dates[0],dates[2]),true);
- const missing=dates.filter((_,i)=>i!==1).map((d,i)=>({dataDate:d,closes:{'3293':105+i}}));
- assert.equal(calculateEventOutcomes(e,missing)[0].outcome5D.status,'PENDING');
- const absent=dates.slice(0,5).map((d,i)=>({dataDate:d,closes:i===4?{}:{'3293':101+i}}));
- assert.equal(calculateEventOutcomes(e,absent)[0].outcome5D.status,'PENDING');
+// Isolated verified snapshots: Aug 5 is a weekday holiday; Aug 8/9 are closed.
+const verifiedDates=['2026-08-04','2026-08-06','2026-08-07','2026-08-10','2026-08-11','2026-08-12'];
+const verifiedDays=()=>verifiedDates.map((dataDate,i)=>({dataDate,sourceKey:'canonical',closes:{'3293':101+i}}));
+test('weekday holiday and weekend are excluded by verified snapshot sequence',()=>{
+ const result=calculateEventOutcomes([event('2026-08-03','3293')],verifiedDays());
+ assert.equal(result[0].outcome5D.status,'MATURED');
+ assert.equal(result[0].outcome5D.outcomeDate,'2026-08-11');
+ assert.equal(result[0].outcome5D.outcomeClose,105);
+});
+test('target missing price never rolls forward, then canonical correction matures exact target',()=>{
+ const signals=[event('2026-08-03','3293')],days=verifiedDays();days[4].closes={};
+ const first=calculateEventOutcomes(signals,days);
+ assert.deepEqual(first[0].outcome5D,{status:'TARGET_PRICE_MISSING',outcomeDate:'2026-08-11',
+  outcomeClose:null,return:null,favorableReturn:null});
+ const previous={signalDate:'2026-08-03',events:first};
+ assert.deepEqual(calculateEventOutcomes(signals,days,previous),first);
+ days[4].closes={'3293':105};
+ const corrected=calculateEventOutcomes(signals,days,previous);
+ assert.equal(corrected[0].outcome5D.outcomeDate,'2026-08-11');
+ assert.equal(corrected[0].outcome5D.outcomeClose,105);
+ assert.equal(corrected[0].outcome5D.status,'MATURED');
+});
+test('duplicate event and future price cannot fabricate maturity',()=>{
+ const e=[event('2026-08-03','3293')];
  assert.throws(()=>calculateEventOutcomes([...e,...e],[]),/INVALID_SIGNAL_LEDGER/);
  assert.throws(()=>calculateEventOutcomes(e,[{dataDate:'2099-01-01',closes:{'3293':100}}]),/FUTURE_PRICE_DAY/);
 });
