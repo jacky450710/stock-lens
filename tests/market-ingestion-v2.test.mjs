@@ -49,7 +49,7 @@ test('real derived builders use identical price date and preserve old institutio
  assert.equal(mismatched.institutionalDate,prior);assert.equal(mismatched.status,'institutional_data_pending');assert.ok(mismatched.sectorFrames.every(f=>f.date===prior));
  assert.throws(()=>buildDailyMarketProjections(date,{...flow,marketDate:prior},priorStar,null));
 });
-const {fetchTpexDailyClose}=await loadTS('lib/market-acquisition.ts');
+const {fetchTpexOfficialDailyClose:fetchTpexDailyClose}=await loadTS('lib/tpex-official-acquisition.ts');
 test('TPEx acquisition immediately falls through HTTP/error/date failures to official CSV',async()=>{
  const original=globalThis.fetch,urls=[];
  try{

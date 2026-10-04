@@ -1,4 +1,4 @@
-import { marketNumber, normalizeTradeDate } from "@/lib/canonical-market";
+import { marketNumber, normalizeTradeDate } from "./canonical-market";
 
 export type ParsedDailyMarket = {
   symbol: string;
