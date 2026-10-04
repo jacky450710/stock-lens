@@ -1,0 +1,13 @@
+import test from 'node:test';import assert from 'node:assert/strict';
+import {loadTS} from './load-ts.mjs';
+const {detectPatterns}=await loadTS('lib/patterns.ts');
+const {selectedBarIndex}=await loadTS('lib/chart-selection.ts');
+const now=new Date('2026-09-06T08:00:00Z');
+function shape(end=106,mirror=false){const anchors=[[0,110],[20,112],[35,108],[45,95],[54,105],[63,95.5],[75,end],[79,end+.1]];return Array.from({length:80},(_,i)=>{const k=anchors.findIndex((a,j)=>j<anchors.length-1&&i>=a[0]&&i<=anchors[j+1][0]),a=anchors[k],z=anchors[k+1];let c=a[1]+(z[1]-a[1])*(i-a[0])/(z[0]-a[0]);if(mirror)c=220-c;return {date:new Date(Date.UTC(2025,0,1+i)).toISOString().slice(0,10),open:c-.05,close:c,high:c+.2,low:c-.2,volume:100000}})}
+test('W and mirrored M select the correct confirmed direction',()=>{for(const [mirror,type] of [[false,'W'],[true,'M']]){const p=detectPatterns(shape(106,mirror),now);assert.equal(p.selected?.type,type);assert.equal(p.selected?.state,'confirmed');assert.ok(p.selected.neck>0);assert.ok(p.selected.quality<=100)}});
+test('unfinished W is not presented as confirmed',()=>{const p=detectPatterns(shape(104),now);assert.equal(p.w.confirmed,false);assert.equal(p.w.state,'candidate')});
+test('return below neckline invalidates a prior W breakout',()=>{const b=shape();b.at(-1).close=102;b.at(-1).low=101.8;const p=detectPatterns(b,now);assert.equal(p.w.state,'failed');assert.notEqual(p.selected?.type,'W')});
+test('target already reached is historical, not a fresh entry',()=>{const p=detectPatterns(shape(118),now);assert.equal(p.w.state,'completed');assert.notEqual(p.selected?.type,'W')});
+test('flat data is not forced into an M or W',()=>{const p=detectPatterns(shape().map(b=>({...b,open:100,high:100,low:100,close:100})),now);assert.equal(p.selected,null);assert.equal(p.w.neck,null);assert.equal(p.m.neck,null)});
+test('provisional candle cannot confirm neckline',()=>{const b=shape(104);b.push({...b.at(-1),date:'2026-09-06',close:130,high:131});const p=detectPatterns(b,new Date('2026-09-06T03:00:00Z'));assert.equal(p.excludedProvisional,true);assert.equal(p.w.confirmed,false)});
+test('chart hover index joins candle and MA arrays across zoom and reset',()=>{const bars=Array.from({length:240},(_,i)=>({date:'day'+i,ma:100+i})),ma=bars.map(b=>b.ma);const selected=selectedBarIndex(240,60,192);assert.equal(bars[selected].date,'day192');assert.equal(ma[selected],292);assert.equal(selectedBarIndex(240,60,null),239);assert.equal(selectedBarIndex(240,60,120),180);assert.equal(selectedBarIndex(240,120,120),120);assert.equal(selectedBarIndex(80,240,239),79)});

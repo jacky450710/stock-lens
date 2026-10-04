@@ -1,0 +1,11 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {build} from 'esbuild';
+const rows=new Map(),chunks=new Map();let fail=false;const sqls=[];
+const db={prepare(sql){sqls.push(sql);return {bind(...p){return {
+ async run(){if(sql.startsWith('INSERT INTO data_snapshot_chunks')){if(fail&&p[1]===1)throw Error('injected write failure');chunks.set(p[0]+':'+p[1],{key:p[0],index:p[1],payload:p[2]});}else if(sql.startsWith('INSERT INTO data_snapshots'))rows.set(p[0],{payload:p[1],data_date:p[2],updated_at:p[3]});return {success:true}},
+ async first(){if(sql.startsWith('SELECT COUNT'))return {count:[...chunks.values()].filter(c=>c.key===p[0]).length};return rows.get(p[0])??null},
+ async all(){return {results:[...chunks.values()].filter(c=>c.key===p[0]).sort((a,b)=>a.index-b.index)}}};}}},async batch(statements){return Promise.all(statements.map(s=>s.run()))}};
+globalThis.__snapshotTestDB=db;
+const bundle=await build({entryPoints:['lib/server-snapshot.ts'],bundle:true,platform:'node',format:'esm',write:false,plugins:[{name:'env',setup(b){b.onResolve({filter:/^cloudflare:workers$/},()=>({path:'env',namespace:'test'}));b.onLoad({filter:/.*/,namespace:'test'},()=>({contents:'export const env={DB:globalThis.__snapshotTestDB};'}));}}]});
+const {readSnapshot,writeSnapshot}=await import('data:text/javascript;base64,'+Buffer.from(bundle.outputFiles[0].text).toString('base64'));
+test('large unicode snapshot stages, verifies and round trips without long LIKE patterns',async()=>{const data={records:Array.from({length:3000},(_,i)=>({symbol:String(i),text:'中文📊'.repeat(10)}))};await writeSnapshot('institutional-anomaly:summary:long_version_name:v2',data,'2026-09-18');assert.deepEqual((await readSnapshot('institutional-anomaly:summary:long_version_name:v2')).data,data);assert.ok(sqls.every(s=>!s.includes(' LIKE ')));assert.ok([...chunks.values()].every(c=>Buffer.byteLength(c.payload)<=48000))});
+test('partial failed generation never replaces active snapshot',async()=>{await writeSnapshot('safe',{records:[1]},'2026-09-18');fail=true;await assert.rejects(writeSnapshot('safe',{records:Array(50000).fill('中文')},'2026-09-19'));fail=false;assert.deepEqual((await readSnapshot('safe')).data,{records:[1]})});

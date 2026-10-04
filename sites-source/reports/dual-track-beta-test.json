@@ -1,0 +1,85 @@
+{
+  "note": "Saved real history fixtures; not live backfill acceptance. Market price signs in rendering tests are unit inputs.",
+  "observed": [
+    {
+      "symbol": "2308",
+      "market": "上市",
+      "fixtureDate": "2026-09-18",
+      "latest": {
+        "date": "2026-09-18",
+        "foreign": 2830326,
+        "trust": -20146,
+        "dealer": 340208,
+        "volume": 13051318,
+        "turnoverValue": 22643029185,
+        "total": 3150388
+      },
+      "fiveDay": "UNVERIFIED",
+      "render": "PASS"
+    },
+    {
+      "symbol": "4104",
+      "market": "上市",
+      "fixtureDate": "2026-09-18",
+      "latest": {
+        "date": "2026-09-18",
+        "foreign": 35000,
+        "trust": 0,
+        "dealer": 3000,
+        "volume": 128646,
+        "turnoverValue": 9292370,
+        "total": 38000
+      },
+      "fiveDay": "UNVERIFIED",
+      "render": "PASS"
+    },
+    {
+      "symbol": "6488",
+      "market": "上櫃",
+      "fixtureDate": "2026-09-18",
+      "latest": {
+        "date": "2026-09-18",
+        "foreign": 402083,
+        "trust": -108483,
+        "dealer": 168732,
+        "volume": 15917459,
+        "turnoverValue": 14830624732,
+        "total": 462332
+      },
+      "fiveDay": "UNVERIFIED",
+      "render": "PASS"
+    },
+    {
+      "symbol": "2330",
+      "market": "上市",
+      "fixtureDate": "2026-09-18",
+      "latest": {
+        "date": "2026-09-18",
+        "foreign": 6039352,
+        "trust": 478401,
+        "dealer": 1361432,
+        "volume": 40892688,
+        "turnoverValue": 100394074139,
+        "total": 7879185
+      },
+      "fiveDay": "UNVERIFIED",
+      "render": "PASS"
+    },
+    {
+      "symbol": "6182",
+      "market": "上櫃",
+      "fixtureDate": "2026-09-18",
+      "latest": {
+        "date": "2026-09-18",
+        "foreign": 19677976,
+        "trust": -99000,
+        "dealer": 1107008,
+        "volume": 65449670,
+        "turnoverValue": 7498290631,
+        "total": 20685984
+      },
+      "fiveDay": "UNVERIFIED",
+      "render": "PASS"
+    }
+  ]
+}

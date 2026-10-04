@@ -1,0 +1,18 @@
+{
+  "symbol": "1101",
+  "days": [
+    {
+      "date": "2026-09-18",
+      "foreign": -4088563,
+      "trust": 10000,
+      "dealer": 1169950,
+      "total": -2908613,
+      "volume": null,
+      "turnoverValue": null
+    }
+  ],
+  "tradeDate": "2026-09-18",
+  "source": "TWSE T86",
+  "anomaly": null,
+  "records": []
+}

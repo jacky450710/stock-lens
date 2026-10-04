@@ -1,0 +1,12 @@
+node_modules/
+.next/
+dist/
+.npm-cache/
+.sites-runtime/
+.wrangler/
+*.tsbuildinfo
+.env
+.env.*
+!.env.example
+stock-lens-v1-market-date-fix.zip
+checkpoints/market-date-fix.patch
