@@ -23,6 +23,10 @@ export function completeStarMap(history: any) {
       })),
     })),
     historyComplete: true,
+    marketCoverage: history.marketCoverage,
+    warnings: history.warnings,
+    checkedAt: history.checkedAt,
+    dateValidation: history.dateValidation,
     source: history.source,
     fetchedAt: history.fetchedAt,
   };

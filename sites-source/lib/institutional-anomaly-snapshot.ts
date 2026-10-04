@@ -18,6 +18,7 @@ export async function attachAnomaly(data:any){
  const s=await stockAnomalySnapshot(data);
  return {...data,institutionalAnomaly:s.anomaly,institutionalAnomalies:s.records,anomalyVersion:s.version,anomalyGeneratedAt:s.generatedAt,anomalyInstitutionalDataDate:s.tradeDate};
 }
+export function invalidateAnomalySummary(){listing=null}
 export async function readAnomalySummary(force=false){
  if(!force&&listing&&Date.now()-listing.at<60000)return listing.data;
  if(!force){const cached=await readSnapshot<any>(`institutional-anomaly:summary:${ANOMALY_VERSION}:v2`);if(cached){listing={at:Date.now(),data:cached.data};return cached.data}return {version:ANOMALY_VERSION,records:[],rows:[],tradeDate:null,status:'SNAPSHOT_NOT_READY'}}

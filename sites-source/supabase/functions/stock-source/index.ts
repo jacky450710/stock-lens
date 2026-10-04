@@ -16,11 +16,18 @@ Deno.serve(async(req:Request)=>{
     if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(Date.parse(date))||new Date(date).toISOString().slice(0,10)!==date)throw Error('invalid historical date');
     target='https://www.tpex.org.tw/www/zh-tw/insti/dailyTrade?'+new URLSearchParams({date:date.replaceAll('-','/'),type:'Daily',response:'json'});
    }
+  }else if(kind==='tpex-prices' || kind==='tpex-companies'){
+   target='https://www.tpex.org.tw/openapi/v1/'+(kind==='tpex-prices'?'tpex_mainboard_daily_close_quotes':'mopsfin_t187ap03_O');
+   const date=u.searchParams.get('date');
+   if(date && kind==='tpex-prices'){
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||new Date(date).toISOString().slice(0,10)!==date)throw Error('invalid historical date');
+    target='https://www.tpex.org.tw/www/zh-tw/afterTrading/dailyQuotes?'+new URLSearchParams({date:date.replaceAll('-','/'),id:'',response:'json'});
+   }
   }else if(kind==='yahoo'){
    const id=u.searchParams.get('id')||'',market=u.searchParams.get('market')||'';if(!/^\\d{4,6}$/.test(id)||!['TW','TWO'].includes(market))throw Error('invalid symbol');
    target='https://query1.finance.yahoo.com/v8/finance/chart/'+id+'.'+market+'?range=1y&interval=1d';
   }else throw Error('invalid kind');
-  const r=await fetch(target,{headers:upstreamHeaders,signal:AbortSignal.timeout(15000)});if(!r.ok)throw Error('source '+r.status);
+  const r=await fetch(target,{headers:{...upstreamHeaders,referer:new URL(target).origin+'/'},cache:'no-store',signal:AbortSignal.timeout(15000)});if(!r.ok)throw Error('source '+r.status);
   return new Response(await r.text(),{status:200,headers:jsonHeaders});
  }catch(e){console.error(e);return new Response(JSON.stringify({error:e instanceof Error?e.message:'unavailable'}),{status:502,headers:jsonHeaders})}
 });

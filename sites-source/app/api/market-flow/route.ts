@@ -13,7 +13,9 @@ import { MARKET_RECORD_VERSION } from "@/lib/canonical-market";
 import { parseTpexDaily, parseTwseMiIndex } from "@/lib/market-daily";
 import { anomalyRowsFromReplay } from "@/lib/institutional-anomaly";
 import {readAnomalySummary} from '@/lib/institutional-anomaly-snapshot';
-import { completeMarketDay, marketSnapshotFresh, latestValidTradingDay } from "@/lib/latest-trading-day";
+import { marketDayCoverage, taipeiTradingCandidates, marketSnapshotFresh, latestValidTradingDay } from "@/lib/latest-trading-day";
+import { officialJSON, officialTpexRows } from "@/lib/official-market-source";
+import { writeMarketRanking } from "@/lib/market-ranking-bootstrap";
 import { writeStarMap } from "@/lib/star-map-snapshot";
 
 type FlowRow = {
@@ -79,7 +81,7 @@ async function fetchT86(date: string) {
   for (const host of ["www.twse.com.tw", "wwwc.twse.com.tw"])
     try {
       const j = await json(
-        `https://${host}/rwd/zh/fund/T86?response=json&selectType=ALL&date=${date}`,
+        `https://${host}/rwd/zh/fund/T86?response=json&selectType=ALLBUT0999&date=${date}`,
       );
       if (j?.stat === "OK" && String(j.date) === date.replaceAll("-", "") && Array.isArray(j.data) && j.data.length) return j;
       last = Error(String(j?.stat || "資料為空"));
@@ -153,7 +155,7 @@ export async function GET(req: Request) {
       mode = params.get("mode") === "history" ? "history" : "summary",
       snapshotKey = `market-flow:${mode}:${CLASSIFICATION_VERSION}:${MARKET_RECORD_VERSION}:freshness-v2:anomaly-v1`;
     const hit = cache.get(snapshotKey);
-    if (!force && !background && hit && marketSnapshotFresh(hit.data))
+    if (!force && !background && hit && marketSnapshotFresh(hit.data) && (mode !== "history" || hit.data.historyDays >= 21))
       return Response.json(
         { ...hit.data, cacheStatus: "memory" },
         {
@@ -164,7 +166,7 @@ export async function GET(req: Request) {
       );
     if (!force && !background) {
       const stored = await readClassifiedFlow(mode);
-      if (stored?.data?.rows?.length && marketSnapshotFresh(stored.data)) {
+      if (stored?.data?.rows?.length && marketSnapshotFresh(stored.data) && (mode !== "history" || stored.data.historyDays >= 21)) {
         cache.set(snapshotKey, { at: stored.updatedAt, data: stored.data });
         return Response.json(
           {
@@ -180,63 +182,64 @@ export async function GET(req: Request) {
         );
       }
     }
-    const [twCompanies, tpexInstRaw, tpexPrices, tpexCompanies] = await Promise.all([
-      json("https://openapi.twse.com.tw/v1/opendata/t187ap03_L").catch(() => []),
-      json("https://www.tpex.org.tw/openapi/v1/tpex_3insti_daily_trading").catch(() => []),
-      json("https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes").catch(() => []),
-      json("https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap03_O").catch(() => []),
+    const diagnostics: string[] = [];
+    const safe = async (request: Promise<any>) => { try { return await request; } catch (error) {
+      diagnostics.push(error instanceof Error ? error.message : 'SOURCE_FAILED'); return [];
+    }};
+    const [twCompanies, tpexCompanies] = await Promise.all([
+      safe(json("https://openapi.twse.com.tw/v1/opendata/t187ap03_L")),
+      safe(officialJSON("https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap03_O", {kind:'tpex-companies'})),
     ]);
-    const latestTpexDaily = parseTpexDaily(tpexPrices), latestTpexInstitutional = parseTpex(tpexInstRaw);
-    // Only a complete, common official day may replace the effective snapshot.
-    const latest = await latestValidTradingDay(async (date) => {
+    const sessionKey = (date: string) => `market-session:official-v1:${date}`;
+    async function fetchSession(date: string, refresh = false) {
       const iso = `${date.slice(0,4)}-${date.slice(4,6)}-${date.slice(6,8)}`;
-      const [twDaily, t86, tpexDaily, tpexInstitutional] = await Promise.all([
-        fetchTwseDaily(date), fetchT86(date),
-        latestTpexDaily.length > 100 && latestTpexDaily.every(r => r.tradeDate === iso)
-          ? Promise.resolve(latestTpexDaily)
-          : json(`https://www.tpex.org.tw/www/zh-tw/afterTrading/dailyQuotes?date=${iso.replaceAll('-','/')}&id=&response=json`).then(parseTpexDaily),
-        latestTpexInstitutional.length > 100 && latestTpexInstitutional.every(r => r.date === iso)
-          ? Promise.resolve(latestTpexInstitutional)
-          : json(`https://www.tpex.org.tw/www/zh-tw/insti/dailyTrade?date=${iso.replaceAll('-','/')}&type=Daily&response=json`).then(parseTpex),
+      const saved = await readSnapshot<any>(sessionKey(iso));
+      if (!refresh && saved?.data && ((iso < taipeiDate() && saved.data.coverage?.twse && saved.data.coverage?.tpex) || marketSnapshotFresh(saved.data))) return saved.data;
+      const [daily, inst, tpDailyRaw, tpInstRaw] = await Promise.all([
+        safe(fetchTwseDaily(date)), safe(fetchT86(date)),
+        safe(officialTpexRows('prices',date)),
+        safe(officialTpexRows('institutional',date)),
       ]);
-      return {twDaily, t86, twInstitutional: parseTwseT86(t86), tpexDaily, tpexInstitutional};
-    }, completeMarketDay);
+      const tpDaily: any[] = Array.isArray(tpDailyRaw) ? tpDailyRaw : [];
+      const tpInst: any[] = Array.isArray(tpInstRaw) ? tpInstRaw : [];
+      const result: any = {twDaily: daily, t86: inst, twInstitutional: parseTwseT86(inst), tpexDaily: tpDaily, tpexInstitutional: tpInst};
+      const coverage = marketDayCoverage(result, iso);
+      if (!coverage.twse && !coverage.tpex) throw Error('NO_CONFIRMED_MARKET_SESSION: '+diagnostics.slice(-4).join('; '));
+      // Exclude the entire unconfirmed market; preserve truthful coverage and dates.
+      if (!coverage.twse) { result.twDaily = {payload:null,rows:[]}; result.t86 = {date,fields:[],data:[]}; result.twInstitutional=[]; }
+      if (!coverage.tpex) { result.tpexDaily=[]; result.tpexInstitutional=[]; }
+      result.coverage=coverage; result.checkedAt=new Date().toISOString(); result.dateValidation='official-complete-v1'; result.date=iso;
+      await writeSnapshot(sessionKey(iso), result, iso);
+      return result;
+    }
+    const latest = await latestValidTradingDay(date => fetchSession(date, force || background),
+      (value, date) => value.date === date && (value.coverage.twse || value.coverage.tpex));
     const {twDaily, t86, tpexDaily: parsedTpexPrices, tpexInstitutional: tpexNorm} = latest.data;
-    const sourceDate = String(t86.date), marketDate = latest.date;
-    const twPm = new Map(twDaily.rows.map((p) => [p.symbol, p]));
-    const twCm = new Map(
-      (Array.isArray(twCompanies) ? twCompanies : []).map((c: any) => [
-        String(c["公司代號"] || "").trim(),
-        c,
-      ]),
-    );
-    const tpexPm = new Map(parsedTpexPrices.map((p) => [p.symbol, p]));
-    const tpexCm = new Map(
-      (Array.isArray(tpexCompanies) ? tpexCompanies : []).map((c: any) => [
-        String(c["公司代號"] || c.SecuritiesCompanyCode || "").trim(),
-        c,
-      ]),
-    );
-    const historyRaw =
-      mode === "history"
-        ? await Promise.all(
-            Array.from({ length: 34 }, async (_, i) => {
-              const date = offsetDate(sourceDate, i + 1);
-              try {
-                const j = await fetchT86(date.replaceAll("-", ""));
-                return {
-                  date: String(j.date || date.replaceAll("-", "")),
-                  rows: j.data,
-                };
-              } catch {
-                return null;
-              }
-            }),
-          )
-        : [];
-    const availableHistory = historyRaw.filter(
-      (d): d is { date: string; rows: any[][] } => Boolean(d),
-    );
+    const sourceDate = latest.date.replaceAll('-',''), marketDate = latest.date;
+    const twPm = new Map<string, any>(twDaily.rows.map((p: any) => [p.symbol, p]));
+    const twCm = new Map((Array.isArray(twCompanies) ? twCompanies : []).map((c: any) => [String(c['公司代號'] || '').trim(), c]));
+    const tpexPm = new Map<string, any>(parsedTpexPrices.map((p: any) => [p.symbol, p]));
+    const tpexCm = new Map((Array.isArray(tpexCompanies) ? tpexCompanies : []).map((c: any) => [String(c['公司代號'] || c.SecuritiesCompanyCode || '').trim(), c]));
+    // Incremental cold-start history: at most four new sessions per request.
+    // Immutable official dated sessions are persisted in D1 and resumed next time.
+    const priorHistory = mode === 'history' ? await readSnapshot<any>(snapshotKey) : null;
+    const resumeBefore = priorHistory?.data?.date === marketDate ? priorHistory.data.historyCursor : null;
+    let historyCursor: string | null = resumeBefore || null;
+    const sessions: any[] = [latest.data];
+    if (mode === 'history') {
+      let attempted = 0;
+      for (const iso of taipeiTradingCandidates(45).filter(d => d < marketDate)) {
+        if (sessions.length >= 21) break;
+        const saved = await readSnapshot<any>(sessionKey(iso));
+        if (saved?.data) { sessions.push(saved.data); continue; }
+        if (resumeBefore && iso >= resumeBefore) continue;
+        if (attempted >= 4) break;
+        attempted++; historyCursor=iso;
+        try { sessions.push(await fetchSession(iso.replaceAll('-',''))); } catch {}
+      }
+    }
+    sessions.sort((a,b) => b.date.localeCompare(a.date));
+    const availableHistory = sessions.slice(1).map(day => ({date:day.date.replaceAll('-',''),rows:day.t86.data}));
     const rawDays = [
         { date: sourceDate, rows: t86.data },
         ...availableHistory,
@@ -244,7 +247,7 @@ export async function GET(req: Request) {
       history = rawDays.map((d) => investorMap(d.rows)),
       historyDates = rawDays.map((d) => d.date);
     const twRows: FlowRow[] = parseTwseT86(t86)
-      .map((r) => {
+      .map((r: any) => {
         const p: any = twPm.get(r.id),
           c: any = twCm.get(r.id),
           close = p?.close ?? null,
@@ -290,10 +293,10 @@ export async function GET(req: Request) {
         };
       })
       .filter(
-        (r) => /^\d{4,6}$/.test(r.id) && !/^0/.test(r.id) && twCm.has(r.id),
+        (r) => /^\d{4,6}$/.test(r.id) && !/^0/.test(r.id) && twPm.has(r.id),
       );
     const tpexRows: FlowRow[] = tpexNorm
-      .map((r) => {
+      .map((r: any) => {
         const p: any = tpexPm.get(r.id),
           c: any = tpexCm.get(r.id),
           close = p?.close ?? null,
@@ -339,18 +342,18 @@ export async function GET(req: Request) {
           trustStreak: 0,
         };
       })
-      .filter((r) => /^\d{4,6}$/.test(r.id) && !/^0/.test(r.id));
+      .filter((r: any) => /^\d{4,6}$/.test(r.id) && !/^0/.test(r.id));
     const rows = [...twRows, ...tpexRows],
       leaders = [...rows].sort((a, b) => Math.abs(b.total) - Math.abs(a.total));
     const replay = rawDays
-      .slice(0, mode === "history" ? 20 : 1)
+      .slice(0, mode === "history" ? 21 : 1)
       .reverse()
       .map((day) => ({
         date: `${day.date.slice(0, 4)}-${day.date.slice(4, 6)}-${day.date.slice(6, 8)}`,
         rows: parseTwseT86({ ...t86, date: day.date, data: day.rows })
-          .map((r) => {
+          .map((r: any) => {
             const c: any = twCm.get(r.id),
-              p: any = twPm.get(r.id),
+              p: any = sessions.find(s => s.date.replaceAll('-','') === day.date)?.twDaily.rows.find((p: any) => p.symbol === r.id),
               x = classifyStock(r.id, c),
               industry =
                 x.subSector === "待分類"
@@ -370,26 +373,34 @@ export async function GET(req: Request) {
               dealer: r.dealer,
               total: r.total,
               close,
+              market: '上市',
+              priceDataDate: p?.tradeDate || null,
               changePct: p?.changePercent ?? null,
               volume: p?.volume ?? null,
               turnover: p?.turnoverValue ?? null,
             };
           })
           .filter(
-            (r) => /^\d{4,6}$/.test(r.id) && !/^0/.test(r.id) && twCm.has(r.id),
+            (r) => /^\d{4,6}$/.test(r.id) && !/^0/.test(r.id) && Boolean(sessions.find(s => s.date.replaceAll('-','') === day.date)?.twDaily.rows.some((p: any) => p.symbol === r.id)),
           ),
       }));
-    // Add TPEx to the latest replay frame. Historical TPEx snapshots are not fabricated when the public latest-snapshot API does not provide date-range history.
-    if (replay.length && tpexRows.length) {
-      const latest = replay.at(-1)!;
-      latest.rows = [...latest.rows, ...tpexRows];
+    for (const frame of replay) {
+      const day = sessions.find(s => s.date === frame.date);
+      for (const r of day?.tpexInstitutional || []) {
+        const p = day.tpexDaily.find((p: any) => p.symbol === r.id), x = classifyStock(r.id, tpexCm.get(r.id));
+        if (!p || !/^[1-9]\d{3}$/.test(r.id)) continue;
+        frame.rows.push({id:r.id,name:r.name,industry:`${x.theme}／${x.subSector}`,majorIndustry:x.primarySector,
+          fundTheme:x.theme,segment:x.subSector,classificationConfidence:x.classificationConfidence,
+          foreign:r.foreign,trust:r.trust,dealer:r.dealer,total:r.total,market:'上櫃',priceDataDate:p.tradeDate,
+          close:p.close,changePct:p.changePercent,volume:p.volume,turnover:p.turnoverValue} as any);
+      }
     }
     const sectorFrames = mode === "history" ? buildSectorSnapshots(replay) : [];
-    const anomalySnapshot=mode==='history'?await readAnomalySummary():null;
+    const anomalySnapshot=mode==='history'?await writeMarketRanking(sessions, leaders):null;
     const anomalies = anomalySnapshot?.rows||[];
     const tpexDate =
       tpexNorm
-        .map((x) => x.date)
+        .map((x: any) => x.date)
         .filter(Boolean)
         .sort()
         .at(-1) || null;
@@ -400,13 +411,17 @@ export async function GET(req: Request) {
       marketDate,
       dateValidation: "official-complete-v1",
       institutionalDate: latest.date,
-      checkedAt: latest.checkedAt,
+      checkedAt: latest.data.checkedAt,
       tpexDate,
-      rows: mode === "history" ? leaders.slice(0, 1) : leaders,
+      rows: leaders,
+      marketCoverage: latest.data.coverage,
+      sourceDiagnostics: [...new Set(diagnostics)],
+      warnings: [!latest.data.coverage.twse ? 'TWSE 官方資料未取得；未納入本次市場資料。' : '', !latest.data.coverage.tpex ? 'TPEx 官方資料未取得；本次只顯示已驗證的 TWSE 資料。' : ''].filter(Boolean),
       count: rows.length,
       twseCount: twRows.length,
       tpexCount: tpexRows.length,
-      historyDays: history.length,
+      historyDays: sessions.length,
+      historyCursor,
       historyDates,
       historyComplete:
         mode === "history" &&
@@ -426,8 +441,9 @@ export async function GET(req: Request) {
               ? null
               : "目前資料不足，無法計算異常分數",
       },
-      source:
-        "TWSE T86＋TPEx 三大法人 OpenAPI／兩市場每日收盤與公司公開營業項目",
+      source: latest.data.coverage.twse && latest.data.coverage.tpex
+        ? "TWSE＋TPEx 官方同日每日收盤與法人資料"
+        : latest.data.coverage.twse ? "TWSE 官方同日每日收盤與法人資料（TPEx 未取得）" : "TPEx 官方同日每日收盤與法人資料（TWSE 未取得）",
       fetchedAt: new Date().toISOString(),
       rawFetchedAt: new Date().toISOString(),
       cacheVersion: MARKET_RECORD_VERSION,
@@ -445,8 +461,9 @@ export async function GET(req: Request) {
       ),
       cacheStatus: "refreshed",
     };
-    if (twRows.length < 100 || tpexRows.length < 100) throw Error("完整市場資料不足，保留前次快照");
+    if (twRows.length < 100 && tpexRows.length < 100) throw Error("完整市場資料不足，保留前次快照");
     await writeSnapshot(snapshotKey, data, data.date);
+    if (mode === "history") await writeSnapshot(`market-flow:summary:${CLASSIFICATION_VERSION}:${MARKET_RECORD_VERSION}:freshness-v2:anomaly-v1`, {...data, replay:replay.slice(-1), sectorFrames:[]}, data.date);
     cache.set(snapshotKey, { at: Date.now(), data });
     if (mode === "history") await writeStarMap(data);
     return Response.json(data, {

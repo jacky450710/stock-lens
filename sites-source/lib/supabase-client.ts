@@ -1,7 +1,7 @@
 'use client';
 
 const url=process.env.NEXT_PUBLIC_SUPABASE_URL||'https://bgbafoduqrbraehzzixf.supabase.co';
-const key=process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY||'sb_publishable_JJL3Vr0Hj9KAj-ePRvT1PQ_gOr4p3Pb';
+const key=process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY||'';
 const storageKey='stock-lens-supabase-session';
 
 export type Session={access_token:string;refresh_token:string;expires_at?:number;user:{id:string;email?:string}};

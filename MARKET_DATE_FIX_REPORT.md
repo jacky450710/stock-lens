@@ -119,3 +119,60 @@ ZIP 排除 node_modules、.git、build/cache/temp、實際 .env、credentials。
 ZIP 不自動沿用既有 Site credentials、會員／資料庫或環境設定。
 
 未 Deploy／Publish，未建立或修改任何 ChatGPT Site。
+
+
+## Runtime pipeline 修正（以 8ea5d912e46b3d9e9bf9e4364c950fdf9aeb5e40 為基準）
+
+### 共同 root cause 與限制
+
+正式 Site 的失敗現象由使用者提供；本次不呼叫或操作 Site。
+可重現的阻斷點為：四個來源的全成功條件使 TPEx 失敗連带丟棄已驗證 TWSE；
+公司 metadata 失敗又因 twCm.has 過濾把真實行情刪除；空 D1 沒有星圖／評分歷史初始化入口。
+市場行情不是瀏覽器直連，所以不應以 CORS 解釋 server fetch 失敗。
+原 headers 給 TPEx 使用 TWSE Referer；缺少 dated／latest／官方代理的統一備援與錯誤細節。
+TPEx 在正式 runtime 的確切 TLS／WAF／HTTP 原因尚無可讀日誌，本次不宣稱已證實某項源站限制。
+
+### 實際修正
+
+- 新增 official-market-source：正確 Referer、6 秒逾時、官方指定日 → 官方最新 OpenAPI →
+  現有官方代理架構；每一備援也必須驗證實際日期，不拿 fallback request date 冒充資料日期。
+- 每市場獨立驗證同日價格與法人資料。缺少的市場整份排除，marketCoverage／warnings／
+  sourceDiagnostics 明示；不混入其他日期、不填假值，不以 partial 結果宣稱兩市場完整。
+  TWSE／TPEx 同日成功時仍合併該真實同日資料。
+- 公司分類 metadata 非成交資料必要條件；官方報表本身的名稱與股號可建立有效 snapshot。
+- T86 使用 ALLBUT0999，避免 ALL 的大量非一般股票資料在歷史初始化時消耗 runtime 記憶體。
+- 每個官方交易日存入現有 D1 snapshot 表，首次摘要從空 DB 自行建立。
+- 歷史每次最多新抓四個候選日，保存 cursor 與已確認日期，前端最多八輪自動續建到 21 日。
+  每日 close／volume／turnover 來自該日行情，不再借最新價格填歷史。
+- 既有星圖 API 與異常排行榜 API 缺資料時也會啟動歷史建置，星圖未完成回傳 202 BUILDING。
+  星圖快取有到期判定，初始化完成後保持原有完整星圖格式。
+- 排行榜重用原 canonical 與 anomaly scoring，不依賴逐股 FinMind backfill 或預先開啟股票。
+  歷史不足保留 unavailable 狀態，不編造分數；無符合異常條件的股票也不製造訊號。
+- 前端顯示缺市場 warning，並在歷史完成後使排行榜客戶端 cache 失效。
+- 原 stock-source handler 加入官方 TPEx 價格／公司資料 kinds；支援 MARKET_SOURCE_PROXY_URL，
+  沿用 MARKET_SOURCE_PROXY_ANON_KEY。不新建另一套代理，不改任何正式設定。
+- 為無 key 匯出要求，supabase-client 的舊公開 publishable key 改用既有環境變數，不影響 unlocked accessToken。
+
+### 測試
+
+新增 market-bootstrap.test.mjs：7/7 通過，涵蓋空 D1＋TPEx 403 的首頁與熱力圖、
+日期錯配排除、官方代理恢復兩市場與 headers、分批 21 日歷史及真實歷史價格、
+星圖與排行榜直接冷啟動、來源全失敗不覆寫舊快照。
+本輪完整測試執行一次：160 項，152 通過、8 項原有失敗；
+之後補上兩項直接 API 冷啟動測試並以新增測試集合驗證 7/7，未重跑無關既有項目。
+production build 成功。型別檢查只保留既有 Cloudflare／Deno 與 nullable 問題，沒有新增 pipeline 型別錯誤。
+原 Market Date tests 僅調整受新需求影響的預期：來源單市場失敗改為 200、明示 partial、拒絕錯日市場；
+全來源失敗仍是 503。其餘日期／刷新／真實性限制保持不變。
+
+### 保存與剩餘 blocker
+
+程式、測試與報告保存為新 Git commit；market-pipeline-fix.patch 為 8ea5d912 到該 commit 的完整差異。
+完整 patch 含移除舊公開 key 的 diff 行，因此只在私有 GitHub 另行提供；ZIP 排除這些 credential-bearing
+patch artifacts，保留完整新 source、package/lock、測試、報告、version manifest。
+沒有重新打包 node_modules、build／cache／.git 或實際 .env。
+
+Blocker：若 Site runtime 確實不能直連 TPEx，必須有已部署、支援 tpex-prices／tpex-institutional 的
+官方來源代理及正確 key。現有 proxy 的 institution kind 原已存在，新增 prices kind 需要代理更新。
+本次提供該 handler 修正，但沒有部署它或調整 key，也無法在禁止操作 Site 的條件下驗證線上已恢复。
+TPEx 缺失期間僅提供已確認的 TWSE，明確警示，並非宣稱 TWSE/TPEx 全部目標完成。
+沒有 Deploy／Publish，沒有建立、修改或操作任何 Site。

@@ -10,3 +10,5 @@ dist/
 !.env.example
 stock-lens-v1-market-date-fix.zip
 checkpoints/market-date-fix.patch
+
+checkpoints/market-pipeline-fix.patch

@@ -71,6 +71,8 @@ function setup(t,{complete='20261002',priceDate=complete,instDate=complete,fail=
     else if(u.pathname.endsWith('tpex_mainboard_daily_close_quotes'))data=tpQuotes(priceDate);
     else if(u.pathname.endsWith('tpex_3insti_daily_trading'))data=tpInst(instDate);
     else if(u.pathname.endsWith('dailyQuotes')&&historicalQuotes&&u.searchParams.get('date').replaceAll('/','')===complete)data={stat:'ok',date:complete,tables:[{fields:['代號','收盤','漲跌','成交股數','成交金額'],totalCount:105,data:ids('TPEx').map(id=>[id,'100','1','1000','100000'])}]};
+    else if(u.pathname.endsWith('dailyQuotes')&&!historicalQuotes)data=tpQuotes(priceDate);
+    else if(u.pathname.endsWith('dailyTrade'))data=tpInst(instDate);
     else if(u.pathname.endsWith('MI_INDEX'))data=u.searchParams.get('date')===complete?quotes(wrongTwse?'20260930':complete):{stat:'no data'};
     else if(u.pathname.endsWith('T86'))data=u.searchParams.get('date')===complete?twse(complete):{stat:'no data'};
     else throw Error('historical source unavailable');
@@ -97,7 +99,7 @@ test('incomplete publication returns prior official day, never system today',asy
 test('expired DB snapshot triggers official fetch on ordinary request',async t=>{
   const state=setup(t),{GET}=await route('app/api/market-flow/route.ts');
   await GET(new Request('http://local/api/market-flow?refresh=1'));
-  const [key,snapshot]=[...state.snapshots][0];snapshot.data.checkedAt='2026-09-30T11:07:34Z';state.snapshots.set(key,snapshot);
+  t.mock.timers.tick(300001);
   const n=state.calls.length,r=await GET(new Request('http://local/api/market-flow'));
   assert.equal(r.status,200);assert.equal((await r.json()).date,'2026-10-02');assert.ok(state.calls.length>n);
 });
@@ -106,7 +108,9 @@ for(const scenario of [{name:'TWSE actual date differs',wrongTwse:true},{name:'T
     const state=setup(t,scenario),saved={date:'2026-09-30',checkedAt:'2026-09-30T11:07:34Z'};
     state.snapshots.set('last-valid',{data:saved});
     const {GET}=await route('app/api/market-flow/route.ts'),r=await GET(new Request('http://local/api/market-flow?refresh=1'));
-    assert.equal(r.status,503);assert.equal(state.writes.length,0);assert.equal(state.snapshots.get('last-valid').data,saved);
+    if(scenario.fail){assert.equal(r.status,503);assert.equal(state.writes.length,0);}
+    else {assert.equal(r.status,200);const j=await r.json();assert.ok(j.warnings.length);assert.ok(j.rows.every(row=>row.tradeDate===j.date));assert.equal(scenario.wrongTwse?j.twseCount:j.tpexCount,0);}
+    assert.equal(state.snapshots.get('last-valid').data,saved);
   });
 }
 test('direct heatmap force obtains official data and preserves source checkedAt',async t=>{

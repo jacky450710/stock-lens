@@ -51,3 +51,20 @@ export function completeMarketDay(data: any, date: string) {
         (row.tradeDate || row.date) === date) && unique(rows))
     && validQuotes(twDaily.rows) && validQuotes(tpexDaily);
 }
+
+// Validate each included exchange independently. Missing exchanges are explicitly
+// unavailable, never populated with undated or another session's data.
+export function marketDayCoverage(data: any, date: string) {
+  const check = (prices: any[], institutions: any[]) =>
+    Array.isArray(prices) && Array.isArray(institutions) && prices.length > 100 && institutions.length > 100
+    && prices.every(r => r.tradeDate === date) && institutions.every(r => r.date === date)
+    && new Set(prices.map(r => r.symbol)).size === prices.length
+    && new Set(institutions.map(r => r.id)).size === institutions.length
+    && prices.filter(r => r.close > 0 && r.volume !== null && r.turnoverValue !== null && r.change !== null).length > 100;
+  return {
+    twse: data.twDaily?.payload?.stat === 'OK' && String(data.twDaily.payload.date) === compactDate(date)
+      && data.t86?.stat === 'OK' && String(data.t86.date) === compactDate(date)
+      && check(data.twDaily.rows, data.twInstitutional),
+    tpex: check(data.tpexDaily, data.tpexInstitutional),
+  };
+}

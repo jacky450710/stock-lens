@@ -119,6 +119,7 @@ export function MarketHub({
     try {
       const j = await request(`/api/market-flow${force ? "?refresh=1" : ""}`);
       saveSummary(j, force);
+      if (j.warnings?.length) setError(j.warnings.join(" "));
       if (!force && j.cacheStatus === "snapshot") {
         request("/api/market-flow?background=1")
           .then(async (fresh) => {
@@ -181,14 +182,19 @@ export function MarketHub({
     historyBusy.current = true;
     setHistoryLoading(true);
     try {
-      const j = await request(
-          `/api/market-flow?mode=history${force ? "&refresh=1" : ""}`,
-        ),
-        latest = flowRef.current,
+      let j = await request(`/api/market-flow?mode=history${force ? "&refresh=1" : ""}`);
+      for (let batch=1;batch<8 && (j.historyDays || 0)<21;batch++) {
+        const previous=j.historyDays;
+        const next=await request('/api/market-flow?mode=history');
+        j=next;
+        if (j.historyDays===previous && !j.historyCursor) break;
+      }
+      const latest = flowRef.current,
         next = mergeMarketHistory(latest, j);
       setFlow(next);
       flowRef.current = next;
       if (j.historyComplete) void loadStarMap();
+      if (tab === 'ranking') { anomalySnapshotCheckedAt=0; await loadAnomalySnapshot(false); window.dispatchEvent(new Event('stock-lens-anomaly-updated')); }
       try {
         localStorage.setItem(
           "stock-lens-market-history-v35-anomaly-v2",
