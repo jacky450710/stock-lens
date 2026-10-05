@@ -176,3 +176,83 @@ Blocker：若 Site runtime 確實不能直連 TPEx，必須有已部署、支援
 本次提供該 handler 修正，但沒有部署它或調整 key，也無法在禁止操作 Site 的條件下驗證線上已恢复。
 TPEx 缺失期間僅提供已確認的 TWSE，明確警示，並非宣稱 TWSE/TPEx 全部目標完成。
 沒有 Deploy／Publish，沒有建立、修改或操作任何 Site。
+
+
+## 2026-10-05 Market Data Pipeline — product acceptance repair
+
+基準 commit：`3ebae1a64f4f9baa6c887dad893ccda770b32f38`。沒有 Deploy／Publish，沒有讀寫任何 Site 或改變正式環境設定。新版本僅保存程式碼、測試與交付 artifact。
+
+### 一次完整 tracing 的結論
+
+官方報表 → `official-market-source` / `institutional` / `market-daily` → 各市場同日驗證 → `market-session:official-v1:<date>` → `market-flow` → D1 → heatmap / star-map / ranking / stock。
+
+原來並非 TWSE T86 沒有回傳：實查 2026-10-02 的 T86 有 1338 筆，2330 外資 -5,913,974、投信 +253,678、自營商 +316,882、合計 -5,343,414 股。前版市場 session 已有法人，但排行榜只寫 summary；個股 reader 讀另一組 `institutional-history:calendar/index` 或 individual anomaly snapshots，cold start 並未建立這些資料。個股計算另未傳入 verified calendar，所以即使有零散法人資料，5/10/20/30 日仍無法被授權計算。历史初始化只到 21 日，不能供應 30 日期間。
+
+TPEx 官方直接連線在本 workspace 被 outbound policy 403 拒絕；這不能用來證明正式 Site 的 TLS/WAF 原因。另有可重現的 runtime 程式缺陷：既有代理只從 process.env 讀設定，沒有接收 Worker request 的 Secret/variable bindings。已改為 Worker entry 明確傳入 bindings，保留 Node process.env 備援。公司 OpenAPI 失敗不能阻止行情端點，403/503 冷卻以 endpoint 為單位，429 才按 host 冷卻。歷史報表不再每一天重抓最新 OpenAPI。所有備援仍須證明實際交易日期、完整列數與欄位，沒有設定代理金鑰時會明示失敗；不借用或更改舊站 Secrets。
+
+泡泡圖的實際消失原因包含十日歷史 gate、尚未可判定加速度時使用 NaN 座標並被 render filter 排除，以及把分類不足的有效股票全部丟棄。股名已有官方來源，但 UI 在小方塊只 render 代號。
+
+### 修正後資料契約與 cold start
+
+- 行情／法人仍以官方實際同日資料交集建立每個市場的有效 session；TWSE 與 TPEx 獨立驗證，未取得市場明示 partial，不丟棄另一市場。
+- D1 只保存正規化 session，移除重複 raw 報表大陣列。日期、官方來源、數值與 coverage 保留。
+- 空 D1 可逐批建立最近 30 個交易日。每批最多四個日期並行；既有日期重用 D1。補齊單一缺失市場時不重抓另一市場已驗證資料。
+- session ledger 產生 per-market calendar 與 generation/bucket index，先完整寫 buckets 再發布 pointer。stock、5/10/20/30 日與 ranking 共用該日期證據。
+- 官方確認無資料的過去日期才能當休市日；上游錯誤是待重試缺口。calendar 遇到未確認缺口即停止，期間與排名不得跨缺口拼湊。當天尚未公布的空報表不永久當成休市。
+- 法人淨額與三大法人合計採同一 accounting：外資含官方合計中的外資自營商差額，與投信／自營商相加等於官方合計。僅有淨額時，不把它捏造成實際買進／賣出總股數。
+- D1 最新快照可先讀取；過期快照保留原資料日期與 checkedAt，標記 needsRevalidation，更新後替換。不把系統日期寫成資料日。
+- 請求去重、公司 metadata cache、來源冷卻、歷史日期並行、歷史價格 map 索引、未變動 revision 不重算 ranking。強制刷新只重新取得最新必要官方 session，歷史建置與個股重查不綁住主頁刷新按鈕。
+- 股名 > 漲跌幅 > 代號 > 成交值；小格保留可截斷股名，代號依空間隱藏，treemap 幾何不變。
+- 泡泡圖一日有效資料即可 render，未知分類納入明示「待分類」群組，歷史不足時 y 軸置中且不判定加速度／熱點；較長期間不足不可選。
+- 歷史每批完成後通知已開啟個股頁，以唯讀 stock-summary 更新法人欄位；不重新計算技術分析、不重新抓 per-stock upstream，也不重複消耗分析次數。原 UI、登入／Unlocked 定位及其他分析規則保留。
+
+### 驗證與效能
+
+新增 `tests/market-product.test.mjs` 14/14 通過。包含兩市場、TPEx pagination/schema/accounting、Worker bindings、公司端點失敗隔離、2330 與 6488 stock POST、四期間、行情 × 法人、partial、日期不符、歷史 outage/休市、ranking、heatmap 名稱與 bubble SSR render、cached first paint、force dedup、並行 request。
+
+完整 `node --test tests/*.test.mjs`：176 項，168 通過、8 失敗。失敗名称與原 checkpoint baseline 完全相同，新增 regression = 0。完整清單在 `reports/market-product-verification.json`。standalone TypeScript 檢查仍有既有 Cloudflare/Deno 環境型別與 nullable 問題；production build 成功。
+
+`npm run build`：PASS。`node scripts/verify-market-runtime.mjs`：使用真正 production workerd 與本機 SQLite/D1，空 DB、透過 Worker Secret bindings 的官方格式代理備援、兩市場 30 日、210 支熱力圖、5 組 bubble sector、兩市場各 105 支有效 ranking 通過。該測試官方網路為 deterministic fixtures，不能冒充正式 TPEx 實查。
+
+受控 profiling：同一 upstream request 延遲 25ms；摘要 102.19 → 41.42ms，四日歷史 batch 173.65 → 82.26ms，history upstream request 18 → 16，最大並行 4 → 16。cached read 1.46 → 1.85ms，兩版均零 upstream；新版另驗證過期快照也能立即先讀，強制刷新兩個並行 caller 共用 4 個最新資料 request。這是本機 API／模擬網路數字，不是正式 Site 網路耗時。
+
+### 正式驗收尚未完成的項目
+
+TPEx 正式連線及代理是否已配置／支援 `tpex-prices`、`tpex-institutional`、必要 metadata kinds，仍需正式 runtime 實查。沒有部署這份 source 中的 Supabase function，也沒有設定任何新／舊站 Secret。代理不存在或未配置時，TPEx 仍會明示 partial；不能宣稱可收費產品的正式端到端驗收已全部通過。實際正式站 2330／6488 最新行情日與法人日、四期間、手機／平板互動及真实 refresh 網路耗時均待上線環境驗證。TWSE live 已查；6488 另以原有 2026-09-17 真實官方存檔驗證 schema/數值，但不是最新 live 資料。
+
+### 保存與交付
+
+原／新增完整 source、package/lock、build/TypeScript 設定、測試、報告及 verification JSON 均隨新 Git commit 保存，ZIP 取該 commit。`checkpoints/market-product-pipeline.patch` 為本基準到新 commit 的完整差異。ZIP 排除 .git、node_modules、dist/cache/temp、實際 .env 與 credentials；先前含被移除公開 key 的歷史 patch 與旧 v46 壓縮 checkpoint 仍排除，最新本輪 patch secrets 掃描通過後可包含。Site metadata 未更改，不代表已重新綁定或操作任何 Site。
+
+修改檔案：
+- `sites-source/.gitignore`
+- `sites-source/app/api/institutional-anomaly/route.ts`
+- `sites-source/app/api/market-flow/route.ts`
+- `sites-source/app/api/market-heatmap/route.ts`
+- `sites-source/app/api/star-map/route.ts`
+- `sites-source/app/api/stock-summary/route.ts`
+- `sites-source/app/api/stock/route.ts`
+- `sites-source/app/globals.css`
+- `sites-source/app/page.tsx`
+- `sites-source/components/stock/fund-flow-map.tsx`
+- `sites-source/components/stock/market-heatmap.tsx`
+- `sites-source/components/stock/market-hub.tsx`
+- `sites-source/lib/institutional-canonical.ts`
+- `sites-source/lib/institutional-reader.ts`
+- `sites-source/lib/institutional.ts`
+- `sites-source/lib/market-daily.ts`
+- `sites-source/lib/market-institutional-index.ts`
+- `sites-source/lib/market-ranking-bootstrap.ts`
+- `sites-source/lib/market-source-proxy.ts`
+- `sites-source/lib/official-market-source.ts`
+- `sites-source/lib/sector-snapshot.ts`
+- `sites-source/lib/star-map-snapshot.ts`
+- `sites-source/reports/market-product-verification.json`
+- `sites-source/scripts/verify-market-runtime.mjs`
+- `sites-source/supabase/functions/stock-source/index.ts`
+- `sites-source/tests/market-bootstrap.test.mjs`
+- `sites-source/tests/market-freshness.test.mjs`
+- `sites-source/tests/market-product-fixtures.mjs`
+- `sites-source/tests/market-product.test.mjs`
+- `sites-source/tests/market-profile.mjs`
+- `sites-source/worker/index.ts`
