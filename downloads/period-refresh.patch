@@ -1,0 +1,1019 @@
+diff --git a/PERIOD_REFRESH_FIX_REPORT.md b/PERIOD_REFRESH_FIX_REPORT.md
+new file mode 100644
+index 0000000..f6a2537
+--- /dev/null
++++ b/PERIOD_REFRESH_FIX_REPORT.md
+@@ -0,0 +1,47 @@
++# Period API and post-close quote publication
++
++Base: `fa28505b7ad056f17d0d164b205365b4efbe8c2e`.
++Scope: two reported data flows only. No Deploy / Publish, Site, database binding, secret or schedule changes.
++
++## A. Bubble positions did not change
++
++The baseline period buttons updated local state only; no request carried a period and `/api/market-flow` ignored period parameters. More critically, a forced summary refresh retained `historyTargetReached=true` and valid calendar counts but returned `sectorFrames=[]` / a latest single replay day. `loadHistory` skipped reads based only on that flag; the older star-map generation was rejected by `sameMarketGeneration`. Thus all four enabled periods aggregated the same single-day input. Memo dependencies already included period; changing the state alone could not restore missing input. Per-period axis normalization could also hide proportional differences.
++
++The component now requests `/api/market-flow?cached=1&mode=history&period=N&investor=total&date=YYYY-MM-DD`. The API reads actual validated D1 sessions and calendars, caches the shared dataset by summary revision and calendar generations, then calculates the requested current and prior windows. Period switching does not call any official upstream API or rebuild the full pipeline. Missing data is declared pending rather than filled from a single snapshot.
++
++The response exposes `period`, `investor`, `date`, `windows`, `availability`, `historyTradingDates`, raw `strength`/`acceleration`, stock `points[].x/y` and sector `sectors[].x/y`. The same stock has different coordinates when its actual period inputs differ. X/Y use a shared reference across 1/5/10/20 so proportional financial changes are not normalized back onto identical coordinates. Raw values remain unchanged.
++
++MarketHub passes the real period request callback to FundFlowMap. Effects include period, investor, timeline date and source inputs; late responses from an earlier selection are discarded. Rendering uses the returned period aggregation. Existing touch, layout, transitions and reduced-motion behavior remain. The history early-return condition now also requires actual frames.
++
++## B. After-close force refresh did not advance today
++
++Actual official query at roughly 14:26 Asia/Taipei on 2026-10-05: MI_INDEX returned `stat=OK,date=20261005`; T86 returned `很抱歉，沒有符合條件的資料!` without a date or rows. At roughly 14:48, the built production Worker integration repeated actual official requests with the same publication state. This is incomplete institutional publication, not an 18:00 date gate or timezone bug.
++
++The old complete-session contract required quotes plus institutional data before publishing any market-facing snapshot. It therefore fell back to 2026-10-02 despite today's valid prices. In addition, the Worker launched background history work for the very same `refresh=1` request, allowing it to compete for the canonical refresh lease.
++
++Quotes now publish as soon as their independently fetched official report validates, to separate TWSE/TPEx D1 pointers. A quote pointer cannot move backwards and different market dates are never merged. The existing complete institutional/flow session remains strict; it does not borrow yesterday's institutional data for today's prices. Heatmap reads the latest quote revision, including cached reads, so today's quotes are visible before institutional publication. Existing financial analysis retains its actual prior complete date.
++
++The force response includes `refreshStatus` (`MARKET_READY`, `QUOTES_READY`, `RETAINED`, `FAILED`) and per-market/per-dataset `datasetStatus`, quote date/revision/coverage and complete institutional snapshot date if available. Quotes-only cold start returns `QUOTES_READY` without fabricating financial rows. A confirmed official empty institutional report says `WAITING_PUBLICATION`; network failure says `FETCH_FAILED`, and mismatch/incomplete responses stay explicit. The UI displays the separate actual quote and institutional dates/status.
++
++The forced request no longer launches a competing backfill job. Existing shared D1 dedup/owner-safe lease still releases in `finally`; a busy request returns `REFRESH_LOCKED` with dataset status and the valid existing snapshot. Successful manual updates make history maintenance eligible again. Fallback past dates reuse previously validated sessions while the newest candidate is still fetched on force.
++
++All candidate and publication checks remain Asia/Taipei. Before 13:30 or on weekends, today's quotes cannot be published as final. No fixed evening gate was introduced and no system date is used as an official data date.
++
++## Validation
++
++- New `tests/period-refresh.test.mjs`: **9/9 pass**.
++- Related regression tests (the two flows, official date validation, post-close policy and real D1 lock): **44/44 pass**. No whole-project scan or unrelated large test suite.
++- Production build: **pass**. Existing nonblocking vinext route-classification notice remains.
++- Actual MarketHub in Chromium 390×844 + built Worker + real local D1: **pass**. Reproduces ready calendar / zero summary frames / older star generation, clicks real today/5/10/20 buttons, records different request params and different rendered left/top coordinates. Period switching performs zero official requests. Financial source reports in this browser scenario are explicitly deterministic fixtures.
++- Built Worker + real local D1 with publication-delay fixtures: **pass**. Today prices precede institutional publication, full TWSE then updates independently with TPEx failure, latest D1 readback is immediate, and normal / exceptional / busy lease behavior is checked.
++- Actual official TWSE network integration at about 14:48: **pass**. Heatmap has **1,087** valid stocks dated **2026-10-05**; the complete institutional flow remains **2026-10-02**, with `WAITING_PUBLICATION`. Quote D1 readback is 2026-10-05 and the force lease is released. This verifies the runtime code locally with real official reports; it is not a hosted-Site deployment test.
++
++Structured results: `sites-source/reports/period-refresh-verification.json`.
++
++## Files / persistence
++
++Code changes: `app/api/market-flow/route.ts`, `app/api/market-heatmap/route.ts`, `components/stock/market-hub.tsx`, `components/stock/fund-flow-map.tsx`, `lib/market-period-view.ts`, `lib/market-quote-snapshot.ts`, `lib/fund-flow-period.ts`, `lib/post-close-refresh.ts`, `lib/post-close-policy.ts`, `worker/index.ts`. Tests and two focused integration scripts accompany them. One existing failure regression now permits diagnostic dataset metadata while still forbidding fake official daily/quote writes on source failure.
++
++Save a source commit on private `jacky450710/stock-lens`, branch `fixes/stock-lens-market-pipeline`, plus a clean base-to-new patch and full exact-commit ZIP with version manifest. Exclude actual secrets, Git, node_modules and caches/generated build output; scan all exported contents and reopen the ZIP before upload.
++
++Remaining: validate the two flows on the deployed Sites runtime after an authorized deployment, and confirm its TPEx/proxy bindings. This Codex environment cannot access TPEx directly; its failure does not suppress validated TWSE quotes or complete TWSE flow. No credentials were guessed, shared or modified. This source commit is **not deployed**.
+diff --git a/sites-source/app/api/market-flow/route.ts b/sites-source/app/api/market-flow/route.ts
+index 706b421..a4c3ae3 100644
+--- a/sites-source/app/api/market-flow/route.ts
++++ b/sites-source/app/api/market-flow/route.ts
+@@ -1,4 +1,6 @@
+ import {closeStatus,taipeiClock,type CloseStatus} from '@/lib/post-close-policy';
++import {publishOfficialQuotes,writeDatasetStatus,readLatestOfficialQuotes,readDatasetStatus} from '@/lib/market-quote-snapshot';
++import {readMarketPeriod} from '@/lib/market-period-view';
+ import {acquireMarketRefreshLock} from '@/lib/market-refresh-lock';
+ import catalog from '@/lib/data/stocks.json';
+ import {writeInstitutionalIndex} from '@/lib/market-institutional-index';
+@@ -219,10 +221,17 @@ async function buildMarketFlow(req: Request, options:RefreshOptions={}) {
+       const closed=(await readSnapshot<any>(`market-session-closure:v1:${iso}`))?.data?.closures||saved?.data?.closures||{};
+       if(!refresh && saved?.data?.dateValidation==='official-complete-v1' && markets.every(m=>saved.data.coverage?.[m]||closed[m]))return saved.data;
+       const reuse=options.reuseComplete===true || (!refresh && iso<taipeiDate());
++      const twReuse=reuse&&saved?.data?.coverage?.twse,tpReuse=reuse&&saved?.data?.coverage?.tpex;
++      const dailyTask=Promise.resolve(twReuse ? saved!.data.twDaily : requested('twse')?safe(fetchTwseDaily(date)):{payload:null,rows:[]}).then(async value=>{
++        if(requested('twse')&&!twReuse)await publishOfficialQuotes('twse',iso,value.rows||[],refresh);return value;
++      });
++      const tpDailyTask=(tpReuse?Promise.resolve(saved!.data.tpexDaily):requested('tpex')?officialTpexRows('prices',date):Promise.resolve(null)).catch(error=>{diagnostics.push(String(error));return null}).then(async value=>{
++        if(requested('tpex')&&!tpReuse)await publishOfficialQuotes('tpex',iso,Array.isArray(value)?value:[],refresh);return value;
++      });
+       const [daily, inst, tpDailyRaw, tpInstRaw] = await Promise.all([
+-        reuse&&saved?.data?.coverage?.twse ? saved.data.twDaily : requested('twse')?safe(fetchTwseDaily(date)):{payload:null,rows:[]},
++        dailyTask,
+         reuse&&saved?.data?.coverage?.twse ? saved.data.t86 : requested('twse')?safe(fetchT86(date)):{date,stat:null},
+-        (reuse&&saved?.data?.coverage?.tpex ? Promise.resolve(saved.data.tpexDaily) : requested('tpex')?officialTpexRows('prices',date):Promise.resolve(null)).catch(error=>{diagnostics.push(String(error));return null}),
++        tpDailyTask,
+         (reuse&&saved?.data?.coverage?.tpex ? Promise.resolve(saved.data.tpexInstitutional) : requested('tpex')?officialTpexRows('institutional',date):Promise.resolve(null)).catch(error=>{diagnostics.push(String(error));return null}),
+       ]);
+       const tpDaily: any[] = Array.isArray(tpDailyRaw) ? tpDailyRaw : [];
+@@ -230,6 +239,10 @@ async function buildMarketFlow(req: Request, options:RefreshOptions={}) {
+       const result: any = {twDaily: daily, t86: inst, twInstitutional: reuse&&saved?.data?.coverage?.twse ? saved.data.twInstitutional : parseTwseT86(inst), tpexDaily: tpDaily, tpexInstitutional: tpInst};
+       result.closures={twse:!!closed.twse || (iso<taipeiDate() && daily.closed===true && inst.closed===true),tpex:!!closed.tpex || (iso<taipeiDate() && requested('tpex') && Array.isArray(tpDailyRaw)&&Array.isArray(tpInstRaw)&&!tpDailyRaw.length&&!tpInstRaw.length)};
+       let coverage = marketDayCoverage(result, iso);
++      if(iso===taipeiTradingCandidates(90)[0])await Promise.all([
++        requested('twse')?writeDatasetStatus('twse',iso,daily.rows||[],result.twInstitutional,!!coverage.twse,coverage.twse?[]:['TWSE 尚未回傳同日完整行情與法人報告'],inst?.closed===true):Promise.resolve(),
++        requested('tpex')?writeDatasetStatus('tpex',iso,tpDaily,tpInst,!!coverage.tpex,coverage.tpex?[]:diagnostics.filter(d=>/tpex|proxy/i.test(d)),Array.isArray(tpInstRaw)&&tpInstRaw.length===0):Promise.resolve(),
++      ]);
+       const previousCoverage=saved?.data?.date===iso?marketDayCoverage(saved.data,iso):{twse:false,tpex:false};
+       result.retainedMarkets=[];
+       // An exceptional manual refresh cannot erase a market already verified for this exact date.
+@@ -260,7 +273,7 @@ async function buildMarketFlow(req: Request, options:RefreshOptions={}) {
+     }
+     const latest = options.targetDate
+       ? {date:options.targetDate,data:await fetchSession(options.targetDate.replaceAll('-',''),true)}
+-      : await latestValidTradingDay(date => fetchSession(date, force || background || mode==='summary'),
++      : await latestValidTradingDay(date => fetchSession(date, date===taipeiTradingCandidates(90)[0]?.replaceAll('-','')&&(force || background || mode==='summary')),
+         (value, date) => value.date === date && (value.coverage.twse || value.coverage.tpex));
+     const [{tw:twCompanies,tp:tpexCompanies}] = await Promise.all([companyTask]);
+     const {twDaily, t86, tpexDaily: parsedTpexPrices, tpexInstitutional: tpexNorm} = latest.data;
+@@ -542,14 +555,23 @@ export async function refreshMarketSnapshot(req:Request,options:RefreshOptions={
+     let lease;
+     try{lease=await acquireMarketRefreshLock()}catch(error){console.error('Market refresh lock unavailable',String(error));return Response.json({error:'更新鎖暫時無法取得，保留最近有效快照'},{status:503,headers:{'Cache-Control':'no-store'}})}
+     if(!lease){
+-      const saved=await readClassifiedFlow(mode);
+-      return Response.json(saved?.data?.rows?.length?{...saved.data,refreshInProgress:true}:{status:'BUILDING',refreshInProgress:true},{status:saved?.data?.rows?.length?200:202,headers:{'Cache-Control':'no-store'}});
++      const [saved,datasetStatus,quotes]=await Promise.all([readClassifiedFlow(mode),readDatasetStatus(),readLatestOfficialQuotes()]);
++      return Response.json({...saved?.data,status:'REFRESH_LOCKED',refreshInProgress:true,datasetStatus,quoteDate:quotes?.date||null,message:'其他更新工作正在執行，保留有效快照'}, {status:saved?.data?.rows?.length?200:202,headers:{'Cache-Control':'no-store'}});
+     }
+     const heartbeat=setInterval(()=>{void lease.renew().catch(e=>console.error('Market lease renewal failed',String(e)))},60_000);
+     const started=performance.now();
+     try {
+       const r=await buildMarketFlow(req,options),body=await r.json();
+-      return Response.json(body,{status:r.status,headers:{...Object.fromEntries(r.headers),'Server-Timing':`market;dur=${(performance.now()-started).toFixed(1)}`}});
++      const [quotes,datasetStatus]=await Promise.all([readLatestOfficialQuotes(),readDatasetStatus(options.targetDate)]);
++      const quoteAvailable=!!quotes?.rows?.length&&quotes.date===datasetStatus.requestedDate&&[datasetStatus.twse,datasetStatus.tpex].some(s=>s.quotes.status==='COMPLETE');
++      if(r.ok&&!options.reuseComplete&&new URL(req.url).searchParams.get('refresh')==='1'){
++        const state=await readSnapshot<any>('market-history:backfill-status:v1');
++        if(state?.data)await writeSnapshot('market-history:backfill-status:v1',{...state.data,nextRunAt:0},body.date||null);
++      }
++      const refreshStatus=body.date===datasetStatus.requestedDate&&[datasetStatus.twse,datasetStatus.tpex].some(s=>s.complete)?'MARKET_READY':quoteAvailable?'QUOTES_READY':r.ok?'RETAINED':'FAILED';
++      return Response.json({...body,refreshStatus,quoteDate:quotes?.date||null,quoteRevision:quotes?.quoteRevision||null,quoteCoverage:quotes?.marketCoverage||{twse:false,tpex:false},datasetStatus,
++        ...(!r.ok&&quoteAvailable?{status:'QUOTES_READY',quoteOnly:true,rows:[],error:undefined,institutionalError:body.error,message:'行情已更新、法人待官方發布'}:{})},
++        {status:!r.ok&&quoteAvailable?200:r.status,headers:{...Object.fromEntries(r.headers),'Server-Timing':`market;dur=${(performance.now()-started).toFixed(1)}`}});
+     } finally {clearInterval(heartbeat);await lease.release();}
+   })().finally(()=>{if(inFlight.get(key)===task)inFlight.delete(key)});
+   inFlight.set(key,task);return (await task).clone();
+@@ -557,11 +579,18 @@ export async function refreshMarketSnapshot(req:Request,options:RefreshOptions={
+ export async function GET(req:Request) {
+   await memberToken(req);
+   const p=new URL(req.url).searchParams,mode=p.get('mode')==='history'?'history':'summary';
++  if(p.has('period')){
++    const period=Number(p.get('period')),kind=p.get('investor')||'total',date=p.get('date')||undefined;
++    if(![1,5,10,20].includes(period)||!['total','foreign','trust','dealer'].includes(kind)||(date&&!/^\d{4}-\d{2}-\d{2}$/.test(date)))return Response.json({error:'Invalid period parameters'},{status:400});
++    const view=await readMarketPeriod(period,kind as any,date);return Response.json(view||{status:'BUILDING',period,points:[],sectors:[]},{status:view?200:202,headers:{'Cache-Control':'no-store'}});
++  }
+   if(p.get('cached')==='1') {
+-    const saved=await readClassifiedFlow(mode);
+-    if(saved?.data?.rows?.length)return Response.json({...saved.data,cacheStatus:'snapshot',needsRevalidation:!marketSnapshotFresh(saved.data),historyTarget:HISTORY_TARGET},{headers:{'Cache-Control':'no-store'}});
++    if(p.get('quotes')==='1'){const quotes=await readLatestOfficialQuotes();return Response.json(quotes||{status:'BUILDING',rows:[]},{status:quotes?200:202,headers:{'Cache-Control':'no-store'}})}
++    const [saved,quotes,datasetStatus]=await Promise.all([readClassifiedFlow(mode),readLatestOfficialQuotes(),readDatasetStatus()]);
++    const datasets={quoteDate:quotes?.date||null,quoteRevision:quotes?.quoteRevision||null,quoteCoverage:quotes?.marketCoverage||{twse:false,tpex:false},datasetStatus};
++    if(saved?.data?.rows?.length)return Response.json({...saved.data,...datasets,cacheStatus:'snapshot',needsRevalidation:!marketSnapshotFresh(saved.data),historyTarget:HISTORY_TARGET},{headers:{'Cache-Control':'no-store'}});
+     // The Worker schedules initialization in waitUntil; this read never waits for it.
+-    return Response.json({status:'BUILDING',rows:[],message:'正在背景建立首份官方市場快照'},{status:202,headers:{'Cache-Control':'no-store'}});
++    return Response.json({status:quotes?'QUOTES_READY':'BUILDING',quoteOnly:!!quotes,rows:[],...datasets,message:quotes?'行情已更新、法人資料尚未完整':'正在背景建立首份官方市場快照'},{status:quotes?200:202,headers:{'Cache-Control':'no-store'}});
+   }
+   return refreshMarketSnapshot(req);
+ }
+diff --git a/sites-source/app/api/market-heatmap/route.ts b/sites-source/app/api/market-heatmap/route.ts
+index 30e9341..1220428 100644
+--- a/sites-source/app/api/market-heatmap/route.ts
++++ b/sites-source/app/api/market-heatmap/route.ts
+@@ -1,4 +1,5 @@
+ import {classificationFor,classificationSnapshot} from '@/lib/classification-snapshot';
++import {readLatestOfficialQuotes} from '@/lib/market-quote-snapshot';
+ import { GET as marketFlowGET } from "@/app/api/market-flow/route";
+ import {marketSnapshotFresh} from "@/lib/latest-trading-day";
+ import { memberToken, supabaseFailure } from "@/lib/supabase-server";
+@@ -73,7 +74,8 @@ function build(flow: any) {
+     marketCoverage: flow.marketCoverage,
+     warnings: flow.warnings,
+     sourceDiagnostics: flow.sourceDiagnostics,
+-    institutionalDate: flow.institutionalDate || flow.date,
++    institutionalDate: flow.dateValidation==='official-quotes-v1'?null:flow.institutionalDate || flow.date,
++    quoteRevision:flow.quoteRevision||null,
+     checkedAt: flow.checkedAt,
+     fetchedAt,
+     source: flow.source,
+@@ -94,7 +96,13 @@ export async function GET(req: Request) {
+     await memberToken(req);
+     const p = new URL(req.url).searchParams,
+       force = p.get("refresh") === "1" || p.get("background") === "1";
+-    if(p.get('cached')==='1'){const stored=await readSnapshot<any>(snapshotKey);return Response.json(stored?.data?.stocks?.length?{...stored.data,cacheStatus:'snapshot'}:{status:'BUILDING',stocks:[]},{status:stored?.data?.stocks?.length?200:202,headers:{'Cache-Control':'no-store'}})}
++    const [quoteSnapshot,storedHeatmap]=await Promise.all([readLatestOfficialQuotes(),readSnapshot<any>(snapshotKey)]);
++    // Compare source revision even for cached reads: quote-first publication
++    // cannot be hidden by an old institutional-derived memory/D1 heatmap.
++    if((!force||p.get('cached')==='1'||p.get('derived')==='1')&&quoteSnapshot && (!storedHeatmap?.data?.dataDate||quoteSnapshot.date>=storedHeatmap.data.dataDate) && quoteSnapshot.quoteRevision!==storedHeatmap?.data?.quoteRevision){
++      const data=build(quoteSnapshot);if(data.stocks.length>=100){await writeSnapshot(snapshotKey,data,data.dataDate);memory.set(snapshotKey,{at:Date.now(),data});return Response.json({...data,cacheStatus:'quotes-refreshed'},{headers:{'Cache-Control':'no-store'}})}
++    }
++    if(p.get('cached')==='1'){return Response.json(storedHeatmap?.data?.stocks?.length?{...storedHeatmap.data,cacheStatus:'snapshot'}:{status:'BUILDING',stocks:[]},{status:storedHeatmap?.data?.stocks?.length?200:202,headers:{'Cache-Control':'no-store'}})}
+     const hit = memory.get(snapshotKey);
+     if (!force && hit && marketSnapshotFresh(hit.data))
+       return Response.json({ ...hit.data, cacheStatus: "memory" }, {headers: {"Cache-Control": "no-store"}});
+@@ -115,8 +123,9 @@ export async function GET(req: Request) {
+     const response = await marketFlowGET(new Request(sourceURL, {headers: req.headers}));
+     if (!response.ok) throw Error('官方市場資料更新失敗，保留前次快照');
+     const flow = {data: await response.json()};
+-    if (!flow?.data?.rows?.length) throw Error("尚無最近有效成交資料快照");
+-    const data = build(flow.data);
++    const newestQuotes=await readLatestOfficialQuotes();
++    if (!flow?.data?.rows?.length&&!newestQuotes?.rows?.length) throw Error("尚無最近有效成交資料快照");
++    const data = build(newestQuotes&&(!flow.data.date||newestQuotes.date>=flow.data.date)?newestQuotes:flow.data);
+     if (data.stocks.length < 100)
+       throw Error("INVALID_MARKET_DATA：有效行情筆數不足，保留前次已驗證快照");
+     await writeSnapshot(snapshotKey, data, data.dataDate);
+diff --git a/sites-source/components/stock/fund-flow-map.tsx b/sites-source/components/stock/fund-flow-map.tsx
+index 70203ac..ed2ae80 100644
+--- a/sites-source/components/stock/fund-flow-map.tsx
++++ b/sites-source/components/stock/fund-flow-map.tsx
+@@ -9,7 +9,7 @@ import {
+   Table2,
+   Orbit,
+ } from "lucide-react";
+-import {aggregateFundPeriod,frameTradingDates,periodAvailability,type HistoryDates} from '@/lib/fund-flow-period';
++import {aggregateFundPeriod,frameTradingDates,periodAvailability,periodAxisScales,type HistoryDates} from '@/lib/fund-flow-period';
+ import {buildSectorSnapshots} from '@/lib/sector-snapshot';
+ import type { SectorSnapshotFrame } from "@/lib/sector-snapshot";
+ import {
+@@ -145,6 +145,7 @@ export function FundFlowMap({
+   fetchedAt,
+   historyLoading = false,
+   historyTradingDates,
++  periodFetcher,
+   onPick,
+ }: {
+   days: Day[];
+@@ -155,6 +156,7 @@ export function FundFlowMap({
+   fetchedAt: string;
+   historyLoading?: boolean;
+   historyTradingDates?:HistoryDates;
++  periodFetcher?:(period:number,kind:Investor,date:string)=>Promise<any>;
+   onPick: (id: string) => void;
+ }) {
+   const normalized = useMemo(() => {
+@@ -169,6 +171,7 @@ export function FundFlowMap({
+   }, [days, frames, rows, date]);
+ 
+   const [period, setPeriod] = useState<(typeof periods)[number]>(1),
++    [periodView,setPeriodView]=useState<any>(null),
+     [kind, setKind] = useState<Investor>("total"),
+     [index, setIndex] = useState(Math.max(0, normalized.length - 1)),
+     [playing, setPlaying] = useState(false),
+@@ -214,18 +217,25 @@ export function FundFlowMap({
+     [rows],
+   );
+   const dailyFrames=useMemo(()=>frames.length?frames:buildSectorSnapshots(normalized),[frames,normalized]);
+-  const verifiedDates=useMemo(()=>historyTradingDates||frameTradingDates(dailyFrames),[historyTradingDates,dailyFrames]);
+   const timelineDate=normalized[index]?.date||date;
++  const verifiedDates=useMemo(()=>periodView?.date===timelineDate?periodView.historyTradingDates||frameTradingDates(dailyFrames):frameTradingDates(dailyFrames),[periodView,timelineDate,dailyFrames]);
++  const viewMatches=periodView?.period===period&&periodView?.investor===kind&&periodView?.date===timelineDate;
++  useEffect(()=>{
++    if(!periodFetcher)return;let active=true;
++    periodFetcher(period,kind,timelineDate).then(j=>{if(active)setPeriodView(j)}).catch(()=>{if(active)setPeriodView({period,investor:kind,date:timelineDate,sectors:[],error:'區間資料暫時無法讀取，保留有效市場快照'})});
++    return()=>{active=false};
++  },[periodFetcher,period,kind,timelineDate,frames,rows]);
+   const available=periodAvailability(verifiedDates,timelineDate,period);
+   const historyReady=available.momentumMarkets.length>0;
+   const sectors = useMemo(() => {
+-    const base:Sector[]=aggregateFundPeriod(dailyFrames,timelineDate,period,kind,verifiedDates,major);
++    const base:Sector[]=viewMatches?(periodView.sectors||[]).filter((s:any)=>major==='全部'||s.major===major).map((s:any)=>({...s})):aggregateFundPeriod(dailyFrames,timelineDate,period,kind,verifiedDates,major);
+     for(const s of base){
+       s.rows=rows.filter(r=>hierarchy(r).segment===s.name && available.markets.includes(r.market==='上櫃'?'tpex':'twse')).map(r=>({...r,_periodNet:field(r,kind),_periodFlows:{total:r.total,foreign:r.foreign,trust:r.trust,dealer:r.dealer}}));
+       s.hotScore=s.acceleration!==null&&s.strength>0&&s.acceleration>0?s.acceleration*(s.breadth/100)*(1+Math.min(2,s.activity/12)):0;
+     }
+-    const xScale = bubbleAxisScale(base.map(s=>s.strength)),
+-      yScale = bubbleAxisScale(base.map(s=>s.acceleration??0)),
++    const reference=viewMatches?periodView.axisScales:periodAxisScales(dailyFrames,timelineDate,kind,verifiedDates);
++    const xScale = reference?.x||1e-9,
++      yScale = reference?.y||1e-9,
+       importance = base.map(
+         (s) => Math.log1p(Math.abs(s.netAmount)) * 0.62 + s.activity * 0.38,
+       ),
+@@ -247,7 +257,7 @@ export function FundFlowMap({
+         : "歷史更新中";
+     }
+     return base.sort((a, b) => b.activity - a.activity);
+-  }, [dailyFrames,timelineDate,period,kind,verifiedDates,major,rows,mobile]);
++  }, [dailyFrames,timelineDate,period,kind,verifiedDates,major,rows,mobile,viewMatches,periodView]);
+   const signaled = useMemo(() => {
+     const allDates = [...new Set(frames.map((f) => f.date))]
+         .filter((d) => d <= (normalized[index]?.date || date))
+@@ -369,6 +379,8 @@ export function FundFlowMap({
+           ))}
+         </div>
+         <p className="flow-meta" role="status">已驗證歷史：TWSE {available.counts.twse} 日／TPEx {available.counts.tpex} 日。
++          {periodFetcher&&!viewMatches?`正在讀取 ${period} 日已驗證區間。`:''}
++          {periodView?.error||''}
+           {[5,10,20].filter(p=>!periodAvailability(verifiedDates,timelineDate,p).enabled).map(p=>`目前最多 ${Math.max(available.counts.twse,available.counts.tpex)} 個有效交易日，${p} 日區間尚未建立完成。`).join(' ')}
+           {available.markets.length===1&&available.counts.twse+available.counts.tpex>0?`目前 ${period} 日區間只納入 ${available.markets[0]==='twse'?'TWSE':'TPEx'} 已完整資料。`:''}
+           {!historyReady?`加速度需要 ${period+Math.min(period,10)} 個可比較交易日，正在背景補建。`:''}
+diff --git a/sites-source/components/stock/market-hub.tsx b/sites-source/components/stock/market-hub.tsx
+index a1f0e65..48000e6 100644
+--- a/sites-source/components/stock/market-hub.tsx
++++ b/sites-source/components/stock/market-hub.tsx
+@@ -1,5 +1,5 @@
+ "use client";
+-import { useEffect, useMemo, useRef, useState } from "react";
++import { useCallback,useEffect, useMemo, useRef, useState } from "react";
+ import {
+   Activity,
+   ChartNoAxesColumnIncreasing,
+@@ -49,12 +49,14 @@ export function MarketHub({
+     [starFlow, setStarFlow] = useState<any>(null),
+     [heatmap, setHeatmap] = useState<any>(null),
+     [closeState, setCloseState] = useState<CloseStatus|null>(null),
++    [datasetState,setDatasetState]=useState<any>(null),
+     [refreshInProgress,setRefreshInProgress]=useState(false),
+     [error, setError] = useState(""),
+     [watch, setWatch] = useState<string[]>([]),
+     [refreshing, setRefreshing] = useState(false),
+     [historyLoading, setHistoryLoading] = useState(false);
+   const loading = useRef(false),
++    heatmapRef=useRef<any>(null),
+     historyBusy = useRef(false),
+     lastCheck = useRef(0),
+     initialLoad = useRef(false),
+@@ -102,6 +104,7 @@ export function MarketHub({
+     if (!r.ok) throw Error(j.error || "籌碼資料暫時無法取得");
+     return j;
+   }
++  const fetchPeriod=useCallback((period:number,investor:string,date:string)=>request(`/api/market-flow?cached=1&mode=history&period=${period}&investor=${investor}&date=${date}`),[]);
+   function saveSummary(j: any, force = false) {
+     const old = flowRef.current,
+       next = old?.historyComplete && !force ? mergeMarketHistory(j, old) : j;
+@@ -123,7 +126,8 @@ export function MarketHub({
+     try {
+       const j = await request(`/api/market-flow${force ? "?refresh=1" : "?cached=1"}`);
+       setRefreshInProgress(!!j.refreshInProgress);
+-      if(!j.rows?.length)return false;
++      if(j.datasetStatus)setDatasetState(j.datasetStatus);
++      if(!j.rows?.length)return !!j.quoteDate&&!j.refreshInProgress;
+       saveSummary(j, force && !j.refreshInProgress);
+       if (j.warnings?.length) setError(j.warnings.join(" "));
+       return !j.refreshInProgress;
+@@ -145,6 +149,7 @@ export function MarketHub({
+       );
+       if(!j.stocks?.length)return;
+       setHeatmap(j);
++      heatmapRef.current=j;
+       try {
+         localStorage.setItem(
+           "stock-lens-market-heatmap-v34-classification-v3",
+@@ -164,7 +169,7 @@ export function MarketHub({
+     }
+   }
+   async function loadHistory(force = false) {
+-    if (historyBusy.current || (!force && flowRef.current?.historyTargetReached === true))
++    if (historyBusy.current || (!force && flowRef.current?.historyTargetReached === true && flowRef.current?.sectorFrames?.length))
+       return;
+     historyBusy.current = true;
+     setHistoryLoading(true);
+@@ -222,7 +227,8 @@ export function MarketHub({
+       try {
+         const status=await request('/api/market-status');setCloseState(status);
+         // Poll only small D1 metadata; download full snapshots when their generation changes.
+-        if(flowRef.current && status.snapshotUpdatedAt===flowRef.current.fetchedAt && Date.now()-lastCheck.current<300_000)return;
++        if(status.datasetStatus)setDatasetState(status.datasetStatus);
++        if(flowRef.current && status.snapshotUpdatedAt===flowRef.current.fetchedAt && status.quoteRevision===heatmapRef.current?.quoteRevision && Date.now()-lastCheck.current<300_000)return;
+         const ok=await load(false);
+         if(ok){void loadHistory(false);void loadStarMap();void loadHeatmap(false);}
+       }catch{}
+@@ -340,6 +346,7 @@ export function MarketHub({
+           </div>
+         )}
+         <div className="market-close-status" role="status">
++          {datasetState&&['twse','tpex'].map(m=><small key={m}>{m==='twse'?'TWSE':'TPEx'}：行情 {datasetState[m]?.quotes?.date||'尚未取得'}；法人 {datasetState[m]?.institutional?.date||'待官方發布'} · {datasetState[m]?.message||'等待官方資料'}</small>)}
+           <span>資料日 {(tab==='today'?heatmap?.dataDate:flow?.date) || '尚未取得'}</span>
+           {(flow?.fetchedAt || heatmap?.fetchedAt) && <span>更新時間 {new Date(flow?.fetchedAt || heatmap.fetchedAt).toLocaleString('zh-TW',{timeZone:'Asia/Taipei',hour12:false})}</span>}
+           <strong>{closeState ? closeStatusLabel(closeState.status) : '讀取市場狀態'}</strong>
+@@ -386,6 +393,7 @@ export function MarketHub({
+             fetchedAt={starView?.fetchedAt}
+             historyLoading={historyLoading}
+             historyTradingDates={starView?.historyTradingDates}
++            periodFetcher={fetchPeriod}
+             onPick={onAnalyze}
+           />
+         )}{" "}
+diff --git a/sites-source/lib/fund-flow-period.ts b/sites-source/lib/fund-flow-period.ts
+index bf42880..f4e0a9a 100644
+--- a/sites-source/lib/fund-flow-period.ts
++++ b/sites-source/lib/fund-flow-period.ts
+@@ -1,4 +1,5 @@
+ import type {SectorSnapshotFrame,SnapshotInvestor,SectorSnapshot} from './sector-snapshot';
++import {bubbleAxisScale} from './bubble-layout';
+ type Market='twse'|'tpex';
+ export type HistoryDates={twse:string[];tpex:string[]};
+ export function periodAvailability(dates:HistoryDates,date:string,period:number){
+@@ -10,6 +11,10 @@ export function frameTradingDates(frames:SectorSnapshotFrame[]):HistoryDates {
+  const dates=(market:Market)=>[...new Set(frames.filter(f=>f.byMarket?.[market]?.length || (!f.byMarket && market==='twse'&&f.sectors.length)).map(f=>f.date))].sort();
+  return {twse:dates('twse'),tpex:dates('tpex')};
+ }
++export function periodAxisScales(frames:SectorSnapshotFrame[],date:string,kind:SnapshotInvestor,dates:HistoryDates){
++ const all=[1,5,10,20].flatMap(p=>aggregateFundPeriod(frames,date,p,kind,dates));
++ return {x:bubbleAxisScale(all.map(s=>s.strength)),y:bubbleAxisScale(all.map(s=>s.acceleration??0))};
++}
+ export function aggregateFundPeriod(frames:SectorSnapshotFrame[],date:string,period:number,kind:SnapshotInvestor,verifiedDates:HistoryDates,major='全部'){
+  const availability=periodAvailability(verifiedDates,date,period);
+  const current=new Map<string,any>(),prior=new Map<string,{amount:number;turnover:number}>();
+diff --git a/sites-source/lib/market-period-view.ts b/sites-source/lib/market-period-view.ts
+new file mode 100644
+index 0000000..8582c39
+--- /dev/null
++++ b/sites-source/lib/market-period-view.ts
+@@ -0,0 +1,66 @@
++import {readClassifiedFlow} from './classified-flow-cache';
++import {readSnapshot} from './server-snapshot';
++import {marketDayCoverage} from './latest-trading-day';
++import {classificationFor} from './classification-snapshot';
++import {buildSectorSnapshots,type SnapshotInvestor} from './sector-snapshot';
++import {aggregateFundPeriod,periodAvailability,periodAxisScales,type HistoryDates} from './fund-flow-period';
++import {bubbleAxisScale,bubbleCoordinates} from './bubble-layout';
++const periods=[1,5,10,20];
++const pending=new Map<string,Promise<any>>(),cache=new Map<string,any>();
++function stockPoints(days:any[],dates:HistoryDates,date:string,period:number,kind:SnapshotInvestor){
++ const aggregate=(n:number)=>{
++  const result=new Map<string,any>();
++  for(const market of periodAvailability(dates,date,n).markets){
++   const valid=dates[market].filter(d=>d<=date),selected=valid.slice(-n),previous=valid.slice(-(n+Math.min(n,10)),-n);
++   for(const day of days)for(const r of day.rows.filter((r:any)=>r.market===(market==='twse'?'上市':'上櫃'))){
++    if(!selected.includes(day.date)&&!previous.includes(day.date))continue;
++    const s=result.get(r.id)||{id:r.id,name:r.name,market:r.market,amount:0,turnover:0,previousAmount:0,previousTurnover:0,netShares:0,currentSamples:0,previousSamples:0,comparisonReady:previous.length===Math.min(n,10)};
++    if(selected.includes(day.date)){s.amount+=r[kind]*r.close;s.turnover+=r.turnover;s.netShares+=r[kind];s.currentSamples++}else{s.previousAmount+=r[kind]*r.close;s.previousTurnover+=r.turnover;s.previousSamples++}
++    result.set(r.id,s);
++   }
++  }
++  return [...result.values()].filter(s=>s.turnover>0).map(s=>{const complete=s.currentSamples===n,strength=s.amount/s.turnover*100,previousStrength=complete&&s.comparisonReady&&s.previousSamples===Math.min(n,10)&&s.previousTurnover>0?s.previousAmount/s.previousTurnover*100:null;return {...s,complete,strength,acceleration:previousStrength===null?null:strength-previousStrength}});
++ };
++ const all=periods.flatMap(aggregate),xs=bubbleAxisScale(all.map(s=>s.strength)),ys=bubbleAxisScale(all.map(s=>s.acceleration??0));
++ return aggregate(period).map(s=>({...s,...bubbleCoordinates(s.strength,s.acceleration??0,xs,ys,s.acceleration!==null,false)}));
++}
++async function loadDataset(summary:any,tw:any,tp:any){
++ const latest=summary.date,currentRows=new Map((summary.rows||[]).map((r:any)=>[r.id,r]));
++ const requested:HistoryDates={twse:summary.marketCoverage?.twse?(tw?.dates||[]):[],tpex:summary.marketCoverage?.tpex?(tp?.dates||[]):[]};
++ const dates=[...new Set([...requested.twse,...requested.tpex])].filter(d=>d<=latest).sort();
++ const stored=await Promise.all(dates.map(date=>readSnapshot<any>('market-session:official-v1:'+date)));
++ const ledger=new Map(stored.filter(s=>s?.data?.dateValidation==='official-complete-v1').map(s=>[s!.data.date,s!.data]));
++ const ready:HistoryDates={twse:[],tpex:[]};
++ for(const market of ['twse','tpex'] as const){
++  for(const d of [...requested[market]].filter(d=>d<=latest).sort().reverse()){
++   const day=ledger.get(d);if(!day||!marketDayCoverage(day,d)[market])break;ready[market].unshift(d);
++  }
++ }
++ const days=dates.flatMap(date=>{
++  const day=ledger.get(date);if(!day)return [];
++  const prices=new Map([...day.twDaily.rows,...day.tpexDaily].map((r:any)=>[r.symbol,r]));
++  const rows=['twse','tpex'].flatMap(m=>{
++   if(!ready[m as keyof HistoryDates].includes(date))return [];
++   return (m==='twse'?day.twInstitutional:day.tpexInstitutional).flatMap((r:any)=>{
++    const p:any=prices.get(r.id);if(!p||!/^\d{4}$/.test(r.id)||!p.close)return [];
++    const c:any=currentRows.get(r.id)||classificationFor(r.id);
++    return [{...c,id:r.id,name:r.name,market:m==='twse'?'上市':'上櫃',industry:c.industry||c.primarySector||'其他',majorIndustry:c.majorIndustry||c.primarySector,segment:c.segment||c.subSector,fundTheme:c.fundTheme||c.theme,
++     foreign:r.total-r.trust-r.dealer,trust:r.trust,dealer:r.dealer,total:r.total,close:p.close,turnover:p.turnoverValue,volume:p.volume}];
++   });
++  });return [{date,rows}];
++ });
++ return {days,frames:buildSectorSnapshots(days),dates:ready};
++}
++export async function readMarketPeriod(period:number,kind:SnapshotInvestor='total',requestedDate?:string){
++ const [summary,tw,tp]=await Promise.all([readClassifiedFlow('summary'),readSnapshot<any>('institutional-history:calendar:TWSE'),readSnapshot<any>('institutional-history:calendar:TPEx')]);
++ if(!summary?.data?.rows?.length)return null;
++ const key=JSON.stringify([summary.data.date,summary.data.officialRevision,tw?.data?.generation,tp?.data?.generation]);
++ let dataset=cache.get(key);
++ if(!dataset){let task=pending.get(key);if(!task){task=loadDataset(summary.data,tw?.data,tp?.data).finally(()=>pending.delete(key));pending.set(key,task)}dataset=await task;cache.set(key,dataset);while(cache.size>2)cache.delete(cache.keys().next().value!)}
++ const date=requestedDate||summary.data.date;if(date>summary.data.date)return {status:'HISTORY_PENDING',period,date,points:[],sectors:[],availability:periodAvailability(dataset.dates,date,period)};
++ const availability=periodAvailability(dataset.dates,date,period),axisScales=periodAxisScales(dataset.frames,date,kind,dataset.dates);
++ const sectors=aggregateFundPeriod(dataset.frames,date,period,kind,dataset.dates).map(s=>({...s,...bubbleCoordinates(s.strength,s.acceleration??0,axisScales.x,axisScales.y,s.acceleration!==null,false)}));
++ const windows=Object.fromEntries(availability.markets.map(m=>{const d=dataset.dates[m].filter((d:string)=>d<=date);return [m,{current:d.slice(-period),previous:d.slice(-(period+Math.min(period,10)),-period)}]}));
++ return {status:availability.enabled?'READY':'HISTORY_PENDING',period,investor:kind,date,officialRevision:summary.data.officialRevision,availability,windows,axisScales,
++  points:stockPoints(dataset.days,dataset.dates,date,period,kind),sectors,historyTradingDates:dataset.dates,source:'D1 validated official daily sessions'};
++}
+diff --git a/sites-source/lib/market-quote-snapshot.ts b/sites-source/lib/market-quote-snapshot.ts
+new file mode 100644
+index 0000000..b3e22b9
+--- /dev/null
++++ b/sites-source/lib/market-quote-snapshot.ts
+@@ -0,0 +1,42 @@
++import {readSnapshot,writeSnapshot} from './server-snapshot';
++import {taipeiTradingCandidates} from './latest-trading-day';
++type Market='twse'|'tpex';
++export function completeOfficialQuotes(rows:any[],date:string){
++ return Array.isArray(rows)&&rows.length>100&&rows.every(r=>r.tradeDate===date)
++  &&new Set(rows.map(r=>r.symbol)).size===rows.length
++  &&rows.filter(r=>r.close>0&&r.volume!==null&&r.turnoverValue!==null&&r.change!==null).length>100;
++}
++// Quotes are publishable independently of the institutional report. Separate
++// exchange pointers avoid concurrent RMW writes and never merge different days.
++export async function publishOfficialQuotes(market:Market,date:string,rows:any[],refetched=true){
++ if(!taipeiTradingCandidates(90).includes(date)||!completeOfficialQuotes(rows,date))return false;
++ const key=`market-quotes:latest:${market}`,old=await readSnapshot<any>(key);
++ if(old?.data?.date>date||(!refetched&&old?.data?.date===date))return true;
++ const checkedAt=new Date().toISOString();
++ await writeSnapshot(key,{market,date,checkedAt,rows:rows.map(({raw,...r}:any)=>r)},date);
++ return true;
++}
++export async function readLatestOfficialQuotes(){
++ const [tw,tp]=await Promise.all(['twse','tpex'].map(m=>readSnapshot<any>(`market-quotes:latest:${m}`)));
++ const date=[tw?.data?.date,tp?.data?.date].filter(Boolean).sort().at(-1);if(!date)return null;
++ const markets=[tw,tp].filter(s=>s?.data?.date===date),coverage={twse:tw?.data?.date===date,tpex:tp?.data?.date===date};
++ const checkedAt=markets.map(s=>s!.data.checkedAt).sort().at(-1);
++ return {date,marketDate:date,checkedAt,fetchedAt:checkedAt,quoteRevision:JSON.stringify(markets.map(s=>[s!.data.market,s!.data.checkedAt])),
++  marketCoverage:coverage,dateValidation:'official-quotes-v1',institutionalDate:null,
++  source:coverage.twse&&coverage.tpex?'TWSE＋TPEx 官方每日收盤行情':coverage.twse?'TWSE 官方每日收盤行情（TPEx 未完成）':'TPEx 官方每日收盤行情（TWSE 未完成）',
++  warnings:coverage.twse&&coverage.tpex?[]:[coverage.twse?'TPEx 行情未完成，僅顯示 TWSE 同日官方行情':'TWSE 行情未完成，僅顯示 TPEx 同日官方行情'],
++  rows:markets.flatMap(s=>s!.data.rows.map((p:any)=>({...p,id:p.symbol,market:s!.data.market==='twse'?'上市':'上櫃',changePct:p.changePercent,turnover:p.turnoverValue}))) };
++}
++export async function writeDatasetStatus(market:Market,date:string,prices:any[],institutions:any[],complete:boolean,errors:string[]=[],publicationPending=false){
++ const quotesComplete=completeOfficialQuotes(prices,date),instComplete=Array.isArray(institutions)&&institutions.length>100&&institutions.every(r=>r.date===date)&&new Set(institutions.map(r=>r.id)).size===institutions.length;
++ const actual=(rows:any[])=>[...new Set((rows||[]).map(r=>r.tradeDate||r.date).filter(Boolean))].join(',')||null;
++ const data={market,requestedDate:date,checkedAt:new Date().toISOString(),complete,
++  quotes:{status:quotesComplete?'COMPLETE':prices?.length?(actual(prices)!==date?'DATE_MISMATCH':'INCOMPLETE'):'UNAVAILABLE',date:actual(prices)},
++  institutional:{status:instComplete?'COMPLETE':institutions?.length?(actual(institutions)!==date?'DATE_MISMATCH':'INCOMPLETE'):quotesComplete?(publicationPending?'WAITING_PUBLICATION':'FETCH_FAILED'):'UNAVAILABLE',date:actual(institutions)},
++  message:complete?'行情與法人同日完成':quotesComplete?(publicationPending?'行情已更新、法人待官方發布':'行情已更新、法人來源查詢未完成，等待重試'):'官方行情尚未完整',errors:[...new Set(errors)]};
++ await writeSnapshot(`market-datasets:${market}:${date}`,data,date);return data;
++}
++export async function readDatasetStatus(date=taipeiTradingCandidates(90)[0]){
++ const [twse,tpex]=await Promise.all(['twse','tpex'].map(m=>readSnapshot<any>(`market-datasets:${m}:${date}`)));
++ return {requestedDate:date,twse:twse?.data||{market:'twse',requestedDate:date,quotes:{status:'UNCHECKED',date:null},institutional:{status:'UNCHECKED',date:null}},tpex:tpex?.data||{market:'tpex',requestedDate:date,quotes:{status:'UNCHECKED',date:null},institutional:{status:'UNCHECKED',date:null}}};
++}
+diff --git a/sites-source/lib/post-close-policy.ts b/sites-source/lib/post-close-policy.ts
+index feb6229..f4e0f31 100644
+--- a/sites-source/lib/post-close-policy.ts
++++ b/sites-source/lib/post-close-policy.ts
+@@ -5,7 +5,7 @@ export function taipeiClock(now=new Date()) {
+  const weekday=new Date(date+'T00:00:00Z').getUTCDay();
+  return {date,minutes:Number(part('hour'))*60+Number(part('minute')),weekday};
+ }
+-export type CloseStatus={date:string;status:'BEFORE_CLOSE'|'WAITING'|'PARTIAL'|'COMPLETE'|'NON_TRADING_DAY';coverage:{twse:boolean;tpex:boolean};checkedAt?:string;nextCheckAt?:string;error?:string;historyReady?:boolean;snapshotUpdatedAt?:string;officialRevision?:string};
++export type CloseStatus={date:string;status:'BEFORE_CLOSE'|'WAITING'|'PARTIAL'|'COMPLETE'|'NON_TRADING_DAY';coverage:{twse:boolean;tpex:boolean};checkedAt?:string;nextCheckAt?:string;error?:string;historyReady?:boolean;snapshotUpdatedAt?:string;officialRevision?:string;quoteDate?:string|null;quoteRevision?:string|null;datasetStatus?:any};
+ export function closeStatus(coverage:{twse?:boolean;tpex?:boolean},now=new Date()):CloseStatus {
+  const {date,minutes,weekday}=taipeiClock(now),c={twse:!!coverage.twse,tpex:!!coverage.tpex};
+  const status=weekday===0||weekday===6?'NON_TRADING_DAY':minutes<810?'BEFORE_CLOSE':c.twse&&c.tpex?'COMPLETE':c.twse||c.tpex?'PARTIAL':'WAITING';
+diff --git a/sites-source/lib/post-close-refresh.ts b/sites-source/lib/post-close-refresh.ts
+index 90bc987..e1d1e5f 100644
+--- a/sites-source/lib/post-close-refresh.ts
++++ b/sites-source/lib/post-close-refresh.ts
+@@ -1,4 +1,5 @@
+ import {sameMarketGeneration} from './market-flow-view';
++import {readLatestOfficialQuotes,readDatasetStatus} from './market-quote-snapshot';
+ import {GET as heatmapGET} from '@/app/api/market-heatmap/route';
+ import {refreshMarketSnapshot} from '@/app/api/market-flow/route';
+ import {readSnapshot,writeSnapshot} from './server-snapshot';
+@@ -7,10 +8,12 @@ import {closeStatus,shouldCheckClose,taipeiClock,type CloseStatus} from './post-
+ export const CLOSE_STATUS_KEY='market-refresh:close-status:v1';
+ export async function readCloseStatus(now=new Date()):Promise<CloseStatus>{
+  const {date}=taipeiClock(now),saved=await readSnapshot<CloseStatus>(CLOSE_STATUS_KEY);
+- if(saved?.data?.date===date)return {...saved.data,...closeStatus(saved.data.coverage,now)};
++ const [quotes,datasetStatus]=await Promise.all([readLatestOfficialQuotes(),readDatasetStatus(date)]);
++ const datasets={quoteDate:quotes?.date||null,quoteRevision:quotes?.quoteRevision||null,datasetStatus};
++ if(saved?.data?.date===date)return {...saved.data,...closeStatus(saved.data.coverage,now),...datasets};
+  const session=await readSnapshot<any>(`market-session:official-v1:${date}`);
+  const current=closeStatus(session?.data?.date===date?session.data.coverage:{},now);
+- return {...current,officialRevision:session?.data?.date===date?session.data.checkedAt:undefined};
++ return {...current,officialRevision:session?.data?.date===date?session.data.checkedAt:undefined,...datasets};
+ }
+ // Cloudflare scheduled event entry. No public scheduler HTTP endpoint is exposed.
+ export async function runPostCloseRefresh(scheduledTime=Date.now()){
+diff --git a/sites-source/reports/period-refresh-verification.json b/sites-source/reports/period-refresh-verification.json
+new file mode 100644
+index 0000000..d43a509
+--- /dev/null
++++ b/sites-source/reports/period-refresh-verification.json
+@@ -0,0 +1,254 @@
++{
++  "base_commit": "fa28505b7ad056f17d0d164b205365b4efbe8c2e",
++  "new_regression_tests": {
++    "passed": 9,
++    "failed": 0
++  },
++  "related_regression_tests": {
++    "passed": 44,
++    "failed": 0
++  },
++  "production_build": "PASS",
++  "deployed": false,
++  "browser": {
++    "result": "PASS",
++    "runtime": "built production Worker + real local D1 + actual MarketHub in Chromium",
++    "viewport": "390x844",
++    "source": "deterministic official fixtures",
++    "reproduced": {
++      "summaryHistoryReady": true,
++      "summaryFrames": 0,
++      "oldStarGeneration": true
++    },
++    "periodRequests": [
++      "/api/market-flow?cached=1&mode=history&period=1&investor=total&date=2026-10-05",
++      "/api/market-flow?cached=1&mode=history&period=1&investor=total&date=2026-10-05",
++      "/api/market-flow?cached=1&mode=history&period=5&investor=total&date=2026-10-05",
++      "/api/market-flow?cached=1&mode=history&period=10&investor=total&date=2026-10-05",
++      "/api/market-flow?cached=1&mode=history&period=20&investor=total&date=2026-10-05"
++    ],
++    "coordinateSamples": {
++      "1": [
++        {
++          "name": "待分類 +0.1億，加速流入",
++          "period": "1",
++          "strength": "0.06615",
++          "acceleration": "0.003726",
++          "left": "80.2487%",
++          "top": "31.1838%"
++        },
++        {
++          "name": "先進製程晶圓代工 +0億，加速流入",
++          "period": "1",
++          "strength": "0.06615",
++          "acceleration": "0.003726",
++          "left": "80.2487%",
++          "top": "31.1838%"
++        },
++        {
++          "name": "DRAM +0億，加速流入",
++          "period": "1",
++          "strength": "0.06615",
++          "acceleration": "0.003726",
++          "left": "80.2487%",
++          "top": "31.1838%"
++        }
++      ],
++      "5": [
++        {
++          "name": "待分類 +0.8億，流入放緩",
++          "period": "5",
++          "strength": "0.0782052",
++          "acceleration": "-0.014672399999999988",
++          "left": "81.2307%",
++          "top": "81.6802%"
++        },
++        {
++          "name": "先進製程晶圓代工 +0億，流入放緩",
++          "period": "5",
++          "strength": "0.07820519999999999",
++          "acceleration": "-0.014672400000000016",
++          "left": "81.2307%",
++          "top": "81.6802%"
++        },
++        {
++          "name": "DRAM +0億，流入放緩",
++          "period": "5",
++          "strength": "0.07820519999999999",
++          "acceleration": "-0.014672400000000016",
++          "left": "81.2307%",
++          "top": "81.6802%"
++        }
++      ],
++      "10": [
++        {
++          "name": "待分類 +1.8億，加速流入",
++          "period": "10",
++          "strength": "0.0855414",
++          "acceleration": "0.007603200000000018",
++          "left": "81.6802%",
++          "top": "22.9467%"
++        },
++        {
++          "name": "先進製程晶圓代工 +0億，加速流入",
++          "period": "10",
++          "strength": "0.08554140000000002",
++          "acceleration": "0.007603200000000018",
++          "left": "81.6802%",
++          "top": "22.9467%"
++        },
++        {
++          "name": "DRAM +0億，加速流入",
++          "period": "10",
++          "strength": "0.08554140000000002",
++          "acceleration": "0.007603200000000018",
++          "left": "81.6802%",
++          "top": "22.9467%"
++        }
++      ],
++      "20": [
++        {
++          "name": "待分類 +3.4億，加速流入",
++          "period": "20",
++          "strength": "0.08173979999999997",
++          "acceleration": "0.0009473999999999871",
++          "left": "81.4586%",
++          "top": "44.2096%"
++        },
++        {
++          "name": "先進製程晶圓代工 +0億，加速流入",
++          "period": "20",
++          "strength": "0.08173979999999997",
++          "acceleration": "0.0009473999999999733",
++          "left": "81.4586%",
++          "top": "44.2096%"
++        },
++        {
++          "name": "DRAM +0億，加速流入",
++          "period": "20",
++          "strength": "0.08173979999999997",
++          "acceleration": "0.0009473999999999733",
++          "left": "81.4586%",
++          "top": "44.2096%"
++        }
++      ]
++    },
++    "periodOfficialRequests": 0,
++    "checks": [
++      "actual period buttons change request params",
++      "server current/previous windows differ",
++      "API sector and stock X/Y differ",
++      "actual MarketHub renders different bubble left/top",
++      "ready calendar with summary-only generation works",
++      "no upstream refresh on period switching"
++    ]
++  },
++  "fixture_production_runtime": {
++    "result": "PASS",
++    "runtime": "built production Worker + real local D1",
++    "source": "deterministic official report fixtures",
++    "quoteDate": "2026-10-05",
++    "completeFlowDate": "2026-10-02",
++    "institutionalStatus": "WAITING_PUBLICATION",
++    "quoteCount": 105,
++    "partialPending": true,
++    "twseCompleteIndependently": true,
++    "latestReadback": "2026-10-05",
++    "leaseReleased": true,
++    "datasetStatus": {
++      "requestedDate": "2026-10-05",
++      "twse": {
++        "market": "twse",
++        "requestedDate": "2026-10-05",
++        "checkedAt": "2026-10-05T06:56:26.704Z",
++        "complete": true,
++        "quotes": {
++          "status": "COMPLETE",
++          "date": "2026-10-05"
++        },
++        "institutional": {
++          "status": "COMPLETE",
++          "date": "2026-10-05"
++        },
++        "message": "行情與法人同日完成",
++        "errors": []
++      },
++      "tpex": {
++        "market": "tpex",
++        "requestedDate": "2026-10-05",
++        "checkedAt": "2026-10-05T06:56:26.704Z",
++        "complete": false,
++        "quotes": {
++          "status": "UNAVAILABLE",
++          "date": null
++        },
++        "institutional": {
++          "status": "UNAVAILABLE",
++          "date": null
++        },
++        "message": "官方行情尚未完整",
++        "errors": [
++          "Error: www.tpex.org.tw: host retry deferred; official proxy: MARKET_SOURCE_PROXY_ANON_KEY is not configured; www.tpex.org.tw: host retry deferred; official proxy: MARKET_SOURCE_PROXY_ANON_KEY is not configured"
++        ]
++      }
++    },
++    "totalMs": 368,
++    "requests": 12
++  },
++  "official_twse_runtime": {
++    "result": "PASS",
++    "runtime": "built production Worker + real local D1",
++    "source": "actual official TWSE network responses; TPEx inaccessible in this environment",
++    "quoteDate": "2026-10-05",
++    "completeFlowDate": "2026-10-02",
++    "institutionalStatus": "WAITING_PUBLICATION",
++    "quoteCount": 1087,
++    "partialPending": true,
++    "twseCompleteIndependently": null,
++    "latestReadback": "2026-10-05",
++    "leaseReleased": true,
++    "datasetStatus": {
++      "requestedDate": "2026-10-05",
++      "twse": {
++        "market": "twse",
++        "requestedDate": "2026-10-05",
++        "checkedAt": "2026-10-05T06:48:18.928Z",
++        "complete": false,
++        "quotes": {
++          "status": "COMPLETE",
++          "date": "2026-10-05"
++        },
++        "institutional": {
++          "status": "WAITING_PUBLICATION",
++          "date": null
++        },
++        "message": "行情已更新、法人待官方發布",
++        "errors": [
++          "TWSE 尚未回傳同日完整行情與法人報告"
++        ]
++      },
++      "tpex": {
++        "market": "tpex",
++        "requestedDate": "2026-10-05",
++        "checkedAt": "2026-10-05T06:48:18.929Z",
++        "complete": false,
++        "quotes": {
++          "status": "UNAVAILABLE",
++          "date": null
++        },
++        "institutional": {
++          "status": "UNAVAILABLE",
++          "date": null
++        },
++        "message": "官方行情尚未完整",
++        "errors": [
++          "www.tpex.org.tw/openapi/v1/mopsfin_t187ap03_O: HTTP_503; official proxy: MARKET_SOURCE_PROXY_ANON_KEY is not configured",
++          "Error: www.tpex.org.tw/www/zh-tw/afterTrading/dailyQuotes: HTTP_503; official proxy: MARKET_SOURCE_PROXY_ANON_KEY is not configured; www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes: HTTP_503; official proxy: MARKET_SOURCE_PROXY_ANON_KEY is not configured",
++          "Error: www.tpex.org.tw/www/zh-tw/insti/dailyTrade: HTTP_503; official proxy: MARKET_SOURCE_PROXY_ANON_KEY is not configured; www.tpex.org.tw/openapi/v1/tpex_3insti_daily_trading: HTTP_503; official proxy: MARKET_SOURCE_PROXY_ANON_KEY is not configured"
++        ]
++      }
++    },
++    "totalMs": 5399,
++    "requests": 10
++  }
++}
+diff --git a/sites-source/scripts/verify-period-refresh-browser.mjs b/sites-source/scripts/verify-period-refresh-browser.mjs
+new file mode 100644
+index 0000000..4a4c8ce
+--- /dev/null
++++ b/sites-source/scripts/verify-period-refresh-browser.mjs
+@@ -0,0 +1,64 @@
++// Real Chromium touch/CSS checks against the actual component, without deploying a Site.
++import {build} from 'esbuild';
++import {mkdtemp,writeFile,readFile,rm} from 'node:fs/promises';
++import {tmpdir} from 'node:os';
++import {join,resolve} from 'node:path';
++import {spawn} from 'node:child_process';
++import {createServer} from 'node:http';
++import assert from 'node:assert/strict';
++import {Miniflare} from 'miniflare';
++import {prices,institutional,tpIds} from '../tests/market-product-fixtures.mjs';
++import {loadTS} from '../tests/load-ts.mjs';
++const {taipeiTradingCandidates}=await loadTS('lib/latest-trading-day.ts');
++const today=taipeiTradingCandidates(90)[0],upstream=[],apiRequests=[];
++const mf=new Miniflare({modules:true,scriptPath:resolve('dist/server/index.js'),modulesRoot:resolve('dist/server'),modulesRules:[{type:'ESModule',include:['**/*.js'],fallthrough:true}],compatibilityDate:'2026-05-15',compatibilityFlags:['nodejs_compat'],d1Databases:{DB:'period-production-browser'},outboundService:async req=>{
++ const u=new URL(req.url),d=(u.searchParams.get('date')||today).replaceAll('/','').replaceAll('-','');upstream.push(req.url);
++ if(u.pathname.endsWith('MI_INDEX'))return Response.json(prices(d));if(u.pathname.endsWith('T86'))return Response.json(institutional(d));if(u.pathname.endsWith('dailyQuotes'))return Response.json(prices(d,tpIds,true));if(u.pathname.endsWith('dailyTrade'))return Response.json(institutional(d,tpIds,true));return Response.json([]);
++}});
++const db=await mf.getD1Database('DB');await db.exec('CREATE TABLE data_snapshots (key TEXT PRIMARY KEY,payload TEXT NOT NULL,data_date TEXT,updated_at INTEGER NOT NULL); CREATE TABLE data_snapshot_chunks (key TEXT NOT NULL,chunk_index INTEGER NOT NULL,payload TEXT NOT NULL,PRIMARY KEY (key,chunk_index));');
++const json=async path=>{const r=await mf.dispatchFetch('http://local'+path);assert.ok(r.ok,await r.clone().text());return r.json()};
++let h;for(let i=0;i<12;i++){h=await json('/api/market-flow?mode=history&refresh=1');if(h.historyTargetReached)break}assert.equal(h.historyDays,30);
++const fresh=await json('/api/market-flow?refresh=1');assert.equal(fresh.sectorFrames.length,0);assert.equal(fresh.historyTargetReached,true);
++// Freeze background maintenance in this LOCAL test DB to reproduce the exact
++// ready-calendar / summary-only-generation problem instead of healing it first.
++await db.prepare('INSERT INTO data_snapshots (key,payload,data_date,updated_at) VALUES (?,?,?,?) ON CONFLICT(key) DO UPDATE SET payload=excluded.payload').bind('market-history:backfill-status:v1',JSON.stringify({nextRunAt:Date.now()+1800000}),today,Date.now()).run();
++const sourceBefore=upstream.length;
++const temp=await mkdtemp(join(tmpdir(),'stock-star-browser-'));
++const entry=`import React from 'react';import {createRoot} from 'react-dom/client';import {MarketHub} from ${JSON.stringify(resolve('components/stock/market-hub.tsx'))};createRoot(document.getElementById('app')).render(<MarketHub data={null} activeTab="waterfall" onAnalyze={()=>{}} onTabChange={()=>{}}/>);`;
++const bundled=await build({stdin:{contents:entry,resolveDir:process.cwd(),loader:'tsx'},bundle:true,format:'iife',write:false,jsx:'automatic',tsconfig:resolve('tsconfig.json'),define:{'process.env.NODE_ENV':'"production"','process.env':'{}'}});
++await writeFile(join(temp,'bundle.js'),bundled.outputFiles[0].text);
++await writeFile(join(temp,'test.html'),`<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><style>${await readFile('app/globals.css','utf8')}</style><div id="app"></div><script src="bundle.js"></script>`);
++const server=createServer(async(req,res)=>{
++ if(req.url.startsWith('/api/')){apiRequests.push(req.url);const r=await mf.dispatchFetch('http://local'+req.url);res.writeHead(r.status,Object.fromEntries(r.headers));res.end(Buffer.from(await r.arrayBuffer()));return}
++ const file=req.url==='/bundle.js'?'bundle.js':'test.html';res.setHeader('Content-Type',file.endsWith('.js')?'application/javascript':'text/html');res.end(await readFile(join(temp,file)));
++});
++await new Promise(r=>server.listen(0,'127.0.0.1',r));
++const origin='http://127.0.0.1:'+server.address().port;
++const chrome=spawn('/usr/bin/chromium',['--headless','--no-sandbox','--disable-dev-shm-usage','--disable-gpu','--remote-debugging-port=0','--user-data-dir='+join(temp,'profile'),'about:blank'],{stdio:['ignore','ignore','pipe']});
++let ws,seq=0,pending=new Map();
++try{
++ const endpoint=await new Promise((yes,no)=>{let s='';const timer=setTimeout(()=>no(Error('Chrome startup timeout')),10_000);chrome.stderr.on('data',d=>{s+=d;const m=s.match(/DevTools listening on (ws:\/\/\S+)/);if(m){clearTimeout(timer);yes(m[1])}});chrome.on('error',no)});
++ const page=(await(await fetch(endpoint.replace(/^ws:/,'http:').replace(/\/devtools\/browser\/.*/, '/json/list'))).json()).find(p=>p.type==='page');
++ ws=new WebSocket(page.webSocketDebuggerUrl);await new Promise(r=>ws.addEventListener('open',r,{once:true}));
++ ws.addEventListener('message',e=>{const m=JSON.parse(e.data);if(m.id){const p=pending.get(m.id);pending.delete(m.id);m.error?p.reject(Error(m.error.message)):p.resolve(m.result)}});
++ ws.addEventListener('message',e=>{const m=JSON.parse(e.data);if(m.method==='Runtime.exceptionThrown')console.error(JSON.stringify(m.params.exceptionDetails));});
++ const cdp=(method,params={})=>new Promise((resolve,reject)=>{const id=++seq;pending.set(id,{resolve,reject});ws.send(JSON.stringify({id,method,params}))});
++ const evaluate=async expression=>{const r=await cdp('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true});if(r.exceptionDetails)throw Error(r.exceptionDetails.text+' '+r.exceptionDetails.exception?.description);return r.result.value};
++ const wait=ms=>new Promise(r=>setTimeout(r,ms));
++ await cdp('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});await cdp('Emulation.setTouchEmulationEnabled',{enabled:true});
++ await cdp('Runtime.enable');
++ await cdp('Page.navigate',{url:origin});
++ for(let i=0;i<80;i++){if(await evaluate("[...document.querySelectorAll('.control-group button')].find(b=>b.textContent==='20日')?.disabled===false && document.querySelectorAll('.fund-bubble').length>0"))break;await wait(100)}
++ await wait(800);
++ const points=()=>evaluate("[...document.querySelectorAll('.fund-bubble')].map(b=>({name:b.getAttribute('aria-label'),period:b.dataset.period,strength:b.dataset.strength,acceleration:b.dataset.acceleration,left:b.style.left,top:b.style.top}))");
++ const views={1:await points()};assert.ok(views[1].length);
++ for(const p of [5,10,20]){
++  await evaluate(`[...document.querySelectorAll('.control-group button')].find(b=>b.textContent==='${p}日').click()`);
++  for(let i=0;i<50;i++){if(apiRequests.some(u=>u.includes('period='+p+'&'))&&await evaluate(`document.querySelector('.fund-bubble')?.dataset.period==='${p}' && !document.body.innerText.includes('正在讀取 ${p} 日已驗證區間。')`))break;await wait(100)}
++  await wait(800);views[p]=await points();assert.ok(views[p].every(r=>r.period===String(p)));assert.notDeepEqual(views[p].map(r=>[r.left,r.top]),views[p===5?1:p===10?5:10].map(r=>[r.left,r.top]),'period coordinates must actually differ');
++ }
++ for(const p of [1,5,10,20])assert.ok(apiRequests.some(u=>u.includes('period='+p+'&investor=total')));
++ assert.equal(upstream.length,sourceBefore,'period reads must not refresh official sources');
++ const result={result:'PASS',runtime:'built production Worker + real local D1 + actual MarketHub in Chromium',viewport:'390x844',source:'deterministic official fixtures',reproduced:{summaryHistoryReady:true,summaryFrames:0,oldStarGeneration:true},periodRequests:apiRequests.filter(u=>u.includes('period=')),coordinateSamples:Object.fromEntries(Object.entries(views).map(([p,r])=>[p,r.slice(0,3)])),periodOfficialRequests:0,checks:['actual period buttons change request params','server current/previous windows differ','API sector and stock X/Y differ','actual MarketHub renders different bubble left/top','ready calendar with summary-only generation works','no upstream refresh on period switching']};
++ console.log(JSON.stringify(result,null,2));
++}finally{await mf.dispose();ws?.close();chrome.kill('SIGTERM');await new Promise(r=>chrome.once('exit',r));await new Promise(r=>server.close(r));await rm(temp,{recursive:true,force:true})}
+diff --git a/sites-source/scripts/verify-post-close-datasets-runtime.mjs b/sites-source/scripts/verify-post-close-datasets-runtime.mjs
+new file mode 100644
+index 0000000..d8c273b
+--- /dev/null
++++ b/sites-source/scripts/verify-post-close-datasets-runtime.mjs
+@@ -0,0 +1,42 @@
++// Local built Worker + real D1 only. Optional live official TWSE requests use
++// inherited managed proxy; this script never accesses a hosted Site.
++import {Miniflare} from 'miniflare';
++import {resolve} from 'node:path';
++import {execFile} from 'node:child_process';
++import {promisify} from 'node:util';
++import assert from 'node:assert/strict';
++import {prices,institutional} from '../tests/market-product-fixtures.mjs';
++import {loadTS} from '../tests/load-ts.mjs';
++const live=process.argv.includes('--live-twse'),exec=promisify(execFile),{taipeiTradingCandidates}=await loadTS('lib/latest-trading-day.ts');
++const today=taipeiTradingCandidates(90)[0],calls=[];let instPending=true,offline=false;
++const mf=new Miniflare({modules:true,scriptPath:resolve('dist/server/index.js'),modulesRoot:resolve('dist/server'),modulesRules:[{type:'ESModule',include:['**/*.js'],fallthrough:true}],compatibilityDate:'2026-05-15',compatibilityFlags:['nodejs_compat'],d1Databases:{DB:'post-close-dataset-test'},outboundService:async req=>{
++ const u=new URL(req.url);calls.push(req.url);if(offline)return new Response('source temporarily unavailable',{status:500});
++ if(live){try{const {stdout}=await exec('curl',['--silent','--show-error','--fail','--max-time','12','-H','Accept: application/json',req.url],{maxBuffer:8*1024*1024});return Response.json(JSON.parse(stdout))}catch{return new Response('source unavailable under current managed network policy',{status:503})}}
++ const d=(u.searchParams.get('date')||today).replaceAll('/','').replaceAll('-','');
++ if(u.pathname.endsWith('MI_INDEX'))return Response.json(prices(d));
++ if(u.pathname.endsWith('T86'))return Response.json(instPending&&d===today.replaceAll('-','')?{stat:'很抱歉，沒有符合條件的資料!'}:institutional(d));
++ if(u.hostname.includes('tpex'))return new Response('TPEx unavailable in deterministic runtime scenario',{status:403});
++ return Response.json([]);
++}});
++try{
++ const db=await mf.getD1Database('DB');await db.exec('CREATE TABLE data_snapshots (key TEXT PRIMARY KEY,payload TEXT NOT NULL,data_date TEXT,updated_at INTEGER NOT NULL); CREATE TABLE data_snapshot_chunks (key TEXT NOT NULL,chunk_index INTEGER NOT NULL,payload TEXT NOT NULL,PRIMARY KEY (key,chunk_index));');
++ const json=async path=>{const r=await mf.dispatchFetch('http://local'+path);assert.ok(r.ok,path+' '+await r.clone().text());return r.json()};
++ await db.prepare('INSERT INTO data_snapshots (key,payload,data_date,updated_at) VALUES (?,?,?,?)').bind('market-history:backfill-status:v1',JSON.stringify({nextRunAt:Date.now()+1800000}),today,Date.now()).run();
++ const before=performance.now(),pending=await json('/api/market-flow?refresh=1');
++ assert.equal(pending.quoteDate,today);assert.equal(pending.datasetStatus.twse.quotes.status,'COMPLETE');
++ const heat=await json('/api/market-heatmap?cached=1');assert.equal(heat.dataDate,today);assert.equal(heat.marketCoverage.twse,true);assert.equal(heat.marketCoverage.tpex,false);assert.equal(heat.institutionalDate,null);
++ const q=await json('/api/market-flow?cached=1&quotes=1');assert.equal(q.date,today);assert.ok(q.rows.every(r=>r.tradeDate===today));
++ const leaseCount=async()=>Number((await db.prepare('SELECT COUNT(*) AS n FROM data_snapshots WHERE key=?').bind('market-refresh:lease:v1').first()).n);
++ assert.equal(await leaseCount(),0);
++ const partialPending=pending.datasetStatus.twse.institutional.status==='WAITING_PUBLICATION';
++ if(partialPending)assert.ok(pending.date<today||pending.quoteOnly);
++ let complete=null;if(!live){
++  instPending=false;complete=await json('/api/market-flow?refresh=1');assert.equal(complete.date,today);assert.deepEqual(complete.marketCoverage,{twse:true,tpex:false});assert.equal(complete.datasetStatus.twse.institutional.status,'COMPLETE');
++  assert.equal(await leaseCount(),0);await db.prepare('UPDATE data_snapshots SET payload=? WHERE key=?').bind(JSON.stringify({nextRunAt:Date.now()+1800000}),'market-history:backfill-status:v1').run();
++  const cached=await json('/api/market-flow?cached=1');assert.equal(cached.date,today);assert.equal(cached.officialRevision,complete.officialRevision);assert.equal(await leaseCount(),0);
++  await db.prepare('INSERT INTO data_snapshots (key,payload,data_date,updated_at) VALUES (?,?,NULL,?)').bind('market-refresh:lease:v1','test-owner',Date.now()+300000).run();
++  const busy=await json('/api/market-flow?refresh=1');assert.equal(busy.status,'REFRESH_LOCKED');assert.ok(busy.datasetStatus.twse.quotes);await db.prepare('DELETE FROM data_snapshots WHERE key=?').bind('market-refresh:lease:v1').run();
++ }
++ const status=await json('/api/market-status');assert.equal(status.quoteDate,today);assert.equal(status.datasetStatus.twse.quotes.status,'COMPLETE');
++ console.log(JSON.stringify({result:'PASS',runtime:'built production Worker + real local D1',source:live?'actual official TWSE network responses; TPEx inaccessible in this environment':'deterministic official report fixtures',quoteDate:heat.dataDate,completeFlowDate:pending.date||null,institutionalStatus:pending.datasetStatus.twse.institutional.status,quoteCount:heat.count,partialPending,twseCompleteIndependently:complete?true:null,latestReadback:complete?.date||q.date,leaseReleased:true,datasetStatus:status.datasetStatus,totalMs:Math.round(performance.now()-before),requests:calls.length},null,2));
++}finally{await mf.dispose()}
+diff --git a/sites-source/tests/market-freshness.test.mjs b/sites-source/tests/market-freshness.test.mjs
+index 37f4b2d..341c742 100644
+--- a/sites-source/tests/market-freshness.test.mjs
++++ b/sites-source/tests/market-freshness.test.mjs
+@@ -112,7 +112,7 @@ for(const scenario of [{name:'TWSE actual date differs',wrongTwse:true},{name:'T
+     const state=setup(t,scenario),saved={date:'2026-09-30',checkedAt:'2026-09-30T11:07:34Z'};
+     state.snapshots.set('last-valid',{data:saved});
+     const {GET}=await route('app/api/market-flow/route.ts'),r=await GET(new Request('http://local/api/market-flow?refresh=1'));
+-    if(scenario.fail){assert.equal(r.status,503);assert.ok(state.writes.every(w=>w.key==='market:company-metadata:v1'||w.key.startsWith('market-session-attempt:v1:')));assert.ok(!state.writes.some(w=>w.key.startsWith('market-session:official-v1:')));}
++    if(scenario.fail){assert.equal(r.status,503);assert.ok(state.writes.every(w=>w.key==='market:company-metadata:v1'||w.key.startsWith('market-session-attempt:v1:')||w.key.startsWith('market-datasets:')));assert.ok(!state.writes.some(w=>w.key.startsWith('market-session:official-v1:')||w.key.startsWith('market-quotes:latest:')));}
+     else {assert.equal(r.status,200);const j=await r.json();assert.ok(j.warnings.length);assert.ok(j.rows.every(row=>row.tradeDate===j.date));assert.equal(scenario.wrongTwse?j.twseCount:j.tpexCount,0);}
+     assert.equal(state.snapshots.get('last-valid').data,saved);
+   });
+diff --git a/sites-source/tests/period-refresh.test.mjs b/sites-source/tests/period-refresh.test.mjs
+new file mode 100644
+index 0000000..1ae42f5
+--- /dev/null
++++ b/sites-source/tests/period-refresh.test.mjs
+@@ -0,0 +1,58 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import {readFile} from 'node:fs/promises';
++import {bundle,setup,request,history,prices,institutional} from './market-product-fixtures.mjs';
++
++test('1/5/10/20 API windows, raw inputs and the same stock X/Y actually change without upstream fetch',async t=>{
++ const {calls}=setup(t);const {GET}=await bundle('app/api/market-flow/route.ts');await history(GET);
++ // Reproduce production: new summary generation, ready calendar, no frames.
++ const summary=await (await GET(request('/api/market-flow?refresh=1'))).json();assert.equal(summary.historyTargetReached,true);assert.equal(summary.sectorFrames.length,0);
++ const before=calls.length,views=[];for(const period of [1,5,10,20]){const r=await GET(request(`/api/market-flow?cached=1&period=${period}&investor=total`));assert.equal(r.status,200);const j=await r.json();assert.equal(j.period,period);assert.equal(j.windows.twse.current.length,period);assert.equal(j.windows.twse.previous.length,Math.min(period,10));views.push(j)}
++ for(let i=0;i<3;i++){
++  const a=views[i].points.find(p=>p.id==='2330'),b=views[i+1].points.find(p=>p.id==='2330');assert.ok(a&&b);assert.notDeepEqual([a.strength,a.acceleration],[b.strength,b.acceleration]);assert.notDeepEqual([a.x,a.y],[b.x,b.y]);
++  assert.notDeepEqual(views[i].sectors.map(s=>[s.x,s.y]),views[i+1].sectors.map(s=>[s.x,s.y]));
++ }
++ assert.equal(calls.length,before);assert.ok(views.every(j=>j.points.every(p=>Number.isFinite(p.x)&&Number.isFinite(p.y))));
++});
++test('post-close quotes publish today while institutional remains pending; previous full flow is never date-mixed',async t=>{
++ setup(t,{tpex:false,now:'2026-10-05T05:45:00Z'});const original=globalThis.fetch;let pending=false;
++ t.mock.method(globalThis,'fetch',async(input,opts)=>{const u=new URL(input);if(pending&&u.pathname.endsWith('T86')&&u.searchParams.get('date')==='20261005')return Response.json({stat:'很抱歉，沒有符合條件的資料!'});return original(input,opts)});
++ const {GET}=await bundle('app/api/market-flow/route.ts');const saved=await (await GET(request('/api/market-flow?refresh=1'))).json();assert.equal(saved.date,'2026-10-05');
++ // Use a genuinely previous validated ledger/summary, not a relabeled daily row.
++ const {refreshMarketSnapshot}=await bundle('app/api/market-flow/route.ts');
++ globalThis.productDB.clear();pending=true;
++ const prior=await (await refreshMarketSnapshot(request('/api/market-flow?refresh=1'),{targetDate:'2026-10-02'})).json();assert.equal(prior.date,'2026-10-02');
++ const j=await (await GET(request('/api/market-flow?refresh=1'))).json();assert.equal(j.refreshStatus,'QUOTES_READY');assert.equal(j.quoteDate,'2026-10-05');assert.equal(j.date,'2026-10-02');assert.equal(j.datasetStatus.twse.quotes.status,'COMPLETE');assert.equal(j.datasetStatus.twse.institutional.status,'WAITING_PUBLICATION');assert.ok(j.rows.every(r=>r.tradeDate==='2026-10-02'));
++ const heatmap=await bundle('app/api/market-heatmap/route.ts');const h=await (await heatmap.GET(request('/api/market-heatmap?cached=1'))).json();assert.equal(h.dataDate,'2026-10-05');assert.equal(h.institutionalDate,null);assert.deepEqual(h.marketCoverage,{twse:true,tpex:false});assert.equal(globalThis.productLease,null);
++});
++test('empty D1 can publish current official quotes with no complete institutional day',async t=>{
++ setup(t,{tpex:false,now:'2026-10-05T05:45:00Z'});const base=globalThis.fetch;
++ t.mock.method(globalThis,'fetch',async(input,opts)=>new URL(input).pathname.endsWith('T86')?Response.json({stat:'很抱歉，沒有符合條件的資料!'}):base(input,opts));
++ const {refreshMarketSnapshot,GET}=await bundle('app/api/market-flow/route.ts');const r=await refreshMarketSnapshot(request('/api/market-flow?refresh=1'),{targetDate:'2026-10-05'});const j=await r.json();assert.equal(r.status,200);assert.equal(j.status,'QUOTES_READY');assert.equal(j.quoteDate,'2026-10-05');assert.equal(j.rows.length,0);assert.equal(j.date,undefined);
++ const q=await (await GET(request('/api/market-flow?cached=1&quotes=1'))).json();assert.equal(q.date,'2026-10-05');assert.ok(q.rows.length>100);assert.ok(!globalThis.productDB.has('market-session:official-v1:2026-10-05'));assert.equal(globalThis.productLease,null);
++});
++test('today complete TWSE is immediately readable even with TPEx failure; lease releases',async t=>{
++ setup(t,{tpex:false,now:'2026-10-05T05:45:00Z'});const {GET}=await bundle('app/api/market-flow/route.ts');const j=await (await GET(request('/api/market-flow?refresh=1'))).json();assert.equal(j.date,'2026-10-05');assert.deepEqual(j.marketCoverage,{twse:true,tpex:false});assert.equal(j.datasetStatus.twse.institutional.status,'COMPLETE');
++ const cached=await (await GET(request('/api/market-flow?cached=1'))).json();assert.equal(cached.date,j.date);assert.equal(cached.officialRevision,j.officialRevision);assert.equal(globalThis.productLease,null);
++});
++test('no pre-close today quote publication and no mismatch may masquerade as today',async t=>{
++ setup(t,{now:'2026-10-05T05:29:00Z'});const {publishOfficialQuotes,readLatestOfficialQuotes}=await bundle('lib/market-quote-snapshot.ts');const {parseTwseMiIndex}=await bundle('lib/market-daily.ts');assert.equal(await publishOfficialQuotes('twse','2026-10-05',parseTwseMiIndex(prices('20261005'),'20261005')),false);assert.equal(await readLatestOfficialQuotes(),null);
++ t.mock.timers.tick(120_000);assert.equal(await publishOfficialQuotes('twse','2026-10-05',parseTwseMiIndex(prices('20261002'),'20261002')),false);assert.equal(await readLatestOfficialQuotes(),null);
++});
++test('quote revision invalidates a same-day heatmap cache and never overwrites today with older prices',async t=>{
++ setup(t,{tpex:false,now:'2026-10-05T05:45:00Z'});const {GET}=await bundle('app/api/market-flow/route.ts');await GET(request('/api/market-flow?refresh=1'));const heatmap=await bundle('app/api/market-heatmap/route.ts');const first=await (await heatmap.GET(request('/api/market-heatmap?cached=1'))).json();
++ const {publishOfficialQuotes}=await bundle('lib/market-quote-snapshot.ts'),{parseTwseMiIndex}=await bundle('lib/market-daily.ts');t.mock.timers.tick(1000);const raw=prices('20261005');raw.tables[0].data[0][2]='120';await publishOfficialQuotes('twse','2026-10-05',parseTwseMiIndex(raw,'20261005'));const next=await (await heatmap.GET(request('/api/market-heatmap?cached=1'))).json();assert.notEqual(first.quoteRevision,next.quoteRevision);assert.equal(next.stocks.find(s=>s.symbol==='2330').close,120);
++ await publishOfficialQuotes('twse','2026-10-02',parseTwseMiIndex(prices('20261002'),'20261002'));assert.equal((await (await heatmap.GET(request('/api/market-heatmap?cached=1'))).json()).dataDate,'2026-10-05');
++});
++test('both markets independently publish quote status; mismatched institutional date never completes a market',async t=>{
++ setup(t,{mismatch:true,now:'2026-10-05T05:45:00Z'});const {GET}=await bundle('app/api/market-flow/route.ts');const j=await (await GET(request('/api/market-flow?refresh=1'))).json();assert.equal(j.date,'2026-10-05');assert.equal(j.marketCoverage.twse,true);assert.equal(j.marketCoverage.tpex,false);assert.notEqual(j.datasetStatus.tpex.institutional.status,'COMPLETE');assert.equal(j.datasetStatus.twse.complete,true);assert.equal(globalThis.productLease,null);
++});
++test('period wiring uses API params and manual refresh cannot launch a competing historical job',async()=>{
++ const hub=await readFile('components/stock/market-hub.tsx','utf8'),map=await readFile('components/stock/fund-flow-map.tsx','utf8'),worker=await readFile('worker/index.ts','utf8');assert.ok(hub.includes('&period=${period}&investor=${investor}&date=${date}'));assert.ok(hub.includes('periodFetcher={fetchPeriod}'));assert.ok(map.includes('periodFetcher(period,kind,timelineDate)'));assert.ok(map.includes('[periodFetcher,period,kind,timelineDate,frames,rows]'));assert.ok(worker.includes("url.searchParams.get('refresh')!=='1'"));
++});
++test('a failed upstream refresh releases its lease and a later request can succeed',async t=>{
++ setup(t,{now:'2026-10-05T05:45:00Z'});const base=globalThis.fetch;let fail=true;
++ t.mock.method(globalThis,'fetch',async(input,opts)=>{if(fail)throw Error('temporary network failure');return base(input,opts)});
++ const {refreshMarketSnapshot}=await bundle('app/api/market-flow/route.ts');assert.equal((await refreshMarketSnapshot(request('/api/market-flow?refresh=1'),{targetDate:'2026-10-05'})).status,503);assert.equal(globalThis.productLease,null);
++ fail=false;const next=await refreshMarketSnapshot(request('/api/market-flow?refresh=1'),{targetDate:'2026-10-05'});assert.equal(next.status,200);assert.equal((await next.json()).date,'2026-10-05');assert.equal(globalThis.productLease,null);
++});
+diff --git a/sites-source/worker/index.ts b/sites-source/worker/index.ts
+index a4780cf..5aa0a45 100644
+--- a/sites-source/worker/index.ts
++++ b/sites-source/worker/index.ts
+@@ -43,7 +43,7 @@ const worker = {
+     const url = new URL(request.url);
+     // Return the D1 response first. One persisted, resumable background job is
+     // kicked by lightweight polling even before close or without native cron.
+-    if(request.method==='GET'&&['/api/market-flow','/api/market-status','/api/market-history-status'].includes(url.pathname))ctx.waitUntil(runHistoricalBackfill());
++    if(request.method==='GET'&&url.searchParams.get('refresh')!=='1'&&url.searchParams.get('quotes')!=='1'&&!url.searchParams.has('period')&&['/api/market-flow','/api/market-status','/api/market-history-status'].includes(url.pathname))ctx.waitUntil(runHistoricalBackfill());
+     if(request.method==='GET'&&(url.pathname==='/api/institutional-anomaly'||url.pathname==='/api/stock-summary')){
+       const started=performance.now();
+       const response=await (url.pathname==='/api/stock-summary'?summaryGET:anomalyGET)(request);
