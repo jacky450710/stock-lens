@@ -1,3 +1,4 @@
+import {prepareTechnicalHistory} from '../app/api/stock/route';
 import {runHistoricalBackfill} from '../lib/market-history-backfill';
 import {runPostCloseRefresh} from '../lib/post-close-refresh';
 import {bindMarketSourceEnvironment} from '../lib/market-source-proxy';
@@ -63,6 +64,10 @@ const worker = {
     }
 
     const response = await handler.fetch(request, env, ctx);
+    const id=url.searchParams.get('id')||'';
+    if(response.ok&&url.pathname==='/api/stock'&&/^\d{4,6}$/.test(id)&&(request.method==='POST'||url.searchParams.get('history')==='1')){
+      ctx.waitUntil(prepareTechnicalHistory(id,url.searchParams.get('history')==='1'&&url.searchParams.get('refresh')==='1').catch(()=>{}));
+    }
     return response;
   },
 };

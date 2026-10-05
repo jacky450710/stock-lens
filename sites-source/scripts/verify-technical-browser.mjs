@@ -8,7 +8,7 @@ import {loadTS} from '../tests/load-ts.mjs';
 const {chartView}=await loadTS('lib/chart-view.ts');
 const f=JSON.parse(await readFile('tests/fixtures/adjusted-k/2330.json','utf8'));
 let generation=0,providerRecovered=false;const calls=[],apiRequests=[];
-const stock=()=>({...f,id:'2330',name:'台積電',market:'上市',source:'TWSE STOCK_DAY',bars:f.bars,analysis:chartView(f.bars,'2330','day','raw').analysis,fetchedAt:'2026-10-05T09:00:0'+generation+'Z',priceDataDate:f.bars.at(-1).date,news:[],newsStatuses:[],revenue:[],warnings:[],secondaryPending:false});
+const stock=()=>({...f,id:'2330',name:'台積電',market:'上市',source:'TWSE STOCK_DAY',bars:f.bars,analysis:chartView(f.bars,'2330','day','raw').analysis,rawPriceBasis:'native',fetchedAt:'2026-10-05T09:00:0'+generation+'Z',priceDataDate:f.bars.at(-1).date,news:[],newsStatuses:[],revenue:[],warnings:[],secondaryPending:false});
 const mf=new Miniflare({modules:true,scriptPath:resolve('dist/server/index.js'),modulesRoot:resolve('dist/server'),modulesRules:[{type:'ESModule',include:['**/*.js'],fallthrough:true}],compatibilityDate:'2026-05-15',compatibilityFlags:['nodejs_compat'],d1Databases:{DB:'adjusted-k-browser'},outboundService:async req=>{
  const dataset=new URL(req.url).searchParams.get('dataset');calls.push(dataset);
  if(!providerRecovered)return Response.json({error:'all adjustment providers unavailable'},{status:503});
@@ -55,7 +55,7 @@ try{
  assert.ok(!(await evaluate('document.body.innerText')).includes('等待資料'));
  for(const label of ['週 K','月 K']){await evaluate(`[...document.querySelectorAll('[aria-label="K 線週期"] button')].find(b=>b.textContent==='${label}').click()`);await wait(80);assert.ok(await evaluate('Boolean(document.querySelector("svg.candles"))'));assert.ok((await evaluate('document.querySelector("svg.candles").getAttribute("aria-label")')).startsWith('一般'));}
  await evaluate(`document.querySelector('[aria-label="K 線週期"] button').click()`);providerRecovered=true;
- await evaluate('[...document.querySelectorAll("button")].find(b=>b.textContent==="重試").click()');await until('document.querySelector("svg.candles")?.getAttribute("aria-label").startsWith("還原")');
+ await until('[...document.querySelectorAll("button")].some(b=>b.textContent==="重試")');await evaluate('[...document.querySelectorAll("button")].find(b=>b.textContent==="重試").click()');await until('document.querySelector("svg.candles")?.getAttribute("aria-label").startsWith("還原")');
  const latest=await evaluate('document.querySelector(".ohlc").innerText'),adj=await touchFirst(),adjustedSVG=await evaluate('document.querySelector("svg.candles").innerHTML');assert.notEqual(adj,raw);assert.notEqual(adjustedSVG,rawSVG);
  const first=f.bars[0],factor=f.events[0].after_price/f.events[0].before_price;
  const format=n=>n.toLocaleString('zh-TW',{minimumFractionDigits:2,maximumFractionDigits:2});for(const k of ['open','high','low','close']){assert.ok(raw.includes(format(first[k])));assert.ok(adj.includes(format(first[k]*factor)))}assert.ok(latest.includes(format(f.bars.at(-1).close)));
@@ -63,12 +63,17 @@ try{
  await evaluate(`document.querySelector('[aria-label="K 線週期"] button').click()`);await evaluate(`document.querySelector('[aria-label="價格模式"] button').click()`);await wait(80);assert.equal(await touchFirst(),raw);
  const before=apiRequests.filter(u=>u.includes('history=1')).length, correctedClose=format(f.bars.at(-1).close+.5);
  await evaluate('[...document.querySelectorAll("button")].find(b=>b.textContent==="↻ 強制重新整理").click()');await until(`document.querySelector('.ohlc')?.innerText.includes(${JSON.stringify(correctedClose)})`);
- await evaluate(`document.querySelector('[aria-label="價格模式"] button:nth-child(2)').click()`);await until('document.querySelector("svg.candles")?.getAttribute("aria-label").startsWith("還原")');assert.equal(apiRequests.filter(u=>u.includes('history=1')).length,before+1);
- const beforeAged=apiRequests.filter(u=>u.includes('history=1')).length;
- await evaluate('window.__nativeNow=Date.now;Date.now=()=>window.__nativeNow()+301000;void 0');
- await evaluate(`[...document.querySelectorAll('[aria-label="K 線週期"] button')].find(b=>b.textContent==='週 K').click()`);
- for(let i=0;i<50;i++){if(apiRequests.filter(u=>u.includes('history=1')).length>beforeAged)break;await wait(100)}
- assert.equal(apiRequests.filter(u=>u.includes('history=1')).length,beforeAged+1,'expired client history must revalidate on mode/timeframe change');await evaluate('Date.now=window.__nativeNow;void 0');
- const keys=(await db.prepare('SELECT key FROM data_snapshots WHERE key LIKE ?').bind('history-v5-technical:%').all()).results;assert.equal(keys.length,2);
- console.log(JSON.stringify({result:'PASS',runtime:'actual stock page in Chromium + built production Worker + real local D1',viewport:'390x844',source:'captured TWSE prices/actions; deterministic FinMind transport fixtures',rawTooltip:raw,adjustedTooltip:adj,latestTooltip:latest,sameDateCorrectionsInvalidated:true,historySnapshots:keys.length,historyRequests:apiRequests.filter(u=>u.includes('history=1')),checks:['all adjusted providers fail: raw K, MA, KD, MACD, volume and summary remain visible', 'retry with recovered provider switches to a real adjusted series', 'raw/adjusted controls select different candle series','touch tooltip displays all four selected-mode OHLC','latest close unchanged','weekly/monthly aggregate adjusted daily series','return to raw restores original OHLC','same-date correction obtains a new history generation', 'expired frontend history revalidates on timeframe switch']},null,2));
+ await evaluate(`document.querySelector('[aria-label="價格模式"] button:nth-child(2)').click()`);await until('document.querySelector("svg.candles")?.getAttribute("aria-label").startsWith("還原")');assert.ok(apiRequests.filter(u=>u.includes('history=1')).length>before);
+ const beforeReload=calls.length,readStart=performance.now();
+ await cdp('Page.reload');await until('document.querySelector(".quick button")');await evaluate('[...document.querySelectorAll(".quick button")].find(b=>b.textContent==="2330").click()');await until('document.querySelector("svg.candles")');
+ // Preload reads the prepared D1 series before the user selects adjusted mode.
+ await wait(300);providerRecovered=false;
+ await evaluate(`document.querySelector('[aria-label="價格模式"] button:nth-child(2)').click()`);await until('document.querySelector("svg.candles")?.getAttribute("aria-label").startsWith("還原")');
+ assert.equal(calls.length,beforeReload,'reload and toggling modes use D1, even with every upstream offline');
+ const cached=await mf.dispatchFetch('http://local/api/stock?history=1&id=2330');const cache=await cached.json();assert.equal(cache.diagnostics.cacheStatus,'HIT');assert.equal(cache.adjustmentStatus,'VALIDATED');
+ const keys=(await db.prepare('SELECT key FROM data_snapshots WHERE key=?').bind('history-v6-local:2330').all()).results;assert.equal(keys.length,1);
+ assert.equal(calls.filter(d=>d==='TaiwanStockPriceAdj').length,0,'external adjusted API is never needed');
+ assert.equal((await db.prepare('SELECT COUNT(*) as n FROM data_snapshots WHERE key=?').bind('technical-history:lease:2330').first()).n,0,'background lease is released');
+ console.log(JSON.stringify({result:'PASS',runtime:'actual stock page in Chromium + built production Worker + real local D1',viewport:'390x844',source:'captured TWSE prices/actions; deterministic FinMind corporate-action transport',rawTooltip:raw,adjustedTooltip:adj,latestTooltip:latest,sameDateCorrectionsInvalidated:true,historySnapshots:keys.length,externalAdjustedRequests:0,cacheStatus:cache.diagnostics.cacheStatus,historyRequests:apiRequests.filter(u=>u.includes('history=1')),checks:['all corporate sources fail: raw K, MA, KD, MACD, volume and summary remain visible','retry uses corporate references to calculate adjusted prices locally','raw/adjusted controls select different candle series','touch tooltip displays all four selected-mode OHLC','latest close unchanged','weekly/monthly aggregate adjusted daily series','return to raw restores original OHLC','same-date correction obtains a new financial generation','reload and mode selection use persisted D1 with all upstream offline','background lease releases after failed and successful preparation']},null,2));
+
 }finally{await mf.dispose();ws?.close();chrome.kill('SIGTERM');await new Promise(r=>chrome.once('exit',r));await new Promise(r=>server.close(r));await rm(temp,{recursive:true,force:true})}

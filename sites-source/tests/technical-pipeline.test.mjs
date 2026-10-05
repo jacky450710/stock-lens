@@ -1,5 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';import {readFileSync,existsSync} from 'node:fs';
-import {loadTS} from './load-ts.mjs';import {bundle} from './market-product-fixtures.mjs';
+import {loadTS} from './load-ts.mjs';import {bundle} from './market-product-fixtures.mjs';import {environment,captured} from './local-adjusted-fixtures.mjs';
 const {technicalView}=await loadTS('lib/technical-view.ts'),{analyze}=await loadTS('lib/analysis.ts'),{adjustDailyBars}=await loadTS('lib/timeframes.ts');
 const {parseOfficialStockActions}=await bundle('lib/official-stock-actions.ts');
 const defs=[['exRight/TWT49U','資料日期','股票代號','除權息前收盤價','除權息參考價'],['reducation/TWTAUU','恢復買賣日期','股票代號','停止買賣前收盤價格','恢復買賣參考價'],['split/TWTCAU','恢復買賣日期','ETF代號','停止買賣前收盤價格','恢復買賣參考價'],['change/TWTB8U','恢復買賣日期','股票代號','停止買賣前收盤價格','恢復買賣參考價']];
@@ -44,36 +44,17 @@ test('independent indicator anchors: MA20, nine-period KD seed, EMA/MACD and zer
  const ema=(n,i)=>100+i-(n-1)/2*(1-(1-2/(n+1))**i);assert.ok(Math.abs(a.dif[79]-(ema(12,79)-ema(26,79)))<1e-10);assert.equal(a.support,150);assert.equal(a.resistance,189);assert.equal(a.vr,1);assert.equal(a.up,true);assert.equal(a.aligned,true);
  const zero=analyze(bars.map(b=>({...b,volume:0})),'TEST');assert.equal(zero.vr,null);assert.ok(zero.summary.includes('量比需要'));assert.equal(analyze(bars.slice(0,10)).up,null);assert.equal(analyze(bars.slice(0,10)).aligned,null);
 });
-async function historyCase(f,options={}){
- globalThis.productEnv={};globalThis.productWrites=0;globalThis.productDB=new Map([['stock:'+f.id,{data:f,updatedAt:Date.now()}]]);
- const calls=[];const old=globalThis.fetch,logger=console.error;console.error=()=>{};
- globalThis.fetch=async input=>{const u=new URL(input),dataset=u.searchParams.get('dataset');calls.push(input.toString());
-  if(dataset){if(options.failAll)return Response.json({error:'source down'},{status:503});
-   const raw=f.bars.filter(b=>!options.lagRaw||b.date<f.bars.at(-1).date).map(b=>({stock_id:f.id,date:b.date,open:b.open,max:b.high,min:b.low,close:b.close,Trading_Volume:b.volume,Trading_money:b.turnoverValue})).map((b,i)=>i||!options.correction?b:{...b,open:b.open*1.001,max:b.max*1.001,min:b.min*1.001,close:b.close*1.001});
-   if(dataset==='TaiwanStockPrice')return Response.json({status:200,data:options.empty?[]:raw});
-   if(dataset==='TaiwanStockPriceAdj'){if(options.success){const a=adjustDailyBars(f.bars,actions(f));return Response.json({status:200,data:a.map(b=>({stock_id:f.id,date:b.date,open:b.open,max:b.high,min:b.low,close:b.close})).map((b,i)=>i||!options.correction?b:{...b,open:b.open*1.001,max:b.max*1.001,min:b.min*1.001,close:b.close*1.001})})}return Response.json({status:200,data:[]})}
-   return Response.json({error:'not available'},{status:503});
-  }
-  if(options.official&&u.hostname==='www.twse.com.tw'){const i=defs.findIndex(d=>u.pathname.endsWith(d[0]));if(i>=0)return Response.json(actionReports[['dividends','capital','split','par'][i]])}
-  return Response.json({error:'source down'},{status:503});
- };
- const route=await bundle('app/api/stock/route.ts');return {route,calls,restore(){globalThis.fetch=old;console.error=logger}};
-}
-test('API adjusted success reports mode, source, date, revision and separate cache keys',async()=>{
- const f=baseCases[0],x=await historyCase(f,{success:true});try{const j=await(await x.route.GET(new Request('http://local/api/stock?history=1&id='+f.id+'&priceMode=adjusted&timeframe=week'))).json();assert.equal(j.priceMode,'adjusted');assert.equal(j.timeframe,'week');assert.equal(j.fallbackUsed,false);assert.equal(j.dataDate,f.bars.at(-1).date);assert.ok(j.sourceRevision);assert.notEqual(j.cacheKeys.raw,j.cacheKeys.adjusted);assert.equal(j.errorReason,null)}finally{x.restore()}
+test('API prepared local history reports mode, source, date, revision and separate cache keys',async t=>{
+ const f=captured('2330'),x=await environment(t,f);await x.prepare();const j=await x.get('adjusted','week');assert.equal(j.priceMode,'adjusted');assert.equal(j.timeframe,'week');assert.equal(j.fallbackUsed,false);assert.equal(j.dataDate,f.bars.at(-1).date);assert.ok(j.sourceRevision);assert.notEqual(j.cacheKeys.raw,j.cacheKeys.adjusted);assert.equal(j.errorReason,null);assert.match(j.source,/Local/);
 });
-test('API empty/failed upstream is explicit native fallback; failed cache expires quickly and a corrected source heals',async()=>{
- const f=baseCases[0],options={failAll:true},x=await historyCase(f,options);
- try{const req=new Request('http://local/api/stock?history=1&id='+f.id+'&priceMode=adjusted'),first=await(await x.route.GET(req)).json();assert.equal(first.adjusted,null);assert.equal(first.priceMode,'raw');assert.equal(first.fallbackUsed,true);assert.ok(first.errorReason);assert.ok(technicalView(f,first,'day','adjusted').analysis.m20.at(-1)!==null);
-  for(const [k,v] of globalThis.productDB)if(k.startsWith('history-v5'))v.updatedAt=Date.now()-16_000;
-  options.failAll=false;options.success=true;const healed=await(await x.route.GET(req)).json();assert.equal(healed.priceMode,'adjusted');assert.notEqual(first.sourceRevision,healed.sourceRevision);
- }finally{x.restore()}
+test('failed action source preserves native indicators and heals through background preparation',async t=>{
+ const f=captured('2330'),options={failAll:true},x=await environment(t,f,options);await x.prepare();const first=await x.get();assert.equal(first.priceMode,'raw');assert.equal(first.fallbackUsed,true);assert.ok(first.errorReason);assert.ok(technicalView(f,first,'day','adjusted').analysis.m20.at(-1));options.failAll=false;await x.prepare(true);const healed=await x.get();assert.equal(healed.priceMode,'adjusted');assert.notEqual(first.sourceRevision,healed.sourceRevision);
 });
-test('official complete action family works even when FinMind native/adjusted histories lag the latest official day',async()=>{
- const f=baseCases[0],x=await historyCase(f,{lagRaw:true,official:true});try{const j=await(await x.route.GET(new Request('http://local/api/stock?history=1&id='+f.id))).json();assert.equal(j.adjustmentStatus,'VALIDATED');assert.equal(j.sourceFallbackUsed,true);assert.match(j.source,/TWSE official/);assert.equal(j.adjusted.at(-1).close,f.bars.at(-1).close);assert.ok(j.adjustmentActions.length);assert.notEqual(j.raw[0].close,j.adjusted[0].close);assert.equal(x.calls.filter(s=>s.includes('twse.com.tw')).length,4)}finally{x.restore()}
+test('complete TWSE action reports work independently of external adjusted-price APIs',async t=>{
+ const f=captured('2330'),x=await environment(t,f,{official:true});await x.prepare();const j=await x.get();assert.equal(j.adjustmentStatus,'VALIDATED');assert.match(j.diagnostics.corporateActionSource,/TWSE/);assert.equal(j.adjusted.at(-1).close,f.bars.at(-1).close);assert.ok(j.adjustmentActions.length);assert.notEqual(j.raw[0].close,j.adjusted[0].close);assert.equal(x.calls.filter(u=>u.searchParams.has('dataset')).length,0);
 });
-test('empty primary arrays do not count as success; existing verified native snapshot can still use official actions',async()=>{
- const f=baseCases[0],x=await historyCase(f,{empty:true,official:true});try{const j=await(await x.route.GET(new Request('http://local/api/stock?history=1&id='+f.id))).json();assert.equal(j.adjustmentStatus,'VALIDATED');assert.ok(j.sourceDiagnostics.some(s=>s.includes('EMPTY_RAW_UPSTREAM')));assert.match(j.source,/TWSE official/);assert.equal(j.raw.length,f.bars.length)}finally{x.restore()}
+test('read endpoint requires a complete action ledger, not an empty external adjusted response',async t=>{
+ const f=captured('2330'),x=await environment(t,f,{official:true});const pending=await x.get();assert.equal(pending.adjustmentStatus,'INITIALIZING');assert.equal(pending.raw.length,f.bars.length);assert.equal(x.calls.length,0);await x.prepare();assert.equal((await x.get()).adjustmentStatus,'VALIDATED');
 });
 test('malformed official report and out-of-range reference dates are rejected, never silent empty success',()=>{
  assert.throws(()=>parseOfficialStockActions({stat:'OK',data:[]},defs[0],'2330','2025-01-01','2026-10-05'));assert.throws(()=>parseOfficialStockActions({stat:'OK',fields:defs[0].slice(1),data:[['114/06/12','2330','100','90']]},defs[0],'2330','2026-01-01','2026-10-05'));
@@ -88,22 +69,14 @@ test('misaligned adjusted dates or altered latest official OHLC cannot masquerad
  const f=baseCases[0],a=adjustDailyBars(f.bars,actions(f)),h={symbol:f.id,latestDataDate:f.bars.at(-1).date,raw:f.bars,adjusted:a,adjustmentStatus:'VALIDATED'};
  for(const series of [a.map((b,i)=>i?b:{...b,date:'1999-01-01'}),a.map((b,i)=>i<a.length-1?b:{...b,open:b.open*.999})])assert.equal(technicalView(f,{...h,adjusted:series},'day','adjusted').effectiveMode,'raw');
 });
-test('positive adjusted cache expires; same-date official price corrections create a fresh source revision',async()=>{
- const f=baseCases[0],options={success:true},x=await historyCase(f,options);try{
- const req=new Request('http://local/api/stock?history=1&id='+f.id),one=await(await x.route.GET(req)).json();assert.equal(one.adjustmentStatus,'VALIDATED');const calls=x.calls.length;
- const cached=await(await x.route.GET(req)).json();assert.equal(x.calls.length,calls);assert.equal(cached.sourceRevision,one.sourceRevision);
- for(const [k,v] of globalThis.productDB)if(k.startsWith('history-v5'))v.updatedAt=Date.now()-301000;
- options.correction=true;const two=await(await x.route.GET(req)).json();assert.equal(two.adjustmentStatus,'VALIDATED');assert.notEqual(two.sourceRevision,one.sourceRevision);assert.notEqual(two.raw[0].close,one.raw[0].close);assert.equal(two.raw.at(-1).close,one.raw.at(-1).close);
- }finally{x.restore()}
+test('prepared D1 cache survives short TTL and invalidates on actual native correction',async t=>{
+ const f=captured('2330'),x=await environment(t,f);await x.prepare();const one=await x.get(),calls=x.calls.length;globalThis.productDB.get('history-v6-local:'+f.id).updatedAt=Date.now()-301000;assert.equal((await x.get()).sourceRevision,one.sourceRevision);assert.equal(x.calls.length,calls);
+ const stock=globalThis.productDB.get('stock:'+f.id);stock.data=structuredClone(stock.data);for(const k of ['open','high','low','close'])stock.data.bars[0][k]*=1.001;assert.equal((await x.get()).adjusted,null);await x.prepare();const two=await x.get();assert.notEqual(two.sourceRevision,one.sourceRevision);assert.notEqual(two.raw[0].close,one.raw[0].close);assert.equal(two.raw.at(-1).close,one.raw.at(-1).close);
 });
-
-test('a fresh timestamp cannot make a stale-date or mixed raw/adjusted D1 history cache valid',async()=>{
- const f=baseCases[0],x=await historyCase(f,{success:true});try{const req=new Request('http://local/api/stock?history=1&id='+f.id);await x.route.GET(req);const prior=x.calls.length;
- const entry=[...globalThis.productDB].find(([k])=>k.startsWith('history-v5'))[1];entry.data.latestDataDate='1999-01-01';entry.updatedAt=Date.now();
- const j=await(await x.route.GET(req)).json();assert.equal(j.latestDataDate,f.bars.at(-1).date);assert.equal(j.adjustmentStatus,'VALIDATED');assert.ok(x.calls.length>prior);
- }finally{x.restore()}
+test('fresh timestamps cannot validate stale-date or mixed raw/adjusted D1 series',async t=>{
+ const f=captured('2330'),x=await environment(t,f);await x.prepare();const entry=globalThis.productDB.get('history-v6-local:'+f.id);entry.data.latestDataDate='1999-01-01';entry.updatedAt=Date.now();assert.equal((await x.get()).adjusted,null);await x.prepare();const j=await x.get();assert.equal(j.latestDataDate,f.bars.at(-1).date);assert.equal(j.adjustmentStatus,'VALIDATED');
+ const current=globalThis.productDB.get('history-v6-local:'+f.id);current.data=structuredClone(current.data);current.data.adjusted[0]={...current.data.raw[0],adjustmentFactor:current.data.adjusted[0].adjustmentFactor};assert.equal((await x.get()).adjusted,null);await x.prepare();assert.equal((await x.get()).adjustmentStatus,'VALIDATED');
 });
-
 test('ordinary Yahoo raw K reverses only explicit splits before technical analysis, independently of adjusted-close availability',async()=>{
  const {yahooNativeRows}=await loadTS('lib/timeframes.ts'),f=JSON.parse(readFileSync('tests/fixtures/adjusted-k/0050.json')),event=f.events[0].date;
  const result={timestamp:f.bars.map(b=>Date.parse(b.date+'T01:00:00Z')/1000),events:{splits:{event:{date:Date.parse(event+'T01:00:00Z')/1000,numerator:4,denominator:1}}},indicators:{quote:[Object.fromEntries(['open','high','low','close'].map(k=>[k,f.bars.map(b=>b[k]*(b.date<event?.25:1))]))]}};
@@ -127,8 +100,8 @@ for(const emptyPrimary of [true,false])test(emptyPrimary?'cold stock POST uses g
 });
 test('history API cold D1 self-initializes official-native bars for an existing Trial parent-provided stock',async t=>{
  t.mock.timers.enable({apis:['Date'],now:Date.parse('2025-06-30T12:00:00Z')});t.mock.method(console,'error',()=>{});
- const f=JSON.parse(readFileSync('tests/fixtures/adjusted-k/2330.json')),last=f.bars.at(-1),adj=adjustDailyBars(f.bars,actions(f));globalThis.productWrites=0;globalThis.productEnv={};globalThis.productDB=new Map([['market-session:official-v1:2025-06-30',{data:{twDaily:{rows:[{...last,symbol:'2330',tradeDate:last.date,source:'captured TWSE STOCK_DAY'}]}},updatedAt:Date.now()}]]);
- let rawCalls=0;t.mock.method(globalThis,'fetch',async input=>{const d=new URL(input).searchParams.get('dataset');if(d==='TaiwanStockPrice')rawCalls++;return Response.json({status:200,data:d==='TaiwanStockPrice'?f.bars.map(b=>({stock_id:'2330',date:b.date,open:b.open,max:b.high,min:b.low,close:b.close,Trading_Volume:b.volume})):d==='TaiwanStockPriceAdj'?adj.map(b=>({stock_id:'2330',date:b.date,open:b.open,max:b.high,min:b.low,close:b.close})):[]})});
- const route=await bundle('app/api/stock/route.ts'),url='http://local/api/stock?history=1&id=2330',results=await Promise.all([route.GET(new Request(url)),route.GET(new Request(url))]);for(const r of results){assert.equal(r.status,200);const h=await r.json();assert.equal(h.adjustmentStatus,'VALIDATED');assert.equal(h.adjusted.at(-1).close,last.close);assert.equal(technicalView({...f,id:'2330'},h,'day','adjusted').effectiveMode,'adjusted')}
- assert.ok(globalThis.productDB.get('stock:2330').data.bars.length);assert.equal(rawCalls,2,'one initialization + one extended-history fetch, shared by concurrent readers');
+ const f=JSON.parse(readFileSync('tests/fixtures/adjusted-k/2330.json')),last=f.bars.at(-1),adj=adjustDailyBars(f.bars,actions(f));globalThis.productWrites=0;globalThis.productJobLease=false;globalThis.productEnv={};globalThis.productDB=new Map([['market-session:official-v1:2025-06-30',{data:{twDaily:{rows:[{...last,symbol:'2330',tradeDate:last.date,source:'captured TWSE STOCK_DAY'}]}},updatedAt:Date.now()}]]);
+ let rawCalls=0;t.mock.method(globalThis,'fetch',async input=>{const d=new URL(input).searchParams.get('dataset');if(d==='TaiwanStockPrice')rawCalls++;return Response.json({status:200,data:d==='TaiwanStockPrice'?f.bars.map(b=>({stock_id:'2330',date:b.date,open:b.open,max:b.high,min:b.low,close:b.close,Trading_Volume:b.volume})):d===f.dataset?f.events:[]})});
+ const route=await bundle('app/api/stock/route.ts'),url='http://local/api/stock?history=1&id=2330',initial=await(await route.GET(new Request(url))).json();assert.equal(initial.adjustmentStatus,'INITIALIZING');await Promise.all([route.prepareTechnicalHistory('2330'),route.prepareTechnicalHistory('2330')]);const results=await Promise.all([route.GET(new Request(url)),route.GET(new Request(url))]);for(const r of results){assert.equal(r.status,200);const h=await r.json();assert.equal(h.adjustmentStatus,'VALIDATED');assert.equal(h.adjusted.at(-1).close,last.close);assert.equal(technicalView({...f,id:'2330'},h,'day','adjusted').effectiveMode,'adjusted')}
+ assert.ok(globalThis.productDB.get('stock:2330').data.bars.length);assert.equal(rawCalls,1,'one native initialization shared by concurrent background preparations');
 });

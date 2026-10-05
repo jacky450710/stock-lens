@@ -1,7 +1,7 @@
 import {officialTpexRows} from '@/lib/official-market-source';
 import {requestMarketJSON,UpstreamRequestError} from '@/lib/upstream-data';
 import {env} from 'cloudflare:workers';
-import {historyView,HISTORY_VERSION} from '@/lib/history-view';
+import {historyView,readPreparedHistory,historyJobKey,HISTORY_VERSION} from '@/lib/history-view';
 import {analyze,Bar} from '@/lib/analysis';
 import {analyzeFlow,hasCompleteChips} from '@/lib/flow-analysis';
 import {stockNews} from '@/lib/stock-news';
@@ -76,7 +76,7 @@ async function stockData(req:Request){const url=new URL(req.url),id=url.searchPa
 }
 export async function POST(req:Request){try{const response=await stockData(req);if(!response.ok)return response;const data=await response.json();try{return Response.json(await attachReadyInstitutional(data),{headers:response.headers})}catch(e){console.error('Anomaly enrichment unavailable',e);return Response.json({...data,institutionalAnomaly:null,institutionalAnomalies:[],anomalyStatus:'REQUEST_FAILED'},{headers:response.headers})}}catch(e){console.error('Stock analysis failed',e);return Response.json({error:e instanceof Error?e.message:'行情資料暫時無法完成分析，請稍後再試。'},{status:503,headers:{'Cache-Control':'no-store'}})}}
 // Trial's existing parent bridge can provide raw K without populating the
-// shared core D1. A history read initializes verified server data once; it never
+// shared core D1. Background preparation initializes server data once; it never
 // trusts uploaded candles and does not change the parent account/quota path.
 const historySeeds=new Map<string,Promise<void>>();
 async function ensureRawHistory(id:string){
@@ -85,4 +85,20 @@ async function ensureRawHistory(id:string){
  const task=(async()=>{const r=await stockData(new Request('http://stock-core/api/stock?id='+id+'&background=1',{method:'POST'}));if(!r.ok){const j=await r.json();throw Error(j.error||'RAW_HISTORY_INITIALIZATION_FAILED');}})().finally(()=>historySeeds.delete(id));
  historySeeds.set(id,task);return task;
 }
-export async function GET(req:Request){const u=new URL(req.url),id=u.searchParams.get('id')||'';if(u.searchParams.get('secondary')==='1'&&/^\d{4,6}$/.test(id)){try{return Response.json(await secondaryData(id),{headers:{'Cache-Control':'public, max-age=300'}})}catch{return Response.json({error:'公司與次要資料暫時無法取得'},{status:503})}}if(u.searchParams.get('history')==='1'&&/^\d{4,6}$/.test(id)){try{const pm=u.searchParams.get('priceMode')||'adjusted',tf=u.searchParams.get('timeframe')||'day';if(!['raw','adjusted'].includes(pm)||!['day','week','month'].includes(tf))return Response.json({error:'INVALID_TECHNICAL_VIEW_PARAMETERS'},{status:400});await ensureRawHistory(id);const data=await historyView(id,u.searchParams.get('refresh')==='1',fm),adjusted=pm==='adjusted'&&data.adjustmentStatus==='VALIDATED'&&!!data.adjusted?.length,mode=adjusted?'adjusted':'raw';return Response.json({...data,priceMode:mode,requestedMode:pm,timeframe:tf,dataDate:data.latestDataDate,source:adjusted?data.adjustmentSource:data.raw.at(-1)?.source,fallbackUsed:pm!==mode,sourceFallbackUsed:data.adjustmentStatus==='VALIDATED'&&data.adjustmentSource!=='FinMind TaiwanStockPriceAdj',cacheKeys:{raw:[HISTORY_VERSION,id,tf,'raw',data.sourceRevision].join(':'),adjusted:[HISTORY_VERSION,id,tf,'adjusted',data.sourceRevision].join(':')}},{headers:{'Cache-Control':'no-store'}})}catch(e){return Response.json({error:e instanceof Error?e.message:'歷史資料取得失敗'},{status:503})}}return Response.json({error:'請從網站搜尋列送出分析。'},{status:405,headers:{Allow:'POST','Cache-Control':'no-store'}})}
+export async function prepareTechnicalHistory(id:string,force=false){
+ const job=(await readSnapshot<any>(historyJobKey(id)))?.data;if(!force&&job?.nextRetryAt>Date.now())return readPreparedHistory(id);
+ try{await ensureRawHistory(id);return await historyView(id,force,fm);}
+ catch{try{await writeSnapshot(historyJobKey(id),{status:'FAILED',failureStage:'RAW_OHLC',code:'RAW_HISTORY_INITIALIZATION_FAILED',nextRetryAt:Date.now()+30000},null);}catch{}return readPreparedHistory(id);}
+}
+export async function GET(req:Request){
+ const u=new URL(req.url),id=u.searchParams.get('id')||'';
+ if(u.searchParams.get('secondary')==='1'&&/^\d{4,6}$/.test(id)){try{return Response.json(await secondaryData(id),{headers:{'Cache-Control':'public, max-age=300'}})}catch{return Response.json({error:'公司與次要資料暫時無法取得'},{status:503})}}
+ if(u.searchParams.get('history')==='1'&&/^\d{4,6}$/.test(id)){
+  const pm=u.searchParams.get('priceMode')||'adjusted',tf=u.searchParams.get('timeframe')||'day';
+  if(!['raw','adjusted'].includes(pm)||!['day','week','month'].includes(tf))return Response.json({error:'INVALID_TECHNICAL_VIEW_PARAMETERS'},{status:400});
+  // Read only. The production Worker prepares this payload with waitUntil.
+  const data=await readPreparedHistory(id),adjusted=pm==='adjusted'&&data.adjustmentStatus==='VALIDATED'&&!!data.adjusted?.length,mode=adjusted?'adjusted':'raw';
+  return Response.json({...data,refreshPending:data.refreshPending||u.searchParams.get('refresh')==='1',priceMode:mode,requestedMode:pm,timeframe:tf,dataDate:data.latestDataDate,source:adjusted?data.adjustmentSource:data.raw.at(-1)?.source,fallbackUsed:pm!==mode,sourceFallbackUsed:data.diagnostics.fallbackUsed,cacheKeys:{raw:[HISTORY_VERSION,id,tf,'raw',data.sourceRevision].join(':'),adjusted:[HISTORY_VERSION,id,tf,'adjusted',data.sourceRevision].join(':')}},{headers:{'Cache-Control':'no-store'}});
+ }
+ return Response.json({error:'請從網站搜尋列送出分析。'},{status:405,headers:{Allow:'POST','Cache-Control':'no-store'}});
+}

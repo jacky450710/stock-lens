@@ -52,7 +52,7 @@ test('raw/adjusted day/week/month caches and aggregation use genuinely separate 
  }
 });
 async function apiFixture(f,failDataset=null){
- globalThis.productEnv={};globalThis.productWrites=0;globalThis.productDB=new Map([['stock:'+f.symbol,{data:{id:f.symbol,bars:f.bars,market:'上市',source:'TWSE STOCK_DAY',fetchedAt:'official-fixture'},updatedAt:Date.now()}]]);
+ globalThis.productEnv={};globalThis.productWrites=0;globalThis.productJobLease=false;globalThis.productDB=new Map([['stock:'+f.symbol,{data:{id:f.symbol,bars:f.bars,market:'上市',source:'TWSE STOCK_DAY',fetchedAt:'official-fixture'},updatedAt:Date.now()}]]);
  const calls=[],original=globalThis.fetch;globalThis.fetch=async url=>{
  const dataset=new URL(url).searchParams.get('dataset');calls.push(dataset||String(url));if(dataset==='TaiwanStockPrice')return Response.json({status:200,data:priceRows(f)});
  if(dataset==='TaiwanStockPriceAdj'||dataset===failDataset||!dataset)return Response.json({error:'source unavailable'},{status:503});
@@ -62,11 +62,11 @@ async function apiFixture(f,failDataset=null){
 }
 test('actual history API falls back to complete actions and persists separate versioned series',async()=>{
  const f=fixtures['2409'],x=await apiFixture(f),log=console.error;console.error=()=>{};
- try{const r=await x.route.GET(new Request('http://test/api/stock?history=1&id=2409')),j=await r.json();assert.equal(r.status,200);assert.equal(j.adjustmentStatus,'VALIDATED');assert.equal(j.adjustmentBasis,'latest-trading-day');assert.notEqual(j.raw[0].close,j.adjusted[0].close);assert.equal(j.adjusted.at(-1).close,f.bars.at(-1).close);assert.equal(j.adjustmentActions[0].factor,15.87/14.7);assert.equal(x.calls.filter(s=>String(s).startsWith('TaiwanStock')).length,6);const prior=x.calls.length;const hit=await(await x.route.GET(new Request('http://test/api/stock?history=1&id=2409'))).json();assert.equal(hit.cacheStatus,'snapshot');assert.equal(x.calls.length,prior);assert.deepEqual(globalThis.productDB.get('stock:2409').data.bars,f.bars)}finally{x.restore();console.error=log}
+ try{await x.route.prepareTechnicalHistory(f.symbol);const r=await x.route.GET(new Request('http://test/api/stock?history=1&id=2409')),j=await r.json();assert.equal(r.status,200);assert.equal(j.adjustmentStatus,'VALIDATED');assert.equal(j.adjustmentBasis,'latest-trading-day');assert.notEqual(j.raw[0].close,j.adjusted[0].close);assert.equal(j.adjusted.at(-1).close,f.bars.at(-1).close);assert.equal(j.adjustmentActions[0].factor,15.87/14.7);assert.equal(x.calls.filter(s=>String(s).startsWith('TaiwanStock')).length,4);const prior=x.calls.length;const hit=await(await x.route.GET(new Request('http://test/api/stock?history=1&id=2409'))).json();assert.equal(hit.cacheStatus,'snapshot');assert.equal(x.calls.length,prior);assert.deepEqual(globalThis.productDB.get('stock:2409').data.bars,f.bars)}finally{x.restore();console.error=log}
 });
 test('failed action family never returns partial restoration as VALIDATED',async()=>{
  const f=fixtures['0050'],x=await apiFixture(f,'TaiwanStockCapitalReductionReferencePrice'),log=console.error;console.error=()=>{};
- try{const j=await(await x.route.GET(new Request('http://test/api/stock?history=1&id=0050'))).json();assert.equal(j.adjusted,null);assert.notEqual(j.adjustmentStatus,'VALIDATED');assert.equal(j.raw.at(-1).close,f.bars.at(-1).close)}finally{x.restore();console.error=log}
+ try{await x.route.prepareTechnicalHistory(f.symbol);const j=await(await x.route.GET(new Request('http://test/api/stock?history=1&id=0050'))).json();assert.equal(j.adjusted,null);assert.notEqual(j.adjustmentStatus,'VALIDATED');assert.equal(j.raw.at(-1).close,f.bars.at(-1).close)}finally{x.restore();console.error=log}
 });
 const {yahooAdjustmentRows}=await loadTS('lib/timeframes.ts');
 function yahooSplitFixture(){
@@ -81,10 +81,8 @@ test('Yahoo split-adjusted quotes are reversed with explicit ratios, while adjcl
 test('Yahoo explicit reverse split works and missing/zero split denominator is rejected',()=>{
  const r=yahooSplitFixture();r.events.splits.event.numerator=1;r.events.splits.event.denominator=4;const p=yahooAdjustmentRows(r,'0050');assert.equal(p.providerRaw[0].close,p.quotes[0].close*.25);r.events.splits.event.denominator=0;assert.throws(()=>yahooAdjustmentRows(r,'0050'),/INVALID_SPLIT_RATIO/);
 });
-test('actual history API restores Yahoo raw basis instead of applying a split twice',async()=>{
- const f=fixtures['0050'],r=yahooSplitFixture();r.meta={symbol:'0050.TW'};
- const quoted=f.bars.map((b,i)=>({...b,open:r.indicators.quote[0].open[i],high:r.indicators.quote[0].high[i],low:r.indicators.quote[0].low[i],close:r.indicators.quote[0].close[i],source:'Yahoo Finance'}));
- globalThis.productEnv={};globalThis.productWrites=0;globalThis.productDB=new Map([['stock:0050',{data:{bars:quoted,market:'上市',source:'Yahoo Finance',fetchedAt:'fixture-yahoo'},updatedAt:Date.now()}]]);
- const original=globalThis.fetch,log=console.error;console.error=()=>{};globalThis.fetch=async url=>String(url).includes('query1.finance.yahoo.com')?Response.json({chart:{result:[r]}}):Response.json({error:'unavailable'},{status:503});
- try{const route=await bundle('app/api/stock/route.ts'),j=await(await route.GET(new Request('http://test/api/stock?history=1&id=0050'))).json();assert.equal(j.adjustmentStatus,'VALIDATED');assert.equal(j.raw[0].close,f.bars[0].close);assert.ok(Math.abs(j.adjusted[0].close-f.bars[0].close*.25)<1e-9);assert.equal(j.adjusted.at(-1).close,f.bars.at(-1).close);assert.equal(j.raw[0].volume,f.bars[0].volume)}finally{globalThis.fetch=original;console.error=log}
+test('unverified Yahoo split-adjusted quotes cannot enter the local native-price cache',async()=>{
+ const f=fixtures['0050'],r=yahooSplitFixture();const quoted=f.bars.map((b,i)=>({...b,open:r.indicators.quote[0].open[i],high:r.indicators.quote[0].high[i],low:r.indicators.quote[0].low[i],close:r.indicators.quote[0].close[i],source:'Yahoo Finance'}));
+ globalThis.productEnv={};globalThis.productWrites=0;globalThis.productJobLease=false;globalThis.productDB=new Map([['stock:0050',{data:{id:'0050',bars:quoted,market:'上市',source:'Yahoo Finance'},updatedAt:Date.now()}]]);
+ const route=await bundle('app/api/stock/route.ts');await route.prepareTechnicalHistory('0050');const h=await(await route.GET(new Request('http://test/api/stock?history=1&id=0050'))).json();assert.equal(h.adjusted,null);assert.equal(h.adjustmentStatus,'REQUEST_FAILED');assert.equal(h.errorReason,'NATIVE_PRICE_BASIS_UNVERIFIED');assert.equal(h.diagnostics.failureStage,'RAW_OHLC');
 });

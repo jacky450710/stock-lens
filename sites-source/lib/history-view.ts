@@ -1,92 +1,102 @@
-import {adjustmentFailure,requestMarketJSON,UpstreamRequestError} from './upstream-data';
-import {officialStockActions} from './official-stock-actions';
-import {validDailyBar} from './canonical-daily';
-import {validHistoryTail} from './history-rows';
-import {validatedAdjusted,adjustmentActions,adjustDailyBars,yahooAdjustmentRows} from './timeframes';
-import {canonicalDaily,type DailyRecord} from './canonical-daily';
-import {readSnapshot,writeSnapshot} from './server-snapshot';
-export const HISTORY_VERSION='history-v5-technical';
+import {readSnapshot,writeSnapshot,snapshotKeys} from './server-snapshot';
+import {acquireMarketRefreshLock} from './market-refresh-lock';
+import {validDailyBar,type DailyRecord} from './canonical-daily';
+import {ACTION_VERSION,actionKey,contentRevision,covers,normalizeActions,safeFailure,updateActionLedger,validatedLedger,type ActionLedger,type EventFetcher} from './corporate-action-ledger';
+
+export const HISTORY_VERSION='history-v6-local';
+export const historyKey=(id:string)=>`${HISTORY_VERSION}:${id}`;
+export const historyJobKey=(id:string)=>`${HISTORY_VERSION}:job:${id}`;
 const inFlight=new Map<string,Promise<any>>();
-const errorReason=(e:unknown)=>e instanceof UpstreamRequestError?`UPSTREAM_HTTP_${e.httpStatus??'NETWORK'}`:e instanceof Error?e.message:'REQUEST_FAILED';
-export async function historyView(id:string,force:boolean,fm:(dataset:string,id:string,start:string)=>Promise<any[]>){
- const snapshot=await readSnapshot<any>(`stock:${id}`),base=snapshot?.data;
- if(!base?.bars?.length)throw Error('請先完成個股分析，再載入歷史 K 線。');
- const latest=base.bars.at(-1).date,key=`${HISTORY_VERSION}:${id}:${latest}:${base.fetchedAt}`;
- if(!force){
-  const saved=await readSnapshot<any>(key),data=saved?.data,age=saved?Date.now()-saved.updatedAt:Infinity;
-  const fresh=data?.symbol===id&&data.latestDataDate===latest&&data.sourceRevision?.startsWith(HISTORY_VERSION)&&age>=0&&age<(data.adjustmentStatus==='VALIDATED'?300_000:15_000);
-  const validRaw=fresh&&data.raw?.length&&data.raw.every(validDailyBar)&&data.raw.at(-1).date===latest&&['open','high','low','close'].every(k=>data.raw.at(-1)[k]===base.bars.at(-1)[k]);
-  const validAdjusted=validRaw&&(data.adjustmentStatus!=='VALIDATED'||data.adjusted?.length===data.raw.length&&data.adjusted.every((b:any,i:number)=>validDailyBar(b)&&b.date===data.raw[i].date)&&['open','high','low','close'].every(k=>data.adjusted.at(-1)[k]===data.raw.at(-1)[k]));
-  if(validAdjusted)return {...data,cacheStatus:'snapshot'};
+const rawRevision=(bars:any[])=>contentRevision(bars.map(b=>[b.date,b.open,b.high,b.low,b.close,b.volume,b.turnoverValue??null]));
+function nativeStock(base:any){return base?.rawPriceBasis==='native'||base?.bars?.every((b:any)=>/FinMind TaiwanStockPrice|TWSE STOCK_DAY|TWSE.*指定交易日|unadjusted daily OHLC/.test(b.source||''));}
+function mergedRaw(base:any,previous?:any){
+ if(!base?.bars?.length)throw Error('EMPTY_RAW_OHLC');
+ if(!nativeStock(base))throw Error('NATIVE_PRICE_BASIS_UNVERIFIED');
+ const latest=base.bars.at(-1).date,map=new Map<string,DailyRecord>();
+ if(previous?.symbol===base.id&&Array.isArray(previous.raw))for(const b of previous.raw)if(b.date<=latest)map.set(b.date,b);
+ for(const b of base.bars){if(b.symbol&&b.symbol!==base.id)throw Error('RAW_SYMBOL_MISMATCH');map.set(b.date,b);}
+ const rows=[...map.values()].sort((a,b)=>a.date.localeCompare(b.date));if(!rows.length||!rows.every(b=>validDailyBar(b)&&(!b.symbol||b.symbol===base.id)))throw Error('INVALID_RAW_OHLC');return rows;
+}
+// Reuse only identical native bars with the same factor. A new event changes
+// its historical prefix; a new no-action day only appends/updates that day.
+export function locallyAdjusted(raw:DailyRecord[],actions:ActionLedger['actions'],previous?:any){
+ const events=actions.filter(a=>a.date<=raw.at(-1)!.date).sort((a,b)=>b.date.localeCompare(a.date));
+ const old=new Map<string,any>((previous?.raw||[]).map((b:any,i:number)=>[b.date,{raw:b,adjusted:previous.adjusted?.[i]}]));
+ const adjusted:any[]=new Array(raw.length);let reused=0,cursor=0,factor=1;
+ for(let i=raw.length-1;i>=0;i--){
+  const bar=raw[i];while(cursor<events.length&&events[cursor].date>bar.date)factor*=events[cursor++].factor;
+  if(!Number.isFinite(factor)||factor<=0)throw Error('INVALID_ACTION_FACTOR');
+  const prior=old.get(bar.date),same=prior?.adjusted?.adjustmentFactor===factor&&['open','high','low','close','volume','turnoverValue'].every(k=>(prior.raw[k]??null)===((bar as any)[k]??null));
+  if(same&&validDailyBar(prior.adjusted)&&prior.adjusted.volume===bar.volume&&['open','high','low','close'].every(k=>prior.adjusted[k]===(bar as any)[k]*factor)){reused++;adjusted[i]=prior.adjusted;continue;}
+  const b={...bar,open:bar.open*factor,high:bar.high*factor,low:bar.low*factor,close:bar.close*factor,adjustmentFactor:factor,rawOHLC:{open:bar.open,high:bar.high,low:bar.low,close:bar.close},source:'Local corporate-action calculation',previousClose:null,change:null,changePercent:null};
+  if(!validDailyBar(b))throw Error('INVALID_ADJUSTED_OHLC');adjusted[i]={...b,adjustedOHLC:{open:b.open,high:b.high,low:b.low,close:b.close}};
  }
- const requestKey=key;if(inFlight.has(requestKey))return inFlight.get(requestKey);
- const request=(async()=>{
-  const start=new Date(Date.now()-11*366*86400000).toISOString().slice(0,10);
-  const result=await Promise.allSettled([fm('TaiwanStockPrice',id,start),fm('TaiwanStockPriceAdj',id,start)]);
-  let raw:DailyRecord[]=base.bars,warnings:string[]=[],errors:string[]=[],nativeRows:any[]|undefined;
-  try{
-   if(result[0].status!=='fulfilled')throw result[0].reason;
-   const rows=result[0].value;if(!rows.length)throw Error('EMPTY_RAW_UPSTREAM');
-   if(rows.some(r=>String(r.stock_id)!==id))throw Error('HISTORY_SYMBOL_MISMATCH');
-   if(new Set(rows.map(r=>r.date)).size!==rows.length)throw Error('HISTORY_DUPLICATE_DATE');
-   const mapped=rows.filter(r=>r.date<=latest).map(r=>({date:r.date,open:r.open,high:r.max,low:r.min,close:r.close,volume:r.Trading_Volume,turnoverValue:r.Trading_money,source:'FinMind TaiwanStockPrice'}));
-   const checked=validHistoryTail(mapped);if(checked.invalidDates.length)warnings.push('部分較早歷史未通過價格驗證，僅顯示後續連續有效資料。');
-   if(!checked.bars.length)throw Error('EMPTY_VALID_RAW_UPSTREAM');
-   const last=checked.bars.at(-1)!.date;
-   raw=canonicalDaily([...checked.bars.filter(b=>b.date<latest),...base.bars.filter((b:DailyRecord)=>b.date>last||b.date===latest)],id,base.market,base.source);
-   nativeRows=rows;
-  }catch(error){errors.push('FinMind raw: '+errorReason(error));warnings.push('延伸歷史暫時無法取得，保留最近有效一般 K。');}
-  if(!raw.length||!raw.every(validDailyBar))throw Error('INVALID_TECHNICAL_RAW_SERIES');
-  const nativeBasis=base.rawPriceBasis==='native'||raw.every(b=>/FinMind TaiwanStockPrice|TWSE STOCK_DAY|TWSE.*指定交易日/.test(b.source||''));
-  let adjusted:null|ReturnType<typeof validatedAdjusted>=null,adjustmentStatus='VALIDATED',adjustmentSource='FinMind TaiwanStockPriceAdj';
-  let actions:ReturnType<typeof adjustmentActions>=[];
-  try{if(result[1].status!=='fulfilled')throw result[1].reason;if(!result[1].value.length)throw Error('EMPTY_ADJUSTED_UPSTREAM');adjusted=validatedAdjusted(raw,result[1].value,id,nativeRows)}catch(e){
-   adjustmentStatus=adjustmentFailure(e);errors.push('FinMind adjusted: '+errorReason(e));
-   if(nativeBasis)try{
-    actions=await officialStockActions(id,base.market,raw[0].date,latest,force);
-    const daily=adjustDailyBars(raw,actions);
-    adjusted=daily.map(b=>({...b,adjustedOHLC:{open:b.open,high:b.high,low:b.low,close:b.close},source:'TWSE official corporate action reference prices',previousClose:null,change:null,changePercent:null}));
-    adjustmentSource='TWSE official corporate action reference prices';adjustmentStatus='VALIDATED';
-   }catch(error){actions=[];errors.push('TWSE actions: '+errorReason(error));}
-   // Require all event families, not a dividend-only series masquerading as
-   // complete restoration. Empty successful datasets are valid; failed ones aren't.
-   if(!adjusted)try{
-    if(!nativeBasis)throw Error('NATIVE_PRICE_BASIS_UNVERIFIED');
-    const datasets=['TaiwanStockDividendResult','TaiwanStockCapitalReductionReferencePrice','TaiwanStockSplitPrice','TaiwanStockParValueChange'];
-    const events=await Promise.all(datasets.map(dataset=>fm(dataset,['TaiwanStockSplitPrice','TaiwanStockParValueChange'].includes(dataset)?'':id,raw[0].date)));
-    actions=events.flatMap((rows,i)=>{
-     if(rows.some(r=>!r.stock_id||!/^\d{4}-\d{2}-\d{2}$/.test(r.date)))throw Error('INVALID_ACTION_SCHEMA');
-     const selected=rows.filter(r=>String(r.stock_id)===id&&r.date>raw[0].date&&r.date<=latest);
-     const parsed=adjustmentActions(selected,'FinMind '+datasets[i]+' reference price');
-     if(parsed.length!==selected.length)throw Error('INVALID_ACTION_REFERENCE');return parsed;
-    });
-    const daily=adjustDailyBars(raw,actions);
-    adjusted=daily.map(b=>({...b,adjustedOHLC:{open:b.open,high:b.high,low:b.low,close:b.close},source:'FinMind corporate action reference prices',previousClose:null,change:null,changePercent:null}));
-    adjustmentSource='FinMind corporate action reference prices';adjustmentStatus='VALIDATED';
-   }catch(actionError){actions=[];errors.push('FinMind actions: '+errorReason(actionError));warnings.push('公司行動參考資料未完整驗證；僅接受通過驗證的還原日線。');}
-   // Existing Yahoo daily source supplies adjusted close; never ask for adjusted weekly/monthly.
-   if(!adjusted)try{
-    const suffix=base.market==='上櫃'?'TWO':'TW',url=new URL(`https://query1.finance.yahoo.com/v8/finance/chart/${id}.${suffix}`);
-    url.search=new URLSearchParams({period1:String(Math.floor(new Date(raw[0].date+'T00:00:00Z').getTime()/1000)),period2:String(Math.floor(Date.now()/1000)),interval:'1d',events:'div,splits'}).toString();
-    const j=await requestMarketJSON(url,{symbol:id,market:base.market}),r=j?.chart?.result?.[0],q=r?.indicators?.quote?.[0],adj=r?.indicators?.adjclose?.[0]?.adjclose;
-    if(r?.meta?.symbol!==`${id}.${suffix}`||!adj||!q)throw Error('YAHOO_ADJUSTMENT_UNAVAILABLE');
-    const {rows,providerRaw,quotes}=yahooAdjustmentRows(r,id);
-    // Yahoo historical quote OHLC is split-adjusted already. Recover the raw
-    // basis only from explicit split events; never infer a split from a gap.
-    const byDate=new Map(providerRaw.map(b=>[b.date,b])),quoteByDate=new Map(quotes.map(b=>[b.date,b]));
-    const yahooRaw=raw.map(b=>{
-     const p=byDate.get(b.date),quote=quoteByDate.get(b.date);
-     if(b.date!==latest&&(b.source?.includes('Yahoo')||result[0].status!=='fulfilled')&&p&&quote&&['open','high','low','close'].every(k=>Math.abs((b as any)[k]-(quote as any)[k])<=.03+Math.abs((b as any)[k])*.0001))return {...b,open:p.open,high:p.max,low:p.min,close:p.close,source:'Yahoo Finance unadjusted daily OHLC (explicit split reversal)'};
-     return b;
-    });
-    const verified=validatedAdjusted(yahooRaw,rows,id,providerRaw).map(b=>({...b,source:'Yahoo Finance adjusted daily OHLC'}));
-    raw=yahooRaw;adjusted=verified;adjustmentSource='Yahoo Finance adjusted daily OHLC';adjustmentStatus='VALIDATED';
-   }catch(fallback){errors.push('Yahoo adjusted: '+errorReason(fallback));if(fallback instanceof UpstreamRequestError)adjustmentStatus='REQUEST_FAILED';console.error('adjustment_fallback',{symbol:id,market:base.market,status:adjustmentStatus,reason:fallback instanceof Error?fallback.message:'validation failed',timestamp:new Date().toISOString()})}
+ return {adjusted,recomputedBars:raw.length-reused,reusedBars:reused};
+}
+function validPrepared(data:any,raw:DailyRecord[],revision:string,ledger:ActionLedger|null){
+ if(!data||data.version!==HISTORY_VERSION||data.adjustmentStatus!=='VALIDATED'||data.rawRevision!==revision||data.corporateActionRevision!==ledger?.revision||!covers(ledger,raw[0].date,raw.at(-1)!.date)||data.latestDataDate!==raw.at(-1)!.date||data.adjusted?.length!==raw.length||data.raw?.length!==raw.length)return false;
+ const events=ledger!.actions.filter(a=>a.date<=raw.at(-1)!.date).sort((a,b)=>b.date.localeCompare(a.date));let factor=1,cursor=0;
+ for(let i=raw.length-1;i>=0;i--){
+  const r=raw[i],b=data.adjusted[i];while(cursor<events.length&&events[cursor].date>r.date)factor*=events[cursor++].factor;
+  if(!validDailyBar(b)||b.date!==r.date||b.volume!==r.volume||b.adjustmentFactor!==factor||!['date','open','high','low','close','volume','turnoverValue'].every(k=>(data.raw[i][k]??null)===((r as any)[k]??null))||!['open','high','low','close'].every(k=>b[k]===(r as any)[k]*factor))return false;
+ }
+ return true;
+}
+function diagnostics(raw:any[],ledger:ActionLedger|null,cache:'HIT'|'MISS',status:string,stage:string|null,extra:any={}){return {rawSource:[...new Set(raw.map(b=>b.source).filter(Boolean))],rawDataCount:raw.length,corporateActionSource:ledger?.source||null,corporateActionCount:ledger?ledger.actions.length:null,corporateActionRevision:ledger?.revision||null,coverageFrom:ledger?.coverageFrom||null,coverageThrough:ledger?.coverageThrough||null,adjustedCalculationStatus:status,cacheStatus:cache,fallbackUsed:ledger?.fallbackUsed||false,failureStage:stage,...extra};}
+export async function readPreparedHistory(id:string){
+ const [stock,saved,events,job]=await Promise.all([readSnapshot<any>('stock:'+id),readSnapshot<any>(historyKey(id)),readSnapshot<ActionLedger>(actionKey(id)),readSnapshot<any>(historyJobKey(id))]);
+ const base=stock?.data;let raw:DailyRecord[]=[];
+ try{raw=mergedRaw(base,saved?.data);}catch(error){const pending=!base?.bars?.length&&job?.data?.status!=='FAILED';return {version:HISTORY_VERSION,symbol:id,latestDataDate:base?.bars?.at(-1)?.date||null,raw:base?.bars||[],adjusted:null,adjustmentStatus:pending?'INITIALIZING':'REQUEST_FAILED',errorReason:pending?null:safeFailure(error),cacheStatus:'MISS',checkedAt:new Date().toISOString(),diagnostics:diagnostics(base?.bars||[],null,'MISS',pending?'INITIALIZING':'UNAVAILABLE',pending?null:'RAW_OHLC'),refreshPending:true};}
+ const ledger=await validatedLedger(events?.data,id,base.market),revision=await rawRevision(raw),ready=saved?.data?.symbol===id&&validPrepared(saved?.data,raw,revision,ledger);
+ const refreshPending=!ready||!!ledger&&Date.now()>=ledger.nextCheckAt&&Date.now()>=(job?.data?.nextRetryAt||0);
+ if(ready)return {...saved!.data,raw,cacheStatus:'snapshot',refreshPending,diagnostics:diagnostics(raw,ledger,'HIT','READY',null,{refreshFailureStage:job?.data?.failureStage||null,attempts:job?.data?.attempts||[],recomputedBars:0})};
+ const failed=job?.data?.status==='FAILED',stage=failed?job!.data.failureStage:saved?.data?'CACHE_VALIDATION':null;
+ return {version:HISTORY_VERSION,symbol:id,latestDataDate:raw.at(-1)!.date,raw,adjusted:null,rawPriceBasis:'native',rawRevision:revision,sourceRevision:HISTORY_VERSION+':raw:'+revision,adjustmentStatus:failed?'REQUEST_FAILED':'INITIALIZING',adjustmentSource:'Local corporate-action calculation',adjustmentBasis:'latest-trading-day',adjustmentActions:ledger?.actions||[],errorReason:failed?job!.data.code:null,checkedAt:new Date().toISOString(),cacheStatus:'MISS',refreshPending:true,retryAfterSeconds:Math.max(2,Math.ceil(((job?.data?.nextRetryAt||0)-Date.now())/1000)),warnings:[],diagnostics:diagnostics(raw,ledger,'MISS',failed?'RETRY_PENDING':'INITIALIZING',stage,{attempts:job?.data?.attempts||[]})};
+}
+async function legacyHistory(id:string,market:string){
+ const keys=await snapshotKeys('history-v5-technical:'+id+':');
+ for(const key of keys.sort().reverse()){
+  const data=(await readSnapshot<any>(key))?.data;
+  if(data?.symbol===id&&data.rawPriceBasis==='native'&&data.raw?.length&&data.raw.every(validDailyBar)){
+   let ledger:ActionLedger|null=null;
+   if(data.adjustmentStatus==='VALIDATED'&&/^(TWSE official|FinMind corporate action)/.test(data.adjustmentSource||'')&&Array.isArray(data.adjustmentActions)){
+    const start=data.raw[0].date,end=data.raw.at(-1).date,actions=normalizeActions(data.adjustmentActions,start,end);
+    ledger={version:ACTION_VERSION,symbol:id,market,coverageFrom:start,coverageThrough:end,complete:true,actions,revision:await contentRevision(actions.map(a=>[a.date,a.factor])),source:data.adjustmentSource,checkedAt:data.checkedAt,nextCheckAt:Date.now()+6*3600000,families:['dividend-rights','capital-reduction','split-consolidation','par-value'].map(name=>({name,source:data.adjustmentSource,status:'COMPLETE'})),fallbackUsed:true};
+   }
+   return {data,ledger};
   }
-  const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify({raw:raw.map(b=>[b.date,b.open,b.high,b.low,b.close,b.volume]),adjusted:adjusted?.map(b=>[b.date,b.open,b.high,b.low,b.close,b.adjustmentFactor]),actions:actions.map(a=>[a.date,a.factor,a.source])})));
-  const adjustmentVersion=HISTORY_VERSION+'-'+Array.from(new Uint8Array(hash)).map(n=>n.toString(16).padStart(2,'0')).join('');
-  const sourceRevision=adjustmentVersion;
-  const data={sourceRevision,errorReason:adjusted?null:errors.join('; '),sourceDiagnostics:errors,rawPriceBasis:nativeBasis?'native':'source-defined',symbol:id,latestDataDate:latest,raw,adjusted,adjustmentVersion,adjustmentSource,adjustmentStatus,adjustmentBasis:'latest-trading-day',adjustmentActions:actions,warnings,checkedAt:new Date().toISOString()};
-  await writeSnapshot(key,data,latest);return data;
- })().finally(()=>inFlight.delete(requestKey));inFlight.set(requestKey,request);return request;
+ }
+ return null;
+}
+export async function historyView(id:string,force:boolean,fm:EventFetcher){
+ if(inFlight.has(id))return inFlight.get(id);
+ const task=(async()=>{
+  const job=(await readSnapshot<any>(historyJobKey(id)))?.data;if(!force&&job?.nextRetryAt>Date.now())return readPreparedHistory(id);
+  const lock=await acquireMarketRefreshLock(Date.now(),'technical-history:lease:'+id);if(!lock)return readPreparedHistory(id);
+  const heartbeat=setInterval(()=>{void lock.renew().catch(()=>{})},15000);let stage='RAW_OHLC',attempts:any[]=[],raw:DailyRecord[]=[],ledger:ActionLedger|null=null;
+  try{
+   const base=(await readSnapshot<any>('stock:'+id))?.data,saved=(await readSnapshot<any>(historyKey(id)))?.data;
+   let previous=saved;
+   if(!previous){const legacy=await legacyHistory(id,base?.market);previous=legacy?.data;if(legacy?.ledger&&!((await readSnapshot<any>(actionKey(id)))?.data))await writeSnapshot(actionKey(id),legacy.ledger,legacy.ledger.coverageThrough);}
+   raw=mergedRaw(base,previous);const revision=await rawRevision(raw);
+   ledger=await validatedLedger((await readSnapshot<ActionLedger>(actionKey(id)))?.data,id,base.market);
+   if(!force&&validPrepared(saved,raw,revision,ledger)&&Date.now()<ledger!.nextCheckAt)return readPreparedHistory(id);
+   await writeSnapshot(historyJobKey(id),{status:'RUNNING',startedAt:new Date().toISOString()},raw.at(-1)!.date);
+   stage='CORPORATE_ACTIONS';
+   try{const result=await updateActionLedger(id,base.market,raw[0].date,raw.at(-1)!.date,fm,force);ledger=result.ledger;attempts=result.attempts;}
+   catch(error){attempts=(error as any)?.attempts||[];if(!covers(ledger,raw[0].date,raw.at(-1)!.date))throw error;ledger={...ledger!,fallbackUsed:true};}
+   stage='CALCULATION';const result=locallyAdjusted(raw,ledger!.actions,saved),sourceRevision=HISTORY_VERSION+':'+await contentRevision([revision,ledger!.revision]);
+   const data={version:HISTORY_VERSION,symbol:id,raw,adjusted:result.adjusted,rawPriceBasis:'native',rawRevision:revision,corporateActionRevision:ledger!.revision,sourceRevision,adjustmentVersion:sourceRevision,latestDataDate:raw.at(-1)!.date,adjustmentStatus:'VALIDATED',adjustmentSource:'Local corporate-action calculation',adjustmentBasis:'latest-trading-day',adjustmentActions:ledger!.actions,errorReason:null,sourceDiagnostics:attempts,checkedAt:new Date().toISOString(),warnings:[],diagnostics:diagnostics(raw,ledger,'MISS','READY',null,{...result,adjusted:undefined,attempts})};
+   // A concurrent stock refresh cannot publish a series for an obsolete native generation.
+   const current=(await readSnapshot<any>('stock:'+id))?.data;if(await rawRevision(mergedRaw(current,previous))!==revision)throw Error('RAW_CHANGED_DURING_PREPARATION');
+   stage='PERSISTENCE';if(!validPrepared(saved,raw,revision,ledger))await writeSnapshot(historyKey(id),data,data.latestDataDate);
+   const refreshFailed=attempts.some(a=>a.status==='FAILED')&&Date.now()>=ledger!.nextCheckAt;
+   await writeSnapshot(historyJobKey(id),{status:'READY',completedAt:new Date().toISOString(),failureStage:refreshFailed?'CORPORATE_ACTIONS':null,attempts,nextRetryAt:refreshFailed?Date.now()+30000:0},data.latestDataDate);
+   return readPreparedHistory(id);
+  }catch(error){
+   const failure={status:'FAILED',failureStage:stage,code:safeFailure(error),attempts:(error as any)?.attempts||attempts,nextRetryAt:Date.now()+(safeFailure(error)==='RAW_CHANGED_DURING_PREPARATION'?2000:30000),checkedAt:new Date().toISOString()};
+   try{await writeSnapshot(historyJobKey(id),failure,raw.at(-1)?.date||null);}catch{}
+   const data=await readPreparedHistory(id);return {...data,diagnostics:{...data.diagnostics,failureStage:data.adjustmentStatus==='VALIDATED'?null:stage,refreshFailureStage:stage},errorReason:data.adjustmentStatus==='VALIDATED'?null:failure.code};
+  }finally{clearInterval(heartbeat);await lock.release();}
+ })().finally(()=>inFlight.delete(id));inFlight.set(id,task);return task;
 }
