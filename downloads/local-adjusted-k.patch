@@ -1,0 +1,909 @@
+diff --git a/LOCAL_ADJUSTED_K_REPORT.md b/LOCAL_ADJUSTED_K_REPORT.md
+new file mode 100644
+index 0000000..416c271
+--- /dev/null
++++ b/LOCAL_ADJUSTED_K_REPORT.md
+@@ -0,0 +1,46 @@
++# Local Adjusted K — production blocker fix
++
++Base: `ea35b69eb97032fa6970852dc1f6b272797dd30e`.
++
++## Evidence and failure boundary
++
++The previous history builder first requested external adjusted prices and prepared data only on a history request. Its history key contained the stock fetch timestamp and its ready data expired after five minutes. It did not retain an independently verified corporate-action ledger. A provider outage could therefore turn a previously usable adjusted series into unavailable again.
++
++The specific failure stage on the current hosted Site cannot be established from its generic UI message. No current production response/logs or complete URL were provided. This report does **not** label workspace transport failures as hosted production failures. The new API exposes safe structured diagnostics so the production substage can be checked: raw sources/count, corporate-action sources/count/revision/coverage, calculation status, cache HIT/MISS, fallback, failure stage, retry and per-family attempts. Unknown action count is null rather than a false zero. Provider error bodies and credentials are not included.
++
++## Implemented behavior
++
++Raw OHLC remains native. The latest valid trading day's OHLC stays unchanged. For each earlier bar, multiply the official after-reference/before-reference ratios for actions after that bar and up to the latest day. Apply the same factor to all four OHLC prices; retain native volume and turnover. Event families cover dividends/rights, capital reductions, ETF splits/consolidations and face-value changes. An event's theoretical reference price is not the next traded close; normal trading gaps may remain.
++
++The production adjusted history path no longer calls FinMind TaiwanStockPriceAdj or Yahoo adjusted-close APIs. TWSE reference reports have priority for listed stocks. Each family can independently use FinMind reference prices when its TWSE report fails. TPEx uses FinMind reference families. Split and face-value datasets are global requests, filtered and validated by symbol afterward. All four families and the requested raw date interval must be verified; a timeout or missing family cannot create a fabricated no-action ledger.
++
++Persist independent `corporate-actions-v1:<symbol>` and `history-v6-local:<symbol>` snapshots using the existing D1 schema and atomic chunk storage. Revision hashes depend on financial content/event factors, not `fetchedAt`. Read history solely from D1; the Worker prepares it through `waitUntil` when raw stock data first arrives or a history read finds it pending. A stock screen preloads history before a mode click. While pending, raw K and its technical indicators remain visible with the explicit initialization message. Successful prepared history survives reload/provider outages without a five-minute expiry.
++
++A new raw date extends verified action coverage, then appends the unchanged-factor bar; changed actions recompute only the affected historical prefix. A native correction recomputes only changed bars. Incorrect dates, corrupted OHLC/factors, symbol mismatches and missing coverage invalidate adjusted output. A temporary refresh failure retains a previously verified series only if its raw financial generation and action coverage are still valid. New dates without verified action coverage stay on raw K.
++
++Preparation uses a separate per-stock D1 lease plus in-process dedup, finally releases the lease, and records retryable status with 30-second backoff. TWSE year proofs are persisted for resumable initialization. Six-hour checks reconcile the recent 30-day action tail; explicit retry/force reconciles the entire covered range. No new schedule, schema migration, auth changes, Bubble, Market Flow, TPEx market pipeline or production settings were introduced.
++
++## Changed files
++
++- `sites-source/lib/corporate-action-ledger.ts` — reference-source selection, coverage proofs, revisions, safe diagnostics and independent persisted ledger.
++- `sites-source/lib/history-view.ts` — local incremental calculation, validated durable prepared series, read-only cache reader, dedup/retry job and legacy migration.
++- `sites-source/app/api/stock/route.ts` — D1-only history response and background preparation entry point.
++- `sites-source/worker/index.ts` — background prewarm via the existing execution context.
++- `sites-source/app/page.tsx` — preload, pending status reads and retain raw chart/indicators during initialization.
++- Focused tests/fixtures helper and `scripts/verify-technical-browser.mjs` — changed the previous synchronous-fetch assertions to the new read/background contract while preserving numerical corporate-action and indicator checks.
++
++## Verification
++
++- New production-style regression: **18/18 PASS**.
++- Related adjusted-K/technical regressions: **44/44 PASS**, **62/62 total**.
++- Cases include all external adjusted-price providers unavailable, raw available, official corporate references available, five captured stocks, mixed per-family providers, incomplete actions, empty raw, D1 cache hit, content/revision invalidation, new date with verified coverage extension, append/prefix reuse, native corrections, dedup/lease release, persistence failure retaining the previous pointer, corrupt-cache rejection and safe diagnostics.
++- Real captured cases: 2330 dividend, 2409 capital reduction, 0050 4:1 split, 2317 no-action control, 6488 TPEx dividends; captured 4763 face-value report and reverse-ratio calculation regression. These are deterministic replays of captured prices/reference events, not fresh production fetch claims.
++- Latest OHLC and native volume remain correct for all cases. Event cases have different historical OHLC; 2317 correctly remains identical. Day/week/month aggregation uses the selected series. MA/KD/MACD reflect selected prices when the aggregation has sufficient history; a one-month fixture cannot create a meaningful multi-month MACD difference.
++- Actual stock page in **Chromium 390×844 + built production Worker + real local D1: PASS**. Raw indicators remain populated during provider outage, retry computes locally, touch tooltip matches four selected-mode OHLC, latest close remains unchanged, week/month switch works, same-date correction rebuilds, reload works with all upstream offline, one stable prepared snapshot and zero external adjusted-price requests.
++- `npm run build`: **PASS**. Only the requested technical/K regressions ran; unrelated full tests were not rerun.
++
++## Live/runtime limitations
++
++Three bounded TWSE action-report requests returned HTTP 503/non-JSON from this managed workspace. FinMind/Yahoo/TPEx/hosted Site direct checks are restricted by its network policy. All four FinMind dataset names/scopes were confirmed from the provider SDK, without guessing credentials. Live corporate-action initialization and the original hosted API failure substage remain to verify in the Site runtime. If no reliable complete action history is accessible and no verified ledger covers the raw dates, raw K stays usable and adjusted K is explicitly retryable; prices are never invented.
++
++No Deploy/Publish or Site operations occurred. The private repository and complete source ZIP preserve this fix. Exact base-to-commit patch is generated after the source commit. Version/secret-scan manifests inside the ZIP identify its immutable source commit and scan results.
+diff --git a/sites-source/app/api/stock/route.ts b/sites-source/app/api/stock/route.ts
+index 2630a12..0ab57e0 100644
+--- a/sites-source/app/api/stock/route.ts
++++ b/sites-source/app/api/stock/route.ts
+@@ -1,7 +1,7 @@
+ import {officialTpexRows} from '@/lib/official-market-source';
+ import {requestMarketJSON,UpstreamRequestError} from '@/lib/upstream-data';
+ import {env} from 'cloudflare:workers';
+-import {historyView,HISTORY_VERSION} from '@/lib/history-view';
++import {historyView,readPreparedHistory,historyJobKey,HISTORY_VERSION} from '@/lib/history-view';
+ import {analyze,Bar} from '@/lib/analysis';
+ import {analyzeFlow,hasCompleteChips} from '@/lib/flow-analysis';
+ import {stockNews} from '@/lib/stock-news';
+@@ -76,7 +76,7 @@ async function stockData(req:Request){const url=new URL(req.url),id=url.searchPa
+ }
+ export async function POST(req:Request){try{const response=await stockData(req);if(!response.ok)return response;const data=await response.json();try{return Response.json(await attachReadyInstitutional(data),{headers:response.headers})}catch(e){console.error('Anomaly enrichment unavailable',e);return Response.json({...data,institutionalAnomaly:null,institutionalAnomalies:[],anomalyStatus:'REQUEST_FAILED'},{headers:response.headers})}}catch(e){console.error('Stock analysis failed',e);return Response.json({error:e instanceof Error?e.message:'行情資料暫時無法完成分析，請稍後再試。'},{status:503,headers:{'Cache-Control':'no-store'}})}}
+ // Trial's existing parent bridge can provide raw K without populating the
+-// shared core D1. A history read initializes verified server data once; it never
++// shared core D1. Background preparation initializes server data once; it never
+ // trusts uploaded candles and does not change the parent account/quota path.
+ const historySeeds=new Map<string,Promise<void>>();
+ async function ensureRawHistory(id:string){
+@@ -85,4 +85,20 @@ async function ensureRawHistory(id:string){
+  const task=(async()=>{const r=await stockData(new Request('http://stock-core/api/stock?id='+id+'&background=1',{method:'POST'}));if(!r.ok){const j=await r.json();throw Error(j.error||'RAW_HISTORY_INITIALIZATION_FAILED');}})().finally(()=>historySeeds.delete(id));
+  historySeeds.set(id,task);return task;
+ }
+-export async function GET(req:Request){const u=new URL(req.url),id=u.searchParams.get('id')||'';if(u.searchParams.get('secondary')==='1'&&/^\d{4,6}$/.test(id)){try{return Response.json(await secondaryData(id),{headers:{'Cache-Control':'public, max-age=300'}})}catch{return Response.json({error:'公司與次要資料暫時無法取得'},{status:503})}}if(u.searchParams.get('history')==='1'&&/^\d{4,6}$/.test(id)){try{const pm=u.searchParams.get('priceMode')||'adjusted',tf=u.searchParams.get('timeframe')||'day';if(!['raw','adjusted'].includes(pm)||!['day','week','month'].includes(tf))return Response.json({error:'INVALID_TECHNICAL_VIEW_PARAMETERS'},{status:400});await ensureRawHistory(id);const data=await historyView(id,u.searchParams.get('refresh')==='1',fm),adjusted=pm==='adjusted'&&data.adjustmentStatus==='VALIDATED'&&!!data.adjusted?.length,mode=adjusted?'adjusted':'raw';return Response.json({...data,priceMode:mode,requestedMode:pm,timeframe:tf,dataDate:data.latestDataDate,source:adjusted?data.adjustmentSource:data.raw.at(-1)?.source,fallbackUsed:pm!==mode,sourceFallbackUsed:data.adjustmentStatus==='VALIDATED'&&data.adjustmentSource!=='FinMind TaiwanStockPriceAdj',cacheKeys:{raw:[HISTORY_VERSION,id,tf,'raw',data.sourceRevision].join(':'),adjusted:[HISTORY_VERSION,id,tf,'adjusted',data.sourceRevision].join(':')}},{headers:{'Cache-Control':'no-store'}})}catch(e){return Response.json({error:e instanceof Error?e.message:'歷史資料取得失敗'},{status:503})}}return Response.json({error:'請從網站搜尋列送出分析。'},{status:405,headers:{Allow:'POST','Cache-Control':'no-store'}})}
++export async function prepareTechnicalHistory(id:string,force=false){
++ const job=(await readSnapshot<any>(historyJobKey(id)))?.data;if(!force&&job?.nextRetryAt>Date.now())return readPreparedHistory(id);
++ try{await ensureRawHistory(id);return await historyView(id,force,fm);}
++ catch{try{await writeSnapshot(historyJobKey(id),{status:'FAILED',failureStage:'RAW_OHLC',code:'RAW_HISTORY_INITIALIZATION_FAILED',nextRetryAt:Date.now()+30000},null);}catch{}return readPreparedHistory(id);}
++}
++export async function GET(req:Request){
++ const u=new URL(req.url),id=u.searchParams.get('id')||'';
++ if(u.searchParams.get('secondary')==='1'&&/^\d{4,6}$/.test(id)){try{return Response.json(await secondaryData(id),{headers:{'Cache-Control':'public, max-age=300'}})}catch{return Response.json({error:'公司與次要資料暫時無法取得'},{status:503})}}
++ if(u.searchParams.get('history')==='1'&&/^\d{4,6}$/.test(id)){
++  const pm=u.searchParams.get('priceMode')||'adjusted',tf=u.searchParams.get('timeframe')||'day';
++  if(!['raw','adjusted'].includes(pm)||!['day','week','month'].includes(tf))return Response.json({error:'INVALID_TECHNICAL_VIEW_PARAMETERS'},{status:400});
++  // Read only. The production Worker prepares this payload with waitUntil.
++  const data=await readPreparedHistory(id),adjusted=pm==='adjusted'&&data.adjustmentStatus==='VALIDATED'&&!!data.adjusted?.length,mode=adjusted?'adjusted':'raw';
++  return Response.json({...data,refreshPending:data.refreshPending||u.searchParams.get('refresh')==='1',priceMode:mode,requestedMode:pm,timeframe:tf,dataDate:data.latestDataDate,source:adjusted?data.adjustmentSource:data.raw.at(-1)?.source,fallbackUsed:pm!==mode,sourceFallbackUsed:data.diagnostics.fallbackUsed,cacheKeys:{raw:[HISTORY_VERSION,id,tf,'raw',data.sourceRevision].join(':'),adjusted:[HISTORY_VERSION,id,tf,'adjusted',data.sourceRevision].join(':')}},{headers:{'Cache-Control':'no-store'}});
++ }
++ return Response.json({error:'請從網站搜尋列送出分析。'},{status:405,headers:{Allow:'POST','Cache-Control':'no-store'}});
++}
+diff --git a/sites-source/app/page.tsx b/sites-source/app/page.tsx
+index c3bff8d..8f55940 100644
+--- a/sites-source/app/page.tsx
++++ b/sites-source/app/page.tsx
+@@ -42,12 +42,19 @@ export default function Home(){const [input,setInput]=useState('2383'),[sourceDa
+  useEffect(()=>{historyGeneration.current++;historyRequest.current=null;setHistoryData(null);setHistoryError('');setHistoryBusy(false);setTimeframe('day');setPriceMode('raw');setHoverIndex(null)},[sourceData?.id,sourceData?.priceDataDate,sourceData?.fetchedAt]);
+  async function ensureHistory(force=false,tf=timeframe,pm=priceMode){
+   if(!sourceData||historyRequest.current)return;
+-  const historyAge=historyData?Date.now()-Date.parse(historyData.checkedAt):Infinity;
+-  const historyFresh=historyData&&historyAge>=0&&historyAge<(historyData.adjustmentStatus==='VALIDATED'?300_000:15_000);
++  const historyFresh=historyData?.adjustmentStatus==='VALIDATED'&&!historyData.refreshPending&&historyData.symbol===sourceData.id&&historyData.latestDataDate===sourceData.bars.at(-1).date&&historyData.clientGeneration===sourceData.fetchedAt;
+   if(!force&&historyFresh)return;
+   const generation=historyGeneration.current;setHistoryBusy(true);setHistoryError('');
+-  const request=fetch('/api/stock?history=1&id='+encodeURIComponent(sourceData.id)+'&priceMode='+pm+'&timeframe='+tf+(force?'&refresh=1':''),{cache:'no-store'}).then(async r=>{const j=await r.json();if(!r.ok)throw Error(j.error||'歷史資料取得失敗');if(generation===historyGeneration.current)setHistoryData(j)}).catch(e=>{if(generation===historyGeneration.current)setHistoryError('還原價格資料暫時無法取得，請稍後重試')}).finally(()=>{if(generation===historyGeneration.current){historyRequest.current=null;setHistoryBusy(false)}});historyRequest.current=request;
++  const request=fetch('/api/stock?history=1&id='+encodeURIComponent(sourceData.id)+'&priceMode='+pm+'&timeframe='+tf+(force?'&refresh=1':''),{cache:'no-store'}).then(async r=>{const j=await r.json();if(!r.ok)throw Error(j.error||'歷史資料取得失敗');if(generation===historyGeneration.current)setHistoryData({...j,clientGeneration:sourceData.fetchedAt})}).catch(e=>{if(generation===historyGeneration.current)setHistoryError('還原價格資料暫時無法取得，請稍後重試')}).finally(()=>{if(generation===historyGeneration.current){historyRequest.current=null;setHistoryBusy(false)}});historyRequest.current=request;
+  }
++ // Prepare/read history as soon as raw K is visible, before a mode click.
++ useEffect(()=>{if(sourceData?.id)void ensureHistory(false,'day','raw')},[sourceData?.id,sourceData?.fetchedAt]);
++ useEffect(()=>{
++  if(!sourceData?.id||historyData?.adjustmentStatus==='VALIDATED'&&!historyData.refreshPending)return;
++  let cancelled=false,timer:ReturnType<typeof setTimeout>;
++  const next=()=>{if(cancelled)return;timer=setTimeout(()=>{if(document.visibilityState==='hidden'){next();return;}void ensureHistory(false).finally(next)},2000)};
++  next();return()=>{cancelled=true;clearTimeout(timer)};
++ },[sourceData?.id,sourceData?.fetchedAt,historyData?.adjustmentStatus,historyData?.refreshPending,priceMode,timeframe]);
+  const [secondary,setSecondary]=useState<any>(null);
+  useEffect(()=>{setSecondary(null);if(!sourceData?.id||!sourceData.secondaryPending)return;let active=true;fetch('/api/stock?id='+encodeURIComponent(sourceData.id)+'&secondary=1').then(r=>{if(!r.ok)throw Error('公司資料暫時無法取得');return r.json()}).then(j=>{if(active)setSecondary(j)}).catch(()=>{if(active)setSecondary({secondaryError:true})});return()=>{active=false}},[sourceData?.id,sourceData?.secondaryPending]);
+  // Market history can finish after the stock view opens. Enrich from D1 without
+@@ -91,7 +98,7 @@ export default function Home(){const [input,setInput]=useState('2383'),[sourceDa
+  {error&&<div className="error" role="alert"><Info size={20}/><div><b>目前無法完成分析</b><p>{error}</p></div><button onClick={()=>load(input,true)}>強制重新取得</button></div>}
+  {busy&&<div className="loading" role="status"><RefreshCw className="spin"/><b>正在載入行情…</b><p>最近有效籌碼與報價先顯示，其他資料背景載入。</p></div>}
+  {<><div className="dashboard"><div className="main-column"><div className="quote-grid"><Panel className={limitState==='up'?'limit-up-panel':limitState==='down'?'limit-down-panel':''} title={data?`${data.name}  ${data.id}`:'輸入股號或股名，開始分析'} tag={data?.industry||'台股研究'}><LivePrice key={data?.id||"empty"} id={data?.id||selectedId} fallback={data?.bars.at(-1)} change={sourceData?.analysis?.change} pct={sourceData?.analysis?.pct} onLimitState={setLimitState}/></Panel><Panel title={unit+"線交易資料"} tag="成交量以張計"><div className="trade-grid">{[['開盤',last?.open],['最高',last?.high],['最低',last?.low],['成交量',last?last.volume/1000:null]].map(([l,v])=><div key={l}><span>{l}</span><b>{fmt(v,l==='成交量'?0:2)}</b></div>)}</div><div className="market-note">{data?.source||'尚未取得行情'}<span>紅漲綠跌</span></div></Panel></div>
+- <Panel title="📊 價格與成交量" tag={modeLabel}><div className="chart-tools"><div className="range" aria-label="K 線週期">{([["day","日 K"],["week","週 K"],["month","月 K"]] as const).map(([tf,label])=><button key={tf} aria-pressed={timeframe===tf} className={timeframe===tf?"selected":""} onClick={()=>changeMode(tf,priceMode)}>{label}</button>)}</div><div className="range" aria-label="價格模式">{([["raw","一般"],["adjusted","還原"]] as const).map(([pm,label])=><button key={pm} aria-pressed={priceMode===pm} className={priceMode===pm?"selected":""} onClick={()=>changeMode(timeframe,pm)}>{label}</button>)}</div></div>{view?.fallbackUsed&&<p role="status">還原 K 暫時無法取得，目前技術指標使用一般 K{historyBusy?"；正在查詢可靠還原來源。":"。"}</p>}{historyBusy&&<p role="status">{priceMode==='adjusted'?'正在取得還原價格資料…':'正在取得歷史價格資料…'}</p>}{!historyBusy&&(historyError||(priceMode==='adjusted'&&historyData?.adjustmentStatus==='REQUEST_FAILED'))&&<p role="alert">還原價格資料暫時無法取得，請稍後重試 <button onClick={()=>ensureHistory(true)}>重試</button></p>}{!historyBusy&&!historyError&&priceMode==='adjusted'&&historyData?.adjustmentStatus==='DATA_UNAVAILABLE'&&<p role="status">目前無可靠還原價格資料</p>}{historyData?.warnings?.map((warning:string)=><p key={warning} role="status">{warning}</p>)}{view&&<p className="pad">{modeLabel} · 最後交易日 {view.bars.at(-1).date} · 可取得歷史 {view.bars[0].date}～{view.bars.at(-1).date}{effectiveMode==="adjusted"?" · "+historyData?.adjustmentSource:""}{timeframe!=="day"?"；末根為截至此交易日的週／月累計，期間結束前仍會更新。":""}{view.bars.length<60?"；MA60／長週期分析資料不足。":""}</p>}<div className="chart-tools"><div className="legend"><span>MA5 <b>{fmt(a?.m5[selected])}</b></span><span>MA10 <b>{fmt(a?.m10[selected])}</b></span><span>MA20 <b>{fmt(a?.m20[selected])}</b></span><span>MA60 <b>{fmt(a?.m60[selected])}</b></span><small className="chart-selected-date">{data?.bars[selected]?.date}</small></div><div className="range">{CHART_RANGES[timeframe].map((range,i)=><button aria-pressed={ranges[timeframe]===i} className={ranges[timeframe]===i?'selected':''} onClick={()=>{setRanges(r=>({...r,[timeframe]:i}));setHoverIndex(null);if(timeframe!=='day')void ensureHistory()}} key={range.label}>{range.label}</button>)}</div></div>{view?<CandleChart data={data} count={count} hoverIndex={hoverIndex} onHover={setHoverIndex}/>:<div className="empty-chart"><BarChart3 size={40}/><p>成功取得行情後顯示 K 線與均線</p></div>}</Panel>
++ <Panel title="📊 價格與成交量" tag={modeLabel}><div className="chart-tools"><div className="range" aria-label="K 線週期">{([["day","日 K"],["week","週 K"],["month","月 K"]] as const).map(([tf,label])=><button key={tf} aria-pressed={timeframe===tf} className={timeframe===tf?"selected":""} onClick={()=>changeMode(tf,priceMode)}>{label}</button>)}</div><div className="range" aria-label="價格模式">{([["raw","一般"],["adjusted","還原"]] as const).map(([pm,label])=><button key={pm} aria-pressed={priceMode===pm} className={priceMode===pm?"selected":""} onClick={()=>changeMode(timeframe,pm)}>{label}</button>)}</div></div>{view?.fallbackUsed&&<p role="status">{historyData?.adjustmentStatus==='INITIALIZING'||historyBusy?'正在建立還原 K，其他技術資料仍使用一般 K':'還原 K 暫時無法取得，目前技術指標使用一般 K'}{historyBusy?"；正在查詢可靠還原來源。":"。"}</p>}{historyBusy&&<p role="status">{priceMode==='adjusted'?'正在取得還原價格資料…':'正在取得歷史價格資料…'}</p>}{!historyBusy&&(historyError||(priceMode==='adjusted'&&historyData?.adjustmentStatus==='REQUEST_FAILED'))&&<p role="alert">還原價格資料暫時無法取得，請稍後重試 <button onClick={()=>ensureHistory(true)}>重試</button></p>}{!historyBusy&&!historyError&&priceMode==='adjusted'&&historyData?.adjustmentStatus==='DATA_UNAVAILABLE'&&<p role="status">目前無可靠還原價格資料</p>}{historyData?.warnings?.map((warning:string)=><p key={warning} role="status">{warning}</p>)}{view&&<p className="pad">{modeLabel} · 最後交易日 {view.bars.at(-1).date} · 可取得歷史 {view.bars[0].date}～{view.bars.at(-1).date}{effectiveMode==="adjusted"?" · "+historyData?.adjustmentSource:""}{timeframe!=="day"?"；末根為截至此交易日的週／月累計，期間結束前仍會更新。":""}{view.bars.length<60?"；MA60／長週期分析資料不足。":""}</p>}<div className="chart-tools"><div className="legend"><span>MA5 <b>{fmt(a?.m5[selected])}</b></span><span>MA10 <b>{fmt(a?.m10[selected])}</b></span><span>MA20 <b>{fmt(a?.m20[selected])}</b></span><span>MA60 <b>{fmt(a?.m60[selected])}</b></span><small className="chart-selected-date">{data?.bars[selected]?.date}</small></div><div className="range">{CHART_RANGES[timeframe].map((range,i)=><button aria-pressed={ranges[timeframe]===i} className={ranges[timeframe]===i?'selected':''} onClick={()=>{setRanges(r=>({...r,[timeframe]:i}));setHoverIndex(null);if(timeframe!=='day')void ensureHistory()}} key={range.label}>{range.label}</button>)}</div></div>{view?<CandleChart data={data} count={count} hoverIndex={hoverIndex} onHover={setHoverIndex}/>:<div className="empty-chart"><BarChart3 size={40}/><p>成功取得行情後顯示 K 線與均線</p></div>}</Panel>
+  {data?.flowAnalysis&&<><FundHealthBeta flow={data.flowAnalysis} records={data.institutionalAnomalies}/><FlowPanel flow={data.flowAnalysis} anomaly={data.institutionalAnomaly}/></>}
+  {view&&<TradePlanPanel key={a?.tradePlan?.cacheKey} plan={a?.tradePlan}/>}
+  <DeductionPanel data={a?.deductions}/><PatternPanel data={view?data:null}/>
+diff --git a/sites-source/lib/corporate-action-ledger.ts b/sites-source/lib/corporate-action-ledger.ts
+new file mode 100644
+index 0000000..9e8176c
+--- /dev/null
++++ b/sites-source/lib/corporate-action-ledger.ts
+@@ -0,0 +1,86 @@
++import {readSnapshot,writeSnapshot} from './server-snapshot';
++import {officialJSON} from './official-market-source';
++import {parseOfficialStockActions} from './official-stock-actions';
++import {adjustmentActions,type AdjustmentAction} from './timeframes';
++import {UpstreamRequestError} from './upstream-data';
++
++export const ACTION_VERSION='corporate-actions-v1';
++export const actionKey=(id:string)=>`${ACTION_VERSION}:${id}`;
++export type ActionLedger={version:string;symbol:string;market:string;coverageFrom:string;coverageThrough:string;complete:boolean;actions:AdjustmentAction[];revision:string;source:string;checkedAt:string;nextCheckAt:number;families:any[];fallbackUsed:boolean};
++export type EventFetcher=(dataset:string,id:string,start:string)=>Promise<any[]>;
++const families=[
++ {name:'dividend-rights',dataset:'TaiwanStockDividendResult',definition:['exRight/TWT49U','資料日期','股票代號','除權息前收盤價','除權息參考價']},
++ {name:'capital-reduction',dataset:'TaiwanStockCapitalReductionReferencePrice',definition:['reducation/TWTAUU','恢復買賣日期','股票代號','停止買賣前收盤價格','恢復買賣參考價']},
++ {name:'split-consolidation',dataset:'TaiwanStockSplitPrice',definition:['split/TWTCAU','恢復買賣日期','ETF代號','停止買賣前收盤價格','恢復買賣參考價']},
++ {name:'par-value',dataset:'TaiwanStockParValueChange',definition:['change/TWTB8U','恢復買賣日期','股票代號','停止買賣前收盤價格','恢復買賣參考價']},
++];
++export async function contentRevision(value:unknown){const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(value)));return [...new Uint8Array(digest)].map(b=>b.toString(16).padStart(2,'0')).join('');}
++export function safeFailure(error:unknown){
++ if(error instanceof UpstreamRequestError)return `UPSTREAM_HTTP_${error.httpStatus??'NETWORK'}`;
++ const message=error instanceof Error?error.message:'';
++ const http=message.match(/\bHTTP_(\d{3})\b/);if(http)return 'UPSTREAM_HTTP_'+http[1];
++ return /^(INVALID_|EMPTY_|NATIVE_|RAW_|OFFICIAL_|ACTION_|CORPORATE_|SNAPSHOT_)[A-Z0-9_]+$/.test(message)?message:'SOURCE_UNAVAILABLE';
++}
++function validDate(value:string){const date=new Date(value+'T00:00:00Z');return /^\d{4}-\d{2}-\d{2}$/.test(value)&&Number.isFinite(date.getTime())&&date.toISOString().slice(0,10)===value;}
++export function normalizeActions(actions:AdjustmentAction[],start:string,end:string){
++ if(!validDate(start)||!validDate(end)||start>end)throw Error('INVALID_ACTION_COVERAGE');
++ const dates=new Map<string,AdjustmentAction>();
++ for(const a of actions){
++  if(!validDate(a.date)||a.date<start||a.date>end||!Number.isFinite(a.factor)||a.factor<=0||!a.source)throw Error('INVALID_ACTION_REFERENCE');
++  if(a.beforePrice!==undefined&&(!Number.isFinite(a.beforePrice)||a.beforePrice<=0)||a.afterPrice!==undefined&&(!Number.isFinite(a.afterPrice)||a.afterPrice<=0))throw Error('INVALID_ACTION_REFERENCE');
++  if(a.beforePrice&&a.afterPrice&&Math.abs(a.afterPrice/a.beforePrice-a.factor)>1e-10)throw Error('INVALID_ACTION_FACTOR');
++  const prior=dates.get(a.date);if(prior&&Math.abs(prior.factor-a.factor)>1e-10)throw Error('ACTION_REFERENCE_CONFLICT');
++  dates.set(a.date,a);
++ }
++ return [...dates.values()].sort((a,b)=>a.date.localeCompare(b.date));
++}
++export async function validatedLedger(value:ActionLedger|null|undefined,id:string,market:string){
++ if(!value||value.version!==ACTION_VERSION||value.symbol!==id||value.market!==market||value.complete!==true||!Array.isArray(value.actions)||value.families?.length!==4||!families.every(f=>value.families.some(p=>p.name===f.name&&p.status==='COMPLETE'&&p.source)))return null;
++ try{const actions=normalizeActions(value.actions,value.coverageFrom,value.coverageThrough);if(await contentRevision(actions.map(a=>[a.date,a.factor]))!==value.revision)return null;return {...value,actions};}catch{return null;}
++}
++export const covers=(value:ActionLedger|null,start:string,end:string)=>!!value&&value.complete&&value.coverageFrom<=start&&value.coverageThrough>=end;
++function yearRanges(start:string,end:string){const ranges:{start:string;end:string}[]=[];for(let year=Number(start.slice(0,4));year<=Number(end.slice(0,4));year++)ranges.push({start:year===Number(start.slice(0,4))?start:year+'-01-01',end:year===Number(end.slice(0,4))?end:year+'-12-31'});return ranges;}
++async function officialFamily(id:string,start:string,end:string,definition:string[],force:boolean){
++ const output:AdjustmentAction[]=[];
++ // Year-bounded requests avoid a huge all-market 11-year response. All chunks
++ // must validate; missing chunks never prove that no event occurred.
++ for(const range of yearRanges(start,end)){
++  const u=new URL('https://www.twse.com.tw/rwd/zh/'+definition[0]);u.search=new URLSearchParams({startDate:range.start.replaceAll('-',''),endDate:range.end.replaceAll('-',''),response:'json'}).toString();
++  const key=`${ACTION_VERSION}:proof:${id}:${definition[0]}:${range.start}:${range.end}`,saved=await readSnapshot<any>(key);
++  const historical=range.end<new Date(Date.now()-31*86400000).toISOString().slice(0,10);
++  if(!force&&saved?.data?.verified&&Array.isArray(saved.data.actions)&&(historical||Date.now()-saved.updatedAt<6*3600000)){output.push(...normalizeActions(saved.data.actions,range.start,range.end));continue;}
++  const actions=parseOfficialStockActions(await officialJSON(u.toString()),definition,id,range.start,range.end);
++  await writeSnapshot(key,{verified:true,actions,source:'TWSE '+definition[0],from:range.start,through:range.end},range.end);output.push(...actions);
++ }
++ return output;
++}
++export async function updateActionLedger(id:string,market:string,start:string,end:string,fm:EventFetcher,force=false){
++ const stored=await readSnapshot<ActionLedger>(actionKey(id)),previous=await validatedLedger(stored?.data,id,market);
++ if(!force&&covers(previous,start,end)&&Date.now()<previous!.nextCheckAt)return {ledger:previous!,attempts:[],cache:'HIT'};
++ // Recheck a rolling tail for late/corrected events, while retaining verified
++ // older references. Force explicitly reconciles the entire covered range.
++ const cutoff=new Date(Date.parse((previous?.coverageThrough||end)+'T00:00:00Z')-30*86400000).toISOString().slice(0,10);
++ const from=!force&&previous&&previous.coverageFrom<=start?(cutoff>start?cutoff:start):start;
++ const attempts:any[]=[];
++ const parts=await Promise.all(families.map(async f=>{
++  let events:AdjustmentAction[]|null=null,source='',fallbackUsed=false;
++  if(market==='上市')try{events=await officialFamily(id,from,end,f.definition,force);source='TWSE '+f.definition[0];attempts.push({family:f.name,source,status:'COMPLETE',count:events.length});}catch(error){attempts.push({family:f.name,source:'TWSE '+f.definition[0],status:'FAILED',code:safeFailure(error)});}
++  if(events===null)try{
++   const global=f.name==='split-consolidation'||f.name==='par-value';
++   const rows=await fm(f.dataset,global?'':id,from);if(!Array.isArray(rows))throw Error('INVALID_ACTION_SCHEMA');
++   if(rows.some(r=>!r.stock_id||!validDate(r.date)))throw Error('INVALID_ACTION_SCHEMA');
++   if(!global&&rows.some(r=>String(r.stock_id)!==id))throw Error('INVALID_ACTION_SYMBOL');
++   const selected=rows.filter(r=>String(r.stock_id)===id&&r.date>=from&&r.date<=end);
++   const parsed=adjustmentActions(selected,'FinMind '+f.dataset+' official reference prices');if(parsed.length!==selected.length)throw Error('INVALID_ACTION_REFERENCE');
++   events=normalizeActions(parsed,from,end);source='FinMind '+f.dataset;fallbackUsed=market==='上市';attempts.push({family:f.name,source,status:'COMPLETE',count:events.length});
++  }catch(error){attempts.push({family:f.name,source:'FinMind '+f.dataset,status:'FAILED',code:safeFailure(error)});}
++  return {name:f.name,events,source,fallbackUsed};
++ }));
++ if(parts.some(p=>p.events===null)){
++  const error=Object.assign(Error('CORPORATE_ACTIONS_INCOMPLETE'),{attempts});throw error;
++ }
++ const old=previous&&previous.coverageFrom<=start?previous.actions.filter(a=>a.date<from&&a.date>=start):[];
++ const actions=normalizeActions([...old,...parts.flatMap(p=>p.events!)],start,end),revision=await contentRevision(actions.map(a=>[a.date,a.factor]));
++ const ledger:ActionLedger={version:ACTION_VERSION,symbol:id,market,coverageFrom:start,coverageThrough:end,complete:true,actions,revision,source:[...new Set(parts.map(p=>p.source))].join('; '),checkedAt:new Date().toISOString(),nextCheckAt:Date.now()+6*3600000,families:parts.map(p=>({name:p.name,source:p.source,status:'COMPLETE'})),fallbackUsed:parts.some(p=>p.fallbackUsed)};
++ await writeSnapshot(actionKey(id),ledger,end);return {ledger,attempts,cache:'MISS'};
++}
+diff --git a/sites-source/lib/history-view.ts b/sites-source/lib/history-view.ts
+index 989fa83..5a5b980 100644
+--- a/sites-source/lib/history-view.ts
++++ b/sites-source/lib/history-view.ts
+@@ -1,92 +1,102 @@
+-import {adjustmentFailure,requestMarketJSON,UpstreamRequestError} from './upstream-data';
+-import {officialStockActions} from './official-stock-actions';
+-import {validDailyBar} from './canonical-daily';
+-import {validHistoryTail} from './history-rows';
+-import {validatedAdjusted,adjustmentActions,adjustDailyBars,yahooAdjustmentRows} from './timeframes';
+-import {canonicalDaily,type DailyRecord} from './canonical-daily';
+-import {readSnapshot,writeSnapshot} from './server-snapshot';
+-export const HISTORY_VERSION='history-v5-technical';
++import {readSnapshot,writeSnapshot,snapshotKeys} from './server-snapshot';
++import {acquireMarketRefreshLock} from './market-refresh-lock';
++import {validDailyBar,type DailyRecord} from './canonical-daily';
++import {ACTION_VERSION,actionKey,contentRevision,covers,normalizeActions,safeFailure,updateActionLedger,validatedLedger,type ActionLedger,type EventFetcher} from './corporate-action-ledger';
++
++export const HISTORY_VERSION='history-v6-local';
++export const historyKey=(id:string)=>`${HISTORY_VERSION}:${id}`;
++export const historyJobKey=(id:string)=>`${HISTORY_VERSION}:job:${id}`;
+ const inFlight=new Map<string,Promise<any>>();
+-const errorReason=(e:unknown)=>e instanceof UpstreamRequestError?`UPSTREAM_HTTP_${e.httpStatus??'NETWORK'}`:e instanceof Error?e.message:'REQUEST_FAILED';
+-export async function historyView(id:string,force:boolean,fm:(dataset:string,id:string,start:string)=>Promise<any[]>){
+- const snapshot=await readSnapshot<any>(`stock:${id}`),base=snapshot?.data;
+- if(!base?.bars?.length)throw Error('請先完成個股分析，再載入歷史 K 線。');
+- const latest=base.bars.at(-1).date,key=`${HISTORY_VERSION}:${id}:${latest}:${base.fetchedAt}`;
+- if(!force){
+-  const saved=await readSnapshot<any>(key),data=saved?.data,age=saved?Date.now()-saved.updatedAt:Infinity;
+-  const fresh=data?.symbol===id&&data.latestDataDate===latest&&data.sourceRevision?.startsWith(HISTORY_VERSION)&&age>=0&&age<(data.adjustmentStatus==='VALIDATED'?300_000:15_000);
+-  const validRaw=fresh&&data.raw?.length&&data.raw.every(validDailyBar)&&data.raw.at(-1).date===latest&&['open','high','low','close'].every(k=>data.raw.at(-1)[k]===base.bars.at(-1)[k]);
+-  const validAdjusted=validRaw&&(data.adjustmentStatus!=='VALIDATED'||data.adjusted?.length===data.raw.length&&data.adjusted.every((b:any,i:number)=>validDailyBar(b)&&b.date===data.raw[i].date)&&['open','high','low','close'].every(k=>data.adjusted.at(-1)[k]===data.raw.at(-1)[k]));
+-  if(validAdjusted)return {...data,cacheStatus:'snapshot'};
++const rawRevision=(bars:any[])=>contentRevision(bars.map(b=>[b.date,b.open,b.high,b.low,b.close,b.volume,b.turnoverValue??null]));
++function nativeStock(base:any){return base?.rawPriceBasis==='native'||base?.bars?.every((b:any)=>/FinMind TaiwanStockPrice|TWSE STOCK_DAY|TWSE.*指定交易日|unadjusted daily OHLC/.test(b.source||''));}
++function mergedRaw(base:any,previous?:any){
++ if(!base?.bars?.length)throw Error('EMPTY_RAW_OHLC');
++ if(!nativeStock(base))throw Error('NATIVE_PRICE_BASIS_UNVERIFIED');
++ const latest=base.bars.at(-1).date,map=new Map<string,DailyRecord>();
++ if(previous?.symbol===base.id&&Array.isArray(previous.raw))for(const b of previous.raw)if(b.date<=latest)map.set(b.date,b);
++ for(const b of base.bars){if(b.symbol&&b.symbol!==base.id)throw Error('RAW_SYMBOL_MISMATCH');map.set(b.date,b);}
++ const rows=[...map.values()].sort((a,b)=>a.date.localeCompare(b.date));if(!rows.length||!rows.every(b=>validDailyBar(b)&&(!b.symbol||b.symbol===base.id)))throw Error('INVALID_RAW_OHLC');return rows;
++}
++// Reuse only identical native bars with the same factor. A new event changes
++// its historical prefix; a new no-action day only appends/updates that day.
++export function locallyAdjusted(raw:DailyRecord[],actions:ActionLedger['actions'],previous?:any){
++ const events=actions.filter(a=>a.date<=raw.at(-1)!.date).sort((a,b)=>b.date.localeCompare(a.date));
++ const old=new Map<string,any>((previous?.raw||[]).map((b:any,i:number)=>[b.date,{raw:b,adjusted:previous.adjusted?.[i]}]));
++ const adjusted:any[]=new Array(raw.length);let reused=0,cursor=0,factor=1;
++ for(let i=raw.length-1;i>=0;i--){
++  const bar=raw[i];while(cursor<events.length&&events[cursor].date>bar.date)factor*=events[cursor++].factor;
++  if(!Number.isFinite(factor)||factor<=0)throw Error('INVALID_ACTION_FACTOR');
++  const prior=old.get(bar.date),same=prior?.adjusted?.adjustmentFactor===factor&&['open','high','low','close','volume','turnoverValue'].every(k=>(prior.raw[k]??null)===((bar as any)[k]??null));
++  if(same&&validDailyBar(prior.adjusted)&&prior.adjusted.volume===bar.volume&&['open','high','low','close'].every(k=>prior.adjusted[k]===(bar as any)[k]*factor)){reused++;adjusted[i]=prior.adjusted;continue;}
++  const b={...bar,open:bar.open*factor,high:bar.high*factor,low:bar.low*factor,close:bar.close*factor,adjustmentFactor:factor,rawOHLC:{open:bar.open,high:bar.high,low:bar.low,close:bar.close},source:'Local corporate-action calculation',previousClose:null,change:null,changePercent:null};
++  if(!validDailyBar(b))throw Error('INVALID_ADJUSTED_OHLC');adjusted[i]={...b,adjustedOHLC:{open:b.open,high:b.high,low:b.low,close:b.close}};
+  }
+- const requestKey=key;if(inFlight.has(requestKey))return inFlight.get(requestKey);
+- const request=(async()=>{
+-  const start=new Date(Date.now()-11*366*86400000).toISOString().slice(0,10);
+-  const result=await Promise.allSettled([fm('TaiwanStockPrice',id,start),fm('TaiwanStockPriceAdj',id,start)]);
+-  let raw:DailyRecord[]=base.bars,warnings:string[]=[],errors:string[]=[],nativeRows:any[]|undefined;
+-  try{
+-   if(result[0].status!=='fulfilled')throw result[0].reason;
+-   const rows=result[0].value;if(!rows.length)throw Error('EMPTY_RAW_UPSTREAM');
+-   if(rows.some(r=>String(r.stock_id)!==id))throw Error('HISTORY_SYMBOL_MISMATCH');
+-   if(new Set(rows.map(r=>r.date)).size!==rows.length)throw Error('HISTORY_DUPLICATE_DATE');
+-   const mapped=rows.filter(r=>r.date<=latest).map(r=>({date:r.date,open:r.open,high:r.max,low:r.min,close:r.close,volume:r.Trading_Volume,turnoverValue:r.Trading_money,source:'FinMind TaiwanStockPrice'}));
+-   const checked=validHistoryTail(mapped);if(checked.invalidDates.length)warnings.push('部分較早歷史未通過價格驗證，僅顯示後續連續有效資料。');
+-   if(!checked.bars.length)throw Error('EMPTY_VALID_RAW_UPSTREAM');
+-   const last=checked.bars.at(-1)!.date;
+-   raw=canonicalDaily([...checked.bars.filter(b=>b.date<latest),...base.bars.filter((b:DailyRecord)=>b.date>last||b.date===latest)],id,base.market,base.source);
+-   nativeRows=rows;
+-  }catch(error){errors.push('FinMind raw: '+errorReason(error));warnings.push('延伸歷史暫時無法取得，保留最近有效一般 K。');}
+-  if(!raw.length||!raw.every(validDailyBar))throw Error('INVALID_TECHNICAL_RAW_SERIES');
+-  const nativeBasis=base.rawPriceBasis==='native'||raw.every(b=>/FinMind TaiwanStockPrice|TWSE STOCK_DAY|TWSE.*指定交易日/.test(b.source||''));
+-  let adjusted:null|ReturnType<typeof validatedAdjusted>=null,adjustmentStatus='VALIDATED',adjustmentSource='FinMind TaiwanStockPriceAdj';
+-  let actions:ReturnType<typeof adjustmentActions>=[];
+-  try{if(result[1].status!=='fulfilled')throw result[1].reason;if(!result[1].value.length)throw Error('EMPTY_ADJUSTED_UPSTREAM');adjusted=validatedAdjusted(raw,result[1].value,id,nativeRows)}catch(e){
+-   adjustmentStatus=adjustmentFailure(e);errors.push('FinMind adjusted: '+errorReason(e));
+-   if(nativeBasis)try{
+-    actions=await officialStockActions(id,base.market,raw[0].date,latest,force);
+-    const daily=adjustDailyBars(raw,actions);
+-    adjusted=daily.map(b=>({...b,adjustedOHLC:{open:b.open,high:b.high,low:b.low,close:b.close},source:'TWSE official corporate action reference prices',previousClose:null,change:null,changePercent:null}));
+-    adjustmentSource='TWSE official corporate action reference prices';adjustmentStatus='VALIDATED';
+-   }catch(error){actions=[];errors.push('TWSE actions: '+errorReason(error));}
+-   // Require all event families, not a dividend-only series masquerading as
+-   // complete restoration. Empty successful datasets are valid; failed ones aren't.
+-   if(!adjusted)try{
+-    if(!nativeBasis)throw Error('NATIVE_PRICE_BASIS_UNVERIFIED');
+-    const datasets=['TaiwanStockDividendResult','TaiwanStockCapitalReductionReferencePrice','TaiwanStockSplitPrice','TaiwanStockParValueChange'];
+-    const events=await Promise.all(datasets.map(dataset=>fm(dataset,['TaiwanStockSplitPrice','TaiwanStockParValueChange'].includes(dataset)?'':id,raw[0].date)));
+-    actions=events.flatMap((rows,i)=>{
+-     if(rows.some(r=>!r.stock_id||!/^\d{4}-\d{2}-\d{2}$/.test(r.date)))throw Error('INVALID_ACTION_SCHEMA');
+-     const selected=rows.filter(r=>String(r.stock_id)===id&&r.date>raw[0].date&&r.date<=latest);
+-     const parsed=adjustmentActions(selected,'FinMind '+datasets[i]+' reference price');
+-     if(parsed.length!==selected.length)throw Error('INVALID_ACTION_REFERENCE');return parsed;
+-    });
+-    const daily=adjustDailyBars(raw,actions);
+-    adjusted=daily.map(b=>({...b,adjustedOHLC:{open:b.open,high:b.high,low:b.low,close:b.close},source:'FinMind corporate action reference prices',previousClose:null,change:null,changePercent:null}));
+-    adjustmentSource='FinMind corporate action reference prices';adjustmentStatus='VALIDATED';
+-   }catch(actionError){actions=[];errors.push('FinMind actions: '+errorReason(actionError));warnings.push('公司行動參考資料未完整驗證；僅接受通過驗證的還原日線。');}
+-   // Existing Yahoo daily source supplies adjusted close; never ask for adjusted weekly/monthly.
+-   if(!adjusted)try{
+-    const suffix=base.market==='上櫃'?'TWO':'TW',url=new URL(`https://query1.finance.yahoo.com/v8/finance/chart/${id}.${suffix}`);
+-    url.search=new URLSearchParams({period1:String(Math.floor(new Date(raw[0].date+'T00:00:00Z').getTime()/1000)),period2:String(Math.floor(Date.now()/1000)),interval:'1d',events:'div,splits'}).toString();
+-    const j=await requestMarketJSON(url,{symbol:id,market:base.market}),r=j?.chart?.result?.[0],q=r?.indicators?.quote?.[0],adj=r?.indicators?.adjclose?.[0]?.adjclose;
+-    if(r?.meta?.symbol!==`${id}.${suffix}`||!adj||!q)throw Error('YAHOO_ADJUSTMENT_UNAVAILABLE');
+-    const {rows,providerRaw,quotes}=yahooAdjustmentRows(r,id);
+-    // Yahoo historical quote OHLC is split-adjusted already. Recover the raw
+-    // basis only from explicit split events; never infer a split from a gap.
+-    const byDate=new Map(providerRaw.map(b=>[b.date,b])),quoteByDate=new Map(quotes.map(b=>[b.date,b]));
+-    const yahooRaw=raw.map(b=>{
+-     const p=byDate.get(b.date),quote=quoteByDate.get(b.date);
+-     if(b.date!==latest&&(b.source?.includes('Yahoo')||result[0].status!=='fulfilled')&&p&&quote&&['open','high','low','close'].every(k=>Math.abs((b as any)[k]-(quote as any)[k])<=.03+Math.abs((b as any)[k])*.0001))return {...b,open:p.open,high:p.max,low:p.min,close:p.close,source:'Yahoo Finance unadjusted daily OHLC (explicit split reversal)'};
+-     return b;
+-    });
+-    const verified=validatedAdjusted(yahooRaw,rows,id,providerRaw).map(b=>({...b,source:'Yahoo Finance adjusted daily OHLC'}));
+-    raw=yahooRaw;adjusted=verified;adjustmentSource='Yahoo Finance adjusted daily OHLC';adjustmentStatus='VALIDATED';
+-   }catch(fallback){errors.push('Yahoo adjusted: '+errorReason(fallback));if(fallback instanceof UpstreamRequestError)adjustmentStatus='REQUEST_FAILED';console.error('adjustment_fallback',{symbol:id,market:base.market,status:adjustmentStatus,reason:fallback instanceof Error?fallback.message:'validation failed',timestamp:new Date().toISOString()})}
++ return {adjusted,recomputedBars:raw.length-reused,reusedBars:reused};
++}
++function validPrepared(data:any,raw:DailyRecord[],revision:string,ledger:ActionLedger|null){
++ if(!data||data.version!==HISTORY_VERSION||data.adjustmentStatus!=='VALIDATED'||data.rawRevision!==revision||data.corporateActionRevision!==ledger?.revision||!covers(ledger,raw[0].date,raw.at(-1)!.date)||data.latestDataDate!==raw.at(-1)!.date||data.adjusted?.length!==raw.length||data.raw?.length!==raw.length)return false;
++ const events=ledger!.actions.filter(a=>a.date<=raw.at(-1)!.date).sort((a,b)=>b.date.localeCompare(a.date));let factor=1,cursor=0;
++ for(let i=raw.length-1;i>=0;i--){
++  const r=raw[i],b=data.adjusted[i];while(cursor<events.length&&events[cursor].date>r.date)factor*=events[cursor++].factor;
++  if(!validDailyBar(b)||b.date!==r.date||b.volume!==r.volume||b.adjustmentFactor!==factor||!['date','open','high','low','close','volume','turnoverValue'].every(k=>(data.raw[i][k]??null)===((r as any)[k]??null))||!['open','high','low','close'].every(k=>b[k]===(r as any)[k]*factor))return false;
++ }
++ return true;
++}
++function diagnostics(raw:any[],ledger:ActionLedger|null,cache:'HIT'|'MISS',status:string,stage:string|null,extra:any={}){return {rawSource:[...new Set(raw.map(b=>b.source).filter(Boolean))],rawDataCount:raw.length,corporateActionSource:ledger?.source||null,corporateActionCount:ledger?ledger.actions.length:null,corporateActionRevision:ledger?.revision||null,coverageFrom:ledger?.coverageFrom||null,coverageThrough:ledger?.coverageThrough||null,adjustedCalculationStatus:status,cacheStatus:cache,fallbackUsed:ledger?.fallbackUsed||false,failureStage:stage,...extra};}
++export async function readPreparedHistory(id:string){
++ const [stock,saved,events,job]=await Promise.all([readSnapshot<any>('stock:'+id),readSnapshot<any>(historyKey(id)),readSnapshot<ActionLedger>(actionKey(id)),readSnapshot<any>(historyJobKey(id))]);
++ const base=stock?.data;let raw:DailyRecord[]=[];
++ try{raw=mergedRaw(base,saved?.data);}catch(error){const pending=!base?.bars?.length&&job?.data?.status!=='FAILED';return {version:HISTORY_VERSION,symbol:id,latestDataDate:base?.bars?.at(-1)?.date||null,raw:base?.bars||[],adjusted:null,adjustmentStatus:pending?'INITIALIZING':'REQUEST_FAILED',errorReason:pending?null:safeFailure(error),cacheStatus:'MISS',checkedAt:new Date().toISOString(),diagnostics:diagnostics(base?.bars||[],null,'MISS',pending?'INITIALIZING':'UNAVAILABLE',pending?null:'RAW_OHLC'),refreshPending:true};}
++ const ledger=await validatedLedger(events?.data,id,base.market),revision=await rawRevision(raw),ready=saved?.data?.symbol===id&&validPrepared(saved?.data,raw,revision,ledger);
++ const refreshPending=!ready||!!ledger&&Date.now()>=ledger.nextCheckAt&&Date.now()>=(job?.data?.nextRetryAt||0);
++ if(ready)return {...saved!.data,raw,cacheStatus:'snapshot',refreshPending,diagnostics:diagnostics(raw,ledger,'HIT','READY',null,{refreshFailureStage:job?.data?.failureStage||null,attempts:job?.data?.attempts||[],recomputedBars:0})};
++ const failed=job?.data?.status==='FAILED',stage=failed?job!.data.failureStage:saved?.data?'CACHE_VALIDATION':null;
++ return {version:HISTORY_VERSION,symbol:id,latestDataDate:raw.at(-1)!.date,raw,adjusted:null,rawPriceBasis:'native',rawRevision:revision,sourceRevision:HISTORY_VERSION+':raw:'+revision,adjustmentStatus:failed?'REQUEST_FAILED':'INITIALIZING',adjustmentSource:'Local corporate-action calculation',adjustmentBasis:'latest-trading-day',adjustmentActions:ledger?.actions||[],errorReason:failed?job!.data.code:null,checkedAt:new Date().toISOString(),cacheStatus:'MISS',refreshPending:true,retryAfterSeconds:Math.max(2,Math.ceil(((job?.data?.nextRetryAt||0)-Date.now())/1000)),warnings:[],diagnostics:diagnostics(raw,ledger,'MISS',failed?'RETRY_PENDING':'INITIALIZING',stage,{attempts:job?.data?.attempts||[]})};
++}
++async function legacyHistory(id:string,market:string){
++ const keys=await snapshotKeys('history-v5-technical:'+id+':');
++ for(const key of keys.sort().reverse()){
++  const data=(await readSnapshot<any>(key))?.data;
++  if(data?.symbol===id&&data.rawPriceBasis==='native'&&data.raw?.length&&data.raw.every(validDailyBar)){
++   let ledger:ActionLedger|null=null;
++   if(data.adjustmentStatus==='VALIDATED'&&/^(TWSE official|FinMind corporate action)/.test(data.adjustmentSource||'')&&Array.isArray(data.adjustmentActions)){
++    const start=data.raw[0].date,end=data.raw.at(-1).date,actions=normalizeActions(data.adjustmentActions,start,end);
++    ledger={version:ACTION_VERSION,symbol:id,market,coverageFrom:start,coverageThrough:end,complete:true,actions,revision:await contentRevision(actions.map(a=>[a.date,a.factor])),source:data.adjustmentSource,checkedAt:data.checkedAt,nextCheckAt:Date.now()+6*3600000,families:['dividend-rights','capital-reduction','split-consolidation','par-value'].map(name=>({name,source:data.adjustmentSource,status:'COMPLETE'})),fallbackUsed:true};
++   }
++   return {data,ledger};
+   }
+-  const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify({raw:raw.map(b=>[b.date,b.open,b.high,b.low,b.close,b.volume]),adjusted:adjusted?.map(b=>[b.date,b.open,b.high,b.low,b.close,b.adjustmentFactor]),actions:actions.map(a=>[a.date,a.factor,a.source])})));
+-  const adjustmentVersion=HISTORY_VERSION+'-'+Array.from(new Uint8Array(hash)).map(n=>n.toString(16).padStart(2,'0')).join('');
+-  const sourceRevision=adjustmentVersion;
+-  const data={sourceRevision,errorReason:adjusted?null:errors.join('; '),sourceDiagnostics:errors,rawPriceBasis:nativeBasis?'native':'source-defined',symbol:id,latestDataDate:latest,raw,adjusted,adjustmentVersion,adjustmentSource,adjustmentStatus,adjustmentBasis:'latest-trading-day',adjustmentActions:actions,warnings,checkedAt:new Date().toISOString()};
+-  await writeSnapshot(key,data,latest);return data;
+- })().finally(()=>inFlight.delete(requestKey));inFlight.set(requestKey,request);return request;
++ }
++ return null;
++}
++export async function historyView(id:string,force:boolean,fm:EventFetcher){
++ if(inFlight.has(id))return inFlight.get(id);
++ const task=(async()=>{
++  const job=(await readSnapshot<any>(historyJobKey(id)))?.data;if(!force&&job?.nextRetryAt>Date.now())return readPreparedHistory(id);
++  const lock=await acquireMarketRefreshLock(Date.now(),'technical-history:lease:'+id);if(!lock)return readPreparedHistory(id);
++  const heartbeat=setInterval(()=>{void lock.renew().catch(()=>{})},15000);let stage='RAW_OHLC',attempts:any[]=[],raw:DailyRecord[]=[],ledger:ActionLedger|null=null;
++  try{
++   const base=(await readSnapshot<any>('stock:'+id))?.data,saved=(await readSnapshot<any>(historyKey(id)))?.data;
++   let previous=saved;
++   if(!previous){const legacy=await legacyHistory(id,base?.market);previous=legacy?.data;if(legacy?.ledger&&!((await readSnapshot<any>(actionKey(id)))?.data))await writeSnapshot(actionKey(id),legacy.ledger,legacy.ledger.coverageThrough);}
++   raw=mergedRaw(base,previous);const revision=await rawRevision(raw);
++   ledger=await validatedLedger((await readSnapshot<ActionLedger>(actionKey(id)))?.data,id,base.market);
++   if(!force&&validPrepared(saved,raw,revision,ledger)&&Date.now()<ledger!.nextCheckAt)return readPreparedHistory(id);
++   await writeSnapshot(historyJobKey(id),{status:'RUNNING',startedAt:new Date().toISOString()},raw.at(-1)!.date);
++   stage='CORPORATE_ACTIONS';
++   try{const result=await updateActionLedger(id,base.market,raw[0].date,raw.at(-1)!.date,fm,force);ledger=result.ledger;attempts=result.attempts;}
++   catch(error){attempts=(error as any)?.attempts||[];if(!covers(ledger,raw[0].date,raw.at(-1)!.date))throw error;ledger={...ledger!,fallbackUsed:true};}
++   stage='CALCULATION';const result=locallyAdjusted(raw,ledger!.actions,saved),sourceRevision=HISTORY_VERSION+':'+await contentRevision([revision,ledger!.revision]);
++   const data={version:HISTORY_VERSION,symbol:id,raw,adjusted:result.adjusted,rawPriceBasis:'native',rawRevision:revision,corporateActionRevision:ledger!.revision,sourceRevision,adjustmentVersion:sourceRevision,latestDataDate:raw.at(-1)!.date,adjustmentStatus:'VALIDATED',adjustmentSource:'Local corporate-action calculation',adjustmentBasis:'latest-trading-day',adjustmentActions:ledger!.actions,errorReason:null,sourceDiagnostics:attempts,checkedAt:new Date().toISOString(),warnings:[],diagnostics:diagnostics(raw,ledger,'MISS','READY',null,{...result,adjusted:undefined,attempts})};
++   // A concurrent stock refresh cannot publish a series for an obsolete native generation.
++   const current=(await readSnapshot<any>('stock:'+id))?.data;if(await rawRevision(mergedRaw(current,previous))!==revision)throw Error('RAW_CHANGED_DURING_PREPARATION');
++   stage='PERSISTENCE';if(!validPrepared(saved,raw,revision,ledger))await writeSnapshot(historyKey(id),data,data.latestDataDate);
++   const refreshFailed=attempts.some(a=>a.status==='FAILED')&&Date.now()>=ledger!.nextCheckAt;
++   await writeSnapshot(historyJobKey(id),{status:'READY',completedAt:new Date().toISOString(),failureStage:refreshFailed?'CORPORATE_ACTIONS':null,attempts,nextRetryAt:refreshFailed?Date.now()+30000:0},data.latestDataDate);
++   return readPreparedHistory(id);
++  }catch(error){
++   const failure={status:'FAILED',failureStage:stage,code:safeFailure(error),attempts:(error as any)?.attempts||attempts,nextRetryAt:Date.now()+(safeFailure(error)==='RAW_CHANGED_DURING_PREPARATION'?2000:30000),checkedAt:new Date().toISOString()};
++   try{await writeSnapshot(historyJobKey(id),failure,raw.at(-1)?.date||null);}catch{}
++   const data=await readPreparedHistory(id);return {...data,diagnostics:{...data.diagnostics,failureStage:data.adjustmentStatus==='VALIDATED'?null:stage,refreshFailureStage:stage},errorReason:data.adjustmentStatus==='VALIDATED'?null:failure.code};
++  }finally{clearInterval(heartbeat);await lock.release();}
++ })().finally(()=>inFlight.delete(id));inFlight.set(id,task);return task;
+ }
+diff --git a/sites-source/reports/local-adjusted-k-verification.json b/sites-source/reports/local-adjusted-k-verification.json
+new file mode 100644
+index 0000000..f3ad559
+--- /dev/null
++++ b/sites-source/reports/local-adjusted-k-verification.json
+@@ -0,0 +1,168 @@
++{
++  "base_commit": "ea35b69eb97032fa6970852dc1f6b272797dd30e",
++  "scope": "Local corporate-action calculation and durable adjusted K only; no deployment",
++  "production_failure_stage": {
++    "verified": false,
++    "reason": "No current production URL / response JSON / runtime logs were supplied or accessible. The reported UI string is not enough to identify a failing upstream substage.",
++    "code_confirmed_failure_path": "On-demand external adjusted-price lookup; fallback actions depend on short-lived, fetchedAt-keyed history cache and no independent persistent action ledger."
++  },
++  "calculation": {
++    "basis": "latest valid raw trading day unchanged; price factors multiply backwards before each event",
++    "ohlc": "same factor for Open/High/Low/Close",
++    "volume": "native volume unchanged",
++    "external_adjusted_price_requests": 0,
++    "incremental": "reuse unchanged raw bars with identical cumulative factor; append new day, rebuild only changed/event-affected bars"
++  },
++  "sources": {
++    "TWSE": [
++      "exRight/TWT49U",
++      "reducation/TWTAUU",
++      "split/TWTCAU",
++      "change/TWTB8U"
++    ],
++    "FinMind": [
++      "TaiwanStockDividendResult",
++      "TaiwanStockCapitalReductionReferencePrice",
++      "TaiwanStockSplitPrice",
++      "TaiwanStockParValueChange"
++    ],
++    "priority": "TWSE for listed stocks per event family; independently fall back to verified FinMind reference-price families. TPEx uses FinMind families. Split/par-value feeds are global, not symbol-scoped.",
++    "completeness": "All four event families and the complete raw-date interval must be verified; a failed family is not evidence of no action. Verified existing ledgers remain usable within their coverage during temporary outage."
++  },
++  "d1": {
++    "schema_change": false,
++    "ledger": "corporate-actions-v1:<symbol>",
++    "prepared_series": "history-v6-local:<symbol>",
++    "job": "history-v6-local:job:<symbol>",
++    "lock": "technical-history:lease:<symbol>",
++    "revision": "SHA-256 of native financial bars and event date/factor content; stock check timestamp alone does not invalidate prepared series",
++    "revalidation": "6-hour action ledger checks, rolling recent 30-day reconciliation; explicit force reconciles entire range. Older verified TWSE year chunks can resume incomplete initialization.",
++    "background": "Production Worker waitUntil after stock POST/history read; history GET only reads D1. Client preloads after raw K and reads pending status without blanking the raw chart.",
++    "retry": "30-second backoff on transient failure, immediate explicit retry; hidden tabs pause status reads."
++  },
++  "stock_cases": {
++    "2330": {
++      "result": "PASS",
++      "source": "previously captured actual OHLC and official reference-price events; deterministic transport replay, not a current live production result",
++      "historical_prices_differ": true,
++      "latest_close_unchanged": true,
++      "raw_volume_unchanged": true,
++      "day_week_month": "PASS",
++      "mode_dependent_indicators": "PASS; no-event control remains equal"
++    },
++    "2409": {
++      "result": "PASS",
++      "source": "previously captured actual OHLC and official reference-price events; deterministic transport replay, not a current live production result",
++      "historical_prices_differ": true,
++      "latest_close_unchanged": true,
++      "raw_volume_unchanged": true,
++      "day_week_month": "PASS",
++      "mode_dependent_indicators": "PASS; no-event control remains equal"
++    },
++    "0050": {
++      "result": "PASS",
++      "source": "previously captured actual OHLC and official reference-price events; deterministic transport replay, not a current live production result",
++      "historical_prices_differ": true,
++      "latest_close_unchanged": true,
++      "raw_volume_unchanged": true,
++      "day_week_month": "PASS",
++      "mode_dependent_indicators": "PASS; no-event control remains equal"
++    },
++    "2317": {
++      "result": "PASS",
++      "source": "previously captured actual OHLC and official reference-price events; deterministic transport replay, not a current live production result",
++      "historical_prices_differ": false,
++      "latest_close_unchanged": true,
++      "raw_volume_unchanged": true,
++      "day_week_month": "PASS",
++      "mode_dependent_indicators": "PASS; no-event control remains equal"
++    },
++    "6488": {
++      "result": "PASS",
++      "source": "previously captured actual OHLC and official reference-price events; deterministic transport replay, not a current live production result",
++      "historical_prices_differ": true,
++      "latest_close_unchanged": true,
++      "raw_volume_unchanged": true,
++      "day_week_month": "PASS",
++      "mode_dependent_indicators": "PASS; no-event control remains equal"
++    }
++  },
++  "event_cases": [
++    "2330 dividend",
++    "2409 capital reduction",
++    "0050 four-for-one ETF split",
++    "2317 no-action control",
++    "6488 TPEx dividends",
++    "captured 4763 face-value reference + reverse-factor mathematical regression"
++  ],
++  "new_regression_tests": {
++    "file": "tests/local-adjusted-production.test.mjs",
++    "pass": 18,
++    "fail": 0
++  },
++  "related_regression_tests": {
++    "files": [
++      "tests/adjusted-k.test.mjs",
++      "tests/technical-pipeline.test.mjs"
++    ],
++    "pass": 44,
++    "fail": 0
++  },
++  "focused_total": {
++    "pass": 62,
++    "fail": 0
++  },
++  "browser": {
++    "result": "PASS",
++    "runtime": "actual stock page in Chromium + built production Worker + real local D1",
++    "viewport": "390x844",
++    "source": "captured TWSE prices/actions; deterministic FinMind corporate-action transport",
++    "rawTooltip": "2025-06-02\n開 958.00\n高 961.00\n低 946.00\n收 946.00",
++    "adjustedTooltip": "2025-06-02\n開 953.94\n高 956.93\n低 941.99\n收 941.99",
++    "latestTooltip": "2025-06-30\n開 1,075.00\n高 1,080.00\n低 1,060.00\n收 1,060.00",
++    "sameDateCorrectionsInvalidated": true,
++    "historySnapshots": 1,
++    "externalAdjustedRequests": 0,
++    "cacheStatus": "HIT",
++    "historyRequests": [
++      "/api/stock?history=1&id=2330&priceMode=raw&timeframe=day",
++      "/api/stock?history=1&id=2330&priceMode=adjusted&timeframe=day",
++      "/api/stock?history=1&id=2330&priceMode=adjusted&timeframe=week",
++      "/api/stock?history=1&id=2330&priceMode=adjusted&timeframe=month",
++      "/api/stock?history=1&id=2330&priceMode=adjusted&timeframe=day",
++      "/api/stock?history=1&id=2330&priceMode=adjusted&timeframe=day&refresh=1",
++      "/api/stock?history=1&id=2330&priceMode=adjusted&timeframe=day",
++      "/api/stock?history=1&id=2330&priceMode=raw&timeframe=day",
++      "/api/stock?history=1&id=2330&priceMode=adjusted&timeframe=day",
++      "/api/stock?history=1&id=2330&priceMode=raw&timeframe=day"
++    ],
++    "checks": [
++      "all corporate sources fail: raw K, MA, KD, MACD, volume and summary remain visible",
++      "retry uses corporate references to calculate adjusted prices locally",
++      "raw/adjusted controls select different candle series",
++      "touch tooltip displays all four selected-mode OHLC",
++      "latest close unchanged",
++      "weekly/monthly aggregate adjusted daily series",
++      "return to raw restores original OHLC",
++      "same-date correction obtains a new financial generation",
++      "reload and mode selection use persisted D1 with all upstream offline",
++      "background lease releases after failed and successful preparation"
++    ]
++  },
++  "production_build": {
++    "command": "npm run build",
++    "result": "PASS"
++  },
++  "live_network": {
++    "TWSE": "Three bounded official action-report requests returned HTTP 503 non-JSON from this managed workspace; not evidence of the hosted Site response.",
++    "FinMind_Yahoo_TPEx_Sites": "Current workspace network policy does not allow direct verification. SDK source confirmed all four FinMind dataset names and request scope; no credentials guessed."
++  },
++  "formal_runtime_pending": [
++    "Current hosted API diagnostics to identify the original failure substage",
++    "Initial full corporate-action acquisition/credentials in the Site runtime",
++    "Background waitUntil execution and cross-worker D1 locking on the hosted Site",
++    "Hosted raw/adjusted switching and reload cache with external adjusted-price APIs inaccessible"
++  ],
++  "deployment": "NONE",
++  "github_repository": "jacky450710/stock-lens (private)"
++}
+diff --git a/sites-source/scripts/verify-technical-browser.mjs b/sites-source/scripts/verify-technical-browser.mjs
+index 76da636..0c9784a 100644
+--- a/sites-source/scripts/verify-technical-browser.mjs
++++ b/sites-source/scripts/verify-technical-browser.mjs
+@@ -8,7 +8,7 @@ import {loadTS} from '../tests/load-ts.mjs';
+ const {chartView}=await loadTS('lib/chart-view.ts');
+ const f=JSON.parse(await readFile('tests/fixtures/adjusted-k/2330.json','utf8'));
+ let generation=0,providerRecovered=false;const calls=[],apiRequests=[];
+-const stock=()=>({...f,id:'2330',name:'台積電',market:'上市',source:'TWSE STOCK_DAY',bars:f.bars,analysis:chartView(f.bars,'2330','day','raw').analysis,fetchedAt:'2026-10-05T09:00:0'+generation+'Z',priceDataDate:f.bars.at(-1).date,news:[],newsStatuses:[],revenue:[],warnings:[],secondaryPending:false});
++const stock=()=>({...f,id:'2330',name:'台積電',market:'上市',source:'TWSE STOCK_DAY',bars:f.bars,analysis:chartView(f.bars,'2330','day','raw').analysis,rawPriceBasis:'native',fetchedAt:'2026-10-05T09:00:0'+generation+'Z',priceDataDate:f.bars.at(-1).date,news:[],newsStatuses:[],revenue:[],warnings:[],secondaryPending:false});
+ const mf=new Miniflare({modules:true,scriptPath:resolve('dist/server/index.js'),modulesRoot:resolve('dist/server'),modulesRules:[{type:'ESModule',include:['**/*.js'],fallthrough:true}],compatibilityDate:'2026-05-15',compatibilityFlags:['nodejs_compat'],d1Databases:{DB:'adjusted-k-browser'},outboundService:async req=>{
+  const dataset=new URL(req.url).searchParams.get('dataset');calls.push(dataset);
+  if(!providerRecovered)return Response.json({error:'all adjustment providers unavailable'},{status:503});
+@@ -55,7 +55,7 @@ try{
+  assert.ok(!(await evaluate('document.body.innerText')).includes('等待資料'));
+  for(const label of ['週 K','月 K']){await evaluate(`[...document.querySelectorAll('[aria-label="K 線週期"] button')].find(b=>b.textContent==='${label}').click()`);await wait(80);assert.ok(await evaluate('Boolean(document.querySelector("svg.candles"))'));assert.ok((await evaluate('document.querySelector("svg.candles").getAttribute("aria-label")')).startsWith('一般'));}
+  await evaluate(`document.querySelector('[aria-label="K 線週期"] button').click()`);providerRecovered=true;
+- await evaluate('[...document.querySelectorAll("button")].find(b=>b.textContent==="重試").click()');await until('document.querySelector("svg.candles")?.getAttribute("aria-label").startsWith("還原")');
++ await until('[...document.querySelectorAll("button")].some(b=>b.textContent==="重試")');await evaluate('[...document.querySelectorAll("button")].find(b=>b.textContent==="重試").click()');await until('document.querySelector("svg.candles")?.getAttribute("aria-label").startsWith("還原")');
+  const latest=await evaluate('document.querySelector(".ohlc").innerText'),adj=await touchFirst(),adjustedSVG=await evaluate('document.querySelector("svg.candles").innerHTML');assert.notEqual(adj,raw);assert.notEqual(adjustedSVG,rawSVG);
+  const first=f.bars[0],factor=f.events[0].after_price/f.events[0].before_price;
+  const format=n=>n.toLocaleString('zh-TW',{minimumFractionDigits:2,maximumFractionDigits:2});for(const k of ['open','high','low','close']){assert.ok(raw.includes(format(first[k])));assert.ok(adj.includes(format(first[k]*factor)))}assert.ok(latest.includes(format(f.bars.at(-1).close)));
+@@ -63,12 +63,17 @@ try{
+  await evaluate(`document.querySelector('[aria-label="K 線週期"] button').click()`);await evaluate(`document.querySelector('[aria-label="價格模式"] button').click()`);await wait(80);assert.equal(await touchFirst(),raw);
+  const before=apiRequests.filter(u=>u.includes('history=1')).length, correctedClose=format(f.bars.at(-1).close+.5);
+  await evaluate('[...document.querySelectorAll("button")].find(b=>b.textContent==="↻ 強制重新整理").click()');await until(`document.querySelector('.ohlc')?.innerText.includes(${JSON.stringify(correctedClose)})`);
+- await evaluate(`document.querySelector('[aria-label="價格模式"] button:nth-child(2)').click()`);await until('document.querySelector("svg.candles")?.getAttribute("aria-label").startsWith("還原")');assert.equal(apiRequests.filter(u=>u.includes('history=1')).length,before+1);
+- const beforeAged=apiRequests.filter(u=>u.includes('history=1')).length;
+- await evaluate('window.__nativeNow=Date.now;Date.now=()=>window.__nativeNow()+301000;void 0');
+- await evaluate(`[...document.querySelectorAll('[aria-label="K 線週期"] button')].find(b=>b.textContent==='週 K').click()`);
+- for(let i=0;i<50;i++){if(apiRequests.filter(u=>u.includes('history=1')).length>beforeAged)break;await wait(100)}
+- assert.equal(apiRequests.filter(u=>u.includes('history=1')).length,beforeAged+1,'expired client history must revalidate on mode/timeframe change');await evaluate('Date.now=window.__nativeNow;void 0');
+- const keys=(await db.prepare('SELECT key FROM data_snapshots WHERE key LIKE ?').bind('history-v5-technical:%').all()).results;assert.equal(keys.length,2);
+- console.log(JSON.stringify({result:'PASS',runtime:'actual stock page in Chromium + built production Worker + real local D1',viewport:'390x844',source:'captured TWSE prices/actions; deterministic FinMind transport fixtures',rawTooltip:raw,adjustedTooltip:adj,latestTooltip:latest,sameDateCorrectionsInvalidated:true,historySnapshots:keys.length,historyRequests:apiRequests.filter(u=>u.includes('history=1')),checks:['all adjusted providers fail: raw K, MA, KD, MACD, volume and summary remain visible', 'retry with recovered provider switches to a real adjusted series', 'raw/adjusted controls select different candle series','touch tooltip displays all four selected-mode OHLC','latest close unchanged','weekly/monthly aggregate adjusted daily series','return to raw restores original OHLC','same-date correction obtains a new history generation', 'expired frontend history revalidates on timeframe switch']},null,2));
++ await evaluate(`document.querySelector('[aria-label="價格模式"] button:nth-child(2)').click()`);await until('document.querySelector("svg.candles")?.getAttribute("aria-label").startsWith("還原")');assert.ok(apiRequests.filter(u=>u.includes('history=1')).length>before);
++ const beforeReload=calls.length,readStart=performance.now();
++ await cdp('Page.reload');await until('document.querySelector(".quick button")');await evaluate('[...document.querySelectorAll(".quick button")].find(b=>b.textContent==="2330").click()');await until('document.querySelector("svg.candles")');
++ // Preload reads the prepared D1 series before the user selects adjusted mode.
++ await wait(300);providerRecovered=false;
++ await evaluate(`document.querySelector('[aria-label="價格模式"] button:nth-child(2)').click()`);await until('document.querySelector("svg.candles")?.getAttribute("aria-label").startsWith("還原")');
++ assert.equal(calls.length,beforeReload,'reload and toggling modes use D1, even with every upstream offline');
++ const cached=await mf.dispatchFetch('http://local/api/stock?history=1&id=2330');const cache=await cached.json();assert.equal(cache.diagnostics.cacheStatus,'HIT');assert.equal(cache.adjustmentStatus,'VALIDATED');
++ const keys=(await db.prepare('SELECT key FROM data_snapshots WHERE key=?').bind('history-v6-local:2330').all()).results;assert.equal(keys.length,1);
++ assert.equal(calls.filter(d=>d==='TaiwanStockPriceAdj').length,0,'external adjusted API is never needed');
++ assert.equal((await db.prepare('SELECT COUNT(*) as n FROM data_snapshots WHERE key=?').bind('technical-history:lease:2330').first()).n,0,'background lease is released');
++ console.log(JSON.stringify({result:'PASS',runtime:'actual stock page in Chromium + built production Worker + real local D1',viewport:'390x844',source:'captured TWSE prices/actions; deterministic FinMind corporate-action transport',rawTooltip:raw,adjustedTooltip:adj,latestTooltip:latest,sameDateCorrectionsInvalidated:true,historySnapshots:keys.length,externalAdjustedRequests:0,cacheStatus:cache.diagnostics.cacheStatus,historyRequests:apiRequests.filter(u=>u.includes('history=1')),checks:['all corporate sources fail: raw K, MA, KD, MACD, volume and summary remain visible','retry uses corporate references to calculate adjusted prices locally','raw/adjusted controls select different candle series','touch tooltip displays all four selected-mode OHLC','latest close unchanged','weekly/monthly aggregate adjusted daily series','return to raw restores original OHLC','same-date correction obtains a new financial generation','reload and mode selection use persisted D1 with all upstream offline','background lease releases after failed and successful preparation']},null,2));
++
+ }finally{await mf.dispose();ws?.close();chrome.kill('SIGTERM');await new Promise(r=>chrome.once('exit',r));await new Promise(r=>server.close(r));await rm(temp,{recursive:true,force:true})}
+diff --git a/sites-source/tests/adjusted-k.test.mjs b/sites-source/tests/adjusted-k.test.mjs
+index 23c73a0..e1c697b 100644
+--- a/sites-source/tests/adjusted-k.test.mjs
++++ b/sites-source/tests/adjusted-k.test.mjs
+@@ -52,7 +52,7 @@ test('raw/adjusted day/week/month caches and aggregation use genuinely separate
+  }
+ });
+ async function apiFixture(f,failDataset=null){
+- globalThis.productEnv={};globalThis.productWrites=0;globalThis.productDB=new Map([['stock:'+f.symbol,{data:{id:f.symbol,bars:f.bars,market:'上市',source:'TWSE STOCK_DAY',fetchedAt:'official-fixture'},updatedAt:Date.now()}]]);
++ globalThis.productEnv={};globalThis.productWrites=0;globalThis.productJobLease=false;globalThis.productDB=new Map([['stock:'+f.symbol,{data:{id:f.symbol,bars:f.bars,market:'上市',source:'TWSE STOCK_DAY',fetchedAt:'official-fixture'},updatedAt:Date.now()}]]);
+  const calls=[],original=globalThis.fetch;globalThis.fetch=async url=>{
+  const dataset=new URL(url).searchParams.get('dataset');calls.push(dataset||String(url));if(dataset==='TaiwanStockPrice')return Response.json({status:200,data:priceRows(f)});
+  if(dataset==='TaiwanStockPriceAdj'||dataset===failDataset||!dataset)return Response.json({error:'source unavailable'},{status:503});
+@@ -62,11 +62,11 @@ async function apiFixture(f,failDataset=null){
+ }
+ test('actual history API falls back to complete actions and persists separate versioned series',async()=>{
+  const f=fixtures['2409'],x=await apiFixture(f),log=console.error;console.error=()=>{};
+- try{const r=await x.route.GET(new Request('http://test/api/stock?history=1&id=2409')),j=await r.json();assert.equal(r.status,200);assert.equal(j.adjustmentStatus,'VALIDATED');assert.equal(j.adjustmentBasis,'latest-trading-day');assert.notEqual(j.raw[0].close,j.adjusted[0].close);assert.equal(j.adjusted.at(-1).close,f.bars.at(-1).close);assert.equal(j.adjustmentActions[0].factor,15.87/14.7);assert.equal(x.calls.filter(s=>String(s).startsWith('TaiwanStock')).length,6);const prior=x.calls.length;const hit=await(await x.route.GET(new Request('http://test/api/stock?history=1&id=2409'))).json();assert.equal(hit.cacheStatus,'snapshot');assert.equal(x.calls.length,prior);assert.deepEqual(globalThis.productDB.get('stock:2409').data.bars,f.bars)}finally{x.restore();console.error=log}
++ try{await x.route.prepareTechnicalHistory(f.symbol);const r=await x.route.GET(new Request('http://test/api/stock?history=1&id=2409')),j=await r.json();assert.equal(r.status,200);assert.equal(j.adjustmentStatus,'VALIDATED');assert.equal(j.adjustmentBasis,'latest-trading-day');assert.notEqual(j.raw[0].close,j.adjusted[0].close);assert.equal(j.adjusted.at(-1).close,f.bars.at(-1).close);assert.equal(j.adjustmentActions[0].factor,15.87/14.7);assert.equal(x.calls.filter(s=>String(s).startsWith('TaiwanStock')).length,4);const prior=x.calls.length;const hit=await(await x.route.GET(new Request('http://test/api/stock?history=1&id=2409'))).json();assert.equal(hit.cacheStatus,'snapshot');assert.equal(x.calls.length,prior);assert.deepEqual(globalThis.productDB.get('stock:2409').data.bars,f.bars)}finally{x.restore();console.error=log}
+ });
+ test('failed action family never returns partial restoration as VALIDATED',async()=>{
+  const f=fixtures['0050'],x=await apiFixture(f,'TaiwanStockCapitalReductionReferencePrice'),log=console.error;console.error=()=>{};
+- try{const j=await(await x.route.GET(new Request('http://test/api/stock?history=1&id=0050'))).json();assert.equal(j.adjusted,null);assert.notEqual(j.adjustmentStatus,'VALIDATED');assert.equal(j.raw.at(-1).close,f.bars.at(-1).close)}finally{x.restore();console.error=log}
++ try{await x.route.prepareTechnicalHistory(f.symbol);const j=await(await x.route.GET(new Request('http://test/api/stock?history=1&id=0050'))).json();assert.equal(j.adjusted,null);assert.notEqual(j.adjustmentStatus,'VALIDATED');assert.equal(j.raw.at(-1).close,f.bars.at(-1).close)}finally{x.restore();console.error=log}
+ });
+ const {yahooAdjustmentRows}=await loadTS('lib/timeframes.ts');
+ function yahooSplitFixture(){
+@@ -81,10 +81,8 @@ test('Yahoo split-adjusted quotes are reversed with explicit ratios, while adjcl
+ test('Yahoo explicit reverse split works and missing/zero split denominator is rejected',()=>{
+  const r=yahooSplitFixture();r.events.splits.event.numerator=1;r.events.splits.event.denominator=4;const p=yahooAdjustmentRows(r,'0050');assert.equal(p.providerRaw[0].close,p.quotes[0].close*.25);r.events.splits.event.denominator=0;assert.throws(()=>yahooAdjustmentRows(r,'0050'),/INVALID_SPLIT_RATIO/);
+ });
+-test('actual history API restores Yahoo raw basis instead of applying a split twice',async()=>{
+- const f=fixtures['0050'],r=yahooSplitFixture();r.meta={symbol:'0050.TW'};
+- const quoted=f.bars.map((b,i)=>({...b,open:r.indicators.quote[0].open[i],high:r.indicators.quote[0].high[i],low:r.indicators.quote[0].low[i],close:r.indicators.quote[0].close[i],source:'Yahoo Finance'}));
+- globalThis.productEnv={};globalThis.productWrites=0;globalThis.productDB=new Map([['stock:0050',{data:{bars:quoted,market:'上市',source:'Yahoo Finance',fetchedAt:'fixture-yahoo'},updatedAt:Date.now()}]]);
+- const original=globalThis.fetch,log=console.error;console.error=()=>{};globalThis.fetch=async url=>String(url).includes('query1.finance.yahoo.com')?Response.json({chart:{result:[r]}}):Response.json({error:'unavailable'},{status:503});
+- try{const route=await bundle('app/api/stock/route.ts'),j=await(await route.GET(new Request('http://test/api/stock?history=1&id=0050'))).json();assert.equal(j.adjustmentStatus,'VALIDATED');assert.equal(j.raw[0].close,f.bars[0].close);assert.ok(Math.abs(j.adjusted[0].close-f.bars[0].close*.25)<1e-9);assert.equal(j.adjusted.at(-1).close,f.bars.at(-1).close);assert.equal(j.raw[0].volume,f.bars[0].volume)}finally{globalThis.fetch=original;console.error=log}
++test('unverified Yahoo split-adjusted quotes cannot enter the local native-price cache',async()=>{
++ const f=fixtures['0050'],r=yahooSplitFixture();const quoted=f.bars.map((b,i)=>({...b,open:r.indicators.quote[0].open[i],high:r.indicators.quote[0].high[i],low:r.indicators.quote[0].low[i],close:r.indicators.quote[0].close[i],source:'Yahoo Finance'}));
++ globalThis.productEnv={};globalThis.productWrites=0;globalThis.productJobLease=false;globalThis.productDB=new Map([['stock:0050',{data:{id:'0050',bars:quoted,market:'上市',source:'Yahoo Finance'},updatedAt:Date.now()}]]);
++ const route=await bundle('app/api/stock/route.ts');await route.prepareTechnicalHistory('0050');const h=await(await route.GET(new Request('http://test/api/stock?history=1&id=0050'))).json();assert.equal(h.adjusted,null);assert.equal(h.adjustmentStatus,'REQUEST_FAILED');assert.equal(h.errorReason,'NATIVE_PRICE_BASIS_UNVERIFIED');assert.equal(h.diagnostics.failureStage,'RAW_OHLC');
+ });
+diff --git a/sites-source/tests/local-adjusted-fixtures.mjs b/sites-source/tests/local-adjusted-fixtures.mjs
+new file mode 100644
+index 0000000..452b6f4
+--- /dev/null
++++ b/sites-source/tests/local-adjusted-fixtures.mjs
+@@ -0,0 +1,29 @@
++import {readFileSync} from 'node:fs';
++import {bundle} from './market-product-fixtures.mjs';
++export const defs=[['exRight/TWT49U','資料日期','股票代號','除權息前收盤價','除權息參考價'],['reducation/TWTAUU','恢復買賣日期','股票代號','停止買賣前收盤價格','恢復買賣參考價'],['split/TWTCAU','恢復買賣日期','ETF代號','停止買賣前收盤價格','恢復買賣參考價'],['change/TWTB8U','恢復買賣日期','股票代號','停止買賣前收盤價格','恢復買賣參考價']];
++export const datasets=['TaiwanStockDividendResult','TaiwanStockCapitalReductionReferencePrice','TaiwanStockSplitPrice','TaiwanStockParValueChange'];
++export function captured(id){
++ if(id==='6488')return {...JSON.parse(readFileSync('tests/fixtures/phase3/6488.json')),rawPriceBasis:'native'};
++ const f=JSON.parse(readFileSync('tests/fixtures/adjusted-k/'+id+'.json'));return {...f,id,market:'上市',rawPriceBasis:'native',fetchedAt:'captured-native'};
++}
++export function events(f){return f.actions||f.events.map(e=>({date:e.date,beforePrice:e.before_price??e.ClosingPriceonTheLastTradingDay,afterPrice:e.after_price??e.PostReductionReferencePrice,factor:(e.after_price??e.PostReductionReferencePrice)/(e.before_price??e.ClosingPriceonTheLastTradingDay),source:f.dataset}));}
++export async function environment(t,f,options={}){
++ globalThis.productEnv={};globalThis.productWrites=0;globalThis.productJobLease=false;globalThis.productDB=new Map(f?[['stock:'+f.id,{data:structuredClone(f),updatedAt:Date.now()}]]:[]);
++ t.mock.method(console,'error',()=>{});const calls=[];
++ t.mock.method(globalThis,'fetch',async input=>{
++  const u=new URL(input),dataset=u.searchParams.get('dataset');calls.push(u);
++  if(options.failAll)return Response.json({error:'blocked'},{status:503});
++  if(dataset){
++   if(dataset==='TaiwanStockPrice')return Response.json({status:200,data:f.bars.map(b=>({stock_id:f.id,date:b.date,open:b.open,max:b.high,min:b.low,close:b.close,Trading_Volume:b.volume,Trading_money:b.turnoverValue}))});
++   if(!datasets.includes(dataset)||dataset===options.failFamily)return Response.json({error:'external adjusted prices unavailable'},{status:503});
++   const rows=options.rows?.[dataset]??(f.dataset?dataset===f.dataset?f.events:[]:dataset===datasets[0]?events(f).map(a=>({stock_id:f.id,date:a.date,before_price:a.beforePrice,after_price:a.afterPrice})):[]);
++   return Response.json({status:200,data:rows.filter(r=>r.date>=(u.searchParams.get('start_date')||'0000'))});
++  }
++  const index=defs.findIndex(d=>u.pathname.endsWith(d[0]));
++  if(options.official&&index>=0&&options.failOfficial!==index){const d=defs[index],start=u.searchParams.get('startDate'),end=u.searchParams.get('endDate');const a=index===(f.dataset?datasets.indexOf(f.dataset):0)?events(f):[];return Response.json({stat:'OK',fields:d.slice(1),data:a.filter(a=>a.date.replaceAll('-','')>=start&&a.date.replaceAll('-','')<=end).map(a=>[a.date,f.id,a.beforePrice,a.afterPrice])});}
++  return Response.json({error:'official unavailable'},{status:503});
++ });
++ const route=await bundle('app/api/stock/route.ts');
++ const get=async(mode='adjusted',tf='day')=>{const r=await route.GET(new Request('http://test/api/stock?history=1&id='+f.id+'&priceMode='+mode+'&timeframe='+tf));return r.json()};
++ return {route,calls,get,prepare:(force=false)=>route.prepareTechnicalHistory(f.id,force)};
++}
+diff --git a/sites-source/tests/local-adjusted-production.test.mjs b/sites-source/tests/local-adjusted-production.test.mjs
+new file mode 100644
+index 0000000..3ca4505
+--- /dev/null
++++ b/sites-source/tests/local-adjusted-production.test.mjs
+@@ -0,0 +1,67 @@
++import test from 'node:test';import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';
++import {bundle} from './market-product-fixtures.mjs';import {loadTS} from './load-ts.mjs';import {captured,environment,datasets,events} from './local-adjusted-fixtures.mjs';
++const {technicalView}=await loadTS('lib/technical-view.ts');
++const fields=['open','high','low','close'];
++for(const id of ['2330','2409','0050','2317','6488'])test(id+' production-style: external adjusted APIs offline, local OHLC/actions -> durable adjusted series',async t=>{
++ const f=captured(id),x=await environment(t,f),pending=await x.get();assert.equal(pending.adjustmentStatus,'INITIALIZING');assert.equal(pending.diagnostics.rawDataCount,f.bars.length);assert.equal(x.calls.length,0,'reader never calls upstream');
++ await x.prepare();const h=await x.get();assert.equal(h.adjustmentStatus,'VALIDATED',JSON.stringify(h.diagnostics));assert.equal(h.diagnostics.cacheStatus,'HIT');assert.equal(h.diagnostics.adjustedCalculationStatus,'READY');assert.equal(h.diagnostics.failureStage,null);assert.equal(h.diagnostics.corporateActionCount,events(f).length);
++ assert.ok(x.calls.every(u=>!u.href.includes('TaiwanStockPriceAdj')&&!u.hostname.includes('yahoo')));
++ assert.equal(h.adjusted.length,f.bars.length);assert.equal(h.adjusted.at(-1).close,f.bars.at(-1).close);
++ for(let i=0;i<f.bars.length;i++){const r=f.bars[i],a=h.adjusted[i],factor=events(f).filter(e=>e.date>r.date&&e.date<=f.bars.at(-1).date).reduce((p,e)=>p*e.factor,1);for(const k of fields)assert.ok(Math.abs(a[k]-r[k]*factor)<1e-8);assert.equal(a.volume,r.volume);assert.ok(a.high>=Math.max(a.open,a.close));assert.ok(a.low<=Math.min(a.open,a.close));}
++ if(events(f).length)assert.notEqual(h.raw[0].close,h.adjusted[0].close);else assert.deepEqual(h.raw.map(b=>b.close),h.adjusted.map(b=>b.close));
++ const before=x.calls.length;await x.prepare();assert.equal((await x.get()).adjustmentStatus,'VALIDATED');assert.equal(x.calls.length,before);assert.ok(globalThis.productDB.has('history-v6-local:'+id));assert.ok(globalThis.productDB.has('corporate-actions-v1:'+id));
++ for(const tf of ['day','week','month']){const raw=technicalView(f,h,tf,'raw'),adj=technicalView(f,h,tf,'adjusted');assert.equal(raw.effectiveMode,'raw');assert.equal(adj.effectiveMode,'adjusted');assert.equal(adj.bars.at(-1).close,f.bars.at(-1).close);assert.ok(adj.analysis.kd.every(v=>Number.isFinite(v.k)&&Number.isFinite(v.d)));assert.ok(adj.analysis.dif.every(Number.isFinite));if(events(f).length){assert.notDeepEqual(adj.bars.map(b=>fields.map(k=>b[k])),raw.bars.map(b=>fields.map(k=>b[k])));if(adj.bars.length>1){assert.notDeepEqual(adj.analysis.kd,raw.analysis.kd);assert.notDeepEqual(adj.analysis.dif,raw.analysis.dif)}}else{assert.deepEqual(adj.analysis.kd,raw.analysis.kd)} }
++});
++test('split and face-value reference prices both use local latest-day basis, including reverse factors',async()=>{
++ const {locallyAdjusted}=await bundle('lib/history-view.ts'),f=captured('0050'),face=JSON.parse(readFileSync('tests/fixtures/technical/par-value-4763.json'));
++ assert.ok(JSON.stringify(face).includes('88.5')||JSON.stringify(face).includes('88.50'));
++ for(const factor of [.1,4]){const a={date:f.bars[5].date,factor,source:'official reference regression'},r=locallyAdjusted(f.bars,[a]);assert.equal(r.adjusted[0].close,f.bars[0].close*factor);assert.equal(r.adjusted.at(-1).close,f.bars.at(-1).close);assert.equal(r.adjusted[0].volume,f.bars[0].volume)}
++});
++test('mixed source priority completes each action family independently; global FinMind feeds omit symbol filter',async t=>{
++ const f=captured('0050'),x=await environment(t,f,{official:true,failOfficial:2});await x.prepare();const h=await x.get();assert.equal(h.adjustmentStatus,'VALIDATED');assert.match(h.diagnostics.corporateActionSource,/TWSE.*FinMind/);assert.equal(h.diagnostics.fallbackUsed,true);assert.ok(x.calls.find(u=>u.searchParams.get('dataset')===datasets[2]&&!u.searchParams.has('data_id')));
++});
++test('all upstream offline retains previously verified ledger and D1 ready series past short TTL',async t=>{
++ const f=captured('2409'),options={},x=await environment(t,f,options);await x.prepare();const one=await x.get();options.failAll=true;
++ for(const v of globalThis.productDB.values())v.updatedAt=Date.now()-86400000;
++ const ledger=globalThis.productDB.get('corporate-actions-v1:'+f.id).data;ledger.nextCheckAt=Date.now()-1;
++ await x.prepare();const two=await x.get();assert.equal(two.adjustmentStatus,'VALIDATED');assert.equal(two.diagnostics.cacheStatus,'HIT');assert.equal(two.diagnostics.refreshFailureStage,'CORPORATE_ACTIONS');assert.equal(two.sourceRevision,one.sourceRevision);assert.deepEqual(two.adjusted,one.adjusted);assert.equal(globalThis.productJobLease,false);
++});
++test('missing action family is explicit retryable failure and keeps raw technical page populated',async t=>{
++ const f=captured('2330'),options={failFamily:datasets[1]},x=await environment(t,f,options);await x.prepare();const bad=await x.get();assert.equal(bad.adjusted,null);assert.equal(bad.diagnostics.failureStage,'CORPORATE_ACTIONS');assert.equal(bad.diagnostics.corporateActionCount,null);assert.ok(bad.retryAfterSeconds>0);assert.equal(technicalView(f,bad,'day','adjusted').effectiveMode,'raw');assert.ok(technicalView(f,bad,'day','adjusted').analysis.m20.at(-1));
++ const count=x.calls.length;await x.prepare();assert.equal(x.calls.length,count,'failed jobs back off');options.failFamily=null;await x.prepare(true);assert.equal((await x.get()).adjustmentStatus,'VALIDATED');assert.equal(globalThis.productJobLease,false);
++});
++test('corporate revision invalidates adjusted series; source labels alone do not change factors',async t=>{
++ const f=captured('2330'),x=await environment(t,f);await x.prepare();const one=await x.get(),entry=globalThis.productDB.get('corporate-actions-v1:'+f.id),{contentRevision}=await bundle('lib/corporate-action-ledger.ts');
++ entry.data.actions[0].afterPrice-=1;entry.data.actions[0].factor=entry.data.actions[0].afterPrice/entry.data.actions[0].beforePrice;entry.data.revision=await contentRevision(entry.data.actions.map(a=>[a.date,a.factor]));
++ assert.equal((await x.get()).adjusted,null,'changed revision cannot serve old adjusted prices');await x.prepare();const two=await x.get();assert.equal(two.adjustmentStatus,'VALIDATED');assert.notEqual(two.sourceRevision,one.sourceRevision);assert.notEqual(two.adjusted[0].close,one.adjusted[0].close);assert.equal(two.adjusted.at(-1).close,one.adjusted.at(-1).close);assert.equal(x.calls.filter(u=>u.searchParams.has('dataset')).length,4);
++ entry.data.actions[0].source='another verified reference';await x.prepare();assert.equal((await x.get()).sourceRevision,two.sourceRevision);
++});
++test('new trading day without action reuses prefix; new event recomputes only affected historical prefix',async t=>{
++ const f=captured('2330'),last=f.bars.pop(),x=await environment(t,f);await x.prepare();const old=await x.get(),stock=globalThis.productDB.get('stock:'+f.id).data,ledger=globalThis.productDB.get('corporate-actions-v1:'+f.id).data;
++ stock.bars.push(last);const count=x.calls.length;assert.equal((await x.get()).adjusted,null);await x.prepare();let prepared=globalThis.productDB.get('history-v6-local:'+f.id).data;assert.equal(prepared.diagnostics.recomputedBars,1);assert.equal(prepared.diagnostics.reusedBars,f.bars.length);assert.ok(x.calls.length>count,'new day extends corporate-action coverage through verified sources');assert.equal(ledger.coverageThrough,f.bars.at(-1).date);assert.equal(globalThis.productDB.get('corporate-actions-v1:'+f.id).data.coverageThrough,last.date);assert.deepEqual(prepared.adjusted.slice(0,-1),old.adjusted);
++ const {contentRevision}=await bundle('lib/corporate-action-ledger.ts');const currentLedger=globalThis.productDB.get('corporate-actions-v1:'+f.id).data;currentLedger.actions.push({date:last.date,beforePrice:100,afterPrice:95,factor:.95,source:'test of newly published action'});currentLedger.revision=await contentRevision(currentLedger.actions.map(a=>[a.date,a.factor]));await x.prepare();prepared=globalThis.productDB.get('history-v6-local:'+f.id).data;assert.equal(prepared.diagnostics.recomputedBars,f.bars.length);assert.equal(prepared.diagnostics.reusedBars,1);assert.equal(prepared.adjusted.at(-1).close,last.close);
++});
++test('financially unchanged stock timestamp does not invalidate durable adjusted cache',async t=>{
++ const f=captured('2409'),x=await environment(t,f);await x.prepare();const one=await x.get(),count=x.calls.length;globalThis.productDB.get('stock:'+f.id).data.fetchedAt='different-check-time';await x.prepare();const two=await x.get();assert.equal(two.sourceRevision,one.sourceRevision);assert.equal(x.calls.length,count);assert.deepEqual(two.adjusted,one.adjusted);
++});
++test('same-day native correction invalidates price hash and recalculates only corrected bar',async t=>{
++ const f=captured('2330'),x=await environment(t,f);await x.prepare();const one=await x.get(),entry=globalThis.productDB.get('stock:'+f.id);entry.data=structuredClone(entry.data);const b=entry.data.bars[0];for(const k of fields)b[k]*=1.001;assert.equal((await x.get()).adjusted,null);await x.prepare();const two=await x.get();assert.notEqual(two.sourceRevision,one.sourceRevision);assert.notEqual(two.adjusted[0].close,one.adjusted[0].close);assert.equal(globalThis.productDB.get('history-v6-local:'+f.id).data.diagnostics.recomputedBars,1);
++});
++test('duplicate preparation is shared and releases the cross-worker D1 lease',async t=>{
++ const f=captured('6488'),x=await environment(t,f);await Promise.all([x.prepare(),x.prepare(),x.prepare()]);assert.equal((await x.get()).adjustmentStatus,'VALIDATED');assert.equal(x.calls.length,4);assert.equal(globalThis.productJobLease,false);
++});
++test('empty raw cannot masquerade as ready; diagnostics never contain upstream error bodies or credentials',async t=>{
++ const f=captured('2330'),x=await environment(t,f,{failAll:true});globalThis.productDB.get('stock:'+f.id).data.bars=[];const j=await x.get();assert.equal(j.diagnostics.rawDataCount,0);assert.equal(j.adjusted,null);
++ const {safeFailure}=await bundle('lib/corporate-action-ledger.ts');assert.equal(safeFailure(Error('token=private-value, failed request')),'SOURCE_UNAVAILABLE');assert.equal(safeFailure(Error('HTTP_503 secret-value')),'UPSTREAM_HTTP_503');
++});
++test('invalid reference and incomplete ledger coverage cannot be accepted as a valid empty action list',async t=>{
++ const f=captured('2330'),x=await environment(t,f,{rows:{[datasets[0]]:[{stock_id:f.id,date:f.events[0].date,before_price:0,after_price:1}]}});await x.prepare();assert.equal((await x.get()).adjustmentStatus,'REQUEST_FAILED');assert.ok(!globalThis.productDB.has('corporate-actions-v1:'+f.id));
++});
++test('D1 adjusted write failure retains the old pointer, reports persistence stage, keeps raw and releases lease',async t=>{
++ const f=captured('2330'),x=await environment(t,f);await x.prepare();const previous=structuredClone(globalThis.productDB.get('history-v6-local:'+f.id));const entry=globalThis.productDB.get('stock:'+f.id);entry.data=structuredClone(entry.data);for(const k of fields)entry.data.bars[0][k]*=1.001;
++ const set=globalThis.productDB.set;t.mock.method(globalThis.productDB,'set',function(k,v){if(k==='history-v6-local:'+f.id)throw Error('SNAPSHOT_WRITE_COUNT_MISMATCH');return set.call(this,k,v)});
++ await x.prepare();const j=await x.get();assert.equal(j.adjusted,null);assert.equal(j.diagnostics.failureStage,'PERSISTENCE');assert.equal(j.raw[0].close,entry.data.bars[0].close);assert.deepEqual(globalThis.productDB.get('history-v6-local:'+f.id),previous);assert.equal(globalThis.productJobLease,false);
++});
++test('action coverage and revision hash are mandatory; corrupt cache cannot relabel raw candles as adjusted',async t=>{
++ const f=captured('2409'),x=await environment(t,f);await x.prepare();const entry=globalThis.productDB.get('corporate-actions-v1:'+f.id);entry.data.coverageThrough=f.bars.at(-2).date;assert.equal((await x.get()).adjusted,null);entry.data.coverageThrough=f.bars.at(-1).date;entry.data.actions[0].factor=.25;assert.equal((await x.get()).adjusted,null);
++});
+diff --git a/sites-source/tests/technical-pipeline.test.mjs b/sites-source/tests/technical-pipeline.test.mjs
+index 6c82e37..0a77e1e 100644
+--- a/sites-source/tests/technical-pipeline.test.mjs
++++ b/sites-source/tests/technical-pipeline.test.mjs
+@@ -1,5 +1,5 @@
+ import test from 'node:test';import assert from 'node:assert/strict';import {readFileSync,existsSync} from 'node:fs';
+-import {loadTS} from './load-ts.mjs';import {bundle} from './market-product-fixtures.mjs';
++import {loadTS} from './load-ts.mjs';import {bundle} from './market-product-fixtures.mjs';import {environment,captured} from './local-adjusted-fixtures.mjs';
+ const {technicalView}=await loadTS('lib/technical-view.ts'),{analyze}=await loadTS('lib/analysis.ts'),{adjustDailyBars}=await loadTS('lib/timeframes.ts');
+ const {parseOfficialStockActions}=await bundle('lib/official-stock-actions.ts');
+ const defs=[['exRight/TWT49U','資料日期','股票代號','除權息前收盤價','除權息參考價'],['reducation/TWTAUU','恢復買賣日期','股票代號','停止買賣前收盤價格','恢復買賣參考價'],['split/TWTCAU','恢復買賣日期','ETF代號','停止買賣前收盤價格','恢復買賣參考價'],['change/TWTB8U','恢復買賣日期','股票代號','停止買賣前收盤價格','恢復買賣參考價']];
+@@ -44,36 +44,17 @@ test('independent indicator anchors: MA20, nine-period KD seed, EMA/MACD and zer
+  const ema=(n,i)=>100+i-(n-1)/2*(1-(1-2/(n+1))**i);assert.ok(Math.abs(a.dif[79]-(ema(12,79)-ema(26,79)))<1e-10);assert.equal(a.support,150);assert.equal(a.resistance,189);assert.equal(a.vr,1);assert.equal(a.up,true);assert.equal(a.aligned,true);
+  const zero=analyze(bars.map(b=>({...b,volume:0})),'TEST');assert.equal(zero.vr,null);assert.ok(zero.summary.includes('量比需要'));assert.equal(analyze(bars.slice(0,10)).up,null);assert.equal(analyze(bars.slice(0,10)).aligned,null);
+ });
+-async function historyCase(f,options={}){
+- globalThis.productEnv={};globalThis.productWrites=0;globalThis.productDB=new Map([['stock:'+f.id,{data:f,updatedAt:Date.now()}]]);
+- const calls=[];const old=globalThis.fetch,logger=console.error;console.error=()=>{};
+- globalThis.fetch=async input=>{const u=new URL(input),dataset=u.searchParams.get('dataset');calls.push(input.toString());
+-  if(dataset){if(options.failAll)return Response.json({error:'source down'},{status:503});
+-   const raw=f.bars.filter(b=>!options.lagRaw||b.date<f.bars.at(-1).date).map(b=>({stock_id:f.id,date:b.date,open:b.open,max:b.high,min:b.low,close:b.close,Trading_Volume:b.volume,Trading_money:b.turnoverValue})).map((b,i)=>i||!options.correction?b:{...b,open:b.open*1.001,max:b.max*1.001,min:b.min*1.001,close:b.close*1.001});
+-   if(dataset==='TaiwanStockPrice')return Response.json({status:200,data:options.empty?[]:raw});
+-   if(dataset==='TaiwanStockPriceAdj'){if(options.success){const a=adjustDailyBars(f.bars,actions(f));return Response.json({status:200,data:a.map(b=>({stock_id:f.id,date:b.date,open:b.open,max:b.high,min:b.low,close:b.close})).map((b,i)=>i||!options.correction?b:{...b,open:b.open*1.001,max:b.max*1.001,min:b.min*1.001,close:b.close*1.001})})}return Response.json({status:200,data:[]})}
+-   return Response.json({error:'not available'},{status:503});
+-  }
+-  if(options.official&&u.hostname==='www.twse.com.tw'){const i=defs.findIndex(d=>u.pathname.endsWith(d[0]));if(i>=0)return Response.json(actionReports[['dividends','capital','split','par'][i]])}
+-  return Response.json({error:'source down'},{status:503});
+- };
+- const route=await bundle('app/api/stock/route.ts');return {route,calls,restore(){globalThis.fetch=old;console.error=logger}};
+-}
+-test('API adjusted success reports mode, source, date, revision and separate cache keys',async()=>{
+- const f=baseCases[0],x=await historyCase(f,{success:true});try{const j=await(await x.route.GET(new Request('http://local/api/stock?history=1&id='+f.id+'&priceMode=adjusted&timeframe=week'))).json();assert.equal(j.priceMode,'adjusted');assert.equal(j.timeframe,'week');assert.equal(j.fallbackUsed,false);assert.equal(j.dataDate,f.bars.at(-1).date);assert.ok(j.sourceRevision);assert.notEqual(j.cacheKeys.raw,j.cacheKeys.adjusted);assert.equal(j.errorReason,null)}finally{x.restore()}
++test('API prepared local history reports mode, source, date, revision and separate cache keys',async t=>{
++ const f=captured('2330'),x=await environment(t,f);await x.prepare();const j=await x.get('adjusted','week');assert.equal(j.priceMode,'adjusted');assert.equal(j.timeframe,'week');assert.equal(j.fallbackUsed,false);assert.equal(j.dataDate,f.bars.at(-1).date);assert.ok(j.sourceRevision);assert.notEqual(j.cacheKeys.raw,j.cacheKeys.adjusted);assert.equal(j.errorReason,null);assert.match(j.source,/Local/);
+ });
+-test('API empty/failed upstream is explicit native fallback; failed cache expires quickly and a corrected source heals',async()=>{
+- const f=baseCases[0],options={failAll:true},x=await historyCase(f,options);
+- try{const req=new Request('http://local/api/stock?history=1&id='+f.id+'&priceMode=adjusted'),first=await(await x.route.GET(req)).json();assert.equal(first.adjusted,null);assert.equal(first.priceMode,'raw');assert.equal(first.fallbackUsed,true);assert.ok(first.errorReason);assert.ok(technicalView(f,first,'day','adjusted').analysis.m20.at(-1)!==null);
+-  for(const [k,v] of globalThis.productDB)if(k.startsWith('history-v5'))v.updatedAt=Date.now()-16_000;
+-  options.failAll=false;options.success=true;const healed=await(await x.route.GET(req)).json();assert.equal(healed.priceMode,'adjusted');assert.notEqual(first.sourceRevision,healed.sourceRevision);
+- }finally{x.restore()}
++test('failed action source preserves native indicators and heals through background preparation',async t=>{
++ const f=captured('2330'),options={failAll:true},x=await environment(t,f,options);await x.prepare();const first=await x.get();assert.equal(first.priceMode,'raw');assert.equal(first.fallbackUsed,true);assert.ok(first.errorReason);assert.ok(technicalView(f,first,'day','adjusted').analysis.m20.at(-1));options.failAll=false;await x.prepare(true);const healed=await x.get();assert.equal(healed.priceMode,'adjusted');assert.notEqual(first.sourceRevision,healed.sourceRevision);
+ });
+-test('official complete action family works even when FinMind native/adjusted histories lag the latest official day',async()=>{
+- const f=baseCases[0],x=await historyCase(f,{lagRaw:true,official:true});try{const j=await(await x.route.GET(new Request('http://local/api/stock?history=1&id='+f.id))).json();assert.equal(j.adjustmentStatus,'VALIDATED');assert.equal(j.sourceFallbackUsed,true);assert.match(j.source,/TWSE official/);assert.equal(j.adjusted.at(-1).close,f.bars.at(-1).close);assert.ok(j.adjustmentActions.length);assert.notEqual(j.raw[0].close,j.adjusted[0].close);assert.equal(x.calls.filter(s=>s.includes('twse.com.tw')).length,4)}finally{x.restore()}
++test('complete TWSE action reports work independently of external adjusted-price APIs',async t=>{
++ const f=captured('2330'),x=await environment(t,f,{official:true});await x.prepare();const j=await x.get();assert.equal(j.adjustmentStatus,'VALIDATED');assert.match(j.diagnostics.corporateActionSource,/TWSE/);assert.equal(j.adjusted.at(-1).close,f.bars.at(-1).close);assert.ok(j.adjustmentActions.length);assert.notEqual(j.raw[0].close,j.adjusted[0].close);assert.equal(x.calls.filter(u=>u.searchParams.has('dataset')).length,0);
+ });
+-test('empty primary arrays do not count as success; existing verified native snapshot can still use official actions',async()=>{
+- const f=baseCases[0],x=await historyCase(f,{empty:true,official:true});try{const j=await(await x.route.GET(new Request('http://local/api/stock?history=1&id='+f.id))).json();assert.equal(j.adjustmentStatus,'VALIDATED');assert.ok(j.sourceDiagnostics.some(s=>s.includes('EMPTY_RAW_UPSTREAM')));assert.match(j.source,/TWSE official/);assert.equal(j.raw.length,f.bars.length)}finally{x.restore()}
++test('read endpoint requires a complete action ledger, not an empty external adjusted response',async t=>{
++ const f=captured('2330'),x=await environment(t,f,{official:true});const pending=await x.get();assert.equal(pending.adjustmentStatus,'INITIALIZING');assert.equal(pending.raw.length,f.bars.length);assert.equal(x.calls.length,0);await x.prepare();assert.equal((await x.get()).adjustmentStatus,'VALIDATED');
+ });
+ test('malformed official report and out-of-range reference dates are rejected, never silent empty success',()=>{
+  assert.throws(()=>parseOfficialStockActions({stat:'OK',data:[]},defs[0],'2330','2025-01-01','2026-10-05'));assert.throws(()=>parseOfficialStockActions({stat:'OK',fields:defs[0].slice(1),data:[['114/06/12','2330','100','90']]},defs[0],'2330','2026-01-01','2026-10-05'));
+@@ -88,22 +69,14 @@ test('misaligned adjusted dates or altered latest official OHLC cannot masquerad
+  const f=baseCases[0],a=adjustDailyBars(f.bars,actions(f)),h={symbol:f.id,latestDataDate:f.bars.at(-1).date,raw:f.bars,adjusted:a,adjustmentStatus:'VALIDATED'};
+  for(const series of [a.map((b,i)=>i?b:{...b,date:'1999-01-01'}),a.map((b,i)=>i<a.length-1?b:{...b,open:b.open*.999})])assert.equal(technicalView(f,{...h,adjusted:series},'day','adjusted').effectiveMode,'raw');
+ });
+-test('positive adjusted cache expires; same-date official price corrections create a fresh source revision',async()=>{
+- const f=baseCases[0],options={success:true},x=await historyCase(f,options);try{
+- const req=new Request('http://local/api/stock?history=1&id='+f.id),one=await(await x.route.GET(req)).json();assert.equal(one.adjustmentStatus,'VALIDATED');const calls=x.calls.length;
+- const cached=await(await x.route.GET(req)).json();assert.equal(x.calls.length,calls);assert.equal(cached.sourceRevision,one.sourceRevision);
+- for(const [k,v] of globalThis.productDB)if(k.startsWith('history-v5'))v.updatedAt=Date.now()-301000;
+- options.correction=true;const two=await(await x.route.GET(req)).json();assert.equal(two.adjustmentStatus,'VALIDATED');assert.notEqual(two.sourceRevision,one.sourceRevision);assert.notEqual(two.raw[0].close,one.raw[0].close);assert.equal(two.raw.at(-1).close,one.raw.at(-1).close);
+- }finally{x.restore()}
++test('prepared D1 cache survives short TTL and invalidates on actual native correction',async t=>{
++ const f=captured('2330'),x=await environment(t,f);await x.prepare();const one=await x.get(),calls=x.calls.length;globalThis.productDB.get('history-v6-local:'+f.id).updatedAt=Date.now()-301000;assert.equal((await x.get()).sourceRevision,one.sourceRevision);assert.equal(x.calls.length,calls);
++ const stock=globalThis.productDB.get('stock:'+f.id);stock.data=structuredClone(stock.data);for(const k of ['open','high','low','close'])stock.data.bars[0][k]*=1.001;assert.equal((await x.get()).adjusted,null);await x.prepare();const two=await x.get();assert.notEqual(two.sourceRevision,one.sourceRevision);assert.notEqual(two.raw[0].close,one.raw[0].close);assert.equal(two.raw.at(-1).close,one.raw.at(-1).close);
+ });
+-
+-test('a fresh timestamp cannot make a stale-date or mixed raw/adjusted D1 history cache valid',async()=>{
+- const f=baseCases[0],x=await historyCase(f,{success:true});try{const req=new Request('http://local/api/stock?history=1&id='+f.id);await x.route.GET(req);const prior=x.calls.length;
+- const entry=[...globalThis.productDB].find(([k])=>k.startsWith('history-v5'))[1];entry.data.latestDataDate='1999-01-01';entry.updatedAt=Date.now();
+- const j=await(await x.route.GET(req)).json();assert.equal(j.latestDataDate,f.bars.at(-1).date);assert.equal(j.adjustmentStatus,'VALIDATED');assert.ok(x.calls.length>prior);
+- }finally{x.restore()}
++test('fresh timestamps cannot validate stale-date or mixed raw/adjusted D1 series',async t=>{
++ const f=captured('2330'),x=await environment(t,f);await x.prepare();const entry=globalThis.productDB.get('history-v6-local:'+f.id);entry.data.latestDataDate='1999-01-01';entry.updatedAt=Date.now();assert.equal((await x.get()).adjusted,null);await x.prepare();const j=await x.get();assert.equal(j.latestDataDate,f.bars.at(-1).date);assert.equal(j.adjustmentStatus,'VALIDATED');
++ const current=globalThis.productDB.get('history-v6-local:'+f.id);current.data=structuredClone(current.data);current.data.adjusted[0]={...current.data.raw[0],adjustmentFactor:current.data.adjusted[0].adjustmentFactor};assert.equal((await x.get()).adjusted,null);await x.prepare();assert.equal((await x.get()).adjustmentStatus,'VALIDATED');
+ });
+-
+ test('ordinary Yahoo raw K reverses only explicit splits before technical analysis, independently of adjusted-close availability',async()=>{
+  const {yahooNativeRows}=await loadTS('lib/timeframes.ts'),f=JSON.parse(readFileSync('tests/fixtures/adjusted-k/0050.json')),event=f.events[0].date;
+  const result={timestamp:f.bars.map(b=>Date.parse(b.date+'T01:00:00Z')/1000),events:{splits:{event:{date:Date.parse(event+'T01:00:00Z')/1000,numerator:4,denominator:1}}},indicators:{quote:[Object.fromEntries(['open','high','low','close'].map(k=>[k,f.bars.map(b=>b[k]*(b.date<event?.25:1))]))]}};
+@@ -127,8 +100,8 @@ for(const emptyPrimary of [true,false])test(emptyPrimary?'cold stock POST uses g
+ });
+ test('history API cold D1 self-initializes official-native bars for an existing Trial parent-provided stock',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:Date.parse('2025-06-30T12:00:00Z')});t.mock.method(console,'error',()=>{});
+- const f=JSON.parse(readFileSync('tests/fixtures/adjusted-k/2330.json')),last=f.bars.at(-1),adj=adjustDailyBars(f.bars,actions(f));globalThis.productWrites=0;globalThis.productEnv={};globalThis.productDB=new Map([['market-session:official-v1:2025-06-30',{data:{twDaily:{rows:[{...last,symbol:'2330',tradeDate:last.date,source:'captured TWSE STOCK_DAY'}]}},updatedAt:Date.now()}]]);
+- let rawCalls=0;t.mock.method(globalThis,'fetch',async input=>{const d=new URL(input).searchParams.get('dataset');if(d==='TaiwanStockPrice')rawCalls++;return Response.json({status:200,data:d==='TaiwanStockPrice'?f.bars.map(b=>({stock_id:'2330',date:b.date,open:b.open,max:b.high,min:b.low,close:b.close,Trading_Volume:b.volume})):d==='TaiwanStockPriceAdj'?adj.map(b=>({stock_id:'2330',date:b.date,open:b.open,max:b.high,min:b.low,close:b.close})):[]})});
+- const route=await bundle('app/api/stock/route.ts'),url='http://local/api/stock?history=1&id=2330',results=await Promise.all([route.GET(new Request(url)),route.GET(new Request(url))]);for(const r of results){assert.equal(r.status,200);const h=await r.json();assert.equal(h.adjustmentStatus,'VALIDATED');assert.equal(h.adjusted.at(-1).close,last.close);assert.equal(technicalView({...f,id:'2330'},h,'day','adjusted').effectiveMode,'adjusted')}
+- assert.ok(globalThis.productDB.get('stock:2330').data.bars.length);assert.equal(rawCalls,2,'one initialization + one extended-history fetch, shared by concurrent readers');
++ const f=JSON.parse(readFileSync('tests/fixtures/adjusted-k/2330.json')),last=f.bars.at(-1),adj=adjustDailyBars(f.bars,actions(f));globalThis.productWrites=0;globalThis.productJobLease=false;globalThis.productEnv={};globalThis.productDB=new Map([['market-session:official-v1:2025-06-30',{data:{twDaily:{rows:[{...last,symbol:'2330',tradeDate:last.date,source:'captured TWSE STOCK_DAY'}]}},updatedAt:Date.now()}]]);
++ let rawCalls=0;t.mock.method(globalThis,'fetch',async input=>{const d=new URL(input).searchParams.get('dataset');if(d==='TaiwanStockPrice')rawCalls++;return Response.json({status:200,data:d==='TaiwanStockPrice'?f.bars.map(b=>({stock_id:'2330',date:b.date,open:b.open,max:b.high,min:b.low,close:b.close,Trading_Volume:b.volume})):d===f.dataset?f.events:[]})});
++ const route=await bundle('app/api/stock/route.ts'),url='http://local/api/stock?history=1&id=2330',initial=await(await route.GET(new Request(url))).json();assert.equal(initial.adjustmentStatus,'INITIALIZING');await Promise.all([route.prepareTechnicalHistory('2330'),route.prepareTechnicalHistory('2330')]);const results=await Promise.all([route.GET(new Request(url)),route.GET(new Request(url))]);for(const r of results){assert.equal(r.status,200);const h=await r.json();assert.equal(h.adjustmentStatus,'VALIDATED');assert.equal(h.adjusted.at(-1).close,last.close);assert.equal(technicalView({...f,id:'2330'},h,'day','adjusted').effectiveMode,'adjusted')}
++ assert.ok(globalThis.productDB.get('stock:2330').data.bars.length);assert.equal(rawCalls,1,'one native initialization shared by concurrent background preparations');
+ });
+diff --git a/sites-source/worker/index.ts b/sites-source/worker/index.ts
+index 5aa0a45..979a5a2 100644
+--- a/sites-source/worker/index.ts
++++ b/sites-source/worker/index.ts
+@@ -1,3 +1,4 @@
++import {prepareTechnicalHistory} from '../app/api/stock/route';
+ import {runHistoricalBackfill} from '../lib/market-history-backfill';
+ import {runPostCloseRefresh} from '../lib/post-close-refresh';
+ import {bindMarketSourceEnvironment} from '../lib/market-source-proxy';
+@@ -63,6 +64,10 @@ const worker = {
+     }
+ 
+     const response = await handler.fetch(request, env, ctx);
++    const id=url.searchParams.get('id')||'';
++    if(response.ok&&url.pathname==='/api/stock'&&/^\d{4,6}$/.test(id)&&(request.method==='POST'||url.searchParams.get('history')==='1')){
++      ctx.waitUntil(prepareTechnicalHistory(id,url.searchParams.get('history')==='1'&&url.searchParams.get('refresh')==='1').catch(()=>{}));
++    }
+     return response;
+   },
+ };
