@@ -1,0 +1,388 @@
+{
+  "base_commit": "9af4ca17f8cbf8006e5c0a270fd2bc0d261afe2e",
+  "build_root": "sites-source/",
+  "new_regression_tests": {
+    "passed": 26,
+    "failed": 0
+  },
+  "related_regression_tests": {
+    "passed": 25,
+    "failed": 0
+  },
+  "focused_total": {
+    "passed": 51,
+    "failed": 0
+  },
+  "unrelated_full_suite": "not rerun, per user scope",
+  "production_build": "PASS",
+  "browser": {
+    "result": "PASS",
+    "runtime": "actual stock page in Chromium + built production Worker + real local D1",
+    "viewport": "390x844",
+    "source": "captured TWSE prices/actions; deterministic FinMind transport fixtures",
+    "rawTooltip": "2025-06-02\n開 958.00\n高 961.00\n低 946.00\n收 946.00",
+    "adjustedTooltip": "2025-06-02\n開 953.94\n高 956.93\n低 941.99\n收 941.99",
+    "latestTooltip": "2025-06-30\n開 1,075.00\n高 1,080.00\n低 1,060.00\n收 1,060.00",
+    "sameDateCorrectionsInvalidated": true,
+    "historySnapshots": 2,
+    "historyRequests": [
+      "/api/stock?history=1&id=2330&priceMode=adjusted&timeframe=day",
+      "/api/stock?history=1&id=2330&priceMode=adjusted&timeframe=day&refresh=1",
+      "/api/stock?history=1&id=2330&priceMode=adjusted&timeframe=day",
+      "/api/stock?history=1&id=2330&priceMode=adjusted&timeframe=week"
+    ],
+    "checks": [
+      "all adjusted providers fail: raw K, MA, KD, MACD, volume and summary remain visible",
+      "retry with recovered provider switches to a real adjusted series",
+      "raw/adjusted controls select different candle series",
+      "touch tooltip displays all four selected-mode OHLC",
+      "latest close unchanged",
+      "weekly/monthly aggregate adjusted daily series",
+      "return to raw restores original OHLC",
+      "same-date correction obtains a new history generation",
+      "expired frontend history revalidates on timeframe switch"
+    ]
+  },
+  "market_browser": {
+    "result": "PASS",
+    "runtime": "actual MarketHub in Chromium + production Worker + local D1",
+    "viewport": "390x844",
+    "fixture": "three-day verified-shaped official fixture history; summary intentionally delayed 1500ms",
+    "firstBubbleMs": 351.9,
+    "snapshotRenderedBeforeSummary": true,
+    "bubblesRetainedDuringBlockedRefresh": true,
+    "bubbleCount": 5,
+    "apiRequests": [
+      "/api/market-flow?cached=1",
+      "/api/market-heatmap?cached=1",
+      "/api/star-map?cached=1",
+      "/api/market-status",
+      "/api/market-flow?mode=history&cached=1",
+      "/api/market-flow?cached=1&mode=history&period=1&investor=total&date=2026-10-05",
+      "/api/market-flow?mode=history&cached=1",
+      "/api/market-flow?refresh=1",
+      "/api/market-heatmap?refresh=1&derived=1",
+      "/api/market-status",
+      "/api/market-flow?mode=history&cached=1",
+      "/api/star-map?cached=1",
+      "/api/market-flow?cached=1&mode=history&period=1&investor=total&date=2026-10-05"
+    ]
+  },
+  "market_performance_before": {
+    "result": "BASELINE",
+    "concurrent_dedup": "FAIL (Cloudflare cross-request Response stream)",
+    "environment": "local built production Worker + real local D1",
+    "source": "deterministic 2000-security official response fixtures; 80ms upstream latency per call; NOT production timings",
+    "cold_refresh_seconds": 0.444,
+    "warm_refresh_seconds": 0.407,
+    "snapshot_read_seconds": 0.12,
+    "warm_ms": [
+      440.5814919999998,
+      396.1169890000001,
+      385.54320000000007
+    ],
+    "snapshot_read_ms": [
+      126.41994400000021,
+      119.7281809999995,
+      113.55049899999995
+    ],
+    "warm_added_chunks": [
+      245,
+      245,
+      245
+    ],
+    "cold_server_timing": "market;dur=391.0",
+    "correction_applied": true,
+    "concurrent_upstream_requests": 4,
+    "snapshot_read_while_refreshing": true,
+    "total_upstream_requests": 26
+  },
+  "market_performance_after": {
+    "result": "PASS",
+    "concurrent_dedup": "PASS",
+    "environment": "local built production Worker + real local D1",
+    "source": "deterministic 2000-security official response fixtures; 80ms upstream latency per call; NOT production timings",
+    "cold_refresh_seconds": 0.387,
+    "warm_refresh_seconds": 0.228,
+    "snapshot_read_seconds": 0.078,
+    "warm_ms": [
+      236.1516999999999,
+      226.29613599999993,
+      221.41029700000036
+    ],
+    "snapshot_read_ms": [
+      77.9539319999999,
+      74.10119399999985,
+      80.8636019999999
+    ],
+    "warm_added_chunks": [
+      3,
+      3,
+      3
+    ],
+    "cold_server_timing": "market;dur=333.0",
+    "correction_applied": true,
+    "concurrent_upstream_requests": 4,
+    "snapshot_read_while_refreshing": true,
+    "total_upstream_requests": 26
+  },
+  "live_twse_native": [
+    {
+      "symbol": "2330",
+      "days": 425,
+      "latest": "2026-10-05",
+      "failedMonths": [],
+      "noFilledRows": true
+    },
+    {
+      "symbol": "2409",
+      "days": 306,
+      "latest": "2026-07-31",
+      "failedMonths": [
+        {
+          "symbol": "2409",
+          "month": "20260201",
+          "reason": "Expecting value: line 1 column 1 (char 0)"
+        },
+        {
+          "symbol": "2409",
+          "month": "20260301",
+          "reason": "Expecting value: line 1 column 1 (char 0)"
+        },
+        {
+          "symbol": "2409",
+          "month": "20260401",
+          "reason": "Expecting value: line 1 column 1 (char 0)"
+        },
+        {
+          "symbol": "2409",
+          "month": "20260601",
+          "reason": "Expecting value: line 1 column 1 (char 0)"
+        },
+        {
+          "symbol": "2409",
+          "month": "20260801",
+          "reason": "Expecting value: line 1 column 1 (char 0)"
+        },
+        {
+          "symbol": "2409",
+          "month": "20260901",
+          "reason": "Expecting value: line 1 column 1 (char 0)"
+        },
+        {
+          "symbol": "2409",
+          "month": "20261001",
+          "reason": "Expecting value: line 1 column 1 (char 0)"
+        }
+      ],
+      "noFilledRows": true
+    },
+    {
+      "symbol": "0050",
+      "days": 108,
+      "latest": "2026-10-05",
+      "failedMonths": [
+        {
+          "symbol": "0050",
+          "month": "20250101",
+          "reason": "Expecting value: line 1 column 1 (char 0)"
+        },
+        {
+          "symbol": "0050",
+          "month": "20250201",
+          "reason": "Expecting value: line 1 column 1 (char 0)"
+        },
+        {
+          "symbol": "0050",
+          "month": "20250301",
+          "reason": "Expecting value: line 1 column 1 (char 0)"
+        },
+        {
+          "symbol": "0050",
+          "month": "20250401",
+          "reason": "Expecting value: line 1 column 1 (char 0)"
+        },
+        {
+          "symbol": "0050",
+          "month": "20250501",
+          "reason": "Expecting value: line 1 column 1 (char 0)"
+        },
+        {
+          "symbol": "0050",
+          "month": "20250601",
+          "reason": "Expecting value: line 1 column 1 (char 0)"
+        },
+        {
+          "symbol": "0050",
+          "month": "20250701",
+          "reason": "Expecting value: line 1 column 1 (char 0)"
+        },
+        {
+          "symbol": "0050",
+          "month": "20250901",
+          "reason": "Expecting value: line 1 column 1 (char 0)"
+        },
+        {
+          "symbol": "0050",
+          "month": "20251001",
+          "reason": "Expecting value: line 1 column 1 (char 0)"
+        },
+        {
+          "symbol": "0050",
+          "month": "20251101",
+          "reason": "Expecting value: line 1 column 1 (char 0)"
+        },
+        {
+          "symbol": "0050",
+          "month": "20251201",
+          "reason": "Expecting value: line 1 column 1 (char 0)"
+        },
+        {
+          "symbol": "0050",
+          "month": "20260101",
+          "reason": "Expecting value: line 1 column 1 (char 0)"
+        },
+        {
+          "symbol": "0050",
+          "month": "20260201",
+          "reason": "Expecting value: line 1 column 1 (char 0)"
+        },
+        {
+          "symbol": "0050",
+          "month": "20260301",
+          "reason": "Expecting value: line 1 column 1 (char 0)"
+        },
+        {
+          "symbol": "0050",
+          "month": "20260401",
+          "reason": "Expecting value: line 1 column 1 (char 0)"
+        },
+        {
+          "symbol": "0050",
+          "month": "20260501",
+          "reason": "Expecting value: line 1 column 1 (char 0)"
+        }
+      ],
+      "noFilledRows": true
+    },
+    {
+      "symbol": "2317",
+      "days": 106,
+      "latest": "2026-10-05",
+      "failedMonths": [
+        {
+          "symbol": "2317",
+          "month": "20250101",
+          "reason": "Expecting value: line 1 column 1 (char 0)"
+        },
+        {
+          "symbol": "2317",
+          "month": "20250201",
+          "reason": "Expecting value: line 1 column 1 (char 0)"
+        },
+        {
+          "symbol": "2317",
+          "month": "20250301",
+          "reason": "Expecting value: line 1 column 1 (char 0)"
+        },
+        {
+          "symbol": "2317",
+          "month": "20250401",
+          "reason": "Expecting value: line 1 column 1 (char 0)"
+        },
+        {
+          "symbol": "2317",
+          "month": "20250501",
+          "reason": "Expecting value: line 1 column 1 (char 0)"
+        },
+        {
+          "symbol": "2317",
+          "month": "20250601",
+          "reason": "Expecting value: line 1 column 1 (char 0)"
+        },
+        {
+          "symbol": "2317",
+          "month": "20250701",
+          "reason": "Expecting value: line 1 column 1 (char 0)"
+        },
+        {
+          "symbol": "2317",
+          "month": "20250801",
+          "reason": "Expecting value: line 1 column 1 (char 0)"
+        },
+        {
+          "symbol": "2317",
+          "month": "20250901",
+          "reason": "Expecting value: line 1 column 1 (char 0)"
+        },
+        {
+          "symbol": "2317",
+          "month": "20251001",
+          "reason": "Expecting value: line 1 column 1 (char 0)"
+        },
+        {
+          "symbol": "2317",
+          "month": "20251101",
+          "reason": "Expecting value: line 1 column 1 (char 0)"
+        },
+        {
+          "symbol": "2317",
+          "month": "20251201",
+          "reason": "Expecting value: line 1 column 1 (char 0)"
+        },
+        {
+          "symbol": "2317",
+          "month": "20260101",
+          "reason": "Expecting value: line 1 column 1 (char 0)"
+        },
+        {
+          "symbol": "2317",
+          "month": "20260201",
+          "reason": "Expecting value: line 1 column 1 (char 0)"
+        },
+        {
+          "symbol": "2317",
+          "month": "20260301",
+          "reason": "Expecting value: line 1 column 1 (char 0)"
+        },
+        {
+          "symbol": "2317",
+          "month": "20260601",
+          "reason": "Expecting value: line 1 column 1 (char 0)"
+        }
+      ],
+      "noFilledRows": true
+    }
+  ],
+  "live_other_providers": "FinMind / Yahoo / TPEx blocked by managed allowlist; no production claim",
+  "corporate_action_cases": [
+    "2330 dividends",
+    "2409 capital reduction",
+    "0050 split",
+    "2317 no-action control",
+    "6488 captured TPEx corporate actions",
+    "4763 official par-value change"
+  ],
+  "unchanged_auth_file_sha256": {
+    "sites-source/lib/trial-embed-fetch.ts": "819d55d429d6944ea4d1d56b6114b6ad8f014f42d83227f1406a115ca692c3a4",
+    "sites-source/lib/supabase-server.ts": "f0165092e4e39c03f5b719f4d2007944e4d4dc61a5c5f013383c2d974a5eaa88",
+    "sites-source/lib/supabase-client.ts": "623553e0f84be1ed941ee956cb7bb464d063560826dca72d61e14ceb4f0615a1",
+    "sites-source/app/membership-preview/page.tsx": "a181ad65dd48fcf7feb65f5b0dfe64a217451e9260020041b68fdf7cf9fed63d"
+  },
+  "unlocked_target": {
+    "name": "Stock Lens V1 – Unlocked",
+    "project_id": "appgprj_6ac270c1a0a8819182d15e3cbf3ea4bb",
+    "url": null,
+    "deployed": false
+  },
+  "locked_target": {
+    "name": "existing Locked / Trial",
+    "project_id": null,
+    "url": "https://stock-lens-trial-jacky.jacky450710.chatgpt.site",
+    "deployed": false,
+    "full_auth_source_available": false
+  },
+  "sites_tools_available": false,
+  "deployment_status": "需要到 Work + Sites 部署; no Sites created or changed",
+  "credentials_changed": false
+}
