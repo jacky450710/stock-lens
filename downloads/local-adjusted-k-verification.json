@@ -1,0 +1,168 @@
+{
+  "base_commit": "ea35b69eb97032fa6970852dc1f6b272797dd30e",
+  "scope": "Local corporate-action calculation and durable adjusted K only; no deployment",
+  "production_failure_stage": {
+    "verified": false,
+    "reason": "No current production URL / response JSON / runtime logs were supplied or accessible. The reported UI string is not enough to identify a failing upstream substage.",
+    "code_confirmed_failure_path": "On-demand external adjusted-price lookup; fallback actions depend on short-lived, fetchedAt-keyed history cache and no independent persistent action ledger."
+  },
+  "calculation": {
+    "basis": "latest valid raw trading day unchanged; price factors multiply backwards before each event",
+    "ohlc": "same factor for Open/High/Low/Close",
+    "volume": "native volume unchanged",
+    "external_adjusted_price_requests": 0,
+    "incremental": "reuse unchanged raw bars with identical cumulative factor; append new day, rebuild only changed/event-affected bars"
+  },
+  "sources": {
+    "TWSE": [
+      "exRight/TWT49U",
+      "reducation/TWTAUU",
+      "split/TWTCAU",
+      "change/TWTB8U"
+    ],
+    "FinMind": [
+      "TaiwanStockDividendResult",
+      "TaiwanStockCapitalReductionReferencePrice",
+      "TaiwanStockSplitPrice",
+      "TaiwanStockParValueChange"
+    ],
+    "priority": "TWSE for listed stocks per event family; independently fall back to verified FinMind reference-price families. TPEx uses FinMind families. Split/par-value feeds are global, not symbol-scoped.",
+    "completeness": "All four event families and the complete raw-date interval must be verified; a failed family is not evidence of no action. Verified existing ledgers remain usable within their coverage during temporary outage."
+  },
+  "d1": {
+    "schema_change": false,
+    "ledger": "corporate-actions-v1:<symbol>",
+    "prepared_series": "history-v6-local:<symbol>",
+    "job": "history-v6-local:job:<symbol>",
+    "lock": "technical-history:lease:<symbol>",
+    "revision": "SHA-256 of native financial bars and event date/factor content; stock check timestamp alone does not invalidate prepared series",
+    "revalidation": "6-hour action ledger checks, rolling recent 30-day reconciliation; explicit force reconciles entire range. Older verified TWSE year chunks can resume incomplete initialization.",
+    "background": "Production Worker waitUntil after stock POST/history read; history GET only reads D1. Client preloads after raw K and reads pending status without blanking the raw chart.",
+    "retry": "30-second backoff on transient failure, immediate explicit retry; hidden tabs pause status reads."
+  },
+  "stock_cases": {
+    "2330": {
+      "result": "PASS",
+      "source": "previously captured actual OHLC and official reference-price events; deterministic transport replay, not a current live production result",
+      "historical_prices_differ": true,
+      "latest_close_unchanged": true,
+      "raw_volume_unchanged": true,
+      "day_week_month": "PASS",
+      "mode_dependent_indicators": "PASS; no-event control remains equal"
+    },
+    "2409": {
+      "result": "PASS",
+      "source": "previously captured actual OHLC and official reference-price events; deterministic transport replay, not a current live production result",
+      "historical_prices_differ": true,
+      "latest_close_unchanged": true,
+      "raw_volume_unchanged": true,
+      "day_week_month": "PASS",
+      "mode_dependent_indicators": "PASS; no-event control remains equal"
+    },
+    "0050": {
+      "result": "PASS",
+      "source": "previously captured actual OHLC and official reference-price events; deterministic transport replay, not a current live production result",
+      "historical_prices_differ": true,
+      "latest_close_unchanged": true,
+      "raw_volume_unchanged": true,
+      "day_week_month": "PASS",
+      "mode_dependent_indicators": "PASS; no-event control remains equal"
+    },
+    "2317": {
+      "result": "PASS",
+      "source": "previously captured actual OHLC and official reference-price events; deterministic transport replay, not a current live production result",
+      "historical_prices_differ": false,
+      "latest_close_unchanged": true,
+      "raw_volume_unchanged": true,
+      "day_week_month": "PASS",
+      "mode_dependent_indicators": "PASS; no-event control remains equal"
+    },
+    "6488": {
+      "result": "PASS",
+      "source": "previously captured actual OHLC and official reference-price events; deterministic transport replay, not a current live production result",
+      "historical_prices_differ": true,
+      "latest_close_unchanged": true,
+      "raw_volume_unchanged": true,
+      "day_week_month": "PASS",
+      "mode_dependent_indicators": "PASS; no-event control remains equal"
+    }
+  },
+  "event_cases": [
+    "2330 dividend",
+    "2409 capital reduction",
+    "0050 four-for-one ETF split",
+    "2317 no-action control",
+    "6488 TPEx dividends",
+    "captured 4763 face-value reference + reverse-factor mathematical regression"
+  ],
+  "new_regression_tests": {
+    "file": "tests/local-adjusted-production.test.mjs",
+    "pass": 18,
+    "fail": 0
+  },
+  "related_regression_tests": {
+    "files": [
+      "tests/adjusted-k.test.mjs",
+      "tests/technical-pipeline.test.mjs"
+    ],
+    "pass": 44,
+    "fail": 0
+  },
+  "focused_total": {
+    "pass": 62,
+    "fail": 0
+  },
+  "browser": {
+    "result": "PASS",
+    "runtime": "actual stock page in Chromium + built production Worker + real local D1",
+    "viewport": "390x844",
+    "source": "captured TWSE prices/actions; deterministic FinMind corporate-action transport",
+    "rawTooltip": "2025-06-02\n開 958.00\n高 961.00\n低 946.00\n收 946.00",
+    "adjustedTooltip": "2025-06-02\n開 953.94\n高 956.93\n低 941.99\n收 941.99",
+    "latestTooltip": "2025-06-30\n開 1,075.00\n高 1,080.00\n低 1,060.00\n收 1,060.00",
+    "sameDateCorrectionsInvalidated": true,
+    "historySnapshots": 1,
+    "externalAdjustedRequests": 0,
+    "cacheStatus": "HIT",
+    "historyRequests": [
+      "/api/stock?history=1&id=2330&priceMode=raw&timeframe=day",
+      "/api/stock?history=1&id=2330&priceMode=adjusted&timeframe=day",
+      "/api/stock?history=1&id=2330&priceMode=adjusted&timeframe=week",
+      "/api/stock?history=1&id=2330&priceMode=adjusted&timeframe=month",
+      "/api/stock?history=1&id=2330&priceMode=adjusted&timeframe=day",
+      "/api/stock?history=1&id=2330&priceMode=adjusted&timeframe=day&refresh=1",
+      "/api/stock?history=1&id=2330&priceMode=adjusted&timeframe=day",
+      "/api/stock?history=1&id=2330&priceMode=raw&timeframe=day",
+      "/api/stock?history=1&id=2330&priceMode=adjusted&timeframe=day",
+      "/api/stock?history=1&id=2330&priceMode=raw&timeframe=day"
+    ],
+    "checks": [
+      "all corporate sources fail: raw K, MA, KD, MACD, volume and summary remain visible",
+      "retry uses corporate references to calculate adjusted prices locally",
+      "raw/adjusted controls select different candle series",
+      "touch tooltip displays all four selected-mode OHLC",
+      "latest close unchanged",
+      "weekly/monthly aggregate adjusted daily series",
+      "return to raw restores original OHLC",
+      "same-date correction obtains a new financial generation",
+      "reload and mode selection use persisted D1 with all upstream offline",
+      "background lease releases after failed and successful preparation"
+    ]
+  },
+  "production_build": {
+    "command": "npm run build",
+    "result": "PASS"
+  },
+  "live_network": {
+    "TWSE": "Three bounded official action-report requests returned HTTP 503 non-JSON from this managed workspace; not evidence of the hosted Site response.",
+    "FinMind_Yahoo_TPEx_Sites": "Current workspace network policy does not allow direct verification. SDK source confirmed all four FinMind dataset names and request scope; no credentials guessed."
+  },
+  "formal_runtime_pending": [
+    "Current hosted API diagnostics to identify the original failure substage",
+    "Initial full corporate-action acquisition/credentials in the Site runtime",
+    "Background waitUntil execution and cross-worker D1 locking on the hosted Site",
+    "Hosted raw/adjusted switching and reload cache with external adjusted-price APIs inaccessible"
+  ],
+  "deployment": "NONE",
+  "github_repository": "jacky450710/stock-lens (private)"
+}
