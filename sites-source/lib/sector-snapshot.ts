@@ -2,7 +2,7 @@ export type SnapshotInvestor='total'|'foreign'|'trust'|'dealer';
 type Row={id:string;name:string;industry:string;majorIndustry?:string;fundTheme?:string;segment?:string;classificationConfidence?:'High'|'Medium'|'Low';foreign:number;trust:number;dealer:number;total:number;close?:number|null;volume?:number|null;turnover?:number|null};
 type Day={date:string;rows:Row[]};
 export type SectorSnapshot={name:string;major:string;theme:string;netAmount:number;turnover:number;strength:number;acceleration:number;breadth:number;positive:number;count:number;activity:number;flows:Record<SnapshotInvestor,number>};
-export type SectorSnapshotFrame={date:string;period:number;kind:SnapshotInvestor;sectors:SectorSnapshot[]};
+export type SectorSnapshotFrame={date:string;period:number;kind:SnapshotInvestor;sectors:SectorSnapshot[];byMarket?:{twse:SectorSnapshot[];tpex:SectorSnapshot[]}};
 const kinds:SnapshotInvestor[]=['total','foreign','trust','dealer'];
 const hierarchy=(r:Row)=>r.classificationConfidence==='Low'?{major:'其他／待分類',theme:'待分類',segment:'待分類'}:({major:r.majorIndustry||r.industry.split('／')[0]||'其他',theme:r.fundTheme||r.industry.split('／')[0]||'其他',segment:r.segment||r.industry.split('／').slice(1).join('／')||r.industry});
 const price=(r:Row)=>Number(r.close)||0;
@@ -17,8 +17,9 @@ function aggregate(days:Day[],end:number,period:number,kind:SnapshotInvestor){
 }
 
 export function buildSectorSnapshots(input:Day[]):SectorSnapshotFrame[]{
- const days=[...input].sort((a,b)=>a.date.localeCompare(b.date)).slice(-20),daily=new Map<string,Map<string,number>>(),frames:SectorSnapshotFrame[]=[];
+ // Up to 30 independently verified days per exchange: their date union may be 60.
+ const days=[...input].sort((a,b)=>a.date.localeCompare(b.date)).slice(-60),daily=new Map<string,Map<string,number>>(),frames:SectorSnapshotFrame[]=[];
  for(const kind of kinds)for(let end=0;end<days.length;end++){const day=aggregate(days,end,1,kind);daily.set(`${kind}:${end}`,new Map(day.map(s=>[s.name,s.strength])))}
- for(let end=0;end<days.length;end++)for(const kind of kinds){const sectors=aggregate(days,end,1,kind),avg=(name:string,from:number,to:number)=>{const values=[] as number[];for(let i=Math.max(0,from);i<=Math.min(end,to);i++){const value=daily.get(`${kind}:${i}`)?.get(name);if(value!==undefined)values.push(value)}return values.length?values.reduce((a,b)=>a+b,0)/values.length:0};for(const sector of sectors)sector.acceleration=avg(sector.name,end-4,end)-avg(sector.name,end-9,end-5);frames.push({date:days[end].date,period:1,kind,sectors})}
+ for(let end=0;end<days.length;end++)for(const kind of kinds){const sectors=aggregate(days,end,1,kind),avg=(name:string,from:number,to:number)=>{const values=[] as number[];for(let i=Math.max(0,from);i<=Math.min(end,to);i++){const value=daily.get(`${kind}:${i}`)?.get(name);if(value!==undefined)values.push(value)}return values.length?values.reduce((a,b)=>a+b,0)/values.length:0};for(const sector of sectors)sector.acceleration=avg(sector.name,end-4,end)-avg(sector.name,end-9,end-5);frames.push({date:days[end].date,period:1,kind,sectors,byMarket:{twse:aggregate([{...days[end],rows:days[end].rows.filter((r:any)=>r.market!=='上櫃')}],0,1,kind),tpex:aggregate([{...days[end],rows:days[end].rows.filter((r:any)=>r.market==='上櫃')}],0,1,kind)}})}
  return frames;
 }

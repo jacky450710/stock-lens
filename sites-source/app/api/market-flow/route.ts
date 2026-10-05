@@ -11,7 +11,7 @@ import {
 } from "@/lib/market-themes";
 import { marketSourceProxy } from "@/lib/market-source-proxy";
 import { parseTpex, parseTwseT86 } from "@/lib/institutional";
-import { readSnapshot, writeSnapshot } from "@/lib/server-snapshot";
+import { readSnapshot, writeSnapshot, snapshotKeys } from "@/lib/server-snapshot";
 import { buildSectorSnapshots } from "@/lib/sector-snapshot";
 import { MARKET_RECORD_VERSION } from "@/lib/canonical-market";
 import { parseTpexDaily, parseTwseMiIndex } from "@/lib/market-daily";
@@ -153,10 +153,16 @@ function streak(
   }
   return count * sign;
 }
-type RefreshOptions={targetDate?:string;reuseComplete?:boolean};
+type RefreshOptions={targetDate?:string;reuseComplete?:boolean;historyBatchSize?:number};
 async function buildMarketFlow(req: Request, options:RefreshOptions={}) {
   try {
     await memberToken(req);
+    // A queued history job may have read its date before the close refresh won
+    // the shared lease. Re-anchor under that lease; never republish an older day.
+    if(options.targetDate&&options.reuseComplete){
+      const current=await readClassifiedFlow('summary');
+      if(current?.data?.date>options.targetDate)options={...options,targetDate:current.data.date};
+    }
     const params = new URL(req.url).searchParams,
       force = params.get("refresh") === "1",
       background = params.get("background") === "1",
@@ -205,22 +211,24 @@ async function buildMarketFlow(req: Request, options:RefreshOptions={}) {
       return data;
     })();
     const sessionKey = (date: string) => `market-session:official-v1:${date}`;
-    async function fetchSessionData(date: string, refresh = false) {
+    async function fetchSessionData(date: string, refresh = false, markets:string[]=['twse','tpex']) {
       const iso = `${date.slice(0,4)}-${date.slice(4,6)}-${date.slice(6,8)}`;
       const saved = await readSnapshot<any>(sessionKey(iso));
       if(mode==='history'&&options.reuseComplete&&iso===options.targetDate&&(saved?.data?.coverage?.twse||saved?.data?.coverage?.tpex))return saved.data;
+      const requested=(market:string)=>markets.includes(market);
+      const closed=(await readSnapshot<any>(`market-session-closure:v1:${iso}`))?.data?.closures||saved?.data?.closures||{};
+      if(!refresh && saved?.data?.dateValidation==='official-complete-v1' && markets.every(m=>saved.data.coverage?.[m]||closed[m]))return saved.data;
       const reuse=options.reuseComplete===true || (!refresh && iso<taipeiDate());
-      if (!refresh && saved?.data && ((iso < taipeiDate() && saved.data.coverage?.twse && saved.data.coverage?.tpex) || marketSnapshotFresh(saved.data) || (saved.data.retryAt > Date.now()))) return saved.data;
       const [daily, inst, tpDailyRaw, tpInstRaw] = await Promise.all([
-        reuse&&saved?.data?.coverage?.twse ? saved.data.twDaily : safe(fetchTwseDaily(date)),
-        reuse&&saved?.data?.coverage?.twse ? saved.data.t86 : safe(fetchT86(date)),
-        (reuse&&saved?.data?.coverage?.tpex ? Promise.resolve(saved.data.tpexDaily) : officialTpexRows('prices',date)).catch(error=>{diagnostics.push(String(error));return null}),
-        (reuse&&saved?.data?.coverage?.tpex ? Promise.resolve(saved.data.tpexInstitutional) : officialTpexRows('institutional',date)).catch(error=>{diagnostics.push(String(error));return null}),
+        reuse&&saved?.data?.coverage?.twse ? saved.data.twDaily : requested('twse')?safe(fetchTwseDaily(date)):{payload:null,rows:[]},
+        reuse&&saved?.data?.coverage?.twse ? saved.data.t86 : requested('twse')?safe(fetchT86(date)):{date,stat:null},
+        (reuse&&saved?.data?.coverage?.tpex ? Promise.resolve(saved.data.tpexDaily) : requested('tpex')?officialTpexRows('prices',date):Promise.resolve(null)).catch(error=>{diagnostics.push(String(error));return null}),
+        (reuse&&saved?.data?.coverage?.tpex ? Promise.resolve(saved.data.tpexInstitutional) : requested('tpex')?officialTpexRows('institutional',date):Promise.resolve(null)).catch(error=>{diagnostics.push(String(error));return null}),
       ]);
       const tpDaily: any[] = Array.isArray(tpDailyRaw) ? tpDailyRaw : [];
       const tpInst: any[] = Array.isArray(tpInstRaw) ? tpInstRaw : [];
       const result: any = {twDaily: daily, t86: inst, twInstitutional: reuse&&saved?.data?.coverage?.twse ? saved.data.twInstitutional : parseTwseT86(inst), tpexDaily: tpDaily, tpexInstitutional: tpInst};
-      result.closures={twse:iso<taipeiDate() && daily.closed===true && inst.closed===true,tpex:iso<taipeiDate() && Array.isArray(tpDailyRaw)&&Array.isArray(tpInstRaw)&&!tpDailyRaw.length&&!tpInstRaw.length};
+      result.closures={twse:!!closed.twse || (iso<taipeiDate() && daily.closed===true && inst.closed===true),tpex:!!closed.tpex || (iso<taipeiDate() && requested('tpex') && Array.isArray(tpDailyRaw)&&Array.isArray(tpInstRaw)&&!tpDailyRaw.length&&!tpInstRaw.length)};
       let coverage = marketDayCoverage(result, iso);
       const previousCoverage=saved?.data?.date===iso?marketDayCoverage(saved.data,iso):{twse:false,tpex:false};
       result.retainedMarkets=[];
@@ -228,6 +236,8 @@ async function buildMarketFlow(req: Request, options:RefreshOptions={}) {
       if(!coverage.twse && previousCoverage.twse){result.twDaily=saved!.data.twDaily;result.t86=saved!.data.t86;result.twInstitutional=saved!.data.twInstitutional;result.retainedMarkets.push('TWSE')}
       if(!coverage.tpex && previousCoverage.tpex){result.tpexDaily=saved!.data.tpexDaily;result.tpexInstitutional=saved!.data.tpexInstitutional;result.retainedMarkets.push('TPEx')}
       coverage=marketDayCoverage(result,iso);
+      await Promise.all(markets.filter(m=>!coverage[m as keyof typeof coverage]&&!result.closures[m]).map(m=>writeSnapshot(`market-session-attempt:v1:${m}:${iso}`,{date:iso,market:m,retryAt:Date.now()+300_000,error:diagnostics.slice(-4).join('; ')},null)));
+      if(result.closures.twse||result.closures.tpex)await writeSnapshot(`market-session-closure:v1:${iso}`,{date:iso,closures:result.closures},null);
       if (!coverage.twse && !coverage.tpex && !result.closures.twse && !result.closures.tpex) throw Error('NO_CONFIRMED_MARKET_SESSION: '+diagnostics.slice(-4).join('; '));
       // Exclude the entire unconfirmed market; preserve truthful coverage and dates.
       if (!coverage.twse) { result.twDaily = {payload:null,rows:[]}; result.t86 = {date,fields:[],data:[]}; result.twInstitutional=[]; }
@@ -237,13 +247,15 @@ async function buildMarketFlow(req: Request, options:RefreshOptions={}) {
       result.twDaily={payload:{stat:result.twDaily.payload?.stat,date:result.twDaily.payload?.date},rows:(result.twDaily?.rows||[]).map(({raw,...p}:any)=>p)};
       result.t86={date:result.t86.date,stat:result.t86.stat};
       result.tpexDaily=result.tpexDaily.map(({raw,...p}:any)=>p);
+      if(!coverage.twse&&!coverage.tpex)return result; // Holiday proof is separate from trading sessions.
+      if(!refresh && saved?.data?.dateValidation==='official-complete-v1' && previousCoverage.twse===coverage.twse && previousCoverage.tpex===coverage.tpex)return saved.data;
       await writeSnapshot(sessionKey(iso), result, iso);
       return result;
     }
-    async function fetchSession(date:string,refresh=false) {
-      const key=date;
+    async function fetchSession(date:string,refresh=false,markets?:string[]) {
+      const key=date+':'+(markets?.join(',')||'both');
       if(sessionInFlight.has(key))return sessionInFlight.get(key)!;
-      const task=fetchSessionData(date,refresh).finally(()=>sessionInFlight.delete(key));
+      const task=fetchSessionData(date,refresh,markets).finally(()=>sessionInFlight.delete(key));
       sessionInFlight.set(key,task);return task;
     }
     const latest = options.targetDate
@@ -265,24 +277,41 @@ async function buildMarketFlow(req: Request, options:RefreshOptions={}) {
     let historyCursor:string|null=null;
     const priorHistory=mode==='history'?await readSnapshot<any>(snapshotKey):null;
     if(mode==='history'){
-      const saved=await Promise.all(candidates.map(d=>readSnapshot<any>(sessionKey(d))));
-      for(let i=0;i<candidates.length;i++)if(saved[i]?.data)ledger.set(candidates[i],saved[i]!.data);
-      const wanted:string[]=[];
-      let confirmed=1;
+      const existing=new Set((await Promise.all(['market-session:official-v1:','market-session-closure:v1:','market-session-attempt:v1:'].map(prefix=>snapshotKeys(prefix)))).flat());
+      const readExisting=(key:string)=>existing.has(key)?readSnapshot<any>(key):Promise.resolve(null);
+      const saved=await Promise.all(candidates.map(async date=>{
+        const [session,closure,twAttempt,tpAttempt]=await Promise.all([
+          readExisting(sessionKey(date)),readExisting(`market-session-closure:v1:${date}`),
+          readExisting(`market-session-attempt:v1:twse:${date}`),readExisting(`market-session-attempt:v1:tpex:${date}`)]);
+        return {date,day:session?.data,closures:closure?.data?.closures||session?.data?.closures||{},attempts:{twse:twAttempt?.data,tpex:tpAttempt?.data}};
+      }));
+      for(const item of saved)if(item.day||item.closures.twse||item.closures.tpex)ledger.set(item.date,{...item.day,date:item.date,closures:item.closures});
+      const wanted=new Map<string,string[]>(),batchSize=options.historyBatchSize||4;
+      // Fill each available exchange independently. A blocked TPEx never consumes
+      // every batch retrying dates whose TWSE session has already succeeded.
+      for(const market of ['twse','tpex']){
+        if(!latest.data.coverage[market])continue;
+        let confirmed=1;
+        for(const item of saved){
+          if(item.day?.coverage?.[market]){confirmed++;if(confirmed>=HISTORY_TARGET)break;continue;}
+          if(item.closures[market]||item.attempts[market]?.retryAt>Date.now())continue;
+          if(!wanted.has(item.date)&&wanted.size>=batchSize)continue;
+          wanted.set(item.date,[...(wanted.get(item.date)||[]),market]);
+        }
+      }
+      await Promise.all([...wanted].map(async([iso,markets])=>{
+        historyCursor=iso;
+        try{const day=await fetchSession(iso.replaceAll('-',''),false,markets);ledger.set(iso,day)}
+        catch{ /* Failed attempts are checkpointed separately, never fake daily rows. */ }
+      }));
+      const selectedCounts={twse:latest.data.coverage.twse?1:0,tpex:latest.data.coverage.tpex?1:0};
       for(const iso of candidates){
         const day=ledger.get(iso);
-        if(day?.coverage?.twse||day?.coverage?.tpex)confirmed++;
-        const recentFailure=day?.retryAt>Date.now();
-        if(!day || (!recentFailure && !(day.coverage?.twse&&day.coverage?.tpex) && !(day.closures?.twse&&day.closures?.tpex)))wanted.push(iso);
-        if(confirmed>=HISTORY_TARGET && wanted.length===0)break;
-        if(wanted.length>=4)break;
+        if(['twse','tpex'].some(m=>day?.coverage?.[m] && selectedCounts[m as keyof typeof selectedCounts]<HISTORY_TARGET)){
+          sessions.push(day);
+          for(const m of ['twse','tpex'] as const)if(day.coverage[m])selectedCounts[m]++;
+        }
       }
-      await Promise.all(wanted.map(async iso=>{
-        historyCursor=iso;
-        try{const day=await fetchSession(iso.replaceAll('-',''));ledger.set(iso,day)}
-        catch{const failure={date:iso,status:'RETRY',retryAt:Date.now()+60_000};ledger.set(iso,failure);await writeSnapshot(sessionKey(iso),failure,iso)}
-      }));
-      for(const iso of candidates){const day=ledger.get(iso);if(day?.coverage?.twse||day?.coverage?.tpex)sessions.push(day);if(sessions.length>=HISTORY_TARGET)break;}
     }
     sessions.sort((a,b)=>b.date.localeCompare(a.date));
     const historyDates=sessions.map(d=>d.date.replaceAll('-',''));
@@ -435,7 +464,10 @@ async function buildMarketFlow(req: Request, options:RefreshOptions={}) {
       count: rows.length,
       twseCount: twRows.length,
       tpexCount: tpexRows.length,
-      historyDays: sessions.length,
+      storedHistoryDays:sessions.length,
+      historyDays: Math.max(calendars.TWSE?.length||0,calendars.TPEx?.length||0),
+      historyAvailability:{twse:calendars.TWSE?.length||0,tpex:calendars.TPEx?.length||0},
+      historyTradingDates:{twse:calendars.TWSE||[],tpex:calendars.TPEx||[]},
       historyTarget: HISTORY_TARGET,
       historyCoverage:{twse:calendars.TWSE?.length||0,tpex:calendars.TPEx?.length||0},
       historyTargetReached:(!latest.data.coverage.twse || (calendars.TWSE?.length||0)>=HISTORY_TARGET) && (!latest.data.coverage.tpex || (calendars.TPEx?.length||0)>=HISTORY_TARGET),
@@ -528,8 +560,8 @@ export async function GET(req:Request) {
   if(p.get('cached')==='1') {
     const saved=await readClassifiedFlow(mode);
     if(saved?.data?.rows?.length)return Response.json({...saved.data,cacheStatus:'snapshot',needsRevalidation:!marketSnapshotFresh(saved.data),historyTarget:HISTORY_TARGET},{headers:{'Cache-Control':'no-store'}});
-    // Cold reads never fan out to official APIs. The schedule bootstraps D1.
-    return Response.json({status:'BUILDING',rows:[],message:'等待排程建立官方市場快照'},{status:202,headers:{'Cache-Control':'no-store'}});
+    // The Worker schedules initialization in waitUntil; this read never waits for it.
+    return Response.json({status:'BUILDING',rows:[],message:'正在背景建立首份官方市場快照'},{status:202,headers:{'Cache-Control':'no-store'}});
   }
   return refreshMarketSnapshot(req);
 }

@@ -9,6 +9,8 @@ import {
   Table2,
   Orbit,
 } from "lucide-react";
+import {aggregateFundPeriod,frameTradingDates,periodAvailability,type HistoryDates} from '@/lib/fund-flow-period';
+import {buildSectorSnapshots} from '@/lib/sector-snapshot';
 import type { SectorSnapshotFrame } from "@/lib/sector-snapshot";
 import {
   assessInstitutionalResonance,
@@ -52,7 +54,7 @@ type Sector = {
   netAmount: number;
   turnover: number;
   strength: number;
-  acceleration: number;
+  acceleration: number | null;
   breadth: number;
   positive: number;
   count: number;
@@ -134,161 +136,6 @@ const stockResonance = (r: any) => {
   return assessInstitutionalResonance(amounts, turnover, recent);
 };
 
-function sectorFrame(
-  days: Day[],
-  end: number,
-  period: number,
-  kind: Investor,
-  majorFilter: string,
-) {
-  const picked = days.slice(Math.max(0, end - period + 1), end + 1),
-    members = new Map<
-      string,
-      { row: FlowRow; net: number; flows: Record<Investor, number> }
-    >();
-  for (const day of picked)
-    for (const r of day.rows) {
-      const h = hierarchy(r);
-      if (majorFilter !== "全部" && h.major !== majorFilter) continue;
-      const old = members.get(r.id) || {
-        row: r,
-        net: 0,
-        flows: { total: 0, foreign: 0, trust: 0, dealer: 0 },
-      };
-      old.row = { ...old.row, ...r };
-      old.net += field(r, kind);
-      for (const k of Object.keys(old.flows) as Investor[])
-        old.flows[k] += field(r, k);
-      members.set(r.id, old);
-    }
-  const groups = new Map<
-    string,
-    {
-      major: string;
-      theme: string;
-      members: Map<
-        string,
-        { row: FlowRow; net: number; flows: Record<Investor, number> }
-      >;
-    }
-  >();
-  for (const m of members.values()) {
-    const h = hierarchy(m.row),
-      g = groups.get(h.segment) || {
-        major: h.major,
-        theme: h.theme,
-        members: new Map(),
-      };
-    g.members.set(m.row.id, m);
-    groups.set(h.segment, g);
-  }
-  return [...groups].map(([name, g]) => {
-    const ms = [...g.members.values()],
-      netShares = ms.reduce((s, m) => s + m.net, 0),
-      netAmount = ms.reduce((s, m) => s + m.net * price(m.row), 0) / 1e8,
-      turnover =
-        (ms.reduce((s, m) => s + rowTurnover(m.row), 0) *
-          Math.max(1, picked.length)) /
-        1e8,
-      positive = ms.filter((m) => m.net > 0).length,
-      count = ms.filter((m) => m.net !== 0).length,
-      breadth = count ? (positive / count) * 100 : 0,
-      strength = turnover ? (netAmount / turnover) * 100 : 0,
-      activity = Math.log1p(turnover);
-    return {
-      name,
-      major: g.major,
-      theme: g.theme,
-      rows: ms.map((m) => ({
-        ...m.row,
-        _periodNet: m.net,
-        _periodFlows: m.flows,
-      })),
-      netShares,
-      netAmount,
-      turnover,
-      strength,
-      acceleration: 0,
-      breadth,
-      positive,
-      count,
-      activity,
-      hotScore: 0,
-      x: 0,
-      y: 0,
-      size: 44,
-      quadrant: "",
-    };
-  });
-}
-
-function dailyStrength(
-  days: Day[],
-  end: number,
-  kind: Investor,
-  majorFilter: string,
-) {
-  if (end < 0) return new Map<string, number>();
-  return sectorFrame(days, end, 1, kind, majorFilter).reduce(
-    (m, s) => (m.set(s.name, s.strength), m),
-    new Map<string, number>(),
-  );
-}
-function snapshotFrame(
-  frames: SectorSnapshotFrame[],
-  date: string,
-  period: number,
-  kind: Investor,
-  majorFilter: string,
-) {
-  const dates = [...new Set(frames.map((f) => f.date))]
-      .filter((d) => d <= date)
-      .sort()
-      .slice(-period),
-    picked = frames.filter((f) => f.kind === kind && dates.includes(f.date)),
-    groups = new Map<string, Sector>();
-  for (const frame of picked)
-    for (const s of frame.sectors) {
-      if (majorFilter !== "全部" && s.major !== majorFilter) continue;
-      const old = groups.get(s.name) || {
-        name: s.name,
-        major: s.major,
-        theme: s.theme,
-        rows: [],
-        flows: { total: 0, foreign: 0, trust: 0, dealer: 0 },
-        netShares: 0,
-        netAmount: 0,
-        turnover: 0,
-        strength: 0,
-        acceleration: 0,
-        breadth: 0,
-        positive: 0,
-        count: 0,
-        activity: 0,
-        hotScore: 0,
-        x: 0,
-        y: 0,
-        size: 44,
-        quadrant: "",
-      };
-      old.netAmount += s.netAmount;
-      old.turnover += s.turnover;
-      old.positive += s.positive;
-      old.count += s.count;
-      for (const k of Object.keys(old.flows!) as Investor[])
-        old.flows![k] += s.flows[k];
-      if (frame.date === dates.at(-1)) old.acceleration = s.acceleration;
-      groups.set(s.name, old);
-    }
-  return [...groups.values()].map((s) => ({
-    ...s,
-    netShares: s.flows![kind],
-    strength: s.turnover ? (s.netAmount / s.turnover) * 100 : 0,
-    breadth: s.count ? (s.positive / s.count) * 100 : 0,
-    activity: Math.log1p(s.turnover),
-  }));
-}
-
 export function FundFlowMap({
   days,
   frames = [],
@@ -297,6 +144,7 @@ export function FundFlowMap({
   source,
   fetchedAt,
   historyLoading = false,
+  historyTradingDates,
   onPick,
 }: {
   days: Day[];
@@ -306,6 +154,7 @@ export function FundFlowMap({
   source: string;
   fetchedAt: string;
   historyLoading?: boolean;
+  historyTradingDates?:HistoryDates;
   onPick: (id: string) => void;
 }) {
   const normalized = useMemo(() => {
@@ -316,10 +165,9 @@ export function FundFlowMap({
       .filter((d) => d.date !== date)
       .sort((a, b) => a.date.localeCompare(b.date));
     ordered.push({ date, rows });
-    return ordered.slice(-20);
+    return ordered.slice(-30);
   }, [days, frames, rows, date]);
-  const historyReady =
-    new Set(frames.map((f) => f.date)).size >= 10 || normalized.length >= 10;
+
   const [period, setPeriod] = useState<(typeof periods)[number]>(1),
     [kind, setKind] = useState<Investor>("total"),
     [index, setIndex] = useState(Math.max(0, normalized.length - 1)),
@@ -365,64 +213,19 @@ export function FundFlowMap({
     ],
     [rows],
   );
+  const dailyFrames=useMemo(()=>frames.length?frames:buildSectorSnapshots(normalized),[frames,normalized]);
+  const verifiedDates=useMemo(()=>historyTradingDates||frameTradingDates(dailyFrames),[historyTradingDates,dailyFrames]);
+  const timelineDate=normalized[index]?.date||date;
+  const available=periodAvailability(verifiedDates,timelineDate,period);
+  const historyReady=available.momentumMarkets.length>0;
   const sectors = useMemo(() => {
-    const fromSnapshot = frames.length
-        ? snapshotFrame(
-            frames,
-            normalized[index]?.date || date,
-            period,
-            kind,
-            major,
-          )
-        : [],
-      base: Sector[] = fromSnapshot.length
-        ? fromSnapshot
-        : sectorFrame(normalized, index, period, kind, major),
-      recent = fromSnapshot.length
-        ? []
-        : Array.from({ length: 5 }, (_, i) =>
-            dailyStrength(normalized, index - i, kind, major),
-          ),
-      prior = fromSnapshot.length
-        ? []
-        : Array.from({ length: 5 }, (_, i) =>
-            dailyStrength(normalized, index - 5 - i, kind, major),
-          );
-    for (const s of base) {
-      s.rows = rows
-        .filter((r) => hierarchy(r).segment === s.name)
-        .map((r) => ({
-          ...r,
-          _periodNet: field(r, kind),
-          _periodFlows: {
-            total: r.total,
-            foreign: r.foreign,
-            trust: r.trust,
-            dealer: r.dealer,
-          },
-        }));
-      if (!fromSnapshot.length) {
-        const avg = (set: Map<string, number>[]) => {
-          const vals = set
-            .map((m) => m.get(s.name))
-            .filter((v): v is number => v !== undefined);
-          return vals.length
-            ? vals.reduce((a, b) => a + b, 0) / vals.length
-            : 0;
-        };
-        const recentAvg = avg(recent),
-          priorAvg = avg(prior);
-        s.acceleration = historyReady ? recentAvg - priorAvg : 0;
-      }
-      s.hotScore =
-        historyReady && s.strength > 0 && s.acceleration > 0
-          ? s.acceleration *
-            (s.breadth / 100) *
-            (1 + Math.min(2, s.activity / 12))
-          : 0;
+    const base:Sector[]=aggregateFundPeriod(dailyFrames,timelineDate,period,kind,verifiedDates,major);
+    for(const s of base){
+      s.rows=rows.filter(r=>hierarchy(r).segment===s.name && available.markets.includes(r.market==='上櫃'?'tpex':'twse')).map(r=>({...r,_periodNet:field(r,kind),_periodFlows:{total:r.total,foreign:r.foreign,trust:r.trust,dealer:r.dealer}}));
+      s.hotScore=s.acceleration!==null&&s.strength>0&&s.acceleration>0?s.acceleration*(s.breadth/100)*(1+Math.min(2,s.activity/12)):0;
     }
     const xScale = bubbleAxisScale(base.map(s=>s.strength)),
-      yScale = bubbleAxisScale(base.map(s=>s.acceleration)),
+      yScale = bubbleAxisScale(base.map(s=>s.acceleration??0)),
       importance = base.map(
         (s) => Math.log1p(Math.abs(s.netAmount)) * 0.62 + s.activity * 0.38,
       ),
@@ -431,31 +234,20 @@ export function FundFlowMap({
       edge = mobile ? 15 : 7,
       span = mobile ? 35 : 42;
     for (const [i, s] of base.entries()) {
-      Object.assign(s,bubbleCoordinates(s.strength,s.acceleration,xScale,yScale,historyReady,mobile));
+      Object.assign(s,bubbleCoordinates(s.strength,s.acceleration??0,xScale,yScale,s.acceleration!==null,mobile));
       s.size = 38 + ((importance[i] - minI) / (maxI - minI || 1)) * 27;
-      s.quadrant = historyReady
+      s.quadrant = s.acceleration!==null
         ? s.strength >= 0
-          ? s.acceleration >= 0
+          ? s.acceleration! >= 0
             ? "加速流入"
             : "流入放緩"
-          : s.acceleration < 0
+          : s.acceleration! < 0
             ? "加速流出"
             : "流出放緩"
         : "歷史更新中";
     }
     return base.sort((a, b) => b.activity - a.activity);
-  }, [
-    frames,
-    rows,
-    normalized,
-    index,
-    period,
-    kind,
-    major,
-    mobile,
-    historyReady,
-    date,
-  ]);
+  }, [dailyFrames,timelineDate,period,kind,verifiedDates,major,rows,mobile]);
   const signaled = useMemo(() => {
     const allDates = [...new Set(frames.map((f) => f.date))]
         .filter((d) => d <= (normalized[index]?.date || date))
@@ -470,9 +262,7 @@ export function FundFlowMap({
           dates.reduce(
             (sum, frameDate) =>
               sum +
-              (frames
-                .find((f) => f.date === frameDate && f.kind === investor)
-                ?.sectors.find((s) => s.name === sector.name)?.netAmount || 0),
+              (frames.filter(f=>f.date===frameDate&&f.kind===investor).reduce((sum,f)=>sum+(f.sectors.find(s=>s.name===sector.name)?.netAmount||0),0)),
             0,
           );
         amounts = {
@@ -570,13 +360,19 @@ export function FundFlowMap({
             <button
               key={p}
               aria-pressed={period === p}
-              disabled={normalized.length<p}
+              disabled={!periodAvailability(verifiedDates,timelineDate,p).enabled}
+              title={periodAvailability(verifiedDates,timelineDate,p).enabled?'':`目前最多 ${Math.max(available.counts.twse,available.counts.tpex)} 個有效交易日，${p} 日區間尚未建立完成`}
               onClick={() => setPeriod(p)}
             >
               {p === 1 ? "今日" : `${p}日`}
             </button>
           ))}
         </div>
+        <p className="flow-meta" role="status">已驗證歷史：TWSE {available.counts.twse} 日／TPEx {available.counts.tpex} 日。
+          {[5,10,20].filter(p=>!periodAvailability(verifiedDates,timelineDate,p).enabled).map(p=>`目前最多 ${Math.max(available.counts.twse,available.counts.tpex)} 個有效交易日，${p} 日區間尚未建立完成。`).join(' ')}
+          {available.markets.length===1&&available.counts.twse+available.counts.tpex>0?`目前 ${period} 日區間只納入 ${available.markets[0]==='twse'?'TWSE':'TPEx'} 已完整資料。`:''}
+          {!historyReady?`加速度需要 ${period+Math.min(period,10)} 個可比較交易日，正在背景補建。`:''}
+        </p>
         <div className="control-group">
           <span>法人選擇</span>
           {(Object.keys(investorLabels) as Investor[]).map((k) => (
@@ -738,9 +534,13 @@ export function FundFlowMap({
                         height: diameter,
                       }}
                       onClick={() => setSelectedName(s.name)}
+                      data-strength={s.strength}
+                      data-acceleration={s.acceleration??'unknown'}
+                      data-quadrant={s.quadrant}
+                      data-period={period}
                       aria-pressed={selectedName===s.name}
                       aria-controls="fund-sector-detail"
-                      title={`${s.name}：強度 ${pct(s.strength)}，加速度 ${historyReady?pct(s.acceleration):'尚無完整歷史'}`}
+                      title={`${s.name}：強度 ${pct(s.strength)}，加速度 ${s.acceleration!==null?pct(s.acceleration):'尚無完整歷史'}`}
                       aria-label={`${s.name} ${money(s.netAmount)}，${s.quadrant}${s.resonance?.kind !== "none" ? `，${s.resonance?.label}` : ""}`}
                     >
                       {s.resonance?.kind !== "none" && (
@@ -785,7 +585,7 @@ export function FundFlowMap({
                     {money(s.netAmount)}
                   </strong>
                   <span>{pct(s.strength)}</span>
-                  <span>{historyReady ? pct(s.acceleration) : "—"}</span>
+                  <span>{s.acceleration!==null ? pct(s.acceleration) : "—"}</span>
                   <span>{Math.round(s.breadth)}%</span>
                 </button>
               ))}
@@ -793,8 +593,8 @@ export function FundFlowMap({
           )}
           <div className="flow-meta">
             泡泡大小綜合法人資金規模與成交活躍度；X
-            軸為法人估算金額÷板塊成交金額，Y 軸為近 5 日與前 5
-            日平均資金強度差。法人金額以股數×可取得收盤價估算。
+            軸為所選區間法人估算金額÷板塊成交金額，Y 軸為所選區間與前
+            {Math.min(period,10)} 個交易日資金強度差。法人金額以股數×可取得收盤價估算。
             {!historyReady && (
               <>
                 <br />
@@ -876,13 +676,13 @@ export function FundFlowMap({
                 </div>
                 <div>
                   <span>資金加速度</span>
-                  <b>{historyReady ? pct(selected.acceleration) : "—"}</b>
+                  <b>{selected.acceleration!==null ? pct(selected.acceleration) : "—"}</b>
                 </div>
                 <div>
                   <span>資金廣度</span>
                   <b>{Math.round(selected.breadth)}%</b>
                   <small>
-                    {selected.positive}/{selected.count} 檔
+                    {selected.positive}/{selected.count} {period===1?'檔':'檔次'}
                   </small>
                 </div>
               </div>

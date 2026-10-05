@@ -1,3 +1,4 @@
+import {runHistoricalBackfill} from '../lib/market-history-backfill';
 import {runPostCloseRefresh} from '../lib/post-close-refresh';
 import {bindMarketSourceEnvironment} from '../lib/market-source-proxy';
 import {refreshAnomalyUniverse} from '../lib/institutional-history-sync';
@@ -10,6 +11,8 @@ import handler from "vinext/server/app-router-entry";
 interface Env {
   ASSETS: Fetcher;
   DB: D1Database;
+  MARKET_SOURCE_PROXY_URL?:string;
+  MARKET_SOURCE_PROXY_ANON_KEY?:string;
   IMAGES: {
     input(stream: ReadableStream): {
       transform(options: Record<string, unknown>): {
@@ -33,11 +36,14 @@ interface ExecutionContext {
 const worker = {
   scheduled(controller:{scheduledTime:number}, env:Env, ctx:ExecutionContext) {
     bindMarketSourceEnvironment(env as unknown as Record<string,any>);
-    ctx.waitUntil(runPostCloseRefresh(controller.scheduledTime));
+    ctx.waitUntil((async()=>{await runPostCloseRefresh(controller.scheduledTime);await runHistoricalBackfill()})());
   },
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     bindMarketSourceEnvironment(env as unknown as Record<string,any>);
     const url = new URL(request.url);
+    // Return the D1 response first. One persisted, resumable background job is
+    // kicked by lightweight polling even before close or without native cron.
+    if(request.method==='GET'&&['/api/market-flow','/api/market-status','/api/market-history-status'].includes(url.pathname))ctx.waitUntil(runHistoricalBackfill());
     if(request.method==='GET'&&(url.pathname==='/api/institutional-anomaly'||url.pathname==='/api/stock-summary')){
       const started=performance.now();
       const response=await (url.pathname==='/api/stock-summary'?summaryGET:anomalyGET)(request);

@@ -7,7 +7,7 @@ export async function bundle(path,extra={}) {
  b.onResolve({filter:/market-source-proxy$/},(args)=>args.importer.includes('stock-lens-product-baseline')?null:({path:process.cwd()+'/lib/market-source-proxy.ts',namespace:'proxy'}));
  b.onLoad({filter:/.*/,namespace:'proxy'},async()=>({contents:await readFile(process.cwd()+'/lib/market-source-proxy.ts','utf8').then(s=>s+'\nbindMarketSourceEnvironment(globalThis.productEnv||{});') ,loader:'ts'}));
  b.onResolve({filter:/market-refresh-lock$/},()=>({path:'lock',namespace:'lock'}));
- b.onLoad({filter:/.*/,namespace:'lock'},()=>({contents:`export async function acquireMarketRefreshLock(){if(globalThis.productLease)return null;const owner={};globalThis.productLease=owner;return {async renew(){return globalThis.productLease===owner},async release(){if(globalThis.productLease===owner)globalThis.productLease=null}}}`}));
+ b.onLoad({filter:/.*/,namespace:'lock'},()=>({contents:`export async function acquireMarketRefreshLock(now,key){if(key){if(globalThis.productJobLease)return null;globalThis.productJobLease=true;return {async renew(){return true},async release(){globalThis.productJobLease=false}}}if(globalThis.productLease)return null;const owner={};globalThis.productLease=owner;return {async renew(){return globalThis.productLease===owner},async release(){if(globalThis.productLease===owner)globalThis.productLease=null}}}`}));
  b.onResolve({filter:/server-snapshot$/},()=>({path:'db',namespace:'fixture'}));
  b.onLoad({filter:/.*/,namespace:'fixture'},()=>({contents:`export async function readSnapshot(k){return globalThis.productDB.get(k)||null} export async function writeSnapshot(k,data,dataDate){globalThis.productWrites++;globalThis.productDB.set(k,{data,dataDate,updatedAt:Date.now()})} export async function snapshotKeys(p){return [...globalThis.productDB.keys()].filter(k=>k.startsWith(p))}`}));
  b.onResolve({filter:/^cloudflare:workers$/},()=>({path:'env',namespace:'env'}));
@@ -29,7 +29,7 @@ export function institutional(d,ids=twIds,tpex=false){
 }
 export function setup(t,{tpex=true,mismatch=false,latency=0,hole=null,closed=null,now='2026-10-02T12:00:00Z'}={}){
  t.mock.timers.enable({apis:['Date'],now:Date.parse(now)});
- t.mock.method(console,'error',()=>{});globalThis.productDB=new Map();globalThis.productWrites=0;globalThis.productLease=null;globalThis.productEnv={};
+ t.mock.method(console,'error',()=>{});globalThis.productDB=new Map();globalThis.productWrites=0;globalThis.productLease=null;globalThis.productJobLease=false;globalThis.productEnv={};
  const prev=process.env.MARKET_SOURCE_PROXY_ANON_KEY;delete process.env.MARKET_SOURCE_PROXY_ANON_KEY;
  t.after(()=>{if(prev===undefined)delete process.env.MARKET_SOURCE_PROXY_ANON_KEY;else process.env.MARKET_SOURCE_PROXY_ANON_KEY=prev});
  const calls=[];let active=0,maxActive=0;
@@ -52,4 +52,4 @@ export function setup(t,{tpex=true,mismatch=false,latency=0,hole=null,closed=nul
  });return {calls,maxActive:()=>maxActive};
 }
 export const request=(path)=>new Request('http://local'+path);
-export async function history(GET,target=30){let j;for(let i=0;i<12;i++){const r=await GET(request('/api/market-flow?mode=history'));if(!r.ok)throw Error(await r.text());j=await r.json();if(j.historyDays>=target)return j}throw Error('history incomplete '+j?.historyDays)}
+export async function history(GET,target=30){let j;for(let i=0;i<12;i++){const r=await GET(request('/api/market-flow?mode=history'));if(!r.ok)throw Error(await r.text());j=await r.json();if((j.storedHistoryDays||j.historyDays)>=target)return j}throw Error('history incomplete '+j?.historyDays)}

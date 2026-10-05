@@ -15,6 +15,7 @@ export function completeStarMap(history: any) {
     sectorFrames: frames.map((frame: any) => ({
       date: frame.date,
       kind: frame.kind,
+      byMarket:frame.byMarket,
       sectors: frame.sectors.map((sector: any) => ({
         name: sector.name, major: sector.major, theme: sector.theme,
         netAmount: sector.netAmount, turnover: sector.turnover,
@@ -23,7 +24,9 @@ export function completeStarMap(history: any) {
       })),
     })),
     historyComplete: true,
-    historyDays: dates.length,
+    historyDays: history.historyDays||dates.length,
+    historyAvailability:history.historyAvailability,
+    historyTradingDates:history.historyTradingDates,
     accelerationReady: dates.length>=10,
     marketCoverage: history.marketCoverage,
     officialRevision:history.officialRevision,

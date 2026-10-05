@@ -385,6 +385,7 @@ export function MarketHub({
             source={starView?.source}
             fetchedAt={starView?.fetchedAt}
             historyLoading={historyLoading}
+            historyTradingDates={starView?.historyTradingDates}
             onPick={onAnalyze}
           />
         )}{" "}

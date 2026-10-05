@@ -12,7 +12,7 @@ export async function writeInstitutionalIndex(sessions: any[], ledger: Map<strin
     const old = (await readSnapshot<any>(`institutional-history:calendar:${market}`))?.data;
     if(old?.source==='verified official market-session ledger') {
       const missing=(old.dates||[]).filter((date:string)=>!ledger.has(date));
-      const saved=await Promise.all(missing.map((date:string)=>readSnapshot<any>('market-session:official-v1:'+date)));
+      const saved=await Promise.all(missing.map(async(date:string)=>(await readSnapshot<any>('market-session:official-v1:'+date))||(await readSnapshot<any>('market-session-closure:v1:'+date))));
       missing.forEach((date:string,i:number)=>{if(saved[i]?.data)ledger.set(date,saved[i]!.data)});
     }
     const dates: string[] = [];
