@@ -1,0 +1,254 @@
+{
+  "base_commit": "fa28505b7ad056f17d0d164b205365b4efbe8c2e",
+  "new_regression_tests": {
+    "passed": 9,
+    "failed": 0
+  },
+  "related_regression_tests": {
+    "passed": 44,
+    "failed": 0
+  },
+  "production_build": "PASS",
+  "deployed": false,
+  "browser": {
+    "result": "PASS",
+    "runtime": "built production Worker + real local D1 + actual MarketHub in Chromium",
+    "viewport": "390x844",
+    "source": "deterministic official fixtures",
+    "reproduced": {
+      "summaryHistoryReady": true,
+      "summaryFrames": 0,
+      "oldStarGeneration": true
+    },
+    "periodRequests": [
+      "/api/market-flow?cached=1&mode=history&period=1&investor=total&date=2026-10-05",
+      "/api/market-flow?cached=1&mode=history&period=1&investor=total&date=2026-10-05",
+      "/api/market-flow?cached=1&mode=history&period=5&investor=total&date=2026-10-05",
+      "/api/market-flow?cached=1&mode=history&period=10&investor=total&date=2026-10-05",
+      "/api/market-flow?cached=1&mode=history&period=20&investor=total&date=2026-10-05"
+    ],
+    "coordinateSamples": {
+      "1": [
+        {
+          "name": "待分類 +0.1億，加速流入",
+          "period": "1",
+          "strength": "0.06615",
+          "acceleration": "0.003726",
+          "left": "80.2487%",
+          "top": "31.1838%"
+        },
+        {
+          "name": "先進製程晶圓代工 +0億，加速流入",
+          "period": "1",
+          "strength": "0.06615",
+          "acceleration": "0.003726",
+          "left": "80.2487%",
+          "top": "31.1838%"
+        },
+        {
+          "name": "DRAM +0億，加速流入",
+          "period": "1",
+          "strength": "0.06615",
+          "acceleration": "0.003726",
+          "left": "80.2487%",
+          "top": "31.1838%"
+        }
+      ],
+      "5": [
+        {
+          "name": "待分類 +0.8億，流入放緩",
+          "period": "5",
+          "strength": "0.0782052",
+          "acceleration": "-0.014672399999999988",
+          "left": "81.2307%",
+          "top": "81.6802%"
+        },
+        {
+          "name": "先進製程晶圓代工 +0億，流入放緩",
+          "period": "5",
+          "strength": "0.07820519999999999",
+          "acceleration": "-0.014672400000000016",
+          "left": "81.2307%",
+          "top": "81.6802%"
+        },
+        {
+          "name": "DRAM +0億，流入放緩",
+          "period": "5",
+          "strength": "0.07820519999999999",
+          "acceleration": "-0.014672400000000016",
+          "left": "81.2307%",
+          "top": "81.6802%"
+        }
+      ],
+      "10": [
+        {
+          "name": "待分類 +1.8億，加速流入",
+          "period": "10",
+          "strength": "0.0855414",
+          "acceleration": "0.007603200000000018",
+          "left": "81.6802%",
+          "top": "22.9467%"
+        },
+        {
+          "name": "先進製程晶圓代工 +0億，加速流入",
+          "period": "10",
+          "strength": "0.08554140000000002",
+          "acceleration": "0.007603200000000018",
+          "left": "81.6802%",
+          "top": "22.9467%"
+        },
+        {
+          "name": "DRAM +0億，加速流入",
+          "period": "10",
+          "strength": "0.08554140000000002",
+          "acceleration": "0.007603200000000018",
+          "left": "81.6802%",
+          "top": "22.9467%"
+        }
+      ],
+      "20": [
+        {
+          "name": "待分類 +3.4億，加速流入",
+          "period": "20",
+          "strength": "0.08173979999999997",
+          "acceleration": "0.0009473999999999871",
+          "left": "81.4586%",
+          "top": "44.2096%"
+        },
+        {
+          "name": "先進製程晶圓代工 +0億，加速流入",
+          "period": "20",
+          "strength": "0.08173979999999997",
+          "acceleration": "0.0009473999999999733",
+          "left": "81.4586%",
+          "top": "44.2096%"
+        },
+        {
+          "name": "DRAM +0億，加速流入",
+          "period": "20",
+          "strength": "0.08173979999999997",
+          "acceleration": "0.0009473999999999733",
+          "left": "81.4586%",
+          "top": "44.2096%"
+        }
+      ]
+    },
+    "periodOfficialRequests": 0,
+    "checks": [
+      "actual period buttons change request params",
+      "server current/previous windows differ",
+      "API sector and stock X/Y differ",
+      "actual MarketHub renders different bubble left/top",
+      "ready calendar with summary-only generation works",
+      "no upstream refresh on period switching"
+    ]
+  },
+  "fixture_production_runtime": {
+    "result": "PASS",
+    "runtime": "built production Worker + real local D1",
+    "source": "deterministic official report fixtures",
+    "quoteDate": "2026-10-05",
+    "completeFlowDate": "2026-10-02",
+    "institutionalStatus": "WAITING_PUBLICATION",
+    "quoteCount": 105,
+    "partialPending": true,
+    "twseCompleteIndependently": true,
+    "latestReadback": "2026-10-05",
+    "leaseReleased": true,
+    "datasetStatus": {
+      "requestedDate": "2026-10-05",
+      "twse": {
+        "market": "twse",
+        "requestedDate": "2026-10-05",
+        "checkedAt": "2026-10-05T06:56:26.704Z",
+        "complete": true,
+        "quotes": {
+          "status": "COMPLETE",
+          "date": "2026-10-05"
+        },
+        "institutional": {
+          "status": "COMPLETE",
+          "date": "2026-10-05"
+        },
+        "message": "行情與法人同日完成",
+        "errors": []
+      },
+      "tpex": {
+        "market": "tpex",
+        "requestedDate": "2026-10-05",
+        "checkedAt": "2026-10-05T06:56:26.704Z",
+        "complete": false,
+        "quotes": {
+          "status": "UNAVAILABLE",
+          "date": null
+        },
+        "institutional": {
+          "status": "UNAVAILABLE",
+          "date": null
+        },
+        "message": "官方行情尚未完整",
+        "errors": [
+          "Error: www.tpex.org.tw: host retry deferred; official proxy: MARKET_SOURCE_PROXY_ANON_KEY is not configured; www.tpex.org.tw: host retry deferred; official proxy: MARKET_SOURCE_PROXY_ANON_KEY is not configured"
+        ]
+      }
+    },
+    "totalMs": 368,
+    "requests": 12
+  },
+  "official_twse_runtime": {
+    "result": "PASS",
+    "runtime": "built production Worker + real local D1",
+    "source": "actual official TWSE network responses; TPEx inaccessible in this environment",
+    "quoteDate": "2026-10-05",
+    "completeFlowDate": "2026-10-02",
+    "institutionalStatus": "WAITING_PUBLICATION",
+    "quoteCount": 1087,
+    "partialPending": true,
+    "twseCompleteIndependently": null,
+    "latestReadback": "2026-10-05",
+    "leaseReleased": true,
+    "datasetStatus": {
+      "requestedDate": "2026-10-05",
+      "twse": {
+        "market": "twse",
+        "requestedDate": "2026-10-05",
+        "checkedAt": "2026-10-05T06:48:18.928Z",
+        "complete": false,
+        "quotes": {
+          "status": "COMPLETE",
+          "date": "2026-10-05"
+        },
+        "institutional": {
+          "status": "WAITING_PUBLICATION",
+          "date": null
+        },
+        "message": "行情已更新、法人待官方發布",
+        "errors": [
+          "TWSE 尚未回傳同日完整行情與法人報告"
+        ]
+      },
+      "tpex": {
+        "market": "tpex",
+        "requestedDate": "2026-10-05",
+        "checkedAt": "2026-10-05T06:48:18.929Z",
+        "complete": false,
+        "quotes": {
+          "status": "UNAVAILABLE",
+          "date": null
+        },
+        "institutional": {
+          "status": "UNAVAILABLE",
+          "date": null
+        },
+        "message": "官方行情尚未完整",
+        "errors": [
+          "www.tpex.org.tw/openapi/v1/mopsfin_t187ap03_O: HTTP_503; official proxy: MARKET_SOURCE_PROXY_ANON_KEY is not configured",
+          "Error: www.tpex.org.tw/www/zh-tw/afterTrading/dailyQuotes: HTTP_503; official proxy: MARKET_SOURCE_PROXY_ANON_KEY is not configured; www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes: HTTP_503; official proxy: MARKET_SOURCE_PROXY_ANON_KEY is not configured",
+          "Error: www.tpex.org.tw/www/zh-tw/insti/dailyTrade: HTTP_503; official proxy: MARKET_SOURCE_PROXY_ANON_KEY is not configured; www.tpex.org.tw/openapi/v1/tpex_3insti_daily_trading: HTTP_503; official proxy: MARKET_SOURCE_PROXY_ANON_KEY is not configured"
+        ]
+      }
+    },
+    "totalMs": 5399,
+    "requests": 10
+  }
+}
