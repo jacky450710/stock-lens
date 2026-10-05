@@ -1,0 +1,44 @@
+{
+  "base_commit": "e1027b2480b2e07efd1478f482d187e130720714",
+  "new_regression_tests": {
+    "passed": 18,
+    "failed": 0
+  },
+  "related_regression_tests": {
+    "passed": 32,
+    "failed": 0
+  },
+  "production_build": "PASS",
+  "browser": {
+    "result": "PASS",
+    "runtime": "actual stock page in Chromium + built production Worker + real local D1",
+    "viewport": "390x844",
+    "source": "captured TWSE prices/actions; deterministic FinMind transport fixtures",
+    "rawTooltip": "2025-06-02\n開 958.00\n高 961.00\n低 946.00\n收 946.00",
+    "adjustedTooltip": "2025-06-02\n開 953.94\n高 956.93\n低 941.99\n收 941.99",
+    "latestTooltip": "2025-06-30\n開 1,075.00\n高 1,080.00\n低 1,060.00\n收 1,060.00",
+    "sameDateCorrectionsInvalidated": true,
+    "historySnapshots": 2,
+    "historyRequests": [
+      "/api/stock?history=1&id=2330",
+      "/api/stock?history=1&id=2330"
+    ],
+    "checks": [
+      "raw/adjusted controls select different candle series",
+      "touch tooltip displays all four selected-mode OHLC",
+      "latest close unchanged",
+      "weekly/monthly aggregate adjusted daily series",
+      "return to raw restores original OHLC",
+      "same-date correction obtains a new history generation"
+    ]
+  },
+  "real_twse_cases": [
+    "2330 dividend",
+    "2409 capital reduction",
+    "0050 split",
+    "2317 no action during June 2025"
+  ],
+  "live_finmind_yahoo": "Not verified: outside managed network allowlist",
+  "typescript_changed_files": "No errors in timeframes.ts, history-view.ts or app/page.tsx; standalone project tsc still reports existing errors in unchanged files",
+  "deploy_publish": "No"
+}

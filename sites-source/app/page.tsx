@@ -39,7 +39,7 @@ export default function Home(){const [input,setInput]=useState('2383'),[sourceDa
  const [timeframe,setTimeframe]=useState<Timeframe>('day'),[priceMode,setPriceMode]=useState<'raw'|'adjusted'>('raw'),[historyData,setHistoryData]=useState<any>(null),[historyBusy,setHistoryBusy]=useState(false),[historyError,setHistoryError]=useState('');
  const [ranges,setRanges]=useState<Record<Timeframe,number>>({day:1,week:1,month:2});
  const historyRequest=useRef<Promise<any>|null>(null),historyGeneration=useRef(0);
- useEffect(()=>{historyGeneration.current++;historyRequest.current=null;setHistoryData(null);setHistoryError('');setHistoryBusy(false);setTimeframe('day');setPriceMode('raw');setHoverIndex(null)},[sourceData?.id,sourceData?.priceDataDate]);
+ useEffect(()=>{historyGeneration.current++;historyRequest.current=null;setHistoryData(null);setHistoryError('');setHistoryBusy(false);setTimeframe('day');setPriceMode('raw');setHoverIndex(null)},[sourceData?.id,sourceData?.priceDataDate,sourceData?.fetchedAt]);
  async function ensureHistory(force=false){
   if(!sourceData||(!force&&historyData)||historyRequest.current)return;
   const generation=historyGeneration.current;setHistoryBusy(true);setHistoryError('');
