@@ -1,0 +1,2855 @@
+diff --git a/ADJUSTED_K_FIX_REPORT.md b/ADJUSTED_K_FIX_REPORT.md
+new file mode 100644
+index 0000000..e8ba1ee
+--- /dev/null
++++ b/ADJUSTED_K_FIX_REPORT.md
+@@ -0,0 +1,67 @@
++# Adjusted K fix
++
++Base: `e1027b2480b2e07efd1478f482d187e130720714`. Scope: individual-stock historical K only. No hosted Site, deployment, production setting, market-flow, TPEx fetcher, Bubble, ranking or market refresh changes.
++
++## Root cause and trace
++
++`/api/stock?history=1` calls `historyView`, merges raw daily records, validates FinMind adjusted prices or falls back to Yahoo, writes a separate historical D1 snapshot, then the stock page selects `historyData.raw` or `historyData.adjusted` and `chartView` aggregates daily bars before plotting. The existing chart/memo/tooltip already uses the selected series; it was not substituting raw prices for adjusted prices.
++
++Three source/basis issues were reproduced and fixed:
++
++1. `validatedAdjusted` required the provider's latest adjusted/raw ratio to equal 1. A valid source-wide price basis other than 1 was rejected, although it can be normalized to the latest selected trading day. It also returned separately rounded provider OHLC rather than applying exactly one validated factor to all native OHLC.
++2. Raw history retained a mixed source basis. Yahoo quote OHLC already includes splits, while FinMind `TaiwanStockPrice` is native/unadjusted. Comparing a provider's adjusted OHLC against that mixed series could fail or apply split adjustment twice. The Yahoo fallback now reverses only explicit split events to recover native prices before validation. No split is inferred from price gaps.
++3. Reference-price corporate actions existed as a helper but were not used by the historical K API. Only dividend/ex-right rows were understood; capital reduction, split and par-value change reference schemas were missing. Complete event-family fallback is now connected to this API. Frontend historical state was invalidated only by symbol/date, so same-date stock corrections could keep an old generation.
++
++The original reference ratio direction (`after / before`, applied before the event) was correct. No unsupported claim is made that the deployed provider inverted factors: live FinMind/Yahoo access is not available under this task's host allowlist.
++
++## Definition
++
++Use latest-trading-day anchored historical price restoration, commonly called 前復權: preserve the latest verified daily OHLC exactly and restate earlier prices on that date's basis.
++
++- Corporate action ratio = official resumption/ex-right/ex-dividend reference price / final native close before the action. Apply to bars strictly before the effective date; multiply ratios for distinct subsequent events within the loaded period.
++- Provider-adjusted daily prices: validate OHLC, symbol, unique dates, complete native-date coverage, one-factor consistency and native provider/canonical price-basis agreement; divide each adjusted/native ratio by the latest-date ratio, then apply that single normalized factor to all four canonical OHLC values.
++- Dividend `after_price` is the full ex-right/ex-dividend reference; do not substitute the cash-only `reference_price` for a stock distribution.
++- Future announcements do not affect the loaded latest date. Identical action references on one date are deduplicated; conflicting references fail safely instead of guessing or compounding duplicate events.
++- Volume and actual turnover stay raw. Price factors are not share-count factors. Corporate actions do not overwrite raw OHLC or fabricate previous-close/change values for adjusted bars.
++- Source OHLC bounds, positive finite values and latest-day anchoring are validated. Raw/adjusted arrays remain separate; weekly/monthly views aggregate their selected daily series.
++
++## Implementation files
++
++- `sites-source/lib/timeframes.ts`: normalization, exact factor application, validated native pairing, reference schemas, split reversal, invalid/conflicting/future factor guards, retained raw volume and generic daily metadata.
++- `sites-source/lib/history-view.ts`: prefer coherent FinMind native history while retaining latest official daily OHLC; complete four-family fallback; Yahoo native/split semantics; latest-basis metadata; new `history-v4-latest-basis` cache namespace.
++- `sites-source/app/page.tsx`: invalidate historical request/state on `fetchedAt` changes, including same-date corrections. Existing UI/chart layout and mode/tooltip rendering remain intact.
++- `sites-source/tests/adjusted-k.test.mjs`, four captured official fixtures, `sites-source/scripts/verify-adjusted-k-browser.mjs`, verification JSON and this report.
++
++Event fallback requires all four successful dataset responses: `TaiwanStockDividendResult`, `TaiwanStockCapitalReductionReferencePrice`, `TaiwanStockSplitPrice`, `TaiwanStockParValueChange`. Split/par-value datasets are global feeds and are requested without `data_id`, then filtered by stock ID. Any missing/invalid family prevents this path from claiming complete restoration. An independently validated Yahoo adjusted series may still be used; otherwise raw prices remain and adjusted status is unavailable/request-failed. Empty successful event feeds are accepted for no-action controls.
++
++## Real official cases
++
++TWSE responses were actually fetched in this task and saved as deterministic fixtures, independent of unstable live test requests:
++
++| Security | Effective date / window | Before / reference | Verified behavior |
++|---|---|---|---|
++| 2330 台積電 | 2025-06-12 dividend | 1065 / 1060.49 | Earlier OHLC restored; event-day onwards unchanged |
++| 2409 友達 | 2022-10-11 capital reduction | 14.70 / 15.87 | Factor above 1 allowed; native volume/latest close retained |
++| 0050 元大台灣50 ETF | 2025-06-18 split | 188.65 / 47.16 | Major discontinuity restored to official reference basis |
++| 2317 鴻海 | June 2025 control | No event in successful interval report | Original/adjusted prices identical |
++
++An additional previously captured 2330 series with 2026-06-11 dividend checks the more recent action interval and preserves its latest captured 2026-09-11 close (2410). No statement here implies these historical fixture closes are today's prices.
++
++Source endpoints: TWSE `rwd/zh/afterTrading/STOCK_DAY` (stock/month), `rwd/zh/exRight/TWT49U` (20250601–20250630), `rwd/zh/reducation/TWTAUU` (20221001–20221031), `rwd/zh/split/TWTCAU` (20250601–20250630), all with JSON responses. Fixture event schemas are normalized from the captured official fields; FinMind transport responses in API tests are deterministic fixtures, not claims of live FinMind responses. FinMind field semantics were also checked against its published `data_loader.py` and dataset reference.
++
++## Verification
++
++- New regression: **18/18 pass**. Related adjustment/timeframe/history suites: **32/32 pass**, zero failures. Covers real actions, no-event control, forward/back source anchoring, all-OHLC factors, cumulative/future/duplicate/conflicting events, malformed/missing/foreign-symbol rows, unchanged volume, native/Yahoo split bases, real history GET route/cache and unavailable action-family behavior.
++- Production build: **PASS**, bounded `npm run build` under `sites-source/`.
++- Browser/integration: **PASS**. Actual stock page and native mode handlers/CandleChart in Chromium (390×844), built production Worker's real history API, real local D1. Only unrelated market hub and out-of-scope upstream requests are isolated in the test harness. Checks source-to-response-to-chart, touch OHLC, weekly/monthly aggregation, return to raw, same-date corrections and two separate D1 history generations.
++- Browser example 2025-06-02: raw O/H/L/C = 958/961/946/946; adjusted = 953.94/956.93/941.99/941.99 (display rounding). Latest selected daily close stays 1060.00.
++- `git diff --check`: PASS.
++- Standalone project `tsc` still reports pre-existing errors in unchanged market/UI/Cloudflare binding files. No diagnostics remain in the three changed production files. Those unrelated files were not modified; production build succeeds.
++
++## Remaining formal-runtime checks and delivery
++
++No hosted Site has been deployed or inspected in this task. FinMind/Yahoo domains are outside the managed allowlist; live availability, plan/authorization for the four event feeds, actual provider payload semantics and hosted chart/cache behavior still require verification after an authorized deployment. No credential value was guessed or created.
++
++The new commit is pushed to private GitHub. The complete ZIP is exported from that exact commit (not a patch-only package), retains package/lock/config/tests/reports, adds `checkpoints/adjusted-k.patch` against the base and a version manifest, and excludes dependencies, Git metadata, generated build/cache/temp and real secrets. ZIP provenance and secrets scan results are recorded in its manifests.
++
++Deploy / Publish: **No**.
+diff --git a/sites-source/app/page.tsx b/sites-source/app/page.tsx
+index 6ee1c58..3592ce7 100644
+--- a/sites-source/app/page.tsx
++++ b/sites-source/app/page.tsx
+@@ -39,7 +39,7 @@ export default function Home(){const [input,setInput]=useState('2383'),[sourceDa
+  const [timeframe,setTimeframe]=useState<Timeframe>('day'),[priceMode,setPriceMode]=useState<'raw'|'adjusted'>('raw'),[historyData,setHistoryData]=useState<any>(null),[historyBusy,setHistoryBusy]=useState(false),[historyError,setHistoryError]=useState('');
+  const [ranges,setRanges]=useState<Record<Timeframe,number>>({day:1,week:1,month:2});
+  const historyRequest=useRef<Promise<any>|null>(null),historyGeneration=useRef(0);
+- useEffect(()=>{historyGeneration.current++;historyRequest.current=null;setHistoryData(null);setHistoryError('');setHistoryBusy(false);setTimeframe('day');setPriceMode('raw');setHoverIndex(null)},[sourceData?.id,sourceData?.priceDataDate]);
++ useEffect(()=>{historyGeneration.current++;historyRequest.current=null;setHistoryData(null);setHistoryError('');setHistoryBusy(false);setTimeframe('day');setPriceMode('raw');setHoverIndex(null)},[sourceData?.id,sourceData?.priceDataDate,sourceData?.fetchedAt]);
+  async function ensureHistory(force=false){
+   if(!sourceData||(!force&&historyData)||historyRequest.current)return;
+   const generation=historyGeneration.current;setHistoryBusy(true);setHistoryError('');
+diff --git a/sites-source/lib/history-view.ts b/sites-source/lib/history-view.ts
+index 863bdf5..d354a62 100644
+--- a/sites-source/lib/history-view.ts
++++ b/sites-source/lib/history-view.ts
+@@ -1,9 +1,9 @@
+ import {adjustmentFailure,requestMarketJSON,UpstreamRequestError} from './upstream-data';
+ import {validHistoryTail} from './history-rows';
+-import {validatedAdjusted} from './timeframes';
++import {validatedAdjusted,adjustmentActions,adjustDailyBars,yahooAdjustmentRows} from './timeframes';
+ import {canonicalDaily,type DailyRecord} from './canonical-daily';
+ import {readSnapshot,writeSnapshot} from './server-snapshot';
+-export const HISTORY_VERSION='history-v3b.1';
++export const HISTORY_VERSION='history-v4-latest-basis';
+ const inFlight=new Map<string,Promise<any>>();
+ export async function historyView(id:string,force:boolean,fm:(dataset:string,id:string,start:string)=>Promise<any[]>){
+  const snapshot=await readSnapshot<any>(`stock:${id}`),base=snapshot?.data;
+@@ -17,25 +17,54 @@ export async function historyView(id:string,force:boolean,fm:(dataset:string,id:
+   let raw:DailyRecord[]=base.bars,warnings:string[]=[];
+   if(result[0].status==='fulfilled'){
+    const rows=result[0].value;if(rows.some(r=>String(r.stock_id)!==id))throw Error('HISTORY_SYMBOL_MISMATCH');
+-   const old=rows.filter(r=>r.date<base.bars[0].date).map(r=>({date:r.date,open:r.open,high:r.max,low:r.min,close:r.close,volume:r.Trading_Volume,turnoverValue:r.Trading_money,source:'FinMind TaiwanStockPrice'}));
+-   const checked=validHistoryTail(old);if(checked.invalidDates.length){warnings.push('部分較早歷史未通過價格驗證，僅顯示後續連續有效資料。');console.error('historical_ohlcv_validation',{symbol:id,market:base.market,invalidDates:checked.invalidDates,timestamp:new Date().toISOString()})}raw=canonicalDaily([...checked.bars,...base.bars],id,base.market,base.source);
++   const old=rows.filter(r=>r.date<=latest).map(r=>({date:r.date,open:r.open,high:r.max,low:r.min,close:r.close,volume:r.Trading_Volume,turnoverValue:r.Trading_money,source:'FinMind TaiwanStockPrice'}));
++   const checked=validHistoryTail(old);if(checked.invalidDates.length){warnings.push('部分較早歷史未通過價格驗證，僅顯示後續連續有效資料。');console.error('historical_ohlcv_validation',{symbol:id,market:base.market,invalidDates:checked.invalidDates,timestamp:new Date().toISOString()})}
++   // Yahoo quote OHLC can already be split-adjusted. Prefer a single explicit
++   // unadjusted history, while keeping the verified latest official daily bar.
++   raw=canonicalDaily(checked.bars.at(-1)?.date===latest?[...checked.bars.slice(0,-1),base.bars.at(-1)]:[...checked.bars.filter(b=>b.date<base.bars[0].date),...base.bars],id,base.market,base.source);
+   }else warnings.push('延伸歷史暫時無法取得，保留最近有效資料。');
+   let adjusted:null|ReturnType<typeof validatedAdjusted>=null,adjustmentStatus='VALIDATED',adjustmentSource='FinMind TaiwanStockPriceAdj';
+-  try{if(result[1].status!=='fulfilled')throw result[1].reason;adjusted=validatedAdjusted(raw,result[1].value,id)}catch(e){
++  let actions:ReturnType<typeof adjustmentActions>=[];
++  try{if(result[1].status!=='fulfilled')throw result[1].reason;adjusted=validatedAdjusted(raw,result[1].value,id,result[0].status==='fulfilled'?result[0].value:undefined)}catch(e){
+    adjustmentStatus=adjustmentFailure(e);
+-   // Existing Yahoo daily source supplies adjusted close; never ask for adjusted weekly/monthly.
++   // Require all event families, not a dividend-only series masquerading as
++   // complete restoration. Empty successful datasets are valid; failed ones aren't.
+    try{
++    if(result[0].status!=='fulfilled'||!result[0].value.some(r=>r.date===latest))throw Error('UNADJUSTED_HISTORY_UNAVAILABLE');
++    const datasets=['TaiwanStockDividendResult','TaiwanStockCapitalReductionReferencePrice','TaiwanStockSplitPrice','TaiwanStockParValueChange'];
++    const events=await Promise.all(datasets.map(dataset=>fm(dataset,['TaiwanStockSplitPrice','TaiwanStockParValueChange'].includes(dataset)?'':id,raw[0].date)));
++    actions=events.flatMap((rows,i)=>{
++     if(rows.some(r=>!r.stock_id||!/^\d{4}-\d{2}-\d{2}$/.test(r.date)))throw Error('INVALID_ACTION_SCHEMA');
++     const selected=rows.filter(r=>String(r.stock_id)===id&&r.date>raw[0].date&&r.date<=latest);
++     const parsed=adjustmentActions(selected,'FinMind '+datasets[i]+' reference price');
++     if(parsed.length!==selected.length)throw Error('INVALID_ACTION_REFERENCE');return parsed;
++    });
++    const daily=adjustDailyBars(raw,actions);
++    adjusted=daily.map(b=>({...b,adjustedOHLC:{open:b.open,high:b.high,low:b.low,close:b.close},source:'FinMind corporate action reference prices',previousClose:null,change:null,changePercent:null}));
++    adjustmentSource='FinMind corporate action reference prices';adjustmentStatus='VALIDATED';
++   }catch(actionError){actions=[];warnings.push('公司行動參考資料未完整驗證；僅接受通過驗證的還原日線。');}
++   // Existing Yahoo daily source supplies adjusted close; never ask for adjusted weekly/monthly.
++   if(!adjusted)try{
+     const suffix=base.market==='上櫃'?'TWO':'TW',url=new URL(`https://query1.finance.yahoo.com/v8/finance/chart/${id}.${suffix}`);
+     url.search=new URLSearchParams({period1:String(Math.floor(new Date(raw[0].date+'T00:00:00Z').getTime()/1000)),period2:String(Math.floor(Date.now()/1000)),interval:'1d',events:'div,splits'}).toString();
+     const j=await requestMarketJSON(url,{symbol:id,market:base.market}),r=j?.chart?.result?.[0],q=r?.indicators?.quote?.[0],adj=r?.indicators?.adjclose?.[0]?.adjclose;
+     if(r?.meta?.symbol!==`${id}.${suffix}`||!adj||!q)throw Error('YAHOO_ADJUSTMENT_UNAVAILABLE');
+-    const rows=r.timestamp.map((t:number,i:number)=>{const factor=adj[i]/q.close[i];return {stock_id:id,date:new Date(t*1000).toLocaleDateString('sv-SE',{timeZone:'Asia/Taipei'}),open:q.open[i]*factor,max:q.high[i]*factor,min:q.low[i]*factor,close:adj[i]}});
+-    adjusted=validatedAdjusted(raw,rows,id).map(b=>({...b,source:'Yahoo Finance adjusted daily OHLC'}));adjustmentSource='Yahoo Finance adjusted daily OHLC';adjustmentStatus='VALIDATED';
++    const {rows,providerRaw,quotes}=yahooAdjustmentRows(r,id);
++    // Yahoo historical quote OHLC is split-adjusted already. Recover the raw
++    // basis only from explicit split events; never infer a split from a gap.
++    const byDate=new Map(providerRaw.map(b=>[b.date,b])),quoteByDate=new Map(quotes.map(b=>[b.date,b]));
++    const yahooRaw=raw.map(b=>{
++     const p=byDate.get(b.date),quote=quoteByDate.get(b.date);
++     if(b.date!==latest&&(b.source?.includes('Yahoo')||result[0].status!=='fulfilled')&&p&&quote&&['open','high','low','close'].every(k=>Math.abs((b as any)[k]-(quote as any)[k])<=.03+Math.abs((b as any)[k])*.0001))return {...b,open:p.open,high:p.max,low:p.min,close:p.close,source:'Yahoo Finance unadjusted daily OHLC (explicit split reversal)'};
++     return b;
++    });
++    const verified=validatedAdjusted(yahooRaw,rows,id,providerRaw).map(b=>({...b,source:'Yahoo Finance adjusted daily OHLC'}));
++    raw=yahooRaw;adjusted=verified;adjustmentSource='Yahoo Finance adjusted daily OHLC';adjustmentStatus='VALIDATED';
+    }catch(fallback){if(fallback instanceof UpstreamRequestError)adjustmentStatus='REQUEST_FAILED';console.error('adjustment_fallback',{symbol:id,market:base.market,status:adjustmentStatus,reason:fallback instanceof Error?fallback.message:'validation failed',timestamp:new Date().toISOString()})}
+   }
+   const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(adjusted?.map(b=>[b.date,b.adjustmentFactor])||[])));
+   const adjustmentVersion=HISTORY_VERSION+'-'+Array.from(new Uint8Array(hash)).map(n=>n.toString(16).padStart(2,'0')).join('');
+-  const data={symbol:id,latestDataDate:latest,raw,adjusted,adjustmentVersion,adjustmentSource,adjustmentStatus,warnings,checkedAt:new Date().toISOString()};
++  const data={symbol:id,latestDataDate:latest,raw,adjusted,adjustmentVersion,adjustmentSource,adjustmentStatus,adjustmentBasis:'latest-trading-day',adjustmentActions:actions,warnings,checkedAt:new Date().toISOString()};
+   await writeSnapshot(key,data,latest);return data;
+  })().finally(()=>inFlight.delete(requestKey));inFlight.set(requestKey,request);return request;
+ }
+diff --git a/sites-source/lib/timeframes.ts b/sites-source/lib/timeframes.ts
+index 0ecdad8..e3e433b 100644
+--- a/sites-source/lib/timeframes.ts
++++ b/sites-source/lib/timeframes.ts
+@@ -41,18 +41,20 @@ export function aggregateBars(bars: Bar[], timeframe: Timeframe): Bar[] {
+   }));
+ }
+ 
+-export function adjustmentActions(rows: any[]): AdjustmentAction[] {
++export function adjustmentActions(rows: any[], source = 'FinMind TaiwanStockDividendResult corporate action reference price'): AdjustmentAction[] {
+   return (Array.isArray(rows) ? rows : [])
+     .map((row) => {
+-      const beforePrice = Number(row.before_price),
+-        afterPrice = Number(row.after_price),
++      const beforePrice = Number(row.before_price ?? row.before_close ?? row.ClosingPriceonTheLastTradingDay),
++        // Dividend `reference_price` only subtracts cash; `after_price` is the
++        // ex-right/ex-dividend reference and also covers stock distributions.
++        afterPrice = Number(row.after_price ?? row.after_ref_close ?? row.PostReductionReferencePrice),
+         factor = beforePrice > 0 && afterPrice > 0 ? afterPrice / beforePrice : NaN;
+       return {
+         date: String(row.date || ""),
+         beforePrice,
+         afterPrice,
+         factor,
+-        source: "FinMind TaiwanStockDividendResult corporate action reference price",
++        source,
+       };
+     })
+     .filter(
+@@ -69,12 +71,21 @@ export function adjustmentActions(rows: any[]): AdjustmentAction[] {
+  * No gap is inferred from a chart. Volume stays raw because source factors are
+  * price factors, not guaranteed share-count factors.
+  */
+-export function adjustDailyBars(bars: Bar[], actions: AdjustmentAction[]): AdjustedBar[] {
++export function adjustDailyBars<T extends Bar>(bars: T[], actions: AdjustmentAction[]): (T & AdjustedBar)[] {
++  const latest = bars.at(-1)?.date;
++  const unique = new Map<string, AdjustmentAction>();
++  for (const action of actions) {
++    if (!Number.isFinite(action.factor) || action.factor <= 0) throw Error('INVALID_ACTION_FACTOR');
++    if (!latest || action.date > latest) continue;
++    const previous = unique.get(action.date);
++    if (previous && Math.abs(previous.factor - action.factor) > 1e-10) throw Error('CONFLICTING_ACTION_REFERENCE');
++    unique.set(action.date, action);
++  }
+   return bars.map((bar) => {
+-    const factor = actions
++    const factor = [...unique.values()]
+       .filter((action) => bar.date < action.date)
+       .reduce((value, action) => value * action.factor, 1);
+-    return {
++    const adjusted = {
+       ...bar,
+       open: bar.open * factor,
+       high: bar.high * factor,
+@@ -83,6 +94,8 @@ export function adjustDailyBars(bars: Bar[], actions: AdjustmentAction[]): Adjus
+       rawOHLC: { open: bar.open, high: bar.high, low: bar.low, close: bar.close },
+       adjustmentFactor: factor,
+     };
++    if (!validDailyBar(adjusted)) throw Error('INVALID_ADJUSTED_OHLC');
++    return adjusted;
+   });
+ }
+ 
+@@ -96,17 +109,53 @@ export function barsForView(
+   return aggregateBars(daily, timeframe);
+ }
+ 
+-export function validatedAdjusted(raw:DailyRecord[],rows:any[],symbol:string){
++export function validatedAdjusted(raw:DailyRecord[],rows:any[],symbol:string,providerRaw?:any[]){
+  const byDate=new Map<string,any>();
+  for(const row of rows){if(String(row.stock_id)!==symbol)throw Error('ADJUSTED_SYMBOL_MISMATCH');if(byDate.has(row.date))throw Error('ADJUSTED_DUPLICATE_DATE');byDate.set(row.date,row)}
+  if(!raw.length)throw Error('還原價格資料不足');
+- const adjusted=raw.map(b=>{
++ const sourceRaw=providerRaw?new Map(providerRaw.map(r=>[r.date,r])):null;
++ if(providerRaw?.some(r=>String(r.stock_id)!==symbol)||sourceRaw&&sourceRaw.size!==providerRaw!.length)throw Error('ADJUSTED_RAW_SOURCE_MISMATCH');
++ const factors=raw.map(b=>{
++  if(!validDailyBar(b))throw Error('INVALID_RAW_OHLC');
+   const r=byDate.get(b.date);if(!r)throw Error('還原價格資料不足：'+b.date);
+-  const a={open:r.open,high:r.max,low:r.min,close:r.close},factor=a.close/b.close;
+-  if(!Number.isFinite(factor)||factor<=0||!validDailyBar({...b,...a}))throw Error('INVALID_ADJUSTED_OHLC');
+-  for(const k of ['open','high','low','close'] as const)if(Math.abs(a[k]-b[k]*factor)>.03+Math.abs(a[k])*.0001)throw Error('ADJUSTMENT_FACTOR_MISMATCH');
++  const s=sourceRaw?.get(b.date);
++  if(sourceRaw&&!s)throw Error('ADJUSTED_RAW_DATE_MISSING');
++  const reference=s?{...b,open:s.open,high:s.max,low:s.min,close:s.close}:b;
++  const a={open:r.open,high:r.max,low:r.min,close:r.close},factor=a.close/reference.close;
++  if(!Number.isFinite(factor)||factor<=0||!validDailyBar({...b,...a})||!validDailyBar(reference))throw Error('INVALID_ADJUSTED_OHLC');
++  for(const k of ['open','high','low','close'] as const){
++   if(Math.abs(a[k]-reference[k]*factor)>.03+Math.abs(a[k])*.0001)throw Error('ADJUSTMENT_FACTOR_MISMATCH');
++   if(Math.abs(b[k]-reference[k])>.03+Math.abs(b[k])*.0001)throw Error('RAW_SOURCE_PRICE_BASIS_MISMATCH');
++  }
++  return factor;
++ });
++ const anchor=factors.at(-1)!;
++ const adjusted=raw.map((b,i)=>{
++  const factor=factors[i]/anchor;
++  const a={open:b.open*factor,high:b.high*factor,low:b.low*factor,close:b.close*factor};
++  if(!validDailyBar({...b,...a}))throw Error('INVALID_ADJUSTED_OHLC');
+   return {...b,...a,source:'FinMind TaiwanStockPriceAdj',rawOHLC:{open:b.open,high:b.high,low:b.low,close:b.close},adjustedOHLC:a,adjustmentFactor:factor,previousClose:null,change:null,changePercent:null};
+  });
+- if(Math.abs(adjusted.at(-1)!.adjustmentFactor-1)>.0001)throw Error('還原基準日與最新日線不一致');
+  return adjusted;
+ }
++
++/** Yahoo quote OHLC has splits applied already; adjclose also includes cash.
++ * Recover native prices using explicit split ratios before validating factors.
++ * Original volume is deliberately left outside this price-only conversion.
++ */
++export function yahooAdjustmentRows(result:any,symbol:string){
++ const q=result.indicators?.quote?.[0],adj=result.indicators?.adjclose?.[0]?.adjclose;
++ if(!Array.isArray(result.timestamp)||!q||!adj)throw Error('YAHOO_ADJUSTMENT_UNAVAILABLE');
++ const splits=Object.values(result.events?.splits||{}).map((event:any)=>{
++  const ratio=Number(event.numerator)/Number(event.denominator);
++  if(!Number.isFinite(ratio)||ratio<=0||!Number.isFinite(event.date))throw Error('INVALID_SPLIT_RATIO');
++  return {date:new Date(event.date*1000).toLocaleDateString('sv-SE',{timeZone:'Asia/Taipei'}),ratio};
++ });
++ const quotes:({stock_id:string}&Pick<Bar,'date'|'open'|'high'|'low'|'close'>)[]=result.timestamp.map((t:number,i:number)=>({stock_id:symbol,date:new Date(t*1000).toLocaleDateString('sv-SE',{timeZone:'Asia/Taipei'}),open:q.open[i],high:q.high[i],low:q.low[i],close:q.close[i]}));
++ const providerRaw:{stock_id:string;date:string;open:number;max:number;min:number;close:number}[]=quotes.map(b=>{
++  const ratio=splits.filter(s=>b.date<s.date).reduce((n,s)=>n*s.ratio,1);
++  return {stock_id:symbol,date:b.date,open:b.open*ratio,max:b.high*ratio,min:b.low*ratio,close:b.close*ratio};
++ });
++ const rows=quotes.map((b,i)=>{const factor=adj[i]/b.close;return {stock_id:symbol,date:b.date,open:b.open*factor,max:b.high*factor,min:b.low*factor,close:adj[i]}});
++ return {rows,providerRaw,quotes};
++}
+diff --git a/sites-source/reports/adjusted-k-verification.json b/sites-source/reports/adjusted-k-verification.json
+new file mode 100644
+index 0000000..b94ab43
+--- /dev/null
++++ b/sites-source/reports/adjusted-k-verification.json
+@@ -0,0 +1,44 @@
++{
++  "base_commit": "e1027b2480b2e07efd1478f482d187e130720714",
++  "new_regression_tests": {
++    "passed": 18,
++    "failed": 0
++  },
++  "related_regression_tests": {
++    "passed": 32,
++    "failed": 0
++  },
++  "production_build": "PASS",
++  "browser": {
++    "result": "PASS",
++    "runtime": "actual stock page in Chromium + built production Worker + real local D1",
++    "viewport": "390x844",
++    "source": "captured TWSE prices/actions; deterministic FinMind transport fixtures",
++    "rawTooltip": "2025-06-02\n開 958.00\n高 961.00\n低 946.00\n收 946.00",
++    "adjustedTooltip": "2025-06-02\n開 953.94\n高 956.93\n低 941.99\n收 941.99",
++    "latestTooltip": "2025-06-30\n開 1,075.00\n高 1,080.00\n低 1,060.00\n收 1,060.00",
++    "sameDateCorrectionsInvalidated": true,
++    "historySnapshots": 2,
++    "historyRequests": [
++      "/api/stock?history=1&id=2330",
++      "/api/stock?history=1&id=2330"
++    ],
++    "checks": [
++      "raw/adjusted controls select different candle series",
++      "touch tooltip displays all four selected-mode OHLC",
++      "latest close unchanged",
++      "weekly/monthly aggregate adjusted daily series",
++      "return to raw restores original OHLC",
++      "same-date correction obtains a new history generation"
++    ]
++  },
++  "real_twse_cases": [
++    "2330 dividend",
++    "2409 capital reduction",
++    "0050 split",
++    "2317 no action during June 2025"
++  ],
++  "live_finmind_yahoo": "Not verified: outside managed network allowlist",
++  "typescript_changed_files": "No errors in timeframes.ts, history-view.ts or app/page.tsx; standalone project tsc still reports existing errors in unchanged files",
++  "deploy_publish": "No"
++}
+diff --git a/sites-source/scripts/verify-adjusted-k-browser.mjs b/sites-source/scripts/verify-adjusted-k-browser.mjs
+new file mode 100644
+index 0000000..4e6554c
+--- /dev/null
++++ b/sites-source/scripts/verify-adjusted-k-browser.mjs
+@@ -0,0 +1,61 @@
++// Actual stock page + built local Worker + real local D1. No hosted Site access.
++import {build} from 'esbuild';
++import {mkdtemp,writeFile,readFile,rm} from 'node:fs/promises';
++import {tmpdir} from 'node:os';import {join,resolve} from 'node:path';
++import {spawn} from 'node:child_process';import {createServer} from 'node:http';
++import assert from 'node:assert/strict';import {Miniflare} from 'miniflare';
++import {loadTS} from '../tests/load-ts.mjs';
++const {chartView}=await loadTS('lib/chart-view.ts');
++const f=JSON.parse(await readFile('tests/fixtures/adjusted-k/2330.json','utf8'));
++let generation=0;const calls=[],apiRequests=[];
++const stock=()=>({...f,id:'2330',name:'台積電',market:'上市',source:'TWSE STOCK_DAY',bars:f.bars,analysis:chartView(f.bars,'2330','day','raw').analysis,fetchedAt:'2026-10-05T09:00:0'+generation+'Z',priceDataDate:f.bars.at(-1).date,news:[],newsStatuses:[],revenue:[],warnings:[],secondaryPending:false});
++const mf=new Miniflare({modules:true,scriptPath:resolve('dist/server/index.js'),modulesRoot:resolve('dist/server'),modulesRules:[{type:'ESModule',include:['**/*.js'],fallthrough:true}],compatibilityDate:'2026-05-15',compatibilityFlags:['nodejs_compat'],d1Databases:{DB:'adjusted-k-browser'},outboundService:async req=>{
++ const dataset=new URL(req.url).searchParams.get('dataset');calls.push(dataset);
++ if(dataset==='TaiwanStockPriceAdj'||!dataset)return Response.json({error:'fixture adjustment provider unavailable'},{status:503});
++ const rows=f.bars.map(b=>({stock_id:'2330',date:b.date,open:b.open,max:b.high,min:b.low,close:b.close,Trading_Volume:b.volume,Trading_money:b.turnoverValue}));
++ return Response.json({status:200,data:dataset==='TaiwanStockPrice'?rows:dataset===f.dataset?f.events:[]});
++}});
++const db=await mf.getD1Database('DB');await db.exec('CREATE TABLE data_snapshots (key TEXT PRIMARY KEY,payload TEXT NOT NULL,data_date TEXT,updated_at INTEGER NOT NULL); CREATE TABLE data_snapshot_chunks (key TEXT NOT NULL,chunk_index INTEGER NOT NULL,payload TEXT NOT NULL,PRIMARY KEY (key,chunk_index));');
++const save=async()=>db.prepare('INSERT INTO data_snapshots (key,payload,data_date,updated_at) VALUES (?,?,?,?) ON CONFLICT(key) DO UPDATE SET payload=excluded.payload,updated_at=excluded.updated_at').bind('stock:2330',JSON.stringify(stock()),f.bars.at(-1).date,Date.now()).run();await save();
++const temp=await mkdtemp(join(tmpdir(),'stock-adjusted-k-'));
++const entry=`import React from 'react';import {createRoot} from 'react-dom/client';import Home from ${JSON.stringify(resolve('app/page.tsx'))};createRoot(document.getElementById('app')).render(<Home/>);`;
++const bundled=await build({stdin:{contents:entry,resolveDir:process.cwd(),loader:'tsx'},bundle:true,format:'iife',write:false,loader:{'.css':'empty'},jsx:'automatic',tsconfig:resolve('tsconfig.json'),define:{'process.env.NODE_ENV':'"production"','process.env':'{}'},plugins:[{name:'exclude-unrelated-market-ui',setup(b){b.onResolve({filter:/components\/stock\/market-hub$/},()=>({path:'market',namespace:'fixture'}));b.onLoad({filter:/.*/,namespace:'fixture'},()=>({contents:'export function MarketHub(){return null}',loader:'js'}));}}]});
++await writeFile(join(temp,'bundle.js'),bundled.outputFiles[0].text);await writeFile(join(temp,'test.html'),`<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><style>${await readFile('app/globals.css','utf8')}</style><div id="app"></div><script src="bundle.js"></script>`);
++const server=createServer(async(req,res)=>{
++ if(req.url.startsWith('/api/')){
++  apiRequests.push(req.url);let r;
++  const u=new URL(req.url,'http://local');
++  if(u.pathname==='/api/stock'&&req.method==='POST'){if(u.searchParams.get('refresh')==='1'){generation++;f.bars.at(-1).close+=.5;f.bars.at(-1).high=Math.max(f.bars.at(-1).high,f.bars.at(-1).close);await save()}r=Response.json(stock())}
++  else if(u.pathname==='/api/stock'&&u.searchParams.get('history')==='1')r=await mf.dispatchFetch('http://local'+req.url);
++  else r=Response.json({error:'out of focused K-line test'},{status:503});
++  res.writeHead(r.status,Object.fromEntries(r.headers));res.end(Buffer.from(await r.arrayBuffer()));return;
++ }
++ const file=req.url==='/bundle.js'?'bundle.js':'test.html';res.setHeader('Content-Type',file.endsWith('.js')?'application/javascript':'text/html');res.end(await readFile(join(temp,file)));
++});await new Promise(r=>server.listen(0,'127.0.0.1',r));const origin='http://127.0.0.1:'+server.address().port;
++const chrome=spawn('/usr/bin/chromium',['--headless','--no-sandbox','--disable-dev-shm-usage','--disable-gpu','--remote-debugging-port=0','--user-data-dir='+join(temp,'profile'),'about:blank'],{stdio:['ignore','ignore','pipe']});let ws,seq=0,pending=new Map();
++try{
++ const endpoint=await new Promise((yes,no)=>{let s='';const timer=setTimeout(()=>no(Error('Chrome startup timeout')),10_000);chrome.stderr.on('data',d=>{s+=d;const m=s.match(/DevTools listening on (ws:\/\/\S+)/);if(m){clearTimeout(timer);yes(m[1])}});chrome.on('error',no)});
++ const page=(await(await fetch(endpoint.replace(/^ws:/,'http:').replace(/\/devtools\/browser\/.*/, '/json/list'))).json()).find(p=>p.type==='page');
++ ws=new WebSocket(page.webSocketDebuggerUrl);await new Promise(r=>ws.addEventListener('open',r,{once:true}));
++ ws.addEventListener('message',e=>{const m=JSON.parse(e.data);if(m.id){const p=pending.get(m.id);pending.delete(m.id);m.error?p.reject(Error(m.error.message)):p.resolve(m.result)}});
++ ws.addEventListener('message',e=>{const m=JSON.parse(e.data);if(m.method==='Runtime.exceptionThrown')console.error(JSON.stringify(m.params.exceptionDetails));});
++ const cdp=(method,params={})=>new Promise((resolve,reject)=>{const id=++seq;pending.set(id,{resolve,reject});ws.send(JSON.stringify({id,method,params}))});
++ const evaluate=async expression=>{const r=await cdp('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true});if(r.exceptionDetails)throw Error(r.exceptionDetails.text+' '+r.exceptionDetails.exception?.description);return r.result.value};
++ const wait=ms=>new Promise(r=>setTimeout(r,ms));
++ await cdp('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});await cdp('Runtime.enable');await cdp('Page.navigate',{url:origin});
++ const until=async(expression)=>{for(let i=0;i<80;i++){if(await evaluate('Boolean('+expression+')'))return;await wait(100)}throw Error('UI timeout: '+expression)};
++ await until('document.querySelector(".quick button")');await evaluate('[...document.querySelectorAll(".quick button")].find(b=>b.textContent==="2330").click()');await until('document.querySelector("svg.candles")');
++ const touchFirst=async()=>{await evaluate(`document.querySelector('svg.candles rect[fill="transparent"]').parentElement.dispatchEvent(new PointerEvent("pointerdown",{bubbles:true,pointerType:"touch"}))`);await wait(60);return evaluate('document.querySelector(".ohlc").innerText')};
++ const raw=await touchFirst();const rawSVG=await evaluate('document.querySelector("svg.candles").innerHTML');
++ await evaluate(`document.querySelector('[aria-label="價格模式"] button:nth-child(2)').click()`);await until('document.querySelector("svg.candles")?.getAttribute("aria-label").startsWith("還原")');
++ const latest=await evaluate('document.querySelector(".ohlc").innerText'),adj=await touchFirst(),adjustedSVG=await evaluate('document.querySelector("svg.candles").innerHTML');assert.notEqual(adj,raw);assert.notEqual(adjustedSVG,rawSVG);
++ const first=f.bars[0],factor=f.events[0].after_price/f.events[0].before_price;
++ const format=n=>n.toLocaleString('zh-TW',{minimumFractionDigits:2,maximumFractionDigits:2});for(const k of ['open','high','low','close']){assert.ok(raw.includes(format(first[k])));assert.ok(adj.includes(format(first[k]*factor)))}assert.ok(latest.includes(format(f.bars.at(-1).close)));
++ for(const label of ['週 K','月 K']){await evaluate(`[...document.querySelectorAll('[aria-label="K 線週期"] button')].find(b=>b.textContent==='${label}').click()`);await wait(80);assert.ok((await evaluate('document.querySelector(".ohlc").innerText')).includes(format(f.bars.at(-1).close)))}
++ await evaluate(`document.querySelector('[aria-label="K 線週期"] button').click()`);await evaluate(`document.querySelector('[aria-label="價格模式"] button').click()`);await wait(80);assert.equal(await touchFirst(),raw);
++ const before=apiRequests.filter(u=>u.includes('history=1')).length, correctedClose=format(f.bars.at(-1).close+.5);
++ await evaluate('[...document.querySelectorAll("button")].find(b=>b.textContent==="↻ 強制重新整理").click()');await until(`document.querySelector('.ohlc')?.innerText.includes(${JSON.stringify(correctedClose)})`);
++ await evaluate(`document.querySelector('[aria-label="價格模式"] button:nth-child(2)').click()`);await until('document.querySelector("svg.candles")?.getAttribute("aria-label").startsWith("還原")');assert.equal(apiRequests.filter(u=>u.includes('history=1')).length,before+1);
++ const keys=(await db.prepare('SELECT key FROM data_snapshots WHERE key LIKE ?').bind('history-v4-latest-basis:%').all()).results;assert.equal(keys.length,2);
++ console.log(JSON.stringify({result:'PASS',runtime:'actual stock page in Chromium + built production Worker + real local D1',viewport:'390x844',source:'captured TWSE prices/actions; deterministic FinMind transport fixtures',rawTooltip:raw,adjustedTooltip:adj,latestTooltip:latest,sameDateCorrectionsInvalidated:true,historySnapshots:keys.length,historyRequests:apiRequests.filter(u=>u.includes('history=1')),checks:['raw/adjusted controls select different candle series','touch tooltip displays all four selected-mode OHLC','latest close unchanged','weekly/monthly aggregate adjusted daily series','return to raw restores original OHLC','same-date correction obtains a new history generation']},null,2));
++}finally{await mf.dispose();ws?.close();chrome.kill('SIGTERM');await new Promise(r=>chrome.once('exit',r));await new Promise(r=>server.close(r));await rm(temp,{recursive:true,force:true})}
+diff --git a/sites-source/tests/adjusted-k.test.mjs b/sites-source/tests/adjusted-k.test.mjs
+new file mode 100644
+index 0000000..23c73a0
+--- /dev/null
++++ b/sites-source/tests/adjusted-k.test.mjs
+@@ -0,0 +1,90 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import {readFileSync} from 'node:fs';
++import {loadTS} from './load-ts.mjs';
++import {bundle} from './market-product-fixtures.mjs';
++const {adjustDailyBars,adjustmentActions,validatedAdjusted,aggregateBars}=await loadTS('lib/timeframes.ts');
++const {chartView}=await loadTS('lib/chart-view.ts');
++const fixtures=Object.fromEntries(['2330','0050','2409','2317'].map(id=>[id,JSON.parse(readFileSync('tests/fixtures/adjusted-k/'+id+'.json'))]));
++const fields=['open','high','low','close'];
++const priceRows=(f,factor=()=>1)=>f.bars.map((b,i)=>({stock_id:f.symbol,date:b.date,open:b.open*factor(b,i),max:b.high*factor(b,i),min:b.low*factor(b,i),close:b.close*factor(b,i),Trading_Volume:b.volume,Trading_money:b.turnoverValue}));
++for(const id of Object.keys(fixtures))test(id+' captured official: event boundary, latest close, OHLC and raw volume',()=>{
++ const f=fixtures[id],original=JSON.stringify(f.bars),actions=adjustmentActions(f.events,f.dataset),adjusted=adjustDailyBars(f.bars,actions);
++ for(let i=0;i<adjusted.length;i++){
++  const b=adjusted[i],raw=f.bars[i];assert.ok(fields.every(k=>Number.isFinite(b[k])&&b[k]>0));assert.ok(b.high>=Math.max(b.open,b.close));assert.ok(b.low<=Math.min(b.open,b.close));assert.equal(b.volume,raw.volume);
++  const expected=actions.filter(a=>raw.date<a.date).reduce((p,a)=>p*a.factor,1);for(const k of fields)assert.equal(b[k],raw[k]*expected);
++ }
++ for(const k of fields)assert.equal(adjusted.at(-1)[k],f.bars.at(-1)[k]);
++ if(actions.length){assert.notEqual(adjusted[0].close,f.bars[0].close);const action=actions[0],previous=adjusted.filter(b=>b.date<action.date).at(-1);assert.ok(Math.abs(previous.close-action.afterPrice)<1e-9,'pre-event close equals official reference, not next traded close');}
++ else assert.deepEqual(adjusted.map(b=>fields.map(k=>b[k])),f.bars.map(b=>fields.map(k=>b[k])));
++ assert.equal(JSON.stringify(f.bars),original);
++});
++test('recent captured 2330 dividends preserve latest 2026 close',()=>{
++ const f=JSON.parse(readFileSync('tests/fixtures/phase3/2330.json')),b=adjustDailyBars(f.bars,f.actions);assert.notEqual(b[0].close,f.bars[0].close);assert.equal(b.at(-1).close,2410);assert.equal(b.at(-1).adjustmentFactor,1);
++});
++test('non-unit provider price basis normalizes to latest date',()=>{
++ const f=fixtures['0050'],bars=adjustDailyBars(f.bars,adjustmentActions(f.events)),rows=priceRows(f,(_,i)=>bars[i].adjustmentFactor*.73);
++ const adjusted=validatedAdjusted(f.bars,rows,f.symbol,priceRows(f));for(let i=0;i<bars.length;i++)for(const k of fields)assert.ok(Math.abs(adjusted[i][k]-bars[i][k])<1e-10);assert.equal(adjusted.at(-1).close,f.bars.at(-1).close);assert.equal(adjusted.at(-1).adjustmentFactor,1);
++});
++test('source rounding validates then recomputes all OHLC with one exact factor',()=>{
++ const f=fixtures['2330'],expected=adjustDailyBars(f.bars,adjustmentActions(f.events)),rows=priceRows(f,(_,i)=>expected[i].adjustmentFactor);rows[0].open+=.01;
++ const b=validatedAdjusted(f.bars,rows,f.symbol,priceRows(f));for(const k of fields)assert.equal(b[0][k],f.bars[0][k]*b[0].adjustmentFactor);assert.equal(b[0].volume,f.bars[0].volume);
++});
++test('ex-rights uses full reference, not cash-only reference_price',()=>{
++ assert.equal(adjustmentActions([{date:'2025-06-18',before_price:100,after_price:80,reference_price:96}])[0].factor,.8);
++});
++test('par-value split/consolidation aliases support ratios above and below one',()=>{
++ const f=fixtures['2330'],date=f.bars[3].date;
++ for(const after of [25,400]){const a=adjustmentActions([{date,before_close:100,after_ref_close:after}],'TaiwanStockParValueChange'),b=adjustDailyBars(f.bars,a);assert.equal(b[0].adjustmentFactor,after/100);assert.equal(b.at(-1).adjustmentFactor,1)}
++});
++test('future events ignored; duplicates deduplicated; invalid/conflicting factors rejected',()=>{
++ const f=fixtures['0050'],a=adjustmentActions(f.events);assert.deepEqual(adjustDailyBars(f.bars,[...a,...a,{...a[0],date:'2099-01-01'}]),adjustDailyBars(f.bars,a));assert.throws(()=>adjustDailyBars(f.bars,[a[0],{...a[0],factor:.9}]),/CONFLICTING/);assert.throws(()=>adjustDailyBars(f.bars,[{...a[0],factor:NaN}]),/INVALID/);
++});
++test('multiple events compound only in applicable historical intervals',()=>{
++ const f=fixtures['2330'],a=adjustmentActions([{date:f.bars[4].date,before_price:100,after_price:95},{date:f.bars[10].date,before_price:100,after_price:90}]),b=adjustDailyBars(f.bars,a);assert.equal(b[0].adjustmentFactor,.95*.9);assert.equal(b[4].adjustmentFactor,.9);assert.equal(b[10].adjustmentFactor,1);
++});
++test('invalid, missing, duplicate, foreign-symbol or differently split-adjusted provider rows fail safely',()=>{
++ const f=fixtures['0050'],r=priceRows(f);assert.throws(()=>validatedAdjusted(f.bars,r.slice(1),f.symbol));assert.throws(()=>validatedAdjusted(f.bars,[...r,r[0]],f.symbol));assert.throws(()=>validatedAdjusted(f.bars,r,'2330'));assert.throws(()=>validatedAdjusted(f.bars,[{...r[0],open:NaN},...r.slice(1)],f.symbol));assert.throws(()=>validatedAdjusted(f.bars,r,f.symbol,r.map((b,i)=>i?b:{...b,open:b.open/4,max:b.max/4,min:b.min/4,close:b.close/4})),/MISMATCH/);
++});
++test('raw/adjusted day/week/month caches and aggregation use genuinely separate series',()=>{
++ const f=fixtures['0050'],adj=adjustDailyBars(f.bars,adjustmentActions(f.events));for(const tf of ['day','week','month']){
++ const raw=chartView(f.bars,f.symbol,tf,'raw'),a=chartView(adj,f.symbol,tf,'adjusted','fixture');assert.notDeepEqual(raw.bars.map(b=>fields.map(k=>b[k])),a.bars.map(b=>fields.map(k=>b[k])));assert.equal(a.analysis.priceMode,'adjusted');assert.equal(a.bars.at(-1).close,f.bars.at(-1).close);assert.equal(a.bars.reduce((p,b)=>p+b.volume,0),f.bars.reduce((p,b)=>p+b.volume,0));assert.equal(raw,chartView(f.bars,f.symbol,tf,'raw'));assert.equal(aggregateBars(adj,tf).at(-1).close,f.bars.at(-1).close);
++ }
++});
++async function apiFixture(f,failDataset=null){
++ globalThis.productEnv={};globalThis.productWrites=0;globalThis.productDB=new Map([['stock:'+f.symbol,{data:{id:f.symbol,bars:f.bars,market:'上市',source:'TWSE STOCK_DAY',fetchedAt:'official-fixture'},updatedAt:Date.now()}]]);
++ const calls=[],original=globalThis.fetch;globalThis.fetch=async url=>{
++ const dataset=new URL(url).searchParams.get('dataset');calls.push(dataset||String(url));if(dataset==='TaiwanStockPrice')return Response.json({status:200,data:priceRows(f)});
++ if(dataset==='TaiwanStockPriceAdj'||dataset===failDataset||!dataset)return Response.json({error:'source unavailable'},{status:503});
++ return Response.json({status:200,data:dataset===f.dataset?f.events:[]});
++ };
++ const route=await bundle('app/api/stock/route.ts');return {route,calls,restore(){globalThis.fetch=original}};
++}
++test('actual history API falls back to complete actions and persists separate versioned series',async()=>{
++ const f=fixtures['2409'],x=await apiFixture(f),log=console.error;console.error=()=>{};
++ try{const r=await x.route.GET(new Request('http://test/api/stock?history=1&id=2409')),j=await r.json();assert.equal(r.status,200);assert.equal(j.adjustmentStatus,'VALIDATED');assert.equal(j.adjustmentBasis,'latest-trading-day');assert.notEqual(j.raw[0].close,j.adjusted[0].close);assert.equal(j.adjusted.at(-1).close,f.bars.at(-1).close);assert.equal(j.adjustmentActions[0].factor,15.87/14.7);assert.equal(x.calls.filter(s=>String(s).startsWith('TaiwanStock')).length,6);const prior=x.calls.length;const hit=await(await x.route.GET(new Request('http://test/api/stock?history=1&id=2409'))).json();assert.equal(hit.cacheStatus,'snapshot');assert.equal(x.calls.length,prior);assert.deepEqual(globalThis.productDB.get('stock:2409').data.bars,f.bars)}finally{x.restore();console.error=log}
++});
++test('failed action family never returns partial restoration as VALIDATED',async()=>{
++ const f=fixtures['0050'],x=await apiFixture(f,'TaiwanStockCapitalReductionReferencePrice'),log=console.error;console.error=()=>{};
++ try{const j=await(await x.route.GET(new Request('http://test/api/stock?history=1&id=0050'))).json();assert.equal(j.adjusted,null);assert.notEqual(j.adjustmentStatus,'VALIDATED');assert.equal(j.raw.at(-1).close,f.bars.at(-1).close)}finally{x.restore();console.error=log}
++});
++const {yahooAdjustmentRows}=await loadTS('lib/timeframes.ts');
++function yahooSplitFixture(){
++ const f=fixtures['0050'],eventDate=f.events[0].date,ts=d=>Date.parse(d+'T01:00:00Z')/1000;
++ const splitQuotes=f.bars.map(b=>{const k=b.date<eventDate?.25:1;return Object.fromEntries(fields.map(p=>[p,b[p]*k]))});
++ return {timestamp:f.bars.map(b=>ts(b.date)),events:{splits:{event:{date:ts(eventDate),numerator:4,denominator:1}}},indicators:{quote:[Object.fromEntries(fields.map(k=>[k,splitQuotes.map(b=>b[k])]))],adjclose:[{adjclose:splitQuotes.map(b=>b.close*.97)}]}};
++}
++test('Yahoo split-adjusted quotes are reversed with explicit ratios, while adjclose includes cash basis',()=>{
++ const f=fixtures['0050'],r=yahooSplitFixture(),p=yahooAdjustmentRows(r,'0050');for(let i=0;i<f.bars.length;i++){assert.equal(p.providerRaw[i].close,f.bars[i].close);assert.equal(p.quotes[i].close,r.indicators.quote[0].close[i])}
++ const a=validatedAdjusted(f.bars,p.rows,'0050',p.providerRaw);assert.ok(Math.abs(a[0].adjustmentFactor-.25)<1e-12);assert.equal(a.at(-1).close,f.bars.at(-1).close);assert.equal(a[0].volume,f.bars[0].volume);
++});
++test('Yahoo explicit reverse split works and missing/zero split denominator is rejected',()=>{
++ const r=yahooSplitFixture();r.events.splits.event.numerator=1;r.events.splits.event.denominator=4;const p=yahooAdjustmentRows(r,'0050');assert.equal(p.providerRaw[0].close,p.quotes[0].close*.25);r.events.splits.event.denominator=0;assert.throws(()=>yahooAdjustmentRows(r,'0050'),/INVALID_SPLIT_RATIO/);
++});
++test('actual history API restores Yahoo raw basis instead of applying a split twice',async()=>{
++ const f=fixtures['0050'],r=yahooSplitFixture();r.meta={symbol:'0050.TW'};
++ const quoted=f.bars.map((b,i)=>({...b,open:r.indicators.quote[0].open[i],high:r.indicators.quote[0].high[i],low:r.indicators.quote[0].low[i],close:r.indicators.quote[0].close[i],source:'Yahoo Finance'}));
++ globalThis.productEnv={};globalThis.productWrites=0;globalThis.productDB=new Map([['stock:0050',{data:{bars:quoted,market:'上市',source:'Yahoo Finance',fetchedAt:'fixture-yahoo'},updatedAt:Date.now()}]]);
++ const original=globalThis.fetch,log=console.error;console.error=()=>{};globalThis.fetch=async url=>String(url).includes('query1.finance.yahoo.com')?Response.json({chart:{result:[r]}}):Response.json({error:'unavailable'},{status:503});
++ try{const route=await bundle('app/api/stock/route.ts'),j=await(await route.GET(new Request('http://test/api/stock?history=1&id=0050'))).json();assert.equal(j.adjustmentStatus,'VALIDATED');assert.equal(j.raw[0].close,f.bars[0].close);assert.ok(Math.abs(j.adjusted[0].close-f.bars[0].close*.25)<1e-9);assert.equal(j.adjusted.at(-1).close,f.bars.at(-1).close);assert.equal(j.raw[0].volume,f.bars[0].volume)}finally{globalThis.fetch=original;console.error=log}
++});
+diff --git a/sites-source/tests/fixtures/adjusted-k/0050.json b/sites-source/tests/fixtures/adjusted-k/0050.json
+new file mode 100644
+index 0000000..1fb3054
+--- /dev/null
++++ b/sites-source/tests/fixtures/adjusted-k/0050.json
+@@ -0,0 +1,422 @@
++{
++  "symbol": "0050",
++  "capturedAt": "2026-10-05T09:11:08.671708+00:00",
++  "source": "Live TWSE official responses captured for deterministic regression; NOT live FinMind responses",
++  "officialMonthly": [
++    {
++      "stat": "OK",
++      "date": "20250601",
++      "title": "114年06月 0050 元大台灣50       各日成交資訊",
++      "fields": [
++        "日期",
++        "成交股數",
++        "成交金額",
++        "開盤價",
++        "最高價",
++        "最低價",
++        "收盤價",
++        "漲跌價差",
++        "成交筆數",
++        "註記"
++      ],
++      "data": [
++        [
++          "114/06/02",
++          "21,228,875",
++          "3,738,759,521",
++          "178.00",
++          "178.05",
++          "175.25",
++          "175.90",
++          "-3.85",
++          "71,584",
++          ""
++        ],
++        [
++          "114/06/03",
++          "7,697,062",
++          "1,367,269,242",
++          "177.50",
++          "178.80",
++          "177.00",
++          "177.15",
++          "+1.25",
++          "17,315",
++          ""
++        ],
++        [
++          "114/06/04",
++          "12,228,053",
++          "2,210,092,453",
++          "179.30",
++          "181.30",
++          "179.15",
++          "181.30",
++          "+4.15",
++          "18,859",
++          ""
++        ],
++        [
++          "114/06/05",
++          "10,845,068",
++          "1,974,428,124",
++          "182.00",
++          "182.65",
++          "181.50",
++          "181.65",
++          "+0.35",
++          "20,850",
++          ""
++        ],
++        [
++          "114/06/06",
++          "8,750,467",
++          "1,590,916,800",
++          "181.90",
++          "182.40",
++          "181.50",
++          "181.95",
++          "+0.30",
++          "15,534",
++          ""
++        ],
++        [
++          "114/06/09",
++          "14,115,012",
++          "2,592,771,731",
++          "183.40",
++          "184.05",
++          "183.05",
++          "183.70",
++          "+1.75",
++          "23,612",
++          ""
++        ],
++        [
++          "114/06/10",
++          "31,483,080",
++          "5,908,431,532",
++          "184.90",
++          "188.90",
++          "184.90",
++          "188.65",
++          "+4.95",
++          "48,271",
++          ""
++        ],
++        [
++          "114/06/18",
++          "252,639,825",
++          "12,002,805,591",
++          "47.50",
++          "47.72",
++          "47.14",
++          "47.57",
++          "+0.41",
++          "197,610",
++          "**"
++        ],
++        [
++          "114/06/19",
++          "173,652,638",
++          "8,194,338,293",
++          "47.50",
++          "47.55",
++          "47.02",
++          "47.10",
++          "-0.47",
++          "151,016",
++          ""
++        ],
++        [
++          "114/06/20",
++          "84,926,293",
++          "3,983,083,439",
++          "47.10",
++          "47.16",
++          "46.69",
++          "47.03",
++          "-0.07",
++          "91,592",
++          ""
++        ],
++        [
++          "114/06/23",
++          "107,319,197",
++          "4,985,373,428",
++          "46.54",
++          "46.66",
++          "46.28",
++          "46.64",
++          "-0.39",
++          "106,274",
++          ""
++        ],
++        [
++          "114/06/24",
++          "56,021,848",
++          "2,656,903,152",
++          "47.30",
++          "47.49",
++          "47.30",
++          "47.49",
++          "+0.85",
++          "38,901",
++          ""
++        ],
++        [
++          "114/06/25",
++          "79,951,752",
++          "3,838,838,285",
++          "47.90",
++          "48.18",
++          "47.89",
++          "48.18",
++          "+0.69",
++          "49,610",
++          ""
++        ],
++        [
++          "114/06/26",
++          "79,097,206",
++          "3,821,783,656",
++          "48.30",
++          "48.45",
++          "48.17",
++          "48.24",
++          "+0.06",
++          "46,674",
++          ""
++        ],
++        [
++          "114/06/27",
++          "95,810,636",
++          "4,616,631,122",
++          "48.32",
++          "48.37",
++          "48.00",
++          "48.29",
++          "+0.05",
++          "38,294",
++          ""
++        ],
++        [
++          "114/06/30",
++          "60,476,067",
++          "2,923,441,387",
++          "48.37",
++          "48.42",
++          "48.24",
++          "48.36",
++          "+0.07",
++          "33,764",
++          ""
++        ]
++      ],
++      "notes": [
++        "符號說明:+/-/X表示漲/跌/不比價",
++        "註記欄位有**者，表示該股票恢復買賣日價格因辦理變更面額因素與其最近一成交日價格有一定比例之轉換關係，或表示該ETF恢復買賣日價格因辦理分割或反分割作業因素與其最近一成交日價格有一定比例之轉換關係。",
++        "當日統計資訊含一般、零股、盤後定價、鉅額交易，不含拍賣、標購。",
++        "ETF證券代號第六碼為K、M、S、C者，表示該ETF以外幣交易。",
++        "權證證券代號可重複使用，權證顯示之名稱係目前存續權證之簡稱。"
++      ],
++      "total": 16
++    }
++  ],
++  "officialActionFields": [
++    "恢復買賣日期",
++    "ETF代號",
++    "名稱",
++    "分割(反分割)",
++    "停止買賣前收盤價格",
++    "恢復買賣參考價",
++    "漲停價格",
++    "跌停價格",
++    "開盤競價基準"
++  ],
++  "officialActionRows": [
++    [
++      "114/06/18",
++      "0050",
++      "元大台灣50",
++      "分割",
++      "188.65",
++      "47.16",
++      "51.85",
++      "42.45",
++      "47.16"
++    ]
++  ],
++  "bars": [
++    {
++      "date": "2025-06-02",
++      "open": 178.0,
++      "high": 178.05,
++      "low": 175.25,
++      "close": 175.9,
++      "volume": 21228875,
++      "turnoverValue": 3738759521,
++      "source": "TWSE STOCK_DAY"
++    },
++    {
++      "date": "2025-06-03",
++      "open": 177.5,
++      "high": 178.8,
++      "low": 177.0,
++      "close": 177.15,
++      "volume": 7697062,
++      "turnoverValue": 1367269242,
++      "source": "TWSE STOCK_DAY"
++    },
++    {
++      "date": "2025-06-04",
++      "open": 179.3,
++      "high": 181.3,
++      "low": 179.15,
++      "close": 181.3,
++      "volume": 12228053,
++      "turnoverValue": 2210092453,
++      "source": "TWSE STOCK_DAY"
++    },
++    {
++      "date": "2025-06-05",
++      "open": 182.0,
++      "high": 182.65,
++      "low": 181.5,
++      "close": 181.65,
++      "volume": 10845068,
++      "turnoverValue": 1974428124,
++      "source": "TWSE STOCK_DAY"
++    },
++    {
++      "date": "2025-06-06",
++      "open": 181.9,
++      "high": 182.4,
++      "low": 181.5,
++      "close": 181.95,
++      "volume": 8750467,
++      "turnoverValue": 1590916800,
++      "source": "TWSE STOCK_DAY"
++    },
++    {
++      "date": "2025-06-09",
++      "open": 183.4,
++      "high": 184.05,
++      "low": 183.05,
++      "close": 183.7,
++      "volume": 14115012,
++      "turnoverValue": 2592771731,
++      "source": "TWSE STOCK_DAY"
++    },
++    {
++      "date": "2025-06-10",
++      "open": 184.9,
++      "high": 188.9,
++      "low": 184.9,
++      "close": 188.65,
++      "volume": 31483080,
++      "turnoverValue": 5908431532,
++      "source": "TWSE STOCK_DAY"
++    },
++    {
++      "date": "2025-06-18",
++      "open": 47.5,
++      "high": 47.72,
++      "low": 47.14,
++      "close": 47.57,
++      "volume": 252639825,
++      "turnoverValue": 12002805591,
++      "source": "TWSE STOCK_DAY"
++    },
++    {
++      "date": "2025-06-19",
++      "open": 47.5,
++      "high": 47.55,
++      "low": 47.02,
++      "close": 47.1,
++      "volume": 173652638,
++      "turnoverValue": 8194338293,
++      "source": "TWSE STOCK_DAY"
++    },
++    {
++      "date": "2025-06-20",
++      "open": 47.1,
++      "high": 47.16,
++      "low": 46.69,
++      "close": 47.03,
++      "volume": 84926293,
++      "turnoverValue": 3983083439,
++      "source": "TWSE STOCK_DAY"
++    },
++    {
++      "date": "2025-06-23",
++      "open": 46.54,
++      "high": 46.66,
++      "low": 46.28,
++      "close": 46.64,
++      "volume": 107319197,
++      "turnoverValue": 4985373428,
++      "source": "TWSE STOCK_DAY"
++    },
++    {
++      "date": "2025-06-24",
++      "open": 47.3,
++      "high": 47.49,
++      "low": 47.3,
++      "close": 47.49,
++      "volume": 56021848,
++      "turnoverValue": 2656903152,
++      "source": "TWSE STOCK_DAY"
++    },
++    {
++      "date": "2025-06-25",
++      "open": 47.9,
++      "high": 48.18,
++      "low": 47.89,
++      "close": 48.18,
++      "volume": 79951752,
++      "turnoverValue": 3838838285,
++      "source": "TWSE STOCK_DAY"
++    },
++    {
++      "date": "2025-06-26",
++      "open": 48.3,
++      "high": 48.45,
++      "low": 48.17,
++      "close": 48.24,
++      "volume": 79097206,
++      "turnoverValue": 3821783656,
++      "source": "TWSE STOCK_DAY"
++    },
++    {
++      "date": "2025-06-27",
++      "open": 48.32,
++      "high": 48.37,
++      "low": 48.0,
++      "close": 48.29,
++      "volume": 95810636,
++      "turnoverValue": 4616631122,
++      "source": "TWSE STOCK_DAY"
++    },
++    {
++      "date": "2025-06-30",
++      "open": 48.37,
++      "high": 48.42,
++      "low": 48.24,
++      "close": 48.36,
++      "volume": 60476067,
++      "turnoverValue": 2923441387,
++      "source": "TWSE STOCK_DAY"
++    }
++  ],
++  "dataset": "TaiwanStockSplitPrice",
++  "events": [
++    {
++      "date": "2025-06-18",
++      "stock_id": "0050",
++      "before_price": 188.65,
++      "after_price": 47.16,
++      "type": "分割"
++    }
++  ]
++}
+diff --git a/sites-source/tests/fixtures/adjusted-k/2317.json b/sites-source/tests/fixtures/adjusted-k/2317.json
+new file mode 100644
+index 0000000..dc575ab
+--- /dev/null
++++ b/sites-source/tests/fixtures/adjusted-k/2317.json
+@@ -0,0 +1,518 @@
++{
++  "symbol": "2317",
++  "capturedAt": "2026-10-05T09:11:08.672493+00:00",
++  "source": "Live TWSE official responses captured for deterministic regression; NOT live FinMind responses",
++  "officialMonthly": [
++    {
++      "stat": "OK",
++      "date": "20250601",
++      "title": "114年06月 2317 鴻海             各日成交資訊",
++      "fields": [
++        "日期",
++        "成交股數",
++        "成交金額",
++        "開盤價",
++        "最高價",
++        "最低價",
++        "收盤價",
++        "漲跌價差",
++        "成交筆數",
++        "註記"
++      ],
++      "data": [
++        [
++          "114/06/02",
++          "55,748,448",
++          "8,490,668,458",
++          "154.00",
++          "154.50",
++          "151.00",
++          "152.50",
++          "-3.50",
++          "44,219",
++          ""
++        ],
++        [
++          "114/06/03",
++          "38,422,320",
++          "5,875,967,951",
++          "153.50",
++          "155.00",
++          "151.50",
++          "151.50",
++          "-1.00",
++          "21,959",
++          ""
++        ],
++        [
++          "114/06/04",
++          "39,837,003",
++          "6,177,051,978",
++          "153.50",
++          "156.00",
++          "153.00",
++          "156.00",
++          "+4.50",
++          "22,240",
++          ""
++        ],
++        [
++          "114/06/05",
++          "34,529,119",
++          "5,394,408,492",
++          "156.50",
++          "157.00",
++          "155.50",
++          "155.50",
++          "-0.50",
++          "21,708",
++          ""
++        ],
++        [
++          "114/06/06",
++          "24,170,636",
++          "3,717,157,598",
++          "155.50",
++          "155.50",
++          "153.00",
++          "153.00",
++          "-2.50",
++          "22,121",
++          ""
++        ],
++        [
++          "114/06/09",
++          "18,474,613",
++          "2,857,946,753",
++          "155.00",
++          "155.50",
++          "154.00",
++          "154.50",
++          "+1.50",
++          "14,285",
++          ""
++        ],
++        [
++          "114/06/10",
++          "33,025,153",
++          "5,137,840,933",
++          "155.50",
++          "156.00",
++          "155.00",
++          "155.50",
++          "+1.00",
++          "22,857",
++          ""
++        ],
++        [
++          "114/06/11",
++          "27,402,761",
++          "4,286,075,422",
++          "156.50",
++          "157.50",
++          "155.50",
++          "156.00",
++          "+0.50",
++          "19,829",
++          ""
++        ],
++        [
++          "114/06/12",
++          "33,551,155",
++          "5,270,624,142",
++          "155.50",
++          "158.00",
++          "154.00",
++          "157.50",
++          "+1.50",
++          "21,890",
++          ""
++        ],
++        [
++          "114/06/13",
++          "37,530,090",
++          "5,883,267,960",
++          "157.00",
++          "158.50",
++          "156.00",
++          "156.50",
++          "-1.00",
++          "21,288",
++          ""
++        ],
++        [
++          "114/06/16",
++          "21,896,497",
++          "3,402,676,630",
++          "156.00",
++          "157.00",
++          "154.50",
++          "155.00",
++          "-1.50",
++          "15,947",
++          ""
++        ],
++        [
++          "114/06/17",
++          "25,564,725",
++          "3,969,622,214",
++          "156.50",
++          "157.00",
++          "154.50",
++          "155.00",
++          " 0.00",
++          "17,489",
++          ""
++        ],
++        [
++          "114/06/18",
++          "38,500,036",
++          "5,983,147,696",
++          "155.00",
++          "156.50",
++          "154.00",
++          "156.00",
++          "+1.00",
++          "20,288",
++          ""
++        ],
++        [
++          "114/06/19",
++          "20,674,399",
++          "3,197,614,958",
++          "155.50",
++          "156.00",
++          "154.00",
++          "154.00",
++          "-2.00",
++          "17,858",
++          ""
++        ],
++        [
++          "114/06/20",
++          "60,372,534",
++          "9,354,470,414",
++          "154.50",
++          "155.50",
++          "153.00",
++          "155.50",
++          "+1.50",
++          "20,508",
++          ""
++        ],
++        [
++          "114/06/23",
++          "49,297,718",
++          "7,596,329,559",
++          "153.00",
++          "156.00",
++          "152.00",
++          "156.00",
++          "+0.50",
++          "27,058",
++          ""
++        ],
++        [
++          "114/06/24",
++          "67,130,349",
++          "10,749,342,455",
++          "158.00",
++          "162.00",
++          "157.50",
++          "160.50",
++          "+4.50",
++          "40,109",
++          ""
++        ],
++        [
++          "114/06/25",
++          "48,758,589",
++          "7,862,835,911",
++          "161.50",
++          "162.00",
++          "160.00",
++          "162.00",
++          "+1.50",
++          "29,240",
++          ""
++        ],
++        [
++          "114/06/26",
++          "65,708,560",
++          "10,691,392,412",
++          "162.00",
++          "164.00",
++          "161.50",
++          "163.00",
++          "+1.00",
++          "36,047",
++          ""
++        ],
++        [
++          "114/06/27",
++          "75,664,710",
++          "12,435,280,695",
++          "163.00",
++          "165.50",
++          "162.50",
++          "165.00",
++          "+2.00",
++          "40,110",
++          ""
++        ],
++        [
++          "114/06/30",
++          "62,308,280",
++          "10,165,201,855",
++          "166.00",
++          "166.50",
++          "161.00",
++          "161.00",
++          "-4.00",
++          "41,102",
++          ""
++        ]
++      ],
++      "notes": [
++        "符號說明:+/-/X表示漲/跌/不比價",
++        "註記欄位有**者，表示該股票恢復買賣日價格因辦理變更面額因素與其最近一成交日價格有一定比例之轉換關係，或表示該ETF恢復買賣日價格因辦理分割或反分割作業因素與其最近一成交日價格有一定比例之轉換關係。",
++        "當日統計資訊含一般、零股、盤後定價、鉅額交易，不含拍賣、標購。",
++        "ETF證券代號第六碼為K、M、S、C者，表示該ETF以外幣交易。",
++        "權證證券代號可重複使用，權證顯示之名稱係目前存續權證之簡稱。"
++      ],
++      "total": 21
++    }
++  ],
++  "officialActionFields": [
++    "資料日期",
++    "股票代號",
++    "股票名稱",
++    "除權息前收盤價",
++    "除權息參考價",
++    "權值+息值",
++    "權/息",
++    "漲停價格",
++    "跌停價格",
++    "開盤競價基準",
++    "減除股利參考價",
++    "詳細資料",
++    "最近一次申報資料 季別/日期",
++    "最近一次申報每股 (單位)淨值",
++    "最近一次申報每股 (單位)盈餘"
++  ],
++  "officialActionRows": [],
++  "bars": [
++    {
++      "date": "2025-06-02",
++      "open": 154.0,
++      "high": 154.5,
++      "low": 151.0,
++      "close": 152.5,
++      "volume": 55748448,
++      "turnoverValue": 8490668458,
++      "source": "TWSE STOCK_DAY"
++    },
++    {
++      "date": "2025-06-03",
++      "open": 153.5,
++      "high": 155.0,
++      "low": 151.5,
++      "close": 151.5,
++      "volume": 38422320,
++      "turnoverValue": 5875967951,
++      "source": "TWSE STOCK_DAY"
++    },
++    {
++      "date": "2025-06-04",
++      "open": 153.5,
++      "high": 156.0,
++      "low": 153.0,
++      "close": 156.0,
++      "volume": 39837003,
++      "turnoverValue": 6177051978,
++      "source": "TWSE STOCK_DAY"
++    },
++    {
++      "date": "2025-06-05",
++      "open": 156.5,
++      "high": 157.0,
++      "low": 155.5,
++      "close": 155.5,
++      "volume": 34529119,
++      "turnoverValue": 5394408492,
++      "source": "TWSE STOCK_DAY"
++    },
++    {
++      "date": "2025-06-06",
++      "open": 155.5,
++      "high": 155.5,
++      "low": 153.0,
++      "close": 153.0,
++      "volume": 24170636,
++      "turnoverValue": 3717157598,
++      "source": "TWSE STOCK_DAY"
++    },
++    {
++      "date": "2025-06-09",
++      "open": 155.0,
++      "high": 155.5,
++      "low": 154.0,
++      "close": 154.5,
++      "volume": 18474613,
++      "turnoverValue": 2857946753,
++      "source": "TWSE STOCK_DAY"
++    },
++    {
++      "date": "2025-06-10",
++      "open": 155.5,
++      "high": 156.0,
++      "low": 155.0,
++      "close": 155.5,
++      "volume": 33025153,
++      "turnoverValue": 5137840933,
++      "source": "TWSE STOCK_DAY"
++    },
++    {
++      "date": "2025-06-11",
++      "open": 156.5,
++      "high": 157.5,
++      "low": 155.5,
++      "close": 156.0,
++      "volume": 27402761,
++      "turnoverValue": 4286075422,
++      "source": "TWSE STOCK_DAY"
++    },
++    {
++      "date": "2025-06-12",
++      "open": 155.5,
++      "high": 158.0,
++      "low": 154.0,
++      "close": 157.5,
++      "volume": 33551155,
++      "turnoverValue": 5270624142,
++      "source": "TWSE STOCK_DAY"
++    },
++    {
++      "date": "2025-06-13",
++      "open": 157.0,
++      "high": 158.5,
++      "low": 156.0,
++      "close": 156.5,
++      "volume": 37530090,
++      "turnoverValue": 5883267960,
++      "source": "TWSE STOCK_DAY"
++    },
++    {
++      "date": "2025-06-16",
++      "open": 156.0,
++      "high": 157.0,
++      "low": 154.5,
++      "close": 155.0,
++      "volume": 21896497,
++      "turnoverValue": 3402676630,
++      "source": "TWSE STOCK_DAY"
++    },
++    {
++      "date": "2025-06-17",
++      "open": 156.5,
++      "high": 157.0,
++      "low": 154.5,
++      "close": 155.0,
++      "volume": 25564725,
++      "turnoverValue": 3969622214,
++      "source": "TWSE STOCK_DAY"
++    },
++    {
++      "date": "2025-06-18",
++      "open": 155.0,
++      "high": 156.5,
++      "low": 154.0,
++      "close": 156.0,
++      "volume": 38500036,
++      "turnoverValue": 5983147696,
++      "source": "TWSE STOCK_DAY"
++    },
++    {
++      "date": "2025-06-19",
++      "open": 155.5,
++      "high": 156.0,
++      "low": 154.0,
++      "close": 154.0,
++      "volume": 20674399,
++      "turnoverValue": 3197614958,
++      "source": "TWSE STOCK_DAY"
++    },
++    {
++      "date": "2025-06-20",
++      "open": 154.5,
++      "high": 155.5,
++      "low": 153.0,
++      "close": 155.5,
++      "volume": 60372534,
++      "turnoverValue": 9354470414,
++      "source": "TWSE STOCK_DAY"
++    },
++    {
++      "date": "2025-06-23",
++      "open": 153.0,
++      "high": 156.0,
++      "low": 152.0,
++      "close": 156.0,
++      "volume": 49297718,
++      "turnoverValue": 7596329559,
++      "source": "TWSE STOCK_DAY"
++    },
++    {
++      "date": "2025-06-24",
++      "open": 158.0,
++      "high": 162.0,
++      "low": 157.5,
++      "close": 160.5,
++      "volume": 67130349,
++      "turnoverValue": 10749342455,
++      "source": "TWSE STOCK_DAY"
++    },
++    {
++      "date": "2025-06-25",
++      "open": 161.5,
++      "high": 162.0,
++      "low": 160.0,
++      "close": 162.0,
++      "volume": 48758589,
++      "turnoverValue": 7862835911,
++      "source": "TWSE STOCK_DAY"
++    },
++    {
++      "date": "2025-06-26",
++      "open": 162.0,
++      "high": 164.0,
++      "low": 161.5,
++      "close": 163.0,
++      "volume": 65708560,
++      "turnoverValue": 10691392412,
++      "source": "TWSE STOCK_DAY"
++    },
++    {
++      "date": "2025-06-27",
++      "open": 163.0,
++      "high": 165.5,
++      "low": 162.5,
++      "close": 165.0,
++      "volume": 75664710,
++      "turnoverValue": 12435280695,
++      "source": "TWSE STOCK_DAY"
++    },
++    {
++      "date": "2025-06-30",
++      "open": 166.0,
++      "high": 166.5,
++      "low": 161.0,
++      "close": 161.0,
++      "volume": 62308280,
++      "turnoverValue": 10165201855,
++      "source": "TWSE STOCK_DAY"
++    }
++  ],
++  "dataset": "TaiwanStockDividendResult",
++  "events": []
++}
+diff --git a/sites-source/tests/fixtures/adjusted-k/2330.json b/sites-source/tests/fixtures/adjusted-k/2330.json
+new file mode 100644
+index 0000000..3a34d5b
+--- /dev/null
++++ b/sites-source/tests/fixtures/adjusted-k/2330.json
+@@ -0,0 +1,543 @@
++{
++  "symbol": "2330",
++  "capturedAt": "2026-10-05T09:11:08.671217+00:00",
++  "source": "Live TWSE official responses captured for deterministic regression; NOT live FinMind responses",
++  "officialMonthly": [
++    {
++      "stat": "OK",
++      "date": "20250601",
++      "title": "114年06月 2330 台積電           各日成交資訊",
++      "fields": [
++        "日期",
++        "成交股數",
++        "成交金額",
++        "開盤價",
++        "最高價",
++        "最低價",
++        "收盤價",
++        "漲跌價差",
++        "成交筆數",
++        "註記"
++      ],
++      "data": [
++        [
++          "114/06/02",
++          "40,608,468",
++          "38,643,155,297",
++          "958.00",
++          "961.00",
++          "946.00",
++          "946.00",
++          "-21.00",
++          "125,245",
++          ""
++        ],
++        [
++          "114/06/03",
++          "27,482,916",
++          "26,302,041,072",
++          "960.00",
++          "965.00",
++          "950.00",
++          "950.00",
++          "+4.00",
++          "43,550",
++          ""
++        ],
++        [
++          "114/06/04",
++          "43,196,396",
++          "42,419,360,833",
++          "974.00",
++          "990.00",
++          "970.00",
++          "990.00",
++          "+40.00",
++          "73,539",
++          ""
++        ],
++        [
++          "114/06/05",
++          "27,047,750",
++          "26,936,792,104",
++          "1,000.00",
++          "1,000.00",
++          "991.00",
++          "998.00",
++          "+8.00",
++          "51,309",
++          ""
++        ],
++        [
++          "114/06/06",
++          "18,797,346",
++          "18,688,985,614",
++          "997.00",
++          "997.00",
++          "991.00",
++          "995.00",
++          "-3.00",
++          "27,283",
++          ""
++        ],
++        [
++          "114/06/09",
++          "23,952,041",
++          "24,100,014,375",
++          "1,005.00",
++          "1,010.00",
++          "1,000.00",
++          "1,005.00",
++          "+10.00",
++          "56,903",
++          ""
++        ],
++        [
++          "114/06/10",
++          "55,353,908",
++          "57,406,744,645",
++          "1,025.00",
++          "1,050.00",
++          "1,020.00",
++          "1,045.00",
++          "+40.00",
++          "138,656",
++          ""
++        ],
++        [
++          "114/06/11",
++          "46,137,188",
++          "48,960,267,029",
++          "1,065.00",
++          "1,070.00",
++          "1,055.00",
++          "1,065.00",
++          "+20.00",
++          "75,830",
++          ""
++        ],
++        [
++          "114/06/12",
++          "28,661,875",
++          "30,064,888,046",
++          "1,055.00",
++          "1,060.00",
++          "1,045.00",
++          "1,045.00",
++          "X0.00",
++          "40,293",
++          ""
++        ],
++        [
++          "114/06/13",
++          "31,371,948",
++          "32,434,779,823",
++          "1,040.00",
++          "1,040.00",
++          "1,025.00",
++          "1,030.00",
++          "-15.00",
++          "40,938",
++          ""
++        ],
++        [
++          "114/06/16",
++          "31,257,555",
++          "31,982,385,770",
++          "1,030.00",
++          "1,030.00",
++          "1,015.00",
++          "1,025.00",
++          "-5.00",
++          "38,583",
++          ""
++        ],
++        [
++          "114/06/17",
++          "30,890,431",
++          "32,183,667,155",
++          "1,040.00",
++          "1,050.00",
++          "1,035.00",
++          "1,045.00",
++          "+20.00",
++          "30,757",
++          ""
++        ],
++        [
++          "114/06/18",
++          "41,740,374",
++          "43,722,320,684",
++          "1,040.00",
++          "1,055.00",
++          "1,030.00",
++          "1,055.00",
++          "+10.00",
++          "45,620",
++          ""
++        ],
++        [
++          "114/06/19",
++          "25,354,905",
++          "26,287,507,815",
++          "1,045.00",
++          "1,045.00",
++          "1,030.00",
++          "1,035.00",
++          "-20.00",
++          "31,893",
++          ""
++        ],
++        [
++          "114/06/20",
++          "67,241,164",
++          "70,461,692,958",
++          "1,030.00",
++          "1,055.00",
++          "1,025.00",
++          "1,055.00",
++          "+20.00",
++          "33,114",
++          ""
++        ],
++        [
++          "114/06/23",
++          "33,543,038",
++          "34,292,190,910",
++          "1,025.00",
++          "1,030.00",
++          "1,015.00",
++          "1,020.00",
++          "-35.00",
++          "56,849",
++          ""
++        ],
++        [
++          "114/06/24",
++          "30,105,394",
++          "31,487,543,196",
++          "1,045.00",
++          "1,050.00",
++          "1,040.00",
++          "1,050.00",
++          "+30.00",
++          "33,323",
++          ""
++        ],
++        [
++          "114/06/25",
++          "44,519,173",
++          "47,370,306,720",
++          "1,060.00",
++          "1,070.00",
++          "1,055.00",
++          "1,070.00",
++          "+20.00",
++          "75,075",
++          ""
++        ],
++        [
++          "114/06/26",
++          "39,534,708",
++          "42,448,279,645",
++          "1,075.00",
++          "1,080.00",
++          "1,065.00",
++          "1,075.00",
++          "+5.00",
++          "50,326",
++          ""
++        ],
++        [
++          "114/06/27",
++          "34,877,892",
++          "37,353,695,324",
++          "1,070.00",
++          "1,080.00",
++          "1,060.00",
++          "1,080.00",
++          "+5.00",
++          "38,535",
++          ""
++        ],
++        [
++          "114/06/30",
++          "35,763,093",
++          "38,268,458,555",
++          "1,075.00",
++          "1,080.00",
++          "1,060.00",
++          "1,060.00",
++          "-20.00",
++          "39,464",
++          ""
++        ]
++      ],
++      "notes": [
++        "符號說明:+/-/X表示漲/跌/不比價",
++        "註記欄位有**者，表示該股票恢復買賣日價格因辦理變更面額因素與其最近一成交日價格有一定比例之轉換關係，或表示該ETF恢復買賣日價格因辦理分割或反分割作業因素與其最近一成交日價格有一定比例之轉換關係。",
++        "當日統計資訊含一般、零股、盤後定價、鉅額交易，不含拍賣、標購。",
++        "ETF證券代號第六碼為K、M、S、C者，表示該ETF以外幣交易。",
++        "權證證券代號可重複使用，權證顯示之名稱係目前存續權證之簡稱。"
++      ],
++      "total": 21
++    }
++  ],
++  "officialActionFields": [
++    "資料日期",
++    "股票代號",
++    "股票名稱",
++    "除權息前收盤價",
++    "除權息參考價",
++    "權值+息值",
++    "權/息",
++    "漲停價格",
++    "跌停價格",
++    "開盤競價基準",
++    "減除股利參考價",
++    "詳細資料",
++    "最近一次申報資料 季別/日期",
++    "最近一次申報每股 (單位)淨值",
++    "最近一次申報每股 (單位)盈餘"
++  ],
++  "officialActionRows": [
++    [
++      "114年06月12日",
++      "2330",
++      "台積電",
++      "1,065.00",
++      "1,060.49",
++      "4.500020",
++      "息",
++      "1,165.00",
++      "955.00",
++      "1,060.00",
++      "1,060.49",
++      "2330,20250612",
++      "115年第2季(https://mops.twse.com.tw/mops/web/t163sb01)",
++      "248.05",
++      "49.33"
++    ]
++  ],
++  "bars": [
++    {
++      "date": "2025-06-02",
++      "open": 958.0,
++      "high": 961.0,
++      "low": 946.0,
++      "close": 946.0,
++      "volume": 40608468,
++      "turnoverValue": 38643155297,
++      "source": "TWSE STOCK_DAY"
++    },
++    {
++      "date": "2025-06-03",
++      "open": 960.0,
++      "high": 965.0,
++      "low": 950.0,
++      "close": 950.0,
++      "volume": 27482916,
++      "turnoverValue": 26302041072,
++      "source": "TWSE STOCK_DAY"
++    },
++    {
++      "date": "2025-06-04",
++      "open": 974.0,
++      "high": 990.0,
++      "low": 970.0,
++      "close": 990.0,
++      "volume": 43196396,
++      "turnoverValue": 42419360833,
++      "source": "TWSE STOCK_DAY"
++    },
++    {
++      "date": "2025-06-05",
++      "open": 1000.0,
++      "high": 1000.0,
++      "low": 991.0,
++      "close": 998.0,
++      "volume": 27047750,
++      "turnoverValue": 26936792104,
++      "source": "TWSE STOCK_DAY"
++    },
++    {
++      "date": "2025-06-06",
++      "open": 997.0,
++      "high": 997.0,
++      "low": 991.0,
++      "close": 995.0,
++      "volume": 18797346,
++      "turnoverValue": 18688985614,
++      "source": "TWSE STOCK_DAY"
++    },
++    {
++      "date": "2025-06-09",
++      "open": 1005.0,
++      "high": 1010.0,
++      "low": 1000.0,
++      "close": 1005.0,
++      "volume": 23952041,
++      "turnoverValue": 24100014375,
++      "source": "TWSE STOCK_DAY"
++    },
++    {
++      "date": "2025-06-10",
++      "open": 1025.0,
++      "high": 1050.0,
++      "low": 1020.0,
++      "close": 1045.0,
++      "volume": 55353908,
++      "turnoverValue": 57406744645,
++      "source": "TWSE STOCK_DAY"
++    },
++    {
++      "date": "2025-06-11",
++      "open": 1065.0,
++      "high": 1070.0,
++      "low": 1055.0,
++      "close": 1065.0,
++      "volume": 46137188,
++      "turnoverValue": 48960267029,
++      "source": "TWSE STOCK_DAY"
++    },
++    {
++      "date": "2025-06-12",
++      "open": 1055.0,
++      "high": 1060.0,
++      "low": 1045.0,
++      "close": 1045.0,
++      "volume": 28661875,
++      "turnoverValue": 30064888046,
++      "source": "TWSE STOCK_DAY"
++    },
++    {
++      "date": "2025-06-13",
++      "open": 1040.0,
++      "high": 1040.0,
++      "low": 1025.0,
++      "close": 1030.0,
++      "volume": 31371948,
++      "turnoverValue": 32434779823,
++      "source": "TWSE STOCK_DAY"
++    },
++    {
++      "date": "2025-06-16",
++      "open": 1030.0,
++      "high": 1030.0,
++      "low": 1015.0,
++      "close": 1025.0,
++      "volume": 31257555,
++      "turnoverValue": 31982385770,
++      "source": "TWSE STOCK_DAY"
++    },
++    {
++      "date": "2025-06-17",
++      "open": 1040.0,
++      "high": 1050.0,
++      "low": 1035.0,
++      "close": 1045.0,
++      "volume": 30890431,
++      "turnoverValue": 32183667155,
++      "source": "TWSE STOCK_DAY"
++    },
++    {
++      "date": "2025-06-18",
++      "open": 1040.0,
++      "high": 1055.0,
++      "low": 1030.0,
++      "close": 1055.0,
++      "volume": 41740374,
++      "turnoverValue": 43722320684,
++      "source": "TWSE STOCK_DAY"
++    },
++    {
++      "date": "2025-06-19",
++      "open": 1045.0,
++      "high": 1045.0,
++      "low": 1030.0,
++      "close": 1035.0,
++      "volume": 25354905,
++      "turnoverValue": 26287507815,
++      "source": "TWSE STOCK_DAY"
++    },
++    {
++      "date": "2025-06-20",
++      "open": 1030.0,
++      "high": 1055.0,
++      "low": 1025.0,
++      "close": 1055.0,
++      "volume": 67241164,
++      "turnoverValue": 70461692958,
++      "source": "TWSE STOCK_DAY"
++    },
++    {
++      "date": "2025-06-23",
++      "open": 1025.0,
++      "high": 1030.0,
++      "low": 1015.0,
++      "close": 1020.0,
++      "volume": 33543038,
++      "turnoverValue": 34292190910,
++      "source": "TWSE STOCK_DAY"
++    },
++    {
++      "date": "2025-06-24",
++      "open": 1045.0,
++      "high": 1050.0,
++      "low": 1040.0,
++      "close": 1050.0,
++      "volume": 30105394,
++      "turnoverValue": 31487543196,
++      "source": "TWSE STOCK_DAY"
++    },
++    {
++      "date": "2025-06-25",
++      "open": 1060.0,
++      "high": 1070.0,
++      "low": 1055.0,
++      "close": 1070.0,
++      "volume": 44519173,
++      "turnoverValue": 47370306720,
++      "source": "TWSE STOCK_DAY"
++    },
++    {
++      "date": "2025-06-26",
++      "open": 1075.0,
++      "high": 1080.0,
++      "low": 1065.0,
++      "close": 1075.0,
++      "volume": 39534708,
++      "turnoverValue": 42448279645,
++      "source": "TWSE STOCK_DAY"
++    },
++    {
++      "date": "2025-06-27",
++      "open": 1070.0,
++      "high": 1080.0,
++      "low": 1060.0,
++      "close": 1080.0,
++      "volume": 34877892,
++      "turnoverValue": 37353695324,
++      "source": "TWSE STOCK_DAY"
++    },
++    {
++      "date": "2025-06-30",
++      "open": 1075.0,
++      "high": 1080.0,
++      "low": 1060.0,
++      "close": 1060.0,
++      "volume": 35763093,
++      "turnoverValue": 38268458555,
++      "source": "TWSE STOCK_DAY"
++    }
++  ],
++  "dataset": "TaiwanStockDividendResult",
++  "events": [
++    {
++      "date": "2025-06-12",
++      "stock_id": "2330",
++      "before_price": 1065.0,
++      "after_price": 1060.49
++    }
++  ]
++}
+diff --git a/sites-source/tests/fixtures/adjusted-k/2409.json b/sites-source/tests/fixtures/adjusted-k/2409.json
+new file mode 100644
+index 0000000..da99080
+--- /dev/null
++++ b/sites-source/tests/fixtures/adjusted-k/2409.json
+@@ -0,0 +1,848 @@
++{
++  "symbol": "2409",
++  "capturedAt": "2026-10-05T09:11:08.671985+00:00",
++  "source": "Live TWSE official responses captured for deterministic regression; NOT live FinMind responses",
++  "officialMonthly": [
++    {
++      "stat": "OK",
++      "date": "20220901",
++      "title": "111年09月 2409 友達             各日成交資訊",
++      "fields": [
++        "日期",
++        "成交股數",
++        "成交金額",
++        "開盤價",
++        "最高價",
++        "最低價",
++        "收盤價",
++        "漲跌價差",
++        "成交筆數",
++        "註記"
++      ],
++      "data": [
++        [
++          "111/09/01",
++          "98,424,979",
++          "1,669,901,428",
++          "16.65",
++          "17.25",
++          "16.45",
++          "17.10",
++          "+0.35",
++          "23,008",
++          ""
++        ],
++        [
++          "111/09/02",
++          "63,622,671",
++          "1,079,912,418",
++          "17.05",
++          "17.35",
++          "16.70",
++          "16.90",
++          "-0.20",
++          "14,847",
++          ""
++        ],
++        [
++          "111/09/05",
++          "77,674,615",
++          "1,338,313,918",
++          "16.90",
++          "17.45",
++          "16.80",
++          "17.40",
++          "+0.50",
++          "18,101",
++          ""
++        ],
++        [
++          "111/09/06",
++          "66,939,766",
++          "1,168,326,468",
++          "17.35",
++          "17.70",
++          "17.25",
++          "17.50",
++          "+0.10",
++          "16,361",
++          ""
++        ],
++        [
++          "111/09/07",
++          "67,941,022",
++          "1,182,873,972",
++          "17.40",
++          "17.60",
++          "17.10",
++          "17.40",
++          "-0.10",
++          "15,266",
++          ""
++        ],
++        [
++          "111/09/08",
++          "55,878,686",
++          "975,153,398",
++          "17.45",
++          "17.60",
++          "17.30",
++          "17.35",
++          "-0.05",
++          "11,405",
++          ""
++        ],
++        [
++          "111/09/12",
++          "38,834,848",
++          "675,137,500",
++          "17.50",
++          "17.60",
++          "17.25",
++          "17.25",
++          "-0.10",
++          "9,753",
++          ""
++        ],
++        [
++          "111/09/13",
++          "36,780,016",
++          "637,614,155",
++          "17.40",
++          "17.50",
++          "17.20",
++          "17.35",
++          "+0.10",
++          "8,168",
++          ""
++        ],
++        [
++          "111/09/14",
++          "43,708,407",
++          "746,557,620",
++          "17.05",
++          "17.20",
++          "16.95",
++          "17.05",
++          "-0.30",
++          "13,755",
++          ""
++        ],
++        [
++          "111/09/15",
++          "142,287,634",
++          "2,536,200,510",
++          "17.30",
++          "18.00",
++          "17.25",
++          "18.00",
++          "+0.95",
++          "30,469",
++          ""
++        ],
++        [
++          "111/09/16",
++          "101,168,745",
++          "1,815,624,663",
++          "18.05",
++          "18.15",
++          "17.80",
++          "18.10",
++          "+0.10",
++          "19,367",
++          ""
++        ],
++        [
++          "111/09/19",
++          "60,867,848",
++          "1,088,473,528",
++          "18.10",
++          "18.10",
++          "17.65",
++          "17.95",
++          "-0.15",
++          "12,949",
++          ""
++        ],
++        [
++          "111/09/20",
++          "100,024,407",
++          "1,742,351,187",
++          "18.00",
++          "18.05",
++          "17.10",
++          "17.10",
++          "-0.85",
++          "30,238",
++          ""
++        ],
++        [
++          "111/09/21",
++          "160,105,455",
++          "2,672,670,661",
++          "17.15",
++          "17.45",
++          "16.30",
++          "16.80",
++          "-0.30",
++          "61,721",
++          ""
++        ],
++        [
++          "111/09/22",
++          "96,638,672",
++          "1,571,991,792",
++          "16.45",
++          "16.70",
++          "16.05",
++          "16.25",
++          "-0.55",
++          "21,893",
++          ""
++        ],
++        [
++          "111/09/23",
++          "54,361,975",
++          "871,603,043",
++          "16.20",
++          "16.35",
++          "15.80",
++          "15.80",
++          "-0.45",
++          "14,019",
++          ""
++        ],
++        [
++          "111/09/26",
++          "43,419,512",
++          "661,986,945",
++          "15.60",
++          "15.60",
++          "15.05",
++          "15.10",
++          "-0.70",
++          "9,521",
++          ""
++        ],
++        [
++          "111/09/27",
++          "44,968,339",
++          "678,727,587",
++          "15.25",
++          "15.40",
++          "15.00",
++          "15.05",
++          "-0.05",
++          "10,089",
++          ""
++        ],
++        [
++          "111/09/28",
++          "56,937,807",
++          "840,749,075",
++          "14.95",
++          "15.00",
++          "14.60",
++          "14.70",
++          "-0.35",
++          "12,839",
++          ""
++        ]
++      ],
++      "notes": [
++        "符號說明:+/-/X表示漲/跌/不比價",
++        "註記欄位有**者，表示該股票恢復買賣日價格因辦理變更面額因素與其最近一成交日價格有一定比例之轉換關係，或表示該ETF恢復買賣日價格因辦理分割或反分割作業因素與其最近一成交日價格有一定比例之轉換關係。",
++        "當日統計資訊含一般、零股、盤後定價、鉅額交易，不含拍賣、標購。",
++        "ETF證券代號第六碼為K、M、S、C者，表示該ETF以外幣交易。",
++        "權證證券代號可重複使用，權證顯示之名稱係目前存續權證之簡稱。"
++      ],
++      "total": 19
++    },
++    {
++      "stat": "OK",
++      "date": "20221001",
++      "title": "111年10月 2409 友達             各日成交資訊",
++      "fields": [
++        "日期",
++        "成交股數",
++        "成交金額",
++        "開盤價",
++        "最高價",
++        "最低價",
++        "收盤價",
++        "漲跌價差",
++        "成交筆數",
++        "註記"
++      ],
++      "data": [
++        [
++          "111/10/11",
++          "71,435,572",
++          "1,163,186,687",
++          "16.15",
++          "16.70",
++          "15.90",
++          "16.45",
++          "X0.00",
++          "25,169",
++          ""
++        ],
++        [
++          "111/10/12",
++          "77,189,770",
++          "1,231,608,123",
++          "16.45",
++          "16.55",
++          "15.30",
++          "16.45",
++          " 0.00",
++          "23,430",
++          ""
++        ],
++        [
++          "111/10/13",
++          "79,582,120",
++          "1,333,949,969",
++          "16.30",
++          "17.15",
++          "16.25",
++          "16.80",
++          "+0.35",
++          "20,391",
++          ""
++        ],
++        [
++          "111/10/14",
++          "64,127,019",
++          "1,104,038,977",
++          "17.10",
++          "17.45",
++          "16.95",
++          "17.15",
++          "+0.35",
++          "13,280",
++          ""
++        ],
++        [
++          "111/10/17",
++          "109,492,393",
++          "1,957,788,133",
++          "17.40",
++          "18.30",
++          "17.35",
++          "18.00",
++          "+0.85",
++          "33,575",
++          ""
++        ],
++        [
++          "111/10/18",
++          "72,632,346",
++          "1,337,016,899",
++          "18.95",
++          "18.95",
++          "18.00",
++          "18.20",
++          "+0.20",
++          "22,519",
++          ""
++        ],
++        [
++          "111/10/19",
++          "62,722,254",
++          "1,129,109,104",
++          "18.00",
++          "18.25",
++          "17.65",
++          "18.15",
++          "-0.05",
++          "15,772",
++          ""
++        ],
++        [
++          "111/10/20",
++          "88,215,687",
++          "1,598,394,756",
++          "17.70",
++          "18.70",
++          "17.35",
++          "18.70",
++          "+0.55",
++          "17,671",
++          ""
++        ],
++        [
++          "111/10/21",
++          "58,027,515",
++          "1,058,751,941",
++          "18.45",
++          "18.70",
++          "17.85",
++          "17.90",
++          "-0.80",
++          "26,927",
++          ""
++        ],
++        [
++          "111/10/24",
++          "63,309,684",
++          "1,106,067,280",
++          "17.90",
++          "18.10",
++          "17.05",
++          "17.10",
++          "-0.80",
++          "32,591",
++          ""
++        ],
++        [
++          "111/10/25",
++          "54,592,305",
++          "931,041,331",
++          "17.20",
++          "17.40",
++          "16.70",
++          "16.85",
++          "-0.25",
++          "17,932",
++          ""
++        ],
++        [
++          "111/10/26",
++          "49,698,327",
++          "844,890,573",
++          "16.95",
++          "17.30",
++          "16.55",
++          "17.15",
++          "+0.30",
++          "12,351",
++          ""
++        ],
++        [
++          "111/10/27",
++          "114,375,074",
++          "1,906,022,772",
++          "16.50",
++          "17.40",
++          "15.90",
++          "17.40",
++          "+0.25",
++          "28,308",
++          ""
++        ],
++        [
++          "111/10/28",
++          "43,547,386",
++          "742,296,787",
++          "17.00",
++          "17.25",
++          "16.70",
++          "17.20",
++          "-0.20",
++          "13,012",
++          ""
++        ],
++        [
++          "111/10/31",
++          "37,625,362",
++          "644,905,633",
++          "17.40",
++          "17.45",
++          "16.90",
++          "16.90",
++          "-0.30",
++          "10,584",
++          ""
++        ]
++      ],
++      "notes": [
++        "符號說明:+/-/X表示漲/跌/不比價",
++        "註記欄位有**者，表示該股票恢復買賣日價格因辦理變更面額因素與其最近一成交日價格有一定比例之轉換關係，或表示該ETF恢復買賣日價格因辦理分割或反分割作業因素與其最近一成交日價格有一定比例之轉換關係。",
++        "當日統計資訊含一般、零股、盤後定價、鉅額交易，不含拍賣、標購。",
++        "ETF證券代號第六碼為K、M、S、C者，表示該ETF以外幣交易。",
++        "權證證券代號可重複使用，權證顯示之名稱係目前存續權證之簡稱。"
++      ],
++      "total": 15
++    }
++  ],
++  "officialActionFields": [
++    "恢復買賣日期",
++    "股票代號",
++    "名稱",
++    "停止買賣前收盤價格",
++    "恢復買賣參考價",
++    "漲停價格",
++    "跌停價格",
++    "開盤競價基準",
++    "除權參考價",
++    "減資原因",
++    "詳細資料"
++  ],
++  "officialActionRows": [
++    [
++      "111/10/11",
++      "2409",
++      "友達",
++      "14.70",
++      "15.87",
++      "17.45",
++      "14.30",
++      "15.85",
++      "--",
++      "退還股款",
++      "2409  ,20220928"
++    ]
++  ],
++  "bars": [
++    {
++      "date": "2022-09-01",
++      "open": 16.65,
++      "high": 17.25,
++      "low": 16.45,
++      "close": 17.1,
++      "volume": 98424979,
++      "turnoverValue": 1669901428,
++      "source": "TWSE STOCK_DAY"
++    },
++    {
++      "date": "2022-09-02",
++      "open": 17.05,
++      "high": 17.35,
++      "low": 16.7,
++      "close": 16.9,
++      "volume": 63622671,
++      "turnoverValue": 1079912418,
++      "source": "TWSE STOCK_DAY"
++    },
++    {
++      "date": "2022-09-05",
++      "open": 16.9,
++      "high": 17.45,
++      "low": 16.8,
++      "close": 17.4,
++      "volume": 77674615,
++      "turnoverValue": 1338313918,
++      "source": "TWSE STOCK_DAY"
++    },
++    {
++      "date": "2022-09-06",
++      "open": 17.35,
++      "high": 17.7,
++      "low": 17.25,
++      "close": 17.5,
++      "volume": 66939766,
++      "turnoverValue": 1168326468,
++      "source": "TWSE STOCK_DAY"
++    },
++    {
++      "date": "2022-09-07",
++      "open": 17.4,
++      "high": 17.6,
++      "low": 17.1,
++      "close": 17.4,
++      "volume": 67941022,
++      "turnoverValue": 1182873972,
++      "source": "TWSE STOCK_DAY"
++    },
++    {
++      "date": "2022-09-08",
++      "open": 17.45,
++      "high": 17.6,
++      "low": 17.3,
++      "close": 17.35,
++      "volume": 55878686,
++      "turnoverValue": 975153398,
++      "source": "TWSE STOCK_DAY"
++    },
++    {
++      "date": "2022-09-12",
++      "open": 17.5,
++      "high": 17.6,
++      "low": 17.25,
++      "close": 17.25,
++      "volume": 38834848,
++      "turnoverValue": 675137500,
++      "source": "TWSE STOCK_DAY"
++    },
++    {
++      "date": "2022-09-13",
++      "open": 17.4,
++      "high": 17.5,
++      "low": 17.2,
++      "close": 17.35,
++      "volume": 36780016,
++      "turnoverValue": 637614155,
++      "source": "TWSE STOCK_DAY"
++    },
++    {
++      "date": "2022-09-14",
++      "open": 17.05,
++      "high": 17.2,
++      "low": 16.95,
++      "close": 17.05,
++      "volume": 43708407,
++      "turnoverValue": 746557620,
++      "source": "TWSE STOCK_DAY"
++    },
++    {
++      "date": "2022-09-15",
++      "open": 17.3,
++      "high": 18.0,
++      "low": 17.25,
++      "close": 18.0,
++      "volume": 142287634,
++      "turnoverValue": 2536200510,
++      "source": "TWSE STOCK_DAY"
++    },
++    {
++      "date": "2022-09-16",
++      "open": 18.05,
++      "high": 18.15,
++      "low": 17.8,
++      "close": 18.1,
++      "volume": 101168745,
++      "turnoverValue": 1815624663,
++      "source": "TWSE STOCK_DAY"
++    },
++    {
++      "date": "2022-09-19",
++      "open": 18.1,
++      "high": 18.1,
++      "low": 17.65,
++      "close": 17.95,
++      "volume": 60867848,
++      "turnoverValue": 1088473528,
++      "source": "TWSE STOCK_DAY"
++    },
++    {
++      "date": "2022-09-20",
++      "open": 18.0,
++      "high": 18.05,
++      "low": 17.1,
++      "close": 17.1,
++      "volume": 100024407,
++      "turnoverValue": 1742351187,
++      "source": "TWSE STOCK_DAY"
++    },
++    {
++      "date": "2022-09-21",
++      "open": 17.15,
++      "high": 17.45,
++      "low": 16.3,
++      "close": 16.8,
++      "volume": 160105455,
++      "turnoverValue": 2672670661,
++      "source": "TWSE STOCK_DAY"
++    },
++    {
++      "date": "2022-09-22",
++      "open": 16.45,
++      "high": 16.7,
++      "low": 16.05,
++      "close": 16.25,
++      "volume": 96638672,
++      "turnoverValue": 1571991792,
++      "source": "TWSE STOCK_DAY"
++    },
++    {
++      "date": "2022-09-23",
++      "open": 16.2,
++      "high": 16.35,
++      "low": 15.8,
++      "close": 15.8,
++      "volume": 54361975,
++      "turnoverValue": 871603043,
++      "source": "TWSE STOCK_DAY"
++    },
++    {
++      "date": "2022-09-26",
++      "open": 15.6,
++      "high": 15.6,
++      "low": 15.05,
++      "close": 15.1,
++      "volume": 43419512,
++      "turnoverValue": 661986945,
++      "source": "TWSE STOCK_DAY"
++    },
++    {
++      "date": "2022-09-27",
++      "open": 15.25,
++      "high": 15.4,
++      "low": 15.0,
++      "close": 15.05,
++      "volume": 44968339,
++      "turnoverValue": 678727587,
++      "source": "TWSE STOCK_DAY"
++    },
++    {
++      "date": "2022-09-28",
++      "open": 14.95,
++      "high": 15.0,
++      "low": 14.6,
++      "close": 14.7,
++      "volume": 56937807,
++      "turnoverValue": 840749075,
++      "source": "TWSE STOCK_DAY"
++    },
++    {
++      "date": "2022-10-11",
++      "open": 16.15,
++      "high": 16.7,
++      "low": 15.9,
++      "close": 16.45,
++      "volume": 71435572,
++      "turnoverValue": 1163186687,
++      "source": "TWSE STOCK_DAY"
++    },
++    {
++      "date": "2022-10-12",
++      "open": 16.45,
++      "high": 16.55,
++      "low": 15.3,
++      "close": 16.45,
++      "volume": 77189770,
++      "turnoverValue": 1231608123,
++      "source": "TWSE STOCK_DAY"
++    },
++    {
++      "date": "2022-10-13",
++      "open": 16.3,
++      "high": 17.15,
++      "low": 16.25,
++      "close": 16.8,
++      "volume": 79582120,
++      "turnoverValue": 1333949969,
++      "source": "TWSE STOCK_DAY"
++    },
++    {
++      "date": "2022-10-14",
++      "open": 17.1,
++      "high": 17.45,
++      "low": 16.95,
++      "close": 17.15,
++      "volume": 64127019,
++      "turnoverValue": 1104038977,
++      "source": "TWSE STOCK_DAY"
++    },
++    {
++      "date": "2022-10-17",
++      "open": 17.4,
++      "high": 18.3,
++      "low": 17.35,
++      "close": 18.0,
++      "volume": 109492393,
++      "turnoverValue": 1957788133,
++      "source": "TWSE STOCK_DAY"
++    },
++    {
++      "date": "2022-10-18",
++      "open": 18.95,
++      "high": 18.95,
++      "low": 18.0,
++      "close": 18.2,
++      "volume": 72632346,
++      "turnoverValue": 1337016899,
++      "source": "TWSE STOCK_DAY"
++    },
++    {
++      "date": "2022-10-19",
++      "open": 18.0,
++      "high": 18.25,
++      "low": 17.65,
++      "close": 18.15,
++      "volume": 62722254,
++      "turnoverValue": 1129109104,
++      "source": "TWSE STOCK_DAY"
++    },
++    {
++      "date": "2022-10-20",
++      "open": 17.7,
++      "high": 18.7,
++      "low": 17.35,
++      "close": 18.7,
++      "volume": 88215687,
++      "turnoverValue": 1598394756,
++      "source": "TWSE STOCK_DAY"
++    },
++    {
++      "date": "2022-10-21",
++      "open": 18.45,
++      "high": 18.7,
++      "low": 17.85,
++      "close": 17.9,
++      "volume": 58027515,
++      "turnoverValue": 1058751941,
++      "source": "TWSE STOCK_DAY"
++    },
++    {
++      "date": "2022-10-24",
++      "open": 17.9,
++      "high": 18.1,
++      "low": 17.05,
++      "close": 17.1,
++      "volume": 63309684,
++      "turnoverValue": 1106067280,
++      "source": "TWSE STOCK_DAY"
++    },
++    {
++      "date": "2022-10-25",
++      "open": 17.2,
++      "high": 17.4,
++      "low": 16.7,
++      "close": 16.85,
++      "volume": 54592305,
++      "turnoverValue": 931041331,
++      "source": "TWSE STOCK_DAY"
++    },
++    {
++      "date": "2022-10-26",
++      "open": 16.95,
++      "high": 17.3,
++      "low": 16.55,
++      "close": 17.15,
++      "volume": 49698327,
++      "turnoverValue": 844890573,
++      "source": "TWSE STOCK_DAY"
++    },
++    {
++      "date": "2022-10-27",
++      "open": 16.5,
++      "high": 17.4,
++      "low": 15.9,
++      "close": 17.4,
++      "volume": 114375074,
++      "turnoverValue": 1906022772,
++      "source": "TWSE STOCK_DAY"
++    },
++    {
++      "date": "2022-10-28",
++      "open": 17.0,
++      "high": 17.25,
++      "low": 16.7,
++      "close": 17.2,
++      "volume": 43547386,
++      "turnoverValue": 742296787,
++      "source": "TWSE STOCK_DAY"
++    },
++    {
++      "date": "2022-10-31",
++      "open": 17.4,
++      "high": 17.45,
++      "low": 16.9,
++      "close": 16.9,
++      "volume": 37625362,
++      "turnoverValue": 644905633,
++      "source": "TWSE STOCK_DAY"
++    }
++  ],
++  "dataset": "TaiwanStockCapitalReductionReferencePrice",
++  "events": [
++    {
++      "date": "2022-10-11",
++      "stock_id": "2409",
++      "ClosingPriceonTheLastTradingDay": 14.7,
++      "PostReductionReferencePrice": 15.87
++    }
++  ]
++}
