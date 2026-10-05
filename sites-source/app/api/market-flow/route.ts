@@ -1,4 +1,6 @@
 import {closeStatus,taipeiClock,type CloseStatus} from '@/lib/post-close-policy';
+import {publishOfficialQuotes,writeDatasetStatus,readLatestOfficialQuotes,readDatasetStatus} from '@/lib/market-quote-snapshot';
+import {readMarketPeriod} from '@/lib/market-period-view';
 import {acquireMarketRefreshLock} from '@/lib/market-refresh-lock';
 import catalog from '@/lib/data/stocks.json';
 import {writeInstitutionalIndex} from '@/lib/market-institutional-index';
@@ -219,10 +221,17 @@ async function buildMarketFlow(req: Request, options:RefreshOptions={}) {
       const closed=(await readSnapshot<any>(`market-session-closure:v1:${iso}`))?.data?.closures||saved?.data?.closures||{};
       if(!refresh && saved?.data?.dateValidation==='official-complete-v1' && markets.every(m=>saved.data.coverage?.[m]||closed[m]))return saved.data;
       const reuse=options.reuseComplete===true || (!refresh && iso<taipeiDate());
+      const twReuse=reuse&&saved?.data?.coverage?.twse,tpReuse=reuse&&saved?.data?.coverage?.tpex;
+      const dailyTask=Promise.resolve(twReuse ? saved!.data.twDaily : requested('twse')?safe(fetchTwseDaily(date)):{payload:null,rows:[]}).then(async value=>{
+        if(requested('twse')&&!twReuse)await publishOfficialQuotes('twse',iso,value.rows||[],refresh);return value;
+      });
+      const tpDailyTask=(tpReuse?Promise.resolve(saved!.data.tpexDaily):requested('tpex')?officialTpexRows('prices',date):Promise.resolve(null)).catch(error=>{diagnostics.push(String(error));return null}).then(async value=>{
+        if(requested('tpex')&&!tpReuse)await publishOfficialQuotes('tpex',iso,Array.isArray(value)?value:[],refresh);return value;
+      });
       const [daily, inst, tpDailyRaw, tpInstRaw] = await Promise.all([
-        reuse&&saved?.data?.coverage?.twse ? saved.data.twDaily : requested('twse')?safe(fetchTwseDaily(date)):{payload:null,rows:[]},
+        dailyTask,
         reuse&&saved?.data?.coverage?.twse ? saved.data.t86 : requested('twse')?safe(fetchT86(date)):{date,stat:null},
-        (reuse&&saved?.data?.coverage?.tpex ? Promise.resolve(saved.data.tpexDaily) : requested('tpex')?officialTpexRows('prices',date):Promise.resolve(null)).catch(error=>{diagnostics.push(String(error));return null}),
+        tpDailyTask,
         (reuse&&saved?.data?.coverage?.tpex ? Promise.resolve(saved.data.tpexInstitutional) : requested('tpex')?officialTpexRows('institutional',date):Promise.resolve(null)).catch(error=>{diagnostics.push(String(error));return null}),
       ]);
       const tpDaily: any[] = Array.isArray(tpDailyRaw) ? tpDailyRaw : [];
@@ -230,6 +239,10 @@ async function buildMarketFlow(req: Request, options:RefreshOptions={}) {
       const result: any = {twDaily: daily, t86: inst, twInstitutional: reuse&&saved?.data?.coverage?.twse ? saved.data.twInstitutional : parseTwseT86(inst), tpexDaily: tpDaily, tpexInstitutional: tpInst};
       result.closures={twse:!!closed.twse || (iso<taipeiDate() && daily.closed===true && inst.closed===true),tpex:!!closed.tpex || (iso<taipeiDate() && requested('tpex') && Array.isArray(tpDailyRaw)&&Array.isArray(tpInstRaw)&&!tpDailyRaw.length&&!tpInstRaw.length)};
       let coverage = marketDayCoverage(result, iso);
+      if(iso===taipeiTradingCandidates(90)[0])await Promise.all([
+        requested('twse')?writeDatasetStatus('twse',iso,daily.rows||[],result.twInstitutional,!!coverage.twse,coverage.twse?[]:['TWSE 尚未回傳同日完整行情與法人報告'],inst?.closed===true):Promise.resolve(),
+        requested('tpex')?writeDatasetStatus('tpex',iso,tpDaily,tpInst,!!coverage.tpex,coverage.tpex?[]:diagnostics.filter(d=>/tpex|proxy/i.test(d)),Array.isArray(tpInstRaw)&&tpInstRaw.length===0):Promise.resolve(),
+      ]);
       const previousCoverage=saved?.data?.date===iso?marketDayCoverage(saved.data,iso):{twse:false,tpex:false};
       result.retainedMarkets=[];
       // An exceptional manual refresh cannot erase a market already verified for this exact date.
@@ -260,7 +273,7 @@ async function buildMarketFlow(req: Request, options:RefreshOptions={}) {
     }
     const latest = options.targetDate
       ? {date:options.targetDate,data:await fetchSession(options.targetDate.replaceAll('-',''),true)}
-      : await latestValidTradingDay(date => fetchSession(date, force || background || mode==='summary'),
+      : await latestValidTradingDay(date => fetchSession(date, date===taipeiTradingCandidates(90)[0]?.replaceAll('-','')&&(force || background || mode==='summary')),
         (value, date) => value.date === date && (value.coverage.twse || value.coverage.tpex));
     const [{tw:twCompanies,tp:tpexCompanies}] = await Promise.all([companyTask]);
     const {twDaily, t86, tpexDaily: parsedTpexPrices, tpexInstitutional: tpexNorm} = latest.data;
@@ -542,14 +555,23 @@ export async function refreshMarketSnapshot(req:Request,options:RefreshOptions={
     let lease;
     try{lease=await acquireMarketRefreshLock()}catch(error){console.error('Market refresh lock unavailable',String(error));return Response.json({error:'更新鎖暫時無法取得，保留最近有效快照'},{status:503,headers:{'Cache-Control':'no-store'}})}
     if(!lease){
-      const saved=await readClassifiedFlow(mode);
-      return Response.json(saved?.data?.rows?.length?{...saved.data,refreshInProgress:true}:{status:'BUILDING',refreshInProgress:true},{status:saved?.data?.rows?.length?200:202,headers:{'Cache-Control':'no-store'}});
+      const [saved,datasetStatus,quotes]=await Promise.all([readClassifiedFlow(mode),readDatasetStatus(),readLatestOfficialQuotes()]);
+      return Response.json({...saved?.data,status:'REFRESH_LOCKED',refreshInProgress:true,datasetStatus,quoteDate:quotes?.date||null,message:'其他更新工作正在執行，保留有效快照'}, {status:saved?.data?.rows?.length?200:202,headers:{'Cache-Control':'no-store'}});
     }
     const heartbeat=setInterval(()=>{void lease.renew().catch(e=>console.error('Market lease renewal failed',String(e)))},60_000);
     const started=performance.now();
     try {
       const r=await buildMarketFlow(req,options),body=await r.json();
-      return Response.json(body,{status:r.status,headers:{...Object.fromEntries(r.headers),'Server-Timing':`market;dur=${(performance.now()-started).toFixed(1)}`}});
+      const [quotes,datasetStatus]=await Promise.all([readLatestOfficialQuotes(),readDatasetStatus(options.targetDate)]);
+      const quoteAvailable=!!quotes?.rows?.length&&quotes.date===datasetStatus.requestedDate&&[datasetStatus.twse,datasetStatus.tpex].some(s=>s.quotes.status==='COMPLETE');
+      if(r.ok&&!options.reuseComplete&&new URL(req.url).searchParams.get('refresh')==='1'){
+        const state=await readSnapshot<any>('market-history:backfill-status:v1');
+        if(state?.data)await writeSnapshot('market-history:backfill-status:v1',{...state.data,nextRunAt:0},body.date||null);
+      }
+      const refreshStatus=body.date===datasetStatus.requestedDate&&[datasetStatus.twse,datasetStatus.tpex].some(s=>s.complete)?'MARKET_READY':quoteAvailable?'QUOTES_READY':r.ok?'RETAINED':'FAILED';
+      return Response.json({...body,refreshStatus,quoteDate:quotes?.date||null,quoteRevision:quotes?.quoteRevision||null,quoteCoverage:quotes?.marketCoverage||{twse:false,tpex:false},datasetStatus,
+        ...(!r.ok&&quoteAvailable?{status:'QUOTES_READY',quoteOnly:true,rows:[],error:undefined,institutionalError:body.error,message:'行情已更新、法人待官方發布'}:{})},
+        {status:!r.ok&&quoteAvailable?200:r.status,headers:{...Object.fromEntries(r.headers),'Server-Timing':`market;dur=${(performance.now()-started).toFixed(1)}`}});
     } finally {clearInterval(heartbeat);await lease.release();}
   })().finally(()=>{if(inFlight.get(key)===task)inFlight.delete(key)});
   inFlight.set(key,task);return (await task).clone();
@@ -557,11 +579,18 @@ export async function refreshMarketSnapshot(req:Request,options:RefreshOptions={
 export async function GET(req:Request) {
   await memberToken(req);
   const p=new URL(req.url).searchParams,mode=p.get('mode')==='history'?'history':'summary';
+  if(p.has('period')){
+    const period=Number(p.get('period')),kind=p.get('investor')||'total',date=p.get('date')||undefined;
+    if(![1,5,10,20].includes(period)||!['total','foreign','trust','dealer'].includes(kind)||(date&&!/^\d{4}-\d{2}-\d{2}$/.test(date)))return Response.json({error:'Invalid period parameters'},{status:400});
+    const view=await readMarketPeriod(period,kind as any,date);return Response.json(view||{status:'BUILDING',period,points:[],sectors:[]},{status:view?200:202,headers:{'Cache-Control':'no-store'}});
+  }
   if(p.get('cached')==='1') {
-    const saved=await readClassifiedFlow(mode);
-    if(saved?.data?.rows?.length)return Response.json({...saved.data,cacheStatus:'snapshot',needsRevalidation:!marketSnapshotFresh(saved.data),historyTarget:HISTORY_TARGET},{headers:{'Cache-Control':'no-store'}});
+    if(p.get('quotes')==='1'){const quotes=await readLatestOfficialQuotes();return Response.json(quotes||{status:'BUILDING',rows:[]},{status:quotes?200:202,headers:{'Cache-Control':'no-store'}})}
+    const [saved,quotes,datasetStatus]=await Promise.all([readClassifiedFlow(mode),readLatestOfficialQuotes(),readDatasetStatus()]);
+    const datasets={quoteDate:quotes?.date||null,quoteRevision:quotes?.quoteRevision||null,quoteCoverage:quotes?.marketCoverage||{twse:false,tpex:false},datasetStatus};
+    if(saved?.data?.rows?.length)return Response.json({...saved.data,...datasets,cacheStatus:'snapshot',needsRevalidation:!marketSnapshotFresh(saved.data),historyTarget:HISTORY_TARGET},{headers:{'Cache-Control':'no-store'}});
     // The Worker schedules initialization in waitUntil; this read never waits for it.
-    return Response.json({status:'BUILDING',rows:[],message:'正在背景建立首份官方市場快照'},{status:202,headers:{'Cache-Control':'no-store'}});
+    return Response.json({status:quotes?'QUOTES_READY':'BUILDING',quoteOnly:!!quotes,rows:[],...datasets,message:quotes?'行情已更新、法人資料尚未完整':'正在背景建立首份官方市場快照'},{status:quotes?200:202,headers:{'Cache-Control':'no-store'}});
   }
   return refreshMarketSnapshot(req);
 }

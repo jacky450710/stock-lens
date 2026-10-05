@@ -43,7 +43,7 @@ const worker = {
     const url = new URL(request.url);
     // Return the D1 response first. One persisted, resumable background job is
     // kicked by lightweight polling even before close or without native cron.
-    if(request.method==='GET'&&['/api/market-flow','/api/market-status','/api/market-history-status'].includes(url.pathname))ctx.waitUntil(runHistoricalBackfill());
+    if(request.method==='GET'&&url.searchParams.get('refresh')!=='1'&&url.searchParams.get('quotes')!=='1'&&!url.searchParams.has('period')&&['/api/market-flow','/api/market-status','/api/market-history-status'].includes(url.pathname))ctx.waitUntil(runHistoricalBackfill());
     if(request.method==='GET'&&(url.pathname==='/api/institutional-anomaly'||url.pathname==='/api/stock-summary')){
       const started=performance.now();
       const response=await (url.pathname==='/api/stock-summary'?summaryGET:anomalyGET)(request);

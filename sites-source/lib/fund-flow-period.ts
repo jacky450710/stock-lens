@@ -1,4 +1,5 @@
 import type {SectorSnapshotFrame,SnapshotInvestor,SectorSnapshot} from './sector-snapshot';
+import {bubbleAxisScale} from './bubble-layout';
 type Market='twse'|'tpex';
 export type HistoryDates={twse:string[];tpex:string[]};
 export function periodAvailability(dates:HistoryDates,date:string,period:number){
@@ -9,6 +10,10 @@ export function periodAvailability(dates:HistoryDates,date:string,period:number)
 export function frameTradingDates(frames:SectorSnapshotFrame[]):HistoryDates {
  const dates=(market:Market)=>[...new Set(frames.filter(f=>f.byMarket?.[market]?.length || (!f.byMarket && market==='twse'&&f.sectors.length)).map(f=>f.date))].sort();
  return {twse:dates('twse'),tpex:dates('tpex')};
+}
+export function periodAxisScales(frames:SectorSnapshotFrame[],date:string,kind:SnapshotInvestor,dates:HistoryDates){
+ const all=[1,5,10,20].flatMap(p=>aggregateFundPeriod(frames,date,p,kind,dates));
+ return {x:bubbleAxisScale(all.map(s=>s.strength)),y:bubbleAxisScale(all.map(s=>s.acceleration??0))};
 }
 export function aggregateFundPeriod(frames:SectorSnapshotFrame[],date:string,period:number,kind:SnapshotInvestor,verifiedDates:HistoryDates,major='全部'){
  const availability=periodAvailability(verifiedDates,date,period);

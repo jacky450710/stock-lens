@@ -1,4 +1,5 @@
 import {sameMarketGeneration} from './market-flow-view';
+import {readLatestOfficialQuotes,readDatasetStatus} from './market-quote-snapshot';
 import {GET as heatmapGET} from '@/app/api/market-heatmap/route';
 import {refreshMarketSnapshot} from '@/app/api/market-flow/route';
 import {readSnapshot,writeSnapshot} from './server-snapshot';
@@ -7,10 +8,12 @@ import {closeStatus,shouldCheckClose,taipeiClock,type CloseStatus} from './post-
 export const CLOSE_STATUS_KEY='market-refresh:close-status:v1';
 export async function readCloseStatus(now=new Date()):Promise<CloseStatus>{
  const {date}=taipeiClock(now),saved=await readSnapshot<CloseStatus>(CLOSE_STATUS_KEY);
- if(saved?.data?.date===date)return {...saved.data,...closeStatus(saved.data.coverage,now)};
+ const [quotes,datasetStatus]=await Promise.all([readLatestOfficialQuotes(),readDatasetStatus(date)]);
+ const datasets={quoteDate:quotes?.date||null,quoteRevision:quotes?.quoteRevision||null,datasetStatus};
+ if(saved?.data?.date===date)return {...saved.data,...closeStatus(saved.data.coverage,now),...datasets};
  const session=await readSnapshot<any>(`market-session:official-v1:${date}`);
  const current=closeStatus(session?.data?.date===date?session.data.coverage:{},now);
- return {...current,officialRevision:session?.data?.date===date?session.data.checkedAt:undefined};
+ return {...current,officialRevision:session?.data?.date===date?session.data.checkedAt:undefined,...datasets};
 }
 // Cloudflare scheduled event entry. No public scheduler HTTP endpoint is exposed.
 export async function runPostCloseRefresh(scheduledTime=Date.now()){

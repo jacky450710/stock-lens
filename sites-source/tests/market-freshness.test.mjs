@@ -112,7 +112,7 @@ for(const scenario of [{name:'TWSE actual date differs',wrongTwse:true},{name:'T
     const state=setup(t,scenario),saved={date:'2026-09-30',checkedAt:'2026-09-30T11:07:34Z'};
     state.snapshots.set('last-valid',{data:saved});
     const {GET}=await route('app/api/market-flow/route.ts'),r=await GET(new Request('http://local/api/market-flow?refresh=1'));
-    if(scenario.fail){assert.equal(r.status,503);assert.ok(state.writes.every(w=>w.key==='market:company-metadata:v1'||w.key.startsWith('market-session-attempt:v1:')));assert.ok(!state.writes.some(w=>w.key.startsWith('market-session:official-v1:')));}
+    if(scenario.fail){assert.equal(r.status,503);assert.ok(state.writes.every(w=>w.key==='market:company-metadata:v1'||w.key.startsWith('market-session-attempt:v1:')||w.key.startsWith('market-datasets:')));assert.ok(!state.writes.some(w=>w.key.startsWith('market-session:official-v1:')||w.key.startsWith('market-quotes:latest:')));}
     else {assert.equal(r.status,200);const j=await r.json();assert.ok(j.warnings.length);assert.ok(j.rows.every(row=>row.tradeDate===j.date));assert.equal(scenario.wrongTwse?j.twseCount:j.tpexCount,0);}
     assert.equal(state.snapshots.get('last-valid').data,saved);
   });

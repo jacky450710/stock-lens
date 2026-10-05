@@ -9,7 +9,7 @@ import {
   Table2,
   Orbit,
 } from "lucide-react";
-import {aggregateFundPeriod,frameTradingDates,periodAvailability,type HistoryDates} from '@/lib/fund-flow-period';
+import {aggregateFundPeriod,frameTradingDates,periodAvailability,periodAxisScales,type HistoryDates} from '@/lib/fund-flow-period';
 import {buildSectorSnapshots} from '@/lib/sector-snapshot';
 import type { SectorSnapshotFrame } from "@/lib/sector-snapshot";
 import {
@@ -145,6 +145,7 @@ export function FundFlowMap({
   fetchedAt,
   historyLoading = false,
   historyTradingDates,
+  periodFetcher,
   onPick,
 }: {
   days: Day[];
@@ -155,6 +156,7 @@ export function FundFlowMap({
   fetchedAt: string;
   historyLoading?: boolean;
   historyTradingDates?:HistoryDates;
+  periodFetcher?:(period:number,kind:Investor,date:string)=>Promise<any>;
   onPick: (id: string) => void;
 }) {
   const normalized = useMemo(() => {
@@ -169,6 +171,7 @@ export function FundFlowMap({
   }, [days, frames, rows, date]);
 
   const [period, setPeriod] = useState<(typeof periods)[number]>(1),
+    [periodView,setPeriodView]=useState<any>(null),
     [kind, setKind] = useState<Investor>("total"),
     [index, setIndex] = useState(Math.max(0, normalized.length - 1)),
     [playing, setPlaying] = useState(false),
@@ -214,18 +217,25 @@ export function FundFlowMap({
     [rows],
   );
   const dailyFrames=useMemo(()=>frames.length?frames:buildSectorSnapshots(normalized),[frames,normalized]);
-  const verifiedDates=useMemo(()=>historyTradingDates||frameTradingDates(dailyFrames),[historyTradingDates,dailyFrames]);
   const timelineDate=normalized[index]?.date||date;
+  const verifiedDates=useMemo(()=>periodView?.date===timelineDate?periodView.historyTradingDates||frameTradingDates(dailyFrames):frameTradingDates(dailyFrames),[periodView,timelineDate,dailyFrames]);
+  const viewMatches=periodView?.period===period&&periodView?.investor===kind&&periodView?.date===timelineDate;
+  useEffect(()=>{
+    if(!periodFetcher)return;let active=true;
+    periodFetcher(period,kind,timelineDate).then(j=>{if(active)setPeriodView(j)}).catch(()=>{if(active)setPeriodView({period,investor:kind,date:timelineDate,sectors:[],error:'區間資料暫時無法讀取，保留有效市場快照'})});
+    return()=>{active=false};
+  },[periodFetcher,period,kind,timelineDate,frames,rows]);
   const available=periodAvailability(verifiedDates,timelineDate,period);
   const historyReady=available.momentumMarkets.length>0;
   const sectors = useMemo(() => {
-    const base:Sector[]=aggregateFundPeriod(dailyFrames,timelineDate,period,kind,verifiedDates,major);
+    const base:Sector[]=viewMatches?(periodView.sectors||[]).filter((s:any)=>major==='全部'||s.major===major).map((s:any)=>({...s})):aggregateFundPeriod(dailyFrames,timelineDate,period,kind,verifiedDates,major);
     for(const s of base){
       s.rows=rows.filter(r=>hierarchy(r).segment===s.name && available.markets.includes(r.market==='上櫃'?'tpex':'twse')).map(r=>({...r,_periodNet:field(r,kind),_periodFlows:{total:r.total,foreign:r.foreign,trust:r.trust,dealer:r.dealer}}));
       s.hotScore=s.acceleration!==null&&s.strength>0&&s.acceleration>0?s.acceleration*(s.breadth/100)*(1+Math.min(2,s.activity/12)):0;
     }
-    const xScale = bubbleAxisScale(base.map(s=>s.strength)),
-      yScale = bubbleAxisScale(base.map(s=>s.acceleration??0)),
+    const reference=viewMatches?periodView.axisScales:periodAxisScales(dailyFrames,timelineDate,kind,verifiedDates);
+    const xScale = reference?.x||1e-9,
+      yScale = reference?.y||1e-9,
       importance = base.map(
         (s) => Math.log1p(Math.abs(s.netAmount)) * 0.62 + s.activity * 0.38,
       ),
@@ -247,7 +257,7 @@ export function FundFlowMap({
         : "歷史更新中";
     }
     return base.sort((a, b) => b.activity - a.activity);
-  }, [dailyFrames,timelineDate,period,kind,verifiedDates,major,rows,mobile]);
+  }, [dailyFrames,timelineDate,period,kind,verifiedDates,major,rows,mobile,viewMatches,periodView]);
   const signaled = useMemo(() => {
     const allDates = [...new Set(frames.map((f) => f.date))]
         .filter((d) => d <= (normalized[index]?.date || date))
@@ -369,6 +379,8 @@ export function FundFlowMap({
           ))}
         </div>
         <p className="flow-meta" role="status">已驗證歷史：TWSE {available.counts.twse} 日／TPEx {available.counts.tpex} 日。
+          {periodFetcher&&!viewMatches?`正在讀取 ${period} 日已驗證區間。`:''}
+          {periodView?.error||''}
           {[5,10,20].filter(p=>!periodAvailability(verifiedDates,timelineDate,p).enabled).map(p=>`目前最多 ${Math.max(available.counts.twse,available.counts.tpex)} 個有效交易日，${p} 日區間尚未建立完成。`).join(' ')}
           {available.markets.length===1&&available.counts.twse+available.counts.tpex>0?`目前 ${period} 日區間只納入 ${available.markets[0]==='twse'?'TWSE':'TPEx'} 已完整資料。`:''}
           {!historyReady?`加速度需要 ${period+Math.min(period,10)} 個可比較交易日，正在背景補建。`:''}

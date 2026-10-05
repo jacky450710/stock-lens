@@ -1,4 +1,5 @@
 import {classificationFor,classificationSnapshot} from '@/lib/classification-snapshot';
+import {readLatestOfficialQuotes} from '@/lib/market-quote-snapshot';
 import { GET as marketFlowGET } from "@/app/api/market-flow/route";
 import {marketSnapshotFresh} from "@/lib/latest-trading-day";
 import { memberToken, supabaseFailure } from "@/lib/supabase-server";
@@ -73,7 +74,8 @@ function build(flow: any) {
     marketCoverage: flow.marketCoverage,
     warnings: flow.warnings,
     sourceDiagnostics: flow.sourceDiagnostics,
-    institutionalDate: flow.institutionalDate || flow.date,
+    institutionalDate: flow.dateValidation==='official-quotes-v1'?null:flow.institutionalDate || flow.date,
+    quoteRevision:flow.quoteRevision||null,
     checkedAt: flow.checkedAt,
     fetchedAt,
     source: flow.source,
@@ -94,7 +96,13 @@ export async function GET(req: Request) {
     await memberToken(req);
     const p = new URL(req.url).searchParams,
       force = p.get("refresh") === "1" || p.get("background") === "1";
-    if(p.get('cached')==='1'){const stored=await readSnapshot<any>(snapshotKey);return Response.json(stored?.data?.stocks?.length?{...stored.data,cacheStatus:'snapshot'}:{status:'BUILDING',stocks:[]},{status:stored?.data?.stocks?.length?200:202,headers:{'Cache-Control':'no-store'}})}
+    const [quoteSnapshot,storedHeatmap]=await Promise.all([readLatestOfficialQuotes(),readSnapshot<any>(snapshotKey)]);
+    // Compare source revision even for cached reads: quote-first publication
+    // cannot be hidden by an old institutional-derived memory/D1 heatmap.
+    if((!force||p.get('cached')==='1'||p.get('derived')==='1')&&quoteSnapshot && (!storedHeatmap?.data?.dataDate||quoteSnapshot.date>=storedHeatmap.data.dataDate) && quoteSnapshot.quoteRevision!==storedHeatmap?.data?.quoteRevision){
+      const data=build(quoteSnapshot);if(data.stocks.length>=100){await writeSnapshot(snapshotKey,data,data.dataDate);memory.set(snapshotKey,{at:Date.now(),data});return Response.json({...data,cacheStatus:'quotes-refreshed'},{headers:{'Cache-Control':'no-store'}})}
+    }
+    if(p.get('cached')==='1'){return Response.json(storedHeatmap?.data?.stocks?.length?{...storedHeatmap.data,cacheStatus:'snapshot'}:{status:'BUILDING',stocks:[]},{status:storedHeatmap?.data?.stocks?.length?200:202,headers:{'Cache-Control':'no-store'}})}
     const hit = memory.get(snapshotKey);
     if (!force && hit && marketSnapshotFresh(hit.data))
       return Response.json({ ...hit.data, cacheStatus: "memory" }, {headers: {"Cache-Control": "no-store"}});
@@ -115,8 +123,9 @@ export async function GET(req: Request) {
     const response = await marketFlowGET(new Request(sourceURL, {headers: req.headers}));
     if (!response.ok) throw Error('官方市場資料更新失敗，保留前次快照');
     const flow = {data: await response.json()};
-    if (!flow?.data?.rows?.length) throw Error("尚無最近有效成交資料快照");
-    const data = build(flow.data);
+    const newestQuotes=await readLatestOfficialQuotes();
+    if (!flow?.data?.rows?.length&&!newestQuotes?.rows?.length) throw Error("尚無最近有效成交資料快照");
+    const data = build(newestQuotes&&(!flow.data.date||newestQuotes.date>=flow.data.date)?newestQuotes:flow.data);
     if (data.stocks.length < 100)
       throw Error("INVALID_MARKET_DATA：有效行情筆數不足，保留前次已驗證快照");
     await writeSnapshot(snapshotKey, data, data.dataDate);

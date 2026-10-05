@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback,useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
   ChartNoAxesColumnIncreasing,
@@ -49,12 +49,14 @@ export function MarketHub({
     [starFlow, setStarFlow] = useState<any>(null),
     [heatmap, setHeatmap] = useState<any>(null),
     [closeState, setCloseState] = useState<CloseStatus|null>(null),
+    [datasetState,setDatasetState]=useState<any>(null),
     [refreshInProgress,setRefreshInProgress]=useState(false),
     [error, setError] = useState(""),
     [watch, setWatch] = useState<string[]>([]),
     [refreshing, setRefreshing] = useState(false),
     [historyLoading, setHistoryLoading] = useState(false);
   const loading = useRef(false),
+    heatmapRef=useRef<any>(null),
     historyBusy = useRef(false),
     lastCheck = useRef(0),
     initialLoad = useRef(false),
@@ -102,6 +104,7 @@ export function MarketHub({
     if (!r.ok) throw Error(j.error || "籌碼資料暫時無法取得");
     return j;
   }
+  const fetchPeriod=useCallback((period:number,investor:string,date:string)=>request(`/api/market-flow?cached=1&mode=history&period=${period}&investor=${investor}&date=${date}`),[]);
   function saveSummary(j: any, force = false) {
     const old = flowRef.current,
       next = old?.historyComplete && !force ? mergeMarketHistory(j, old) : j;
@@ -123,7 +126,8 @@ export function MarketHub({
     try {
       const j = await request(`/api/market-flow${force ? "?refresh=1" : "?cached=1"}`);
       setRefreshInProgress(!!j.refreshInProgress);
-      if(!j.rows?.length)return false;
+      if(j.datasetStatus)setDatasetState(j.datasetStatus);
+      if(!j.rows?.length)return !!j.quoteDate&&!j.refreshInProgress;
       saveSummary(j, force && !j.refreshInProgress);
       if (j.warnings?.length) setError(j.warnings.join(" "));
       return !j.refreshInProgress;
@@ -145,6 +149,7 @@ export function MarketHub({
       );
       if(!j.stocks?.length)return;
       setHeatmap(j);
+      heatmapRef.current=j;
       try {
         localStorage.setItem(
           "stock-lens-market-heatmap-v34-classification-v3",
@@ -164,7 +169,7 @@ export function MarketHub({
     }
   }
   async function loadHistory(force = false) {
-    if (historyBusy.current || (!force && flowRef.current?.historyTargetReached === true))
+    if (historyBusy.current || (!force && flowRef.current?.historyTargetReached === true && flowRef.current?.sectorFrames?.length))
       return;
     historyBusy.current = true;
     setHistoryLoading(true);
@@ -222,7 +227,8 @@ export function MarketHub({
       try {
         const status=await request('/api/market-status');setCloseState(status);
         // Poll only small D1 metadata; download full snapshots when their generation changes.
-        if(flowRef.current && status.snapshotUpdatedAt===flowRef.current.fetchedAt && Date.now()-lastCheck.current<300_000)return;
+        if(status.datasetStatus)setDatasetState(status.datasetStatus);
+        if(flowRef.current && status.snapshotUpdatedAt===flowRef.current.fetchedAt && status.quoteRevision===heatmapRef.current?.quoteRevision && Date.now()-lastCheck.current<300_000)return;
         const ok=await load(false);
         if(ok){void loadHistory(false);void loadStarMap();void loadHeatmap(false);}
       }catch{}
@@ -340,6 +346,7 @@ export function MarketHub({
           </div>
         )}
         <div className="market-close-status" role="status">
+          {datasetState&&['twse','tpex'].map(m=><small key={m}>{m==='twse'?'TWSE':'TPEx'}：行情 {datasetState[m]?.quotes?.date||'尚未取得'}；法人 {datasetState[m]?.institutional?.date||'待官方發布'} · {datasetState[m]?.message||'等待官方資料'}</small>)}
           <span>資料日 {(tab==='today'?heatmap?.dataDate:flow?.date) || '尚未取得'}</span>
           {(flow?.fetchedAt || heatmap?.fetchedAt) && <span>更新時間 {new Date(flow?.fetchedAt || heatmap.fetchedAt).toLocaleString('zh-TW',{timeZone:'Asia/Taipei',hour12:false})}</span>}
           <strong>{closeState ? closeStatusLabel(closeState.status) : '讀取市場狀態'}</strong>
@@ -386,6 +393,7 @@ export function MarketHub({
             fetchedAt={starView?.fetchedAt}
             historyLoading={historyLoading}
             historyTradingDates={starView?.historyTradingDates}
+            periodFetcher={fetchPeriod}
             onPick={onAnalyze}
           />
         )}{" "}
