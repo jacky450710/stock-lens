@@ -1,0 +1,1495 @@
+diff --git a/MARKET_HISTORY_BACKFILL_REPORT.md b/MARKET_HISTORY_BACKFILL_REPORT.md
+new file mode 100644
+index 0000000..c98d025
+--- /dev/null
++++ b/MARKET_HISTORY_BACKFILL_REPORT.md
+@@ -0,0 +1,68 @@
++# Market history backfill / fund-flow correctness
++
++Base: `ec6ec1e673c080d5e86147b575e3b51311f2c25f` (latest source).
++Verification date: 2026-10-05, Asia/Taipei. No Deploy / Publish / Site mutation.
++
++## Root cause
++
++1. Historical maintenance was only called by post-close scheduled refresh, after an official current-day market existed. Native cron had not been activated. Thus a new D1 with only a latest snapshot could remain without usable history, particularly before 13:35.
++2. The historical planner treated a date as incomplete until both markets succeeded. A blocked TPEx occupied the nearest batch slots repeatedly and starved older TWSE dates.
++3. The UI had a global ten-frame acceleration gate; below it every bubble used Y=50 / acceleration=0. Above it the snapshot acceleration still used last-five versus previous-five rather than the selected period. Twenty retained daily dates were insufficient for the twenty-day versus previous-ten comparison.
++4. A combined sector frame did not expose each market's coverage. Frame count was mistaken for verified calendar count; a partial exchange could be included in a longer period it did not have. Old or differently dated history must not be merged with latest rows.
++5. TPEx direct failure requires an accessible, authorized official-data relay when the deployed Worker cannot reach TPEx. Source supported a fallback but this session has no configured relay credential. The actual production binding state is unknown, not proven missing.
++
++## Actual D1 evidence and limits
++
++The production Site complete URL, D1 binding and credentials were unavailable. The screenshots show only the truncated `.jacky-peggy-6679.chatgpt.site` host and a latest 2026-10-02 frame. **A single visible frame does not prove production D1 contains only one physical session. Production original day count remains unverified.** A text clarification requested the full URL; no reply was received while this work ran.
++
++Built production Worker + real local SQLite/D1 starts at zero successful sessions. Deterministic official fixtures build calendars TWSE=30, TPEx=30 and real institutional readers for 2330 / 6488 each return 30 days. This verifies code/runtime behavior, not TPEx live upstream access.
++
++Actual official TWSE MI_INDEX and T86 reports retrieved through the managed network during this session build **30** valid dates from **2026-08-20 to 2026-10-02**. Reports were cached only under `/tmp` for repeatability; official response dates and quote/institutional consistency are verified by production parsers. Those source reports are not a static application fallback and are not packaged into the deployed source.
++
++The local official-data run has 31 stored valid daily sessions due to a two-date batch crossing the 30-day target; the ready calendar correctly exposes the most recent 30. It records holidays separately and never counts them as trading rows. A hole remains a hole and prevents claiming a complete contiguous window.
++
++## Implementation
++
++- `app/api/market-flow/route.ts`: per-market missing-date planner, 90 calendar-day candidate scope, reuse successful dates, separate official holiday proofs and failed-attempt retry metadata, independent calendar availability, per-exchange latest-30 date union. An older queued background job re-anchors under the shared write lease so it cannot replace a newer summary.
++- `lib/market-history-backfill.ts`: persisted background job state, separate atomic D1 job lease, shared source write lease, resumable bounded batches, retry gates. Two batches of two dates, 15-second budget before starting another batch. Successful dates are not re-fetched or rewritten; expired/in-progress jobs safely resume. Completed legacy frame schema is rebuilt without redownloading successful dates.
++- `worker/index.ts`: `waitUntil` on lightweight D1 reads, including before close, plus existing native scheduled handler. The HTTP snapshot response returns before background work. No schedule or credential was activated.
++- `lib/market-refresh-lock.ts`: optional key for a separate background job lease; original canonical refresh lease remains shared across all sources.
++- `lib/market-institutional-index.ts`: recognize separately persisted official closure proofs; still refuse to certify unknown outage as a holiday.
++- `lib/sector-snapshot.ts`, `lib/star-map-snapshot.ts`: retain up to 30 dates per market (their union can be 60), carry daily sector totals separately by exchange and actual verified calendars.
++- `lib/fund-flow-period.ts`: selected-period aggregation only for exchanges with complete verified history ending on the displayed date. X = 100 × sum(net estimated amount) / sum(turnover). Y = current-window strength minus preceding min(N,10)-day comparable-window strength. Missing prior turnover/history yields `null`, not fabricated zero.
++- `lib/bubble-layout.ts`: robust p90 scale with monotone asinh/tanh transform; no random movement, no modification of raw amounts, sign and meaningful differences preserved. Tooltips retain raw strength/acceleration.
++- `components/stock/fund-flow-map.tsx`, `market-hub.tsx`: use D1 calendars and selected-period daily frames, explain disabled periods and partial-market scope, declare unknown acceleration. Existing touch, smooth transitions, reduced-motion and layout retained. Multi-day breadth counts are labeled observation counts rather than unique stock counts.
++- `app/api/market-history-status/route.ts`, `lib/market-source-proxy.ts`: read-only D1 counts/status plus binding presence and public endpoint diagnostics; never expose credential values.
++- Tests, runtime/browser verification scripts, `config/MARKET_HISTORY_BACKFILL.md` and clarified `POST_CLOSE_SCHEDULE.md` document and exercise this behavior.
++
++## Period completeness
++
++Actual verified calendar days to enable interval: today=1, 5=5, 10=10, 20=20, 30=30. Star-map acceleration needs current N plus previous min(N,10): 2/10/20/30 for today/5/10/20. Thirty-day institutional analysis/ranking uses 30; a hypothetical thirty-day acceleration requires 40 and is not claimed complete. UI continues today/5/10/20.
++
++## Verification
++
++- New `tests/history-backfill.test.mjs`: **13/13 PASS**.
++- Related regression/compatibility tests: **75/75 PASS**, zero failures. No unrelated large analysis suite was rerun.
++- Production build: **PASS**; existing nonblocking vinext route-classification notice remains.
++- Real local D1 + built Worker, both exchanges with explicitly labeled official fixtures: **PASS**, cold start, thresholds 5/10/20/30, 2330 and 6488, ranking, repeated reads/refresh zero duplicate daily writes.
++- Actual official TWSE reports + built Worker + real local D1: **PASS**, 2330 has 30 days, ranking has 1,075 TWSE stocks. Today/5/10/20 each have **26 distinct Y coordinates and all four quadrants**. This does not promise every market day necessarily has all quadrants.
++- Real Chromium 390×844: **PASS**, period enablement and switch changes actual values/positions, four quadrants, seven days disables 10/20 with a visible reason, missing prior history unknown/no NaN.
++- Previous real touch/motion/reduced-motion Chromium checks: **PASS**.
++- Cold HTTP read: 13.3 ms in official-data local run / 21.1 ms in fixture run, before background completion. Eight concurrent cached readers: 729.6 / 149.5 ms respectively; zero source requests. These are local measurements, not hosted-site latency promises. Simulated due intervals were advanced in local test D1; wall-clock backfill time excludes real one-minute scheduling waits.
++- Two preexisting tests were adapted to the new truthful contracts: allow retry metadata on total source failure while prohibiting official daily writes, and distinguish stored valid dates from contiguous ready calendar count when an outage remains.
++
++Structured results: `sites-source/reports/market-history-backfill-verification.json`.
++
++## TPEx production blocker
++
++Live requests to official TPEx dated reports and the old default Supabase host receive network-policy 403 in this Codex environment. This is not a demonstrated production Worker error. No production D1 day count, transport diagnostics or binding values could be read; therefore **TPEx live 6488 / thirty-day history remains unverified**.
++
++If the deployed Worker still cannot directly reach TPEx, existing official relay contract requires `MARKET_SOURCE_PROXY_URL` and credential `MARKET_SOURCE_PROXY_ANON_KEY`, from an authorized Supabase stock-source service. Request uses `Authorization: Bearer <legacy anon JWT>` and `apikey: <same anon key>`; not a service-role key. Its deployed handler must support both dated kinds. Source contains that handler but this work does not deploy it or assume authorization to old secrets. Exact setup/provenance is in `config/MARKET_HISTORY_BACKFILL.md`.
++
++TWSE works independently with truthful partial scope. Neither fake TPEx rows nor mixed-date history is introduced. TPEx cannot be marked fixed in production until the actual Worker bindings/relay access and official results are verified.
++
++## Persistence / release
++
++Save source to private `jacky450710/stock-lens`, branch `fixes/stock-lens-market-pipeline`. Export exact new commit to ZIP with latest clean patch and version manifest. Exclude node_modules, Git, caches/build output, temporary files, real environment values and credential-bearing historical diffs; retain complete source, lockfiles, build settings, regression tests and reports. Run credential patterns over all included contents and reopen/test ZIP before upload.
++
++No production Site was touched. This commit is **not deployed**. No new Site, DB, secret binding or schedule was created.
+diff --git a/sites-source/app/api/market-flow/route.ts b/sites-source/app/api/market-flow/route.ts
+index 133c3a4..706b421 100644
+--- a/sites-source/app/api/market-flow/route.ts
++++ b/sites-source/app/api/market-flow/route.ts
+@@ -11,7 +11,7 @@ import {
+ } from "@/lib/market-themes";
+ import { marketSourceProxy } from "@/lib/market-source-proxy";
+ import { parseTpex, parseTwseT86 } from "@/lib/institutional";
+-import { readSnapshot, writeSnapshot } from "@/lib/server-snapshot";
++import { readSnapshot, writeSnapshot, snapshotKeys } from "@/lib/server-snapshot";
+ import { buildSectorSnapshots } from "@/lib/sector-snapshot";
+ import { MARKET_RECORD_VERSION } from "@/lib/canonical-market";
+ import { parseTpexDaily, parseTwseMiIndex } from "@/lib/market-daily";
+@@ -153,10 +153,16 @@ function streak(
+   }
+   return count * sign;
+ }
+-type RefreshOptions={targetDate?:string;reuseComplete?:boolean};
++type RefreshOptions={targetDate?:string;reuseComplete?:boolean;historyBatchSize?:number};
+ async function buildMarketFlow(req: Request, options:RefreshOptions={}) {
+   try {
+     await memberToken(req);
++    // A queued history job may have read its date before the close refresh won
++    // the shared lease. Re-anchor under that lease; never republish an older day.
++    if(options.targetDate&&options.reuseComplete){
++      const current=await readClassifiedFlow('summary');
++      if(current?.data?.date>options.targetDate)options={...options,targetDate:current.data.date};
++    }
+     const params = new URL(req.url).searchParams,
+       force = params.get("refresh") === "1",
+       background = params.get("background") === "1",
+@@ -205,22 +211,24 @@ async function buildMarketFlow(req: Request, options:RefreshOptions={}) {
+       return data;
+     })();
+     const sessionKey = (date: string) => `market-session:official-v1:${date}`;
+-    async function fetchSessionData(date: string, refresh = false) {
++    async function fetchSessionData(date: string, refresh = false, markets:string[]=['twse','tpex']) {
+       const iso = `${date.slice(0,4)}-${date.slice(4,6)}-${date.slice(6,8)}`;
+       const saved = await readSnapshot<any>(sessionKey(iso));
+       if(mode==='history'&&options.reuseComplete&&iso===options.targetDate&&(saved?.data?.coverage?.twse||saved?.data?.coverage?.tpex))return saved.data;
++      const requested=(market:string)=>markets.includes(market);
++      const closed=(await readSnapshot<any>(`market-session-closure:v1:${iso}`))?.data?.closures||saved?.data?.closures||{};
++      if(!refresh && saved?.data?.dateValidation==='official-complete-v1' && markets.every(m=>saved.data.coverage?.[m]||closed[m]))return saved.data;
+       const reuse=options.reuseComplete===true || (!refresh && iso<taipeiDate());
+-      if (!refresh && saved?.data && ((iso < taipeiDate() && saved.data.coverage?.twse && saved.data.coverage?.tpex) || marketSnapshotFresh(saved.data) || (saved.data.retryAt > Date.now()))) return saved.data;
+       const [daily, inst, tpDailyRaw, tpInstRaw] = await Promise.all([
+-        reuse&&saved?.data?.coverage?.twse ? saved.data.twDaily : safe(fetchTwseDaily(date)),
+-        reuse&&saved?.data?.coverage?.twse ? saved.data.t86 : safe(fetchT86(date)),
+-        (reuse&&saved?.data?.coverage?.tpex ? Promise.resolve(saved.data.tpexDaily) : officialTpexRows('prices',date)).catch(error=>{diagnostics.push(String(error));return null}),
+-        (reuse&&saved?.data?.coverage?.tpex ? Promise.resolve(saved.data.tpexInstitutional) : officialTpexRows('institutional',date)).catch(error=>{diagnostics.push(String(error));return null}),
++        reuse&&saved?.data?.coverage?.twse ? saved.data.twDaily : requested('twse')?safe(fetchTwseDaily(date)):{payload:null,rows:[]},
++        reuse&&saved?.data?.coverage?.twse ? saved.data.t86 : requested('twse')?safe(fetchT86(date)):{date,stat:null},
++        (reuse&&saved?.data?.coverage?.tpex ? Promise.resolve(saved.data.tpexDaily) : requested('tpex')?officialTpexRows('prices',date):Promise.resolve(null)).catch(error=>{diagnostics.push(String(error));return null}),
++        (reuse&&saved?.data?.coverage?.tpex ? Promise.resolve(saved.data.tpexInstitutional) : requested('tpex')?officialTpexRows('institutional',date):Promise.resolve(null)).catch(error=>{diagnostics.push(String(error));return null}),
+       ]);
+       const tpDaily: any[] = Array.isArray(tpDailyRaw) ? tpDailyRaw : [];
+       const tpInst: any[] = Array.isArray(tpInstRaw) ? tpInstRaw : [];
+       const result: any = {twDaily: daily, t86: inst, twInstitutional: reuse&&saved?.data?.coverage?.twse ? saved.data.twInstitutional : parseTwseT86(inst), tpexDaily: tpDaily, tpexInstitutional: tpInst};
+-      result.closures={twse:iso<taipeiDate() && daily.closed===true && inst.closed===true,tpex:iso<taipeiDate() && Array.isArray(tpDailyRaw)&&Array.isArray(tpInstRaw)&&!tpDailyRaw.length&&!tpInstRaw.length};
++      result.closures={twse:!!closed.twse || (iso<taipeiDate() && daily.closed===true && inst.closed===true),tpex:!!closed.tpex || (iso<taipeiDate() && requested('tpex') && Array.isArray(tpDailyRaw)&&Array.isArray(tpInstRaw)&&!tpDailyRaw.length&&!tpInstRaw.length)};
+       let coverage = marketDayCoverage(result, iso);
+       const previousCoverage=saved?.data?.date===iso?marketDayCoverage(saved.data,iso):{twse:false,tpex:false};
+       result.retainedMarkets=[];
+@@ -228,6 +236,8 @@ async function buildMarketFlow(req: Request, options:RefreshOptions={}) {
+       if(!coverage.twse && previousCoverage.twse){result.twDaily=saved!.data.twDaily;result.t86=saved!.data.t86;result.twInstitutional=saved!.data.twInstitutional;result.retainedMarkets.push('TWSE')}
+       if(!coverage.tpex && previousCoverage.tpex){result.tpexDaily=saved!.data.tpexDaily;result.tpexInstitutional=saved!.data.tpexInstitutional;result.retainedMarkets.push('TPEx')}
+       coverage=marketDayCoverage(result,iso);
++      await Promise.all(markets.filter(m=>!coverage[m as keyof typeof coverage]&&!result.closures[m]).map(m=>writeSnapshot(`market-session-attempt:v1:${m}:${iso}`,{date:iso,market:m,retryAt:Date.now()+300_000,error:diagnostics.slice(-4).join('; ')},null)));
++      if(result.closures.twse||result.closures.tpex)await writeSnapshot(`market-session-closure:v1:${iso}`,{date:iso,closures:result.closures},null);
+       if (!coverage.twse && !coverage.tpex && !result.closures.twse && !result.closures.tpex) throw Error('NO_CONFIRMED_MARKET_SESSION: '+diagnostics.slice(-4).join('; '));
+       // Exclude the entire unconfirmed market; preserve truthful coverage and dates.
+       if (!coverage.twse) { result.twDaily = {payload:null,rows:[]}; result.t86 = {date,fields:[],data:[]}; result.twInstitutional=[]; }
+@@ -237,13 +247,15 @@ async function buildMarketFlow(req: Request, options:RefreshOptions={}) {
+       result.twDaily={payload:{stat:result.twDaily.payload?.stat,date:result.twDaily.payload?.date},rows:(result.twDaily?.rows||[]).map(({raw,...p}:any)=>p)};
+       result.t86={date:result.t86.date,stat:result.t86.stat};
+       result.tpexDaily=result.tpexDaily.map(({raw,...p}:any)=>p);
++      if(!coverage.twse&&!coverage.tpex)return result; // Holiday proof is separate from trading sessions.
++      if(!refresh && saved?.data?.dateValidation==='official-complete-v1' && previousCoverage.twse===coverage.twse && previousCoverage.tpex===coverage.tpex)return saved.data;
+       await writeSnapshot(sessionKey(iso), result, iso);
+       return result;
+     }
+-    async function fetchSession(date:string,refresh=false) {
+-      const key=date;
++    async function fetchSession(date:string,refresh=false,markets?:string[]) {
++      const key=date+':'+(markets?.join(',')||'both');
+       if(sessionInFlight.has(key))return sessionInFlight.get(key)!;
+-      const task=fetchSessionData(date,refresh).finally(()=>sessionInFlight.delete(key));
++      const task=fetchSessionData(date,refresh,markets).finally(()=>sessionInFlight.delete(key));
+       sessionInFlight.set(key,task);return task;
+     }
+     const latest = options.targetDate
+@@ -265,24 +277,41 @@ async function buildMarketFlow(req: Request, options:RefreshOptions={}) {
+     let historyCursor:string|null=null;
+     const priorHistory=mode==='history'?await readSnapshot<any>(snapshotKey):null;
+     if(mode==='history'){
+-      const saved=await Promise.all(candidates.map(d=>readSnapshot<any>(sessionKey(d))));
+-      for(let i=0;i<candidates.length;i++)if(saved[i]?.data)ledger.set(candidates[i],saved[i]!.data);
+-      const wanted:string[]=[];
+-      let confirmed=1;
+-      for(const iso of candidates){
+-        const day=ledger.get(iso);
+-        if(day?.coverage?.twse||day?.coverage?.tpex)confirmed++;
+-        const recentFailure=day?.retryAt>Date.now();
+-        if(!day || (!recentFailure && !(day.coverage?.twse&&day.coverage?.tpex) && !(day.closures?.twse&&day.closures?.tpex)))wanted.push(iso);
+-        if(confirmed>=HISTORY_TARGET && wanted.length===0)break;
+-        if(wanted.length>=4)break;
++      const existing=new Set((await Promise.all(['market-session:official-v1:','market-session-closure:v1:','market-session-attempt:v1:'].map(prefix=>snapshotKeys(prefix)))).flat());
++      const readExisting=(key:string)=>existing.has(key)?readSnapshot<any>(key):Promise.resolve(null);
++      const saved=await Promise.all(candidates.map(async date=>{
++        const [session,closure,twAttempt,tpAttempt]=await Promise.all([
++          readExisting(sessionKey(date)),readExisting(`market-session-closure:v1:${date}`),
++          readExisting(`market-session-attempt:v1:twse:${date}`),readExisting(`market-session-attempt:v1:tpex:${date}`)]);
++        return {date,day:session?.data,closures:closure?.data?.closures||session?.data?.closures||{},attempts:{twse:twAttempt?.data,tpex:tpAttempt?.data}};
++      }));
++      for(const item of saved)if(item.day||item.closures.twse||item.closures.tpex)ledger.set(item.date,{...item.day,date:item.date,closures:item.closures});
++      const wanted=new Map<string,string[]>(),batchSize=options.historyBatchSize||4;
++      // Fill each available exchange independently. A blocked TPEx never consumes
++      // every batch retrying dates whose TWSE session has already succeeded.
++      for(const market of ['twse','tpex']){
++        if(!latest.data.coverage[market])continue;
++        let confirmed=1;
++        for(const item of saved){
++          if(item.day?.coverage?.[market]){confirmed++;if(confirmed>=HISTORY_TARGET)break;continue;}
++          if(item.closures[market]||item.attempts[market]?.retryAt>Date.now())continue;
++          if(!wanted.has(item.date)&&wanted.size>=batchSize)continue;
++          wanted.set(item.date,[...(wanted.get(item.date)||[]),market]);
++        }
+       }
+-      await Promise.all(wanted.map(async iso=>{
++      await Promise.all([...wanted].map(async([iso,markets])=>{
+         historyCursor=iso;
+-        try{const day=await fetchSession(iso.replaceAll('-',''));ledger.set(iso,day)}
+-        catch{const failure={date:iso,status:'RETRY',retryAt:Date.now()+60_000};ledger.set(iso,failure);await writeSnapshot(sessionKey(iso),failure,iso)}
++        try{const day=await fetchSession(iso.replaceAll('-',''),false,markets);ledger.set(iso,day)}
++        catch{ /* Failed attempts are checkpointed separately, never fake daily rows. */ }
+       }));
+-      for(const iso of candidates){const day=ledger.get(iso);if(day?.coverage?.twse||day?.coverage?.tpex)sessions.push(day);if(sessions.length>=HISTORY_TARGET)break;}
++      const selectedCounts={twse:latest.data.coverage.twse?1:0,tpex:latest.data.coverage.tpex?1:0};
++      for(const iso of candidates){
++        const day=ledger.get(iso);
++        if(['twse','tpex'].some(m=>day?.coverage?.[m] && selectedCounts[m as keyof typeof selectedCounts]<HISTORY_TARGET)){
++          sessions.push(day);
++          for(const m of ['twse','tpex'] as const)if(day.coverage[m])selectedCounts[m]++;
++        }
++      }
+     }
+     sessions.sort((a,b)=>b.date.localeCompare(a.date));
+     const historyDates=sessions.map(d=>d.date.replaceAll('-',''));
+@@ -435,7 +464,10 @@ async function buildMarketFlow(req: Request, options:RefreshOptions={}) {
+       count: rows.length,
+       twseCount: twRows.length,
+       tpexCount: tpexRows.length,
+-      historyDays: sessions.length,
++      storedHistoryDays:sessions.length,
++      historyDays: Math.max(calendars.TWSE?.length||0,calendars.TPEx?.length||0),
++      historyAvailability:{twse:calendars.TWSE?.length||0,tpex:calendars.TPEx?.length||0},
++      historyTradingDates:{twse:calendars.TWSE||[],tpex:calendars.TPEx||[]},
+       historyTarget: HISTORY_TARGET,
+       historyCoverage:{twse:calendars.TWSE?.length||0,tpex:calendars.TPEx?.length||0},
+       historyTargetReached:(!latest.data.coverage.twse || (calendars.TWSE?.length||0)>=HISTORY_TARGET) && (!latest.data.coverage.tpex || (calendars.TPEx?.length||0)>=HISTORY_TARGET),
+@@ -528,8 +560,8 @@ export async function GET(req:Request) {
+   if(p.get('cached')==='1') {
+     const saved=await readClassifiedFlow(mode);
+     if(saved?.data?.rows?.length)return Response.json({...saved.data,cacheStatus:'snapshot',needsRevalidation:!marketSnapshotFresh(saved.data),historyTarget:HISTORY_TARGET},{headers:{'Cache-Control':'no-store'}});
+-    // Cold reads never fan out to official APIs. The schedule bootstraps D1.
+-    return Response.json({status:'BUILDING',rows:[],message:'等待排程建立官方市場快照'},{status:202,headers:{'Cache-Control':'no-store'}});
++    // The Worker schedules initialization in waitUntil; this read never waits for it.
++    return Response.json({status:'BUILDING',rows:[],message:'正在背景建立首份官方市場快照'},{status:202,headers:{'Cache-Control':'no-store'}});
+   }
+   return refreshMarketSnapshot(req);
+ }
+diff --git a/sites-source/app/api/market-history-status/route.ts b/sites-source/app/api/market-history-status/route.ts
+new file mode 100644
+index 0000000..8374efa
+--- /dev/null
++++ b/sites-source/app/api/market-history-status/route.ts
+@@ -0,0 +1,3 @@
++import {marketHistoryStatus} from '@/lib/market-history-backfill';
++import {memberToken} from '@/lib/supabase-server';
++export async function GET(req:Request){await memberToken(req);return Response.json(await marketHistoryStatus(),{headers:{'Cache-Control':'no-store'}})}
+diff --git a/sites-source/components/stock/fund-flow-map.tsx b/sites-source/components/stock/fund-flow-map.tsx
+index 5401992..70203ac 100644
+--- a/sites-source/components/stock/fund-flow-map.tsx
++++ b/sites-source/components/stock/fund-flow-map.tsx
+@@ -9,6 +9,8 @@ import {
+   Table2,
+   Orbit,
+ } from "lucide-react";
++import {aggregateFundPeriod,frameTradingDates,periodAvailability,type HistoryDates} from '@/lib/fund-flow-period';
++import {buildSectorSnapshots} from '@/lib/sector-snapshot';
+ import type { SectorSnapshotFrame } from "@/lib/sector-snapshot";
+ import {
+   assessInstitutionalResonance,
+@@ -52,7 +54,7 @@ type Sector = {
+   netAmount: number;
+   turnover: number;
+   strength: number;
+-  acceleration: number;
++  acceleration: number | null;
+   breadth: number;
+   positive: number;
+   count: number;
+@@ -134,161 +136,6 @@ const stockResonance = (r: any) => {
+   return assessInstitutionalResonance(amounts, turnover, recent);
+ };
+ 
+-function sectorFrame(
+-  days: Day[],
+-  end: number,
+-  period: number,
+-  kind: Investor,
+-  majorFilter: string,
+-) {
+-  const picked = days.slice(Math.max(0, end - period + 1), end + 1),
+-    members = new Map<
+-      string,
+-      { row: FlowRow; net: number; flows: Record<Investor, number> }
+-    >();
+-  for (const day of picked)
+-    for (const r of day.rows) {
+-      const h = hierarchy(r);
+-      if (majorFilter !== "全部" && h.major !== majorFilter) continue;
+-      const old = members.get(r.id) || {
+-        row: r,
+-        net: 0,
+-        flows: { total: 0, foreign: 0, trust: 0, dealer: 0 },
+-      };
+-      old.row = { ...old.row, ...r };
+-      old.net += field(r, kind);
+-      for (const k of Object.keys(old.flows) as Investor[])
+-        old.flows[k] += field(r, k);
+-      members.set(r.id, old);
+-    }
+-  const groups = new Map<
+-    string,
+-    {
+-      major: string;
+-      theme: string;
+-      members: Map<
+-        string,
+-        { row: FlowRow; net: number; flows: Record<Investor, number> }
+-      >;
+-    }
+-  >();
+-  for (const m of members.values()) {
+-    const h = hierarchy(m.row),
+-      g = groups.get(h.segment) || {
+-        major: h.major,
+-        theme: h.theme,
+-        members: new Map(),
+-      };
+-    g.members.set(m.row.id, m);
+-    groups.set(h.segment, g);
+-  }
+-  return [...groups].map(([name, g]) => {
+-    const ms = [...g.members.values()],
+-      netShares = ms.reduce((s, m) => s + m.net, 0),
+-      netAmount = ms.reduce((s, m) => s + m.net * price(m.row), 0) / 1e8,
+-      turnover =
+-        (ms.reduce((s, m) => s + rowTurnover(m.row), 0) *
+-          Math.max(1, picked.length)) /
+-        1e8,
+-      positive = ms.filter((m) => m.net > 0).length,
+-      count = ms.filter((m) => m.net !== 0).length,
+-      breadth = count ? (positive / count) * 100 : 0,
+-      strength = turnover ? (netAmount / turnover) * 100 : 0,
+-      activity = Math.log1p(turnover);
+-    return {
+-      name,
+-      major: g.major,
+-      theme: g.theme,
+-      rows: ms.map((m) => ({
+-        ...m.row,
+-        _periodNet: m.net,
+-        _periodFlows: m.flows,
+-      })),
+-      netShares,
+-      netAmount,
+-      turnover,
+-      strength,
+-      acceleration: 0,
+-      breadth,
+-      positive,
+-      count,
+-      activity,
+-      hotScore: 0,
+-      x: 0,
+-      y: 0,
+-      size: 44,
+-      quadrant: "",
+-    };
+-  });
+-}
+-
+-function dailyStrength(
+-  days: Day[],
+-  end: number,
+-  kind: Investor,
+-  majorFilter: string,
+-) {
+-  if (end < 0) return new Map<string, number>();
+-  return sectorFrame(days, end, 1, kind, majorFilter).reduce(
+-    (m, s) => (m.set(s.name, s.strength), m),
+-    new Map<string, number>(),
+-  );
+-}
+-function snapshotFrame(
+-  frames: SectorSnapshotFrame[],
+-  date: string,
+-  period: number,
+-  kind: Investor,
+-  majorFilter: string,
+-) {
+-  const dates = [...new Set(frames.map((f) => f.date))]
+-      .filter((d) => d <= date)
+-      .sort()
+-      .slice(-period),
+-    picked = frames.filter((f) => f.kind === kind && dates.includes(f.date)),
+-    groups = new Map<string, Sector>();
+-  for (const frame of picked)
+-    for (const s of frame.sectors) {
+-      if (majorFilter !== "全部" && s.major !== majorFilter) continue;
+-      const old = groups.get(s.name) || {
+-        name: s.name,
+-        major: s.major,
+-        theme: s.theme,
+-        rows: [],
+-        flows: { total: 0, foreign: 0, trust: 0, dealer: 0 },
+-        netShares: 0,
+-        netAmount: 0,
+-        turnover: 0,
+-        strength: 0,
+-        acceleration: 0,
+-        breadth: 0,
+-        positive: 0,
+-        count: 0,
+-        activity: 0,
+-        hotScore: 0,
+-        x: 0,
+-        y: 0,
+-        size: 44,
+-        quadrant: "",
+-      };
+-      old.netAmount += s.netAmount;
+-      old.turnover += s.turnover;
+-      old.positive += s.positive;
+-      old.count += s.count;
+-      for (const k of Object.keys(old.flows!) as Investor[])
+-        old.flows![k] += s.flows[k];
+-      if (frame.date === dates.at(-1)) old.acceleration = s.acceleration;
+-      groups.set(s.name, old);
+-    }
+-  return [...groups.values()].map((s) => ({
+-    ...s,
+-    netShares: s.flows![kind],
+-    strength: s.turnover ? (s.netAmount / s.turnover) * 100 : 0,
+-    breadth: s.count ? (s.positive / s.count) * 100 : 0,
+-    activity: Math.log1p(s.turnover),
+-  }));
+-}
+-
+ export function FundFlowMap({
+   days,
+   frames = [],
+@@ -297,6 +144,7 @@ export function FundFlowMap({
+   source,
+   fetchedAt,
+   historyLoading = false,
++  historyTradingDates,
+   onPick,
+ }: {
+   days: Day[];
+@@ -306,6 +154,7 @@ export function FundFlowMap({
+   source: string;
+   fetchedAt: string;
+   historyLoading?: boolean;
++  historyTradingDates?:HistoryDates;
+   onPick: (id: string) => void;
+ }) {
+   const normalized = useMemo(() => {
+@@ -316,10 +165,9 @@ export function FundFlowMap({
+       .filter((d) => d.date !== date)
+       .sort((a, b) => a.date.localeCompare(b.date));
+     ordered.push({ date, rows });
+-    return ordered.slice(-20);
++    return ordered.slice(-30);
+   }, [days, frames, rows, date]);
+-  const historyReady =
+-    new Set(frames.map((f) => f.date)).size >= 10 || normalized.length >= 10;
++
+   const [period, setPeriod] = useState<(typeof periods)[number]>(1),
+     [kind, setKind] = useState<Investor>("total"),
+     [index, setIndex] = useState(Math.max(0, normalized.length - 1)),
+@@ -365,64 +213,19 @@ export function FundFlowMap({
+     ],
+     [rows],
+   );
++  const dailyFrames=useMemo(()=>frames.length?frames:buildSectorSnapshots(normalized),[frames,normalized]);
++  const verifiedDates=useMemo(()=>historyTradingDates||frameTradingDates(dailyFrames),[historyTradingDates,dailyFrames]);
++  const timelineDate=normalized[index]?.date||date;
++  const available=periodAvailability(verifiedDates,timelineDate,period);
++  const historyReady=available.momentumMarkets.length>0;
+   const sectors = useMemo(() => {
+-    const fromSnapshot = frames.length
+-        ? snapshotFrame(
+-            frames,
+-            normalized[index]?.date || date,
+-            period,
+-            kind,
+-            major,
+-          )
+-        : [],
+-      base: Sector[] = fromSnapshot.length
+-        ? fromSnapshot
+-        : sectorFrame(normalized, index, period, kind, major),
+-      recent = fromSnapshot.length
+-        ? []
+-        : Array.from({ length: 5 }, (_, i) =>
+-            dailyStrength(normalized, index - i, kind, major),
+-          ),
+-      prior = fromSnapshot.length
+-        ? []
+-        : Array.from({ length: 5 }, (_, i) =>
+-            dailyStrength(normalized, index - 5 - i, kind, major),
+-          );
+-    for (const s of base) {
+-      s.rows = rows
+-        .filter((r) => hierarchy(r).segment === s.name)
+-        .map((r) => ({
+-          ...r,
+-          _periodNet: field(r, kind),
+-          _periodFlows: {
+-            total: r.total,
+-            foreign: r.foreign,
+-            trust: r.trust,
+-            dealer: r.dealer,
+-          },
+-        }));
+-      if (!fromSnapshot.length) {
+-        const avg = (set: Map<string, number>[]) => {
+-          const vals = set
+-            .map((m) => m.get(s.name))
+-            .filter((v): v is number => v !== undefined);
+-          return vals.length
+-            ? vals.reduce((a, b) => a + b, 0) / vals.length
+-            : 0;
+-        };
+-        const recentAvg = avg(recent),
+-          priorAvg = avg(prior);
+-        s.acceleration = historyReady ? recentAvg - priorAvg : 0;
+-      }
+-      s.hotScore =
+-        historyReady && s.strength > 0 && s.acceleration > 0
+-          ? s.acceleration *
+-            (s.breadth / 100) *
+-            (1 + Math.min(2, s.activity / 12))
+-          : 0;
++    const base:Sector[]=aggregateFundPeriod(dailyFrames,timelineDate,period,kind,verifiedDates,major);
++    for(const s of base){
++      s.rows=rows.filter(r=>hierarchy(r).segment===s.name && available.markets.includes(r.market==='上櫃'?'tpex':'twse')).map(r=>({...r,_periodNet:field(r,kind),_periodFlows:{total:r.total,foreign:r.foreign,trust:r.trust,dealer:r.dealer}}));
++      s.hotScore=s.acceleration!==null&&s.strength>0&&s.acceleration>0?s.acceleration*(s.breadth/100)*(1+Math.min(2,s.activity/12)):0;
+     }
+     const xScale = bubbleAxisScale(base.map(s=>s.strength)),
+-      yScale = bubbleAxisScale(base.map(s=>s.acceleration)),
++      yScale = bubbleAxisScale(base.map(s=>s.acceleration??0)),
+       importance = base.map(
+         (s) => Math.log1p(Math.abs(s.netAmount)) * 0.62 + s.activity * 0.38,
+       ),
+@@ -431,31 +234,20 @@ export function FundFlowMap({
+       edge = mobile ? 15 : 7,
+       span = mobile ? 35 : 42;
+     for (const [i, s] of base.entries()) {
+-      Object.assign(s,bubbleCoordinates(s.strength,s.acceleration,xScale,yScale,historyReady,mobile));
++      Object.assign(s,bubbleCoordinates(s.strength,s.acceleration??0,xScale,yScale,s.acceleration!==null,mobile));
+       s.size = 38 + ((importance[i] - minI) / (maxI - minI || 1)) * 27;
+-      s.quadrant = historyReady
++      s.quadrant = s.acceleration!==null
+         ? s.strength >= 0
+-          ? s.acceleration >= 0
++          ? s.acceleration! >= 0
+             ? "加速流入"
+             : "流入放緩"
+-          : s.acceleration < 0
++          : s.acceleration! < 0
+             ? "加速流出"
+             : "流出放緩"
+         : "歷史更新中";
+     }
+     return base.sort((a, b) => b.activity - a.activity);
+-  }, [
+-    frames,
+-    rows,
+-    normalized,
+-    index,
+-    period,
+-    kind,
+-    major,
+-    mobile,
+-    historyReady,
+-    date,
+-  ]);
++  }, [dailyFrames,timelineDate,period,kind,verifiedDates,major,rows,mobile]);
+   const signaled = useMemo(() => {
+     const allDates = [...new Set(frames.map((f) => f.date))]
+         .filter((d) => d <= (normalized[index]?.date || date))
+@@ -470,9 +262,7 @@ export function FundFlowMap({
+           dates.reduce(
+             (sum, frameDate) =>
+               sum +
+-              (frames
+-                .find((f) => f.date === frameDate && f.kind === investor)
+-                ?.sectors.find((s) => s.name === sector.name)?.netAmount || 0),
++              (frames.filter(f=>f.date===frameDate&&f.kind===investor).reduce((sum,f)=>sum+(f.sectors.find(s=>s.name===sector.name)?.netAmount||0),0)),
+             0,
+           );
+         amounts = {
+@@ -570,13 +360,19 @@ export function FundFlowMap({
+             <button
+               key={p}
+               aria-pressed={period === p}
+-              disabled={normalized.length<p}
++              disabled={!periodAvailability(verifiedDates,timelineDate,p).enabled}
++              title={periodAvailability(verifiedDates,timelineDate,p).enabled?'':`目前最多 ${Math.max(available.counts.twse,available.counts.tpex)} 個有效交易日，${p} 日區間尚未建立完成`}
+               onClick={() => setPeriod(p)}
+             >
+               {p === 1 ? "今日" : `${p}日`}
+             </button>
+           ))}
+         </div>
++        <p className="flow-meta" role="status">已驗證歷史：TWSE {available.counts.twse} 日／TPEx {available.counts.tpex} 日。
++          {[5,10,20].filter(p=>!periodAvailability(verifiedDates,timelineDate,p).enabled).map(p=>`目前最多 ${Math.max(available.counts.twse,available.counts.tpex)} 個有效交易日，${p} 日區間尚未建立完成。`).join(' ')}
++          {available.markets.length===1&&available.counts.twse+available.counts.tpex>0?`目前 ${period} 日區間只納入 ${available.markets[0]==='twse'?'TWSE':'TPEx'} 已完整資料。`:''}
++          {!historyReady?`加速度需要 ${period+Math.min(period,10)} 個可比較交易日，正在背景補建。`:''}
++        </p>
+         <div className="control-group">
+           <span>法人選擇</span>
+           {(Object.keys(investorLabels) as Investor[]).map((k) => (
+@@ -738,9 +534,13 @@ export function FundFlowMap({
+                         height: diameter,
+                       }}
+                       onClick={() => setSelectedName(s.name)}
++                      data-strength={s.strength}
++                      data-acceleration={s.acceleration??'unknown'}
++                      data-quadrant={s.quadrant}
++                      data-period={period}
+                       aria-pressed={selectedName===s.name}
+                       aria-controls="fund-sector-detail"
+-                      title={`${s.name}：強度 ${pct(s.strength)}，加速度 ${historyReady?pct(s.acceleration):'尚無完整歷史'}`}
++                      title={`${s.name}：強度 ${pct(s.strength)}，加速度 ${s.acceleration!==null?pct(s.acceleration):'尚無完整歷史'}`}
+                       aria-label={`${s.name} ${money(s.netAmount)}，${s.quadrant}${s.resonance?.kind !== "none" ? `，${s.resonance?.label}` : ""}`}
+                     >
+                       {s.resonance?.kind !== "none" && (
+@@ -785,7 +585,7 @@ export function FundFlowMap({
+                     {money(s.netAmount)}
+                   </strong>
+                   <span>{pct(s.strength)}</span>
+-                  <span>{historyReady ? pct(s.acceleration) : "—"}</span>
++                  <span>{s.acceleration!==null ? pct(s.acceleration) : "—"}</span>
+                   <span>{Math.round(s.breadth)}%</span>
+                 </button>
+               ))}
+@@ -793,8 +593,8 @@ export function FundFlowMap({
+           )}
+           <div className="flow-meta">
+             泡泡大小綜合法人資金規模與成交活躍度；X
+-            軸為法人估算金額÷板塊成交金額，Y 軸為近 5 日與前 5
+-            日平均資金強度差。法人金額以股數×可取得收盤價估算。
++            軸為所選區間法人估算金額÷板塊成交金額，Y 軸為所選區間與前
++            {Math.min(period,10)} 個交易日資金強度差。法人金額以股數×可取得收盤價估算。
+             {!historyReady && (
+               <>
+                 <br />
+@@ -876,13 +676,13 @@ export function FundFlowMap({
+                 </div>
+                 <div>
+                   <span>資金加速度</span>
+-                  <b>{historyReady ? pct(selected.acceleration) : "—"}</b>
++                  <b>{selected.acceleration!==null ? pct(selected.acceleration) : "—"}</b>
+                 </div>
+                 <div>
+                   <span>資金廣度</span>
+                   <b>{Math.round(selected.breadth)}%</b>
+                   <small>
+-                    {selected.positive}/{selected.count} 檔
++                    {selected.positive}/{selected.count} {period===1?'檔':'檔次'}
+                   </small>
+                 </div>
+               </div>
+diff --git a/sites-source/components/stock/market-hub.tsx b/sites-source/components/stock/market-hub.tsx
+index 73c5f83..a1f0e65 100644
+--- a/sites-source/components/stock/market-hub.tsx
++++ b/sites-source/components/stock/market-hub.tsx
+@@ -385,6 +385,7 @@ export function MarketHub({
+             source={starView?.source}
+             fetchedAt={starView?.fetchedAt}
+             historyLoading={historyLoading}
++            historyTradingDates={starView?.historyTradingDates}
+             onPick={onAnalyze}
+           />
+         )}{" "}
+diff --git a/sites-source/config/MARKET_HISTORY_BACKFILL.md b/sites-source/config/MARKET_HISTORY_BACKFILL.md
+new file mode 100644
+index 0000000..482a21a
+--- /dev/null
++++ b/sites-source/config/MARKET_HISTORY_BACKFILL.md
+@@ -0,0 +1,43 @@
++# 歷史資料與 TPEx 正式來源設定
++
++本文件是部署後的設定／驗收說明。本次沒有 Deploy、修改 Site、綁定 secrets 或啟用排程。
++
++## 背景回補
++
++`worker/index.ts` 在 `/api/market-flow`、`/api/market-status`、`/api/market-history-status` GET 用 `ctx.waitUntil(runHistoricalBackfill())` 啟動背景工作；HTTP 回應不等回補。既有前端每 60 秒讀 D1 metadata，持久化 `nextRunAt` 和 D1 job lease 可抑制多人同時啟動。原生 scheduled handler 同樣可續跑，包括收盤前。
++
++每次最多兩批、每批兩個缺少的日期，開始下一批前檢查 15 秒工作預算；單一官方查詢有 timeout。不是一次抓完 30 日，也不是每次讀取都重抓。成功日期保留不重寫；未確認的失敗日期單獨記錄 5 分鐘重試時間，官方確定休市的證據單獨保存。中斷或下一個 isolate 可從 D1 繼續。
++
++候選範圍為最近 90 個日曆日的台灣平日，逐市場驗證官方行情日與法人日。只有同日完整官方資料才寫 daily session。沒有成功取得最新 TPEx 時，不為 TWSE 的每個歷史日期重試 TPEx。TWSE 可獨立到達 30 日；TPEx 來源恢復後才回補其歷史。完成後 30 分鐘狀態檢查不再抓已成功行情／法人日期。新交易日另由收盤更新或手動例外 refresh 建立。
++
++區間啟用需要該市場在目前資料日實際有 1／5／10／20／30 日的有效 calendar。星圖 Y 比較所選 N 日與前 min(N,10) 日，故今日／5／10／20 日加速度需要 2／10／20／30 日；30 日法人與排行可用，但 30 日加速度需要 40 日，本輪 UI 維持今日／5／10／20。不同市場日期或不足區間不混入；只有成功市場會呈現，並標明範圍。
++
++沒有任何訪客且沒有原生 scheduled event 時，不會自行執行背景工作。無人每日更新仍需平台提供 `POST_CLOSE_SCHEDULE.md` 的同一 Worker cron；本輪未啟用任何排程。
++
++## 唯讀診斷
++
++部署後讀 `/api/market-history-status`：
++
++- `counts`：可供連續有效交易區間使用的各市場 calendar 日數（上限 30）。
++- `storedValidDays`：D1 真實成功 daily session 各市場筆數；可能多於 30，並不等於前端 replay 長度。
++- `tradingDates`：實際官方有效日期。
++- `status`、`nextRunAt`、`error`：回補進度與暫停原因。
++- `sourceConfiguration`：是否有 binding／credential；僅名稱與 endpoint，不回傳密鑰值。
++
++## TPEx proxy 的已知設定契約
++
++直接來源是官方 `/www/zh-tw/afterTrading/dailyQuotes` 和 `/www/zh-tw/insti/dailyTrade` 指定日期報告；最近日期另可用官方 OpenAPI。request 有 Accept、Accept-Language、Mozilla User-Agent、TPEx Referer；server fetch 不依賴瀏覽器 CORS。
++
++只有直接 TPEx 失敗且要用現有架構的官方 relay 時，Worker 需要：
++
++| 名稱 | 類型與來源 | 用途 |
++| --- | --- | --- |
++| `DB` | 此新版 Site 的 D1 binding | 快照、calendar、續跑進度、原子鎖 |
++| `MARKET_SOURCE_PROXY_URL` | 此 workspace 獲授權的 Supabase `stock-source` Edge Function URL | 從可存取 TPEx 的伺服器取得原始官方報告 |
++| `MARKET_SOURCE_PROXY_ANON_KEY` | 同一 Supabase 專案的 legacy anon JWT credential | 呼叫有 JWT 驗證的 gateway；不是 service_role key |
++
++HTTP headers 是 `Authorization: Bearer <anon JWT>`、`apikey: <相同 anon key>`、`Accept: application/json`。
++
++目前程式的舊預設 endpoint 是 `https://bgbafoduqrbraehzzixf.supabase.co/functions/v1/stock-source`。**這只表示 source 的 fallback URL，不表示新版 Site 已取得該服務授權、已設定 credential 或遠端 function 版本正確。** 不得自行共用舊站 secrets、猜值或修改舊站。若使用 relay，需 workspace 管理者確認可用服務與 credential，並確認遠端 function 支援 `kind=tpex-prices&date=YYYY-MM-DD`、`kind=tpex-institutional&date=YYYY-MM-DD`；專案 `supabase/functions/stock-source/index.ts` 已有此 dated handler，本輪沒有部署它。
++
++本輪 Codex 的網路政策直接拒絕 TPEx 與上述 Supabase host；這不等於正式 Cloudflare Worker TLS／網路也被拒絕。正式 Site 完整 URL／D1 或 bindings 無法在本輪讀取，因此無法確診正式站究竟缺 credential、relay 版本或直接來源 transport。TWSE 30 日已實證；TPEx 6488 的 live 30 日及 production bindings 仍是驗收 blocker。
+diff --git a/sites-source/config/POST_CLOSE_SCHEDULE.md b/sites-source/config/POST_CLOSE_SCHEDULE.md
+index 3dbb224..120ef67 100644
+--- a/sites-source/config/POST_CLOSE_SCHEDULE.md
++++ b/sites-source/config/POST_CLOSE_SCHEDULE.md
+@@ -9,6 +9,6 @@
+ 
+ 第一個 tick 台灣時間 13:35，之後每 10 分鐘。程式 16:00 後只在距上次檢查 30 分鐘後才抓官方資料，完成的市場不再查今日來源。每個 tick 最多補四個缺少的歷史交易日；兩市場今日完成且歷史建置達標後，其餘 tick 只讀狀態，不抓官方 API。週末直接跳過。休市日沒有官方當日完整資料就不會建立今日快照，保留上一個有效資料日。
+ 
+-若 Sites/Work 不提供原生 Worker scheduled event，**目前不會自動執行**；需平台方提供同一 Worker 的排程入口／排程能力。本專案沒有加入未驗證的公開 refresh URL 或宣稱 Work 可直接呼叫 TypeScript。不要以每位訪客開頁面代替排程。部署前應確認平台排程支援；設定完成前，手動「強制重新整理」仍可取得實際有效資料。
++若 Sites/Work 不提供原生 Worker scheduled event，**無人開頁時的收盤更新仍不會自行執行**；需平台方提供同一 Worker 的排程能力。本次歷史回補則會由既有頁面的 D1 metadata polling 啟動 `waitUntil` 背景工作，收盤前也能補上一有效資料日的歷史。工作有持久化進度與獨立 D1 job lease；不是每位訪客重新抓 30 日資料。沒有加入公開 scheduler refresh URL，也沒有啟用正式排程。詳見 `MARKET_HISTORY_BACKFILL.md`。
+ 
+ 驗收：查看 `/api/market-status` 的 `checkedAt`、`coverage`、`nextCheckAt`；使用 scheduled event 測試觸發器確認 D1 的 `market-refresh:close-status:v1`，而不是只測 HTTP request。先立即寫入今日 summary/heatmap，歷史資料分批建置；前端每 60 秒（頁面可見時）只讀 D1，不重抓 upstream。租約五分鐘、每分鐘續租，手動與排程共用原子 D1 鎖。
+diff --git a/sites-source/lib/bubble-layout.ts b/sites-source/lib/bubble-layout.ts
+index 775d95f..9e7fc87 100644
+--- a/sites-source/lib/bubble-layout.ts
++++ b/sites-source/lib/bubble-layout.ts
+@@ -6,6 +6,6 @@ export function bubbleAxisScale(values:number[]){
+ }
+ export function bubbleCoordinates(strength:number,acceleration:number,xScale:number,yScale:number,historyReady:boolean,mobile:boolean){
+  const edge=mobile?15:7,span=50-edge;
+- const axis=(v:number,scale:number)=>Math.max(-1,Math.min(1,Math.asinh(v/(scale*0.3))/Math.asinh(1/0.3)));
++ const axis=(v:number,scale:number)=>Math.tanh(1.5*Math.asinh(v/(scale*0.3))/Math.asinh(1/0.3));
+  return {x:50+axis(strength,xScale)*span,y:historyReady?50-axis(acceleration,yScale)*span:50};
+ }
+diff --git a/sites-source/lib/fund-flow-period.ts b/sites-source/lib/fund-flow-period.ts
+new file mode 100644
+index 0000000..bf42880
+--- /dev/null
++++ b/sites-source/lib/fund-flow-period.ts
+@@ -0,0 +1,41 @@
++import type {SectorSnapshotFrame,SnapshotInvestor,SectorSnapshot} from './sector-snapshot';
++type Market='twse'|'tpex';
++export type HistoryDates={twse:string[];tpex:string[]};
++export function periodAvailability(dates:HistoryDates,date:string,period:number){
++ const counts={twse:dates.twse.filter(d=>d<=date).length,tpex:dates.tpex.filter(d=>d<=date).length};
++ const markets=(['twse','tpex'] as Market[]).filter(m=>counts[m]>=period&&dates[m].includes(date));
++ return {counts,markets,enabled:markets.length>0,comparisonDays:Math.min(period,10),momentumMarkets:markets.filter(m=>counts[m]>=period+Math.min(period,10))};
++}
++export function frameTradingDates(frames:SectorSnapshotFrame[]):HistoryDates {
++ const dates=(market:Market)=>[...new Set(frames.filter(f=>f.byMarket?.[market]?.length || (!f.byMarket && market==='twse'&&f.sectors.length)).map(f=>f.date))].sort();
++ return {twse:dates('twse'),tpex:dates('tpex')};
++}
++export function aggregateFundPeriod(frames:SectorSnapshotFrame[],date:string,period:number,kind:SnapshotInvestor,verifiedDates:HistoryDates,major='全部'){
++ const availability=periodAvailability(verifiedDates,date,period);
++ const current=new Map<string,any>(),prior=new Map<string,{amount:number;turnover:number}>();
++ for(const market of availability.markets){
++  const dates=verifiedDates[market].filter(d=>d<=date).sort(),selected=dates.slice(-period),previous=dates.slice(-(period+availability.comparisonDays),-period);
++  const comparable=previous.length===availability.comparisonDays;
++  const collect=(target:any,priorWindow:boolean)=>{
++   for(const frame of frames.filter(f=>f.kind===kind&&(priorWindow?previous:selected).includes(f.date))){
++    const sectors=frame.byMarket?.[market] || (!frame.byMarket&&market==='twse'?frame.sectors:[]);
++    for(const sector of sectors){
++     if(major!=='全部'&&sector.major!==major)continue;
++     if(priorWindow){const old=target.get(sector.name)||{amount:0,turnover:0};old.amount+=sector.netAmount;old.turnover+=sector.turnover;target.set(sector.name,old);continue;}
++     const old=target.get(sector.name)||{...sector,rows:[],netShares:0,netAmount:0,turnover:0,positive:0,count:0,flows:{foreign:0,trust:0,dealer:0,total:0},markets:[],comparable:true,observedDates:new Set<string>(),acceleration:null};
++     old.netAmount+=sector.netAmount;old.turnover+=sector.turnover;old.positive+=sector.positive;old.count+=sector.count;
++     for(const k of ['foreign','trust','dealer','total'] as SnapshotInvestor[])old.flows[k]+=sector.flows[k];
++     if(!old.markets.includes(market))old.markets.push(market);old.comparable&&=comparable;old.observedDates.add(frame.date);target.set(sector.name,old);
++    }
++   }
++  };
++  collect(current,false);collect(prior,true);
++ }
++ return [...current.values()].map(sector=>{
++  const strength=sector.turnover?sector.netAmount/sector.turnover*100:0,p=prior.get(sector.name);
++  // No previous observed turnover means unknown momentum, never invented zero.
++  const previousStrength=sector.comparable&&p&&p.turnover>0?p.amount/p.turnover*100:null;
++  return {...sector,netShares:sector.flows[kind],strength,previousStrength,acceleration:previousStrength===null?null:strength-previousStrength,
++   comparisonDays:availability.comparisonDays,breadth:sector.count?sector.positive/sector.count*100:0,activity:Math.log1p(sector.turnover),hotScore:0,x:50,y:50,size:44,quadrant:previousStrength===null?'歷史不足':'',observedDates:undefined};
++ });
++}
+diff --git a/sites-source/lib/market-history-backfill.ts b/sites-source/lib/market-history-backfill.ts
+new file mode 100644
+index 0000000..e8e18a4
+--- /dev/null
++++ b/sites-source/lib/market-history-backfill.ts
+@@ -0,0 +1,53 @@
++import {readSnapshot,writeSnapshot,snapshotKeys} from './server-snapshot';
++import {readClassifiedFlow} from './classified-flow-cache';
++import {refreshMarketSnapshot} from '@/app/api/market-flow/route';
++import {acquireMarketRefreshLock} from './market-refresh-lock';
++import {sameMarketGeneration} from './market-flow-view';
++import {marketSourceConfiguration} from './market-source-proxy';
++export const BACKFILL_KEY='market-history:backfill-status:v1';
++export async function marketHistoryStatus(){
++ const [state,tw,tp]=await Promise.all([readSnapshot<any>(BACKFILL_KEY),readSnapshot<any>('institutional-history:calendar:TWSE'),readSnapshot<any>('institutional-history:calendar:TPEx')]);
++ const counts={twse:tw?.data?.readyDates||0,tpex:tp?.data?.readyDates||0};
++ const sessions=await Promise.all((await snapshotKeys('market-session:official-v1:')).map(k=>readSnapshot<any>(k)));
++ const storedValidDays={twse:sessions.filter(s=>s?.data?.coverage?.twse).length,tpex:sessions.filter(s=>s?.data?.coverage?.tpex).length};
++ return {...state?.data,target:30,counts,storedValidDays,tradingDates:{twse:tw?.data?.dates||[],tpex:tp?.data?.dates||[]},sourceConfiguration:marketSourceConfiguration()};
++}
++// Runs in waitUntil/scheduled only. Persisted eligibility and a separate job lease
++// deduplicate visitors; canonical refresh also holds the shared market-write lease.
++export async function runHistoricalBackfill({budgetMs=15_000,maxBatches=2}={}){
++ const previous=(await readSnapshot<any>(BACKFILL_KEY))?.data;
++ if(previous?.nextRunAt>Date.now())return {skipped:true};
++ const lease=await acquireMarketRefreshLock(Date.now(),'market-history:backfill-lease:v1');
++ if(!lease)return {skipped:true,reason:'LOCKED'};
++ const started=Date.now();
++ try{
++  let summary=(await readClassifiedFlow('summary'))?.data;
++  const history=(await readClassifiedFlow('history'))?.data;
++  const currentSchema=history?.sectorFrames?.length && history.sectorFrames.every((f:any)=>f.byMarket);
++  if(summary?.rows?.length && currentSchema && sameMarketGeneration(summary,history) && history.historyTargetReached && (summary.marketCoverage?.tpex || previous?.nextSourceRetryAt>Date.now())){await writeSnapshot(BACKFILL_KEY,{...previous,status:summary.marketCoverage?.tpex?'COMPLETE':'PARTIAL',nextRunAt:Date.now()+30*60_000},summary.date);return {skipped:true,reason:'READY'};}
++  await writeSnapshot(BACKFILL_KEY,{...previous,status:'RUNNING',startedAt:new Date().toISOString(),nextRunAt:Date.now()+60_000},null);
++  if(!summary?.rows?.length){
++   const r=await refreshMarketSnapshot(new Request('https://backfill.internal/api/market-flow'),{reuseComplete:true});
++   const j=await r.json() as any;
++   if(!r.ok||j.refreshInProgress||!j.rows?.length)throw Error(j.error||'等待首份官方市場快照');
++   summary=j;
++  }else if(!summary.marketCoverage?.tpex && !(previous?.nextSourceRetryAt>Date.now())){
++   const r=await refreshMarketSnapshot(new Request('https://backfill.internal/api/market-flow?refresh=1'),{targetDate:summary.date,reuseComplete:true});
++   if(r.ok){const j=await r.json() as any;if(j.rows?.length&&!j.refreshInProgress)summary=j;}
++  }
++  let result:any=history,batches=0;
++  while(batches<maxBatches && Date.now()-started<budgetMs){
++   const r=await refreshMarketSnapshot(new Request('https://backfill.internal/api/market-flow?mode=history'),{targetDate:summary.date,reuseComplete:true,historyBatchSize:2});
++   const j=await r.json() as any;
++   if(!r.ok||j.refreshInProgress)throw Error(j.error||'其他更新工作正在執行');
++   const before=JSON.stringify(result?.historyAvailability||{});result=j;summary=j;batches++;
++   if(j.historyTargetReached || before===JSON.stringify(j.historyAvailability||{}))break;
++  }
++  const state={status:result?.historyTargetReached?(summary.marketCoverage?.tpex?'COMPLETE':'PARTIAL'):'PENDING',date:summary.date,officialRevision:summary.officialRevision,counts:result?.historyAvailability||{},batches,checkedAt:new Date().toISOString(),
++   nextRunAt:Date.now()+(result?.historyTargetReached?30*60_000:60_000),nextSourceRetryAt:summary.marketCoverage?.tpex?undefined:Date.now()+30*60_000,error:undefined};
++  await writeSnapshot(BACKFILL_KEY,state,summary.date);return state;
++ }catch(error){
++  const state={...previous,status:'WAITING',error:error instanceof Error?error.message:String(error),checkedAt:new Date().toISOString(),nextRunAt:Date.now()+60_000};
++  await writeSnapshot(BACKFILL_KEY,state,null);return state;
++ }finally{await lease.release()}
++}
+diff --git a/sites-source/lib/market-institutional-index.ts b/sites-source/lib/market-institutional-index.ts
+index e035af3..f71413c 100644
+--- a/sites-source/lib/market-institutional-index.ts
++++ b/sites-source/lib/market-institutional-index.ts
+@@ -12,7 +12,7 @@ export async function writeInstitutionalIndex(sessions: any[], ledger: Map<strin
+     const old = (await readSnapshot<any>(`institutional-history:calendar:${market}`))?.data;
+     if(old?.source==='verified official market-session ledger') {
+       const missing=(old.dates||[]).filter((date:string)=>!ledger.has(date));
+-      const saved=await Promise.all(missing.map((date:string)=>readSnapshot<any>('market-session:official-v1:'+date)));
++      const saved=await Promise.all(missing.map(async(date:string)=>(await readSnapshot<any>('market-session:official-v1:'+date))||(await readSnapshot<any>('market-session-closure:v1:'+date))));
+       missing.forEach((date:string,i:number)=>{if(saved[i]?.data)ledger.set(date,saved[i]!.data)});
+     }
+     const dates: string[] = [];
+diff --git a/sites-source/lib/market-refresh-lock.ts b/sites-source/lib/market-refresh-lock.ts
+index 2b6b20f..527a888 100644
+--- a/sites-source/lib/market-refresh-lock.ts
++++ b/sites-source/lib/market-refresh-lock.ts
+@@ -2,11 +2,11 @@ import {env} from 'cloudflare:workers';
+ const KEY='market-refresh:lease:v1';
+ const LEASE_MS=300_000;
+ // One atomic D1 compare-and-set covers every isolate, manual and scheduled refresh.
+-export async function acquireMarketRefreshLock(now=Date.now()) {
++export async function acquireMarketRefreshLock(now=Date.now(),key=KEY) {
+  const db=(env as any).DB as D1Database|undefined;
+  if(!db)throw Error('MARKET_REFRESH_DB_UNAVAILABLE');
+  const owner=crypto.randomUUID();
+- const result=await db.prepare('INSERT INTO data_snapshots (key,payload,data_date,updated_at) VALUES (?,?,NULL,?) ON CONFLICT(key) DO UPDATE SET payload=excluded.payload,updated_at=excluded.updated_at WHERE data_snapshots.updated_at <= ?').bind(KEY,owner,now+LEASE_MS,now).run();
++ const result=await db.prepare('INSERT INTO data_snapshots (key,payload,data_date,updated_at) VALUES (?,?,NULL,?) ON CONFLICT(key) DO UPDATE SET payload=excluded.payload,updated_at=excluded.updated_at WHERE data_snapshots.updated_at <= ?').bind(key,owner,now+LEASE_MS,now).run();
+  if(!result.meta?.changes)return null;
+- return {owner,async renew(){const r=await db.prepare('UPDATE data_snapshots SET updated_at=? WHERE key=? AND payload=?').bind(Date.now()+LEASE_MS,KEY,owner).run();return !!r.meta?.changes},async release(){await db.prepare('DELETE FROM data_snapshots WHERE key=? AND payload=?').bind(KEY,owner).run()}};
++ return {owner,async renew(){const r=await db.prepare('UPDATE data_snapshots SET updated_at=? WHERE key=? AND payload=?').bind(Date.now()+LEASE_MS,key,owner).run();return !!r.meta?.changes},async release(){await db.prepare('DELETE FROM data_snapshots WHERE key=? AND payload=?').bind(key,owner).run()}};
+ }
+diff --git a/sites-source/lib/market-source-proxy.ts b/sites-source/lib/market-source-proxy.ts
+index e46c639..7506dcd 100644
+--- a/sites-source/lib/market-source-proxy.ts
++++ b/sites-source/lib/market-source-proxy.ts
+@@ -2,6 +2,12 @@
+ let bindings:Record<string,any>={};
+ export function bindMarketSourceEnvironment(value:Record<string,any>){bindings=value}
+ const defaultEndpoint='https://bgbafoduqrbraehzzixf.supabase.co/functions/v1/stock-source';
++export function marketSourceConfiguration(){
++ const key=bindings.MARKET_SOURCE_PROXY_ANON_KEY || process.env.MARKET_SOURCE_PROXY_ANON_KEY;
++ const url=bindings.MARKET_SOURCE_PROXY_URL || process.env.MARKET_SOURCE_PROXY_URL;
++ return {urlConfigured:!!url,credentialConfigured:!!key,endpoint:url?new URL(url).origin+new URL(url).pathname:defaultEndpoint,
++  requiredBindings:['MARKET_SOURCE_PROXY_URL','MARKET_SOURCE_PROXY_ANON_KEY'],headers:['Authorization: Bearer <legacy Supabase anon JWT>','apikey: <same anon key>','Accept: application/json'],service:'Supabase stock-source Edge Function'};
++}
+ export async function marketSourceProxy(params:Record<string,string>,timeout=18000){
+  const anon=bindings.MARKET_SOURCE_PROXY_ANON_KEY || process.env.MARKET_SOURCE_PROXY_ANON_KEY;
+  if(!anon)throw Error('MARKET_SOURCE_PROXY_ANON_KEY is not configured');
+diff --git a/sites-source/lib/sector-snapshot.ts b/sites-source/lib/sector-snapshot.ts
+index e5a625e..7fe8344 100644
+--- a/sites-source/lib/sector-snapshot.ts
++++ b/sites-source/lib/sector-snapshot.ts
+@@ -2,7 +2,7 @@ export type SnapshotInvestor='total'|'foreign'|'trust'|'dealer';
+ type Row={id:string;name:string;industry:string;majorIndustry?:string;fundTheme?:string;segment?:string;classificationConfidence?:'High'|'Medium'|'Low';foreign:number;trust:number;dealer:number;total:number;close?:number|null;volume?:number|null;turnover?:number|null};
+ type Day={date:string;rows:Row[]};
+ export type SectorSnapshot={name:string;major:string;theme:string;netAmount:number;turnover:number;strength:number;acceleration:number;breadth:number;positive:number;count:number;activity:number;flows:Record<SnapshotInvestor,number>};
+-export type SectorSnapshotFrame={date:string;period:number;kind:SnapshotInvestor;sectors:SectorSnapshot[]};
++export type SectorSnapshotFrame={date:string;period:number;kind:SnapshotInvestor;sectors:SectorSnapshot[];byMarket?:{twse:SectorSnapshot[];tpex:SectorSnapshot[]}};
+ const kinds:SnapshotInvestor[]=['total','foreign','trust','dealer'];
+ const hierarchy=(r:Row)=>r.classificationConfidence==='Low'?{major:'其他／待分類',theme:'待分類',segment:'待分類'}:({major:r.majorIndustry||r.industry.split('／')[0]||'其他',theme:r.fundTheme||r.industry.split('／')[0]||'其他',segment:r.segment||r.industry.split('／').slice(1).join('／')||r.industry});
+ const price=(r:Row)=>Number(r.close)||0;
+@@ -17,8 +17,9 @@ function aggregate(days:Day[],end:number,period:number,kind:SnapshotInvestor){
+ }
+ 
+ export function buildSectorSnapshots(input:Day[]):SectorSnapshotFrame[]{
+- const days=[...input].sort((a,b)=>a.date.localeCompare(b.date)).slice(-20),daily=new Map<string,Map<string,number>>(),frames:SectorSnapshotFrame[]=[];
++ // Up to 30 independently verified days per exchange: their date union may be 60.
++ const days=[...input].sort((a,b)=>a.date.localeCompare(b.date)).slice(-60),daily=new Map<string,Map<string,number>>(),frames:SectorSnapshotFrame[]=[];
+  for(const kind of kinds)for(let end=0;end<days.length;end++){const day=aggregate(days,end,1,kind);daily.set(`${kind}:${end}`,new Map(day.map(s=>[s.name,s.strength])))}
+- for(let end=0;end<days.length;end++)for(const kind of kinds){const sectors=aggregate(days,end,1,kind),avg=(name:string,from:number,to:number)=>{const values=[] as number[];for(let i=Math.max(0,from);i<=Math.min(end,to);i++){const value=daily.get(`${kind}:${i}`)?.get(name);if(value!==undefined)values.push(value)}return values.length?values.reduce((a,b)=>a+b,0)/values.length:0};for(const sector of sectors)sector.acceleration=avg(sector.name,end-4,end)-avg(sector.name,end-9,end-5);frames.push({date:days[end].date,period:1,kind,sectors})}
++ for(let end=0;end<days.length;end++)for(const kind of kinds){const sectors=aggregate(days,end,1,kind),avg=(name:string,from:number,to:number)=>{const values=[] as number[];for(let i=Math.max(0,from);i<=Math.min(end,to);i++){const value=daily.get(`${kind}:${i}`)?.get(name);if(value!==undefined)values.push(value)}return values.length?values.reduce((a,b)=>a+b,0)/values.length:0};for(const sector of sectors)sector.acceleration=avg(sector.name,end-4,end)-avg(sector.name,end-9,end-5);frames.push({date:days[end].date,period:1,kind,sectors,byMarket:{twse:aggregate([{...days[end],rows:days[end].rows.filter((r:any)=>r.market!=='上櫃')}],0,1,kind),tpex:aggregate([{...days[end],rows:days[end].rows.filter((r:any)=>r.market==='上櫃')}],0,1,kind)}})}
+  return frames;
+ }
+diff --git a/sites-source/lib/star-map-snapshot.ts b/sites-source/lib/star-map-snapshot.ts
+index 7a275fb..b983a5b 100644
+--- a/sites-source/lib/star-map-snapshot.ts
++++ b/sites-source/lib/star-map-snapshot.ts
+@@ -15,6 +15,7 @@ export function completeStarMap(history: any) {
+     sectorFrames: frames.map((frame: any) => ({
+       date: frame.date,
+       kind: frame.kind,
++      byMarket:frame.byMarket,
+       sectors: frame.sectors.map((sector: any) => ({
+         name: sector.name, major: sector.major, theme: sector.theme,
+         netAmount: sector.netAmount, turnover: sector.turnover,
+@@ -23,7 +24,9 @@ export function completeStarMap(history: any) {
+       })),
+     })),
+     historyComplete: true,
+-    historyDays: dates.length,
++    historyDays: history.historyDays||dates.length,
++    historyAvailability:history.historyAvailability,
++    historyTradingDates:history.historyTradingDates,
+     accelerationReady: dates.length>=10,
+     marketCoverage: history.marketCoverage,
+     officialRevision:history.officialRevision,
+diff --git a/sites-source/reports/market-history-backfill-verification.json b/sites-source/reports/market-history-backfill-verification.json
+new file mode 100644
+index 0000000..3c266f1
+--- /dev/null
++++ b/sites-source/reports/market-history-backfill-verification.json
+@@ -0,0 +1,271 @@
++{
++  "base_commit": "ec6ec1e673c080d5e86147b575e3b51311f2c25f",
++  "new_regression_tests": {
++    "passed": 13,
++    "failed": 0
++  },
++  "related_regression_and_compatibility": {
++    "passed": 75,
++    "failed": 0
++  },
++  "production_build": "PASS",
++  "formalD1Read": "unavailable: no complete production URL, remote D1 binding or connector",
++  "official_network_provenance": "TWSE reports fetched this session through managed proxy, cached only in /tmp for repeatability; TPEx and default Supabase proxy rejected by environment egress policy",
++  "deployed": false,
++  "fixture_production_runtime": {
++    "result": "PASS",
++    "runtime": "built production Worker + real local D1",
++    "network": "deterministic official fixtures, both exchanges",
++    "originalLocalD1Days": 0,
++    "coldReadMs": 21.1,
++    "counts": {
++      "twse": 30,
++      "tpex": 30
++    },
++    "storedSessions": 31,
++    "milestones": {
++      "5": {
++        "batch": 1,
++        "twse": 9,
++        "tpex": 9
++      },
++      "10": {
++        "batch": 2,
++        "twse": 13,
++        "tpex": 13
++      },
++      "20": {
++        "batch": 4,
++        "twse": 21,
++        "tpex": 21
++      },
++      "30": {
++        "batch": 7,
++        "twse": 30,
++        "tpex": 30
++      }
++    },
++    "date": "2026-10-02",
++    "historyRange": {
++      "first": "2026-08-24",
++      "last": "2026-10-02"
++    },
++    "stock2330Days": 30,
++    "stock6488Days": 30,
++    "rankingCoverage": {
++      "eligible": 210,
++      "twse": 105,
++      "tpex": 105,
++      "sessions": 30,
++      "unavailableReason": null
++    },
++    "periods": {
++      "1": {
++        "sectors": 5,
++        "uniqueY": 1,
++        "quadrants": [
++          "加速流入"
++        ]
++      },
++      "5": {
++        "sectors": 5,
++        "uniqueY": 2,
++        "quadrants": [
++          "流入放緩"
++        ]
++      },
++      "10": {
++        "sectors": 5,
++        "uniqueY": 2,
++        "quadrants": [
++          "加速流入"
++        ]
++      },
++      "20": {
++        "sectors": 5,
++        "uniqueY": 2,
++        "quadrants": [
++          "流入放緩"
++        ]
++      }
++    },
++    "totalBackfillMs": 4713,
++    "eightCachedReadersMs": 149.5,
++    "cachedOfficialRequests": 0,
++    "rerunOfficialRequests": 0,
++    "duplicateWrites": 0,
++    "upstreamRequests": 126,
++    "networkRequests": []
++  },
++  "official_twse_production_runtime": {
++    "result": "PASS",
++    "runtime": "built production Worker + real local D1",
++    "network": "Official TWSE reports fetched this session and cached for repeatability; TPEx denied by environment policy",
++    "originalLocalD1Days": 0,
++    "coldReadMs": 13.3,
++    "counts": {
++      "twse": 30,
++      "tpex": 0
++    },
++    "storedSessions": 31,
++    "milestones": {
++      "5": {
++        "batch": 1,
++        "twse": 7,
++        "tpex": 0
++      },
++      "10": {
++        "batch": 2,
++        "twse": 11,
++        "tpex": 0
++      },
++      "20": {
++        "batch": 5,
++        "twse": 23,
++        "tpex": 0
++      },
++      "30": {
++        "batch": 7,
++        "twse": 30,
++        "tpex": 0
++      }
++    },
++    "date": "2026-10-02",
++    "historyRange": {
++      "first": "2026-08-20",
++      "last": "2026-10-02"
++    },
++    "stock2330Days": 30,
++    "stock6488Days": null,
++    "rankingCoverage": {
++      "eligible": 1075,
++      "twse": 1075,
++      "tpex": 0,
++      "sessions": 30,
++      "unavailableReason": null
++    },
++    "periods": {
++      "1": {
++        "sectors": 26,
++        "uniqueY": 26,
++        "quadrants": [
++          "加速流入",
++          "流入放緩",
++          "加速流出",
++          "流出放緩"
++        ]
++      },
++      "5": {
++        "sectors": 26,
++        "uniqueY": 26,
++        "quadrants": [
++          "加速流入",
++          "流入放緩",
++          "加速流出",
++          "流出放緩"
++        ]
++      },
++      "10": {
++        "sectors": 26,
++        "uniqueY": 26,
++        "quadrants": [
++          "加速流入",
++          "流出放緩",
++          "流入放緩",
++          "加速流出"
++        ]
++      },
++      "20": {
++        "sectors": 26,
++        "uniqueY": 26,
++        "quadrants": [
++          "流入放緩",
++          "加速流出",
++          "加速流入",
++          "流出放緩"
++        ]
++      }
++    },
++    "totalBackfillMs": 18086,
++    "eightCachedReadersMs": 729.6,
++    "cachedOfficialRequests": 0,
++    "rerunOfficialRequests": 0,
++    "duplicateWrites": 0,
++    "upstreamRequests": 72,
++    "networkRequests": [
++      {
++        "host": "www.tpex.org.tw",
++        "path": "/www/zh-tw/afterTrading/dailyQuotes",
++        "ms": 21,
++        "ok": false,
++        "error": "curl: (22) The requested URL returned error: 403\n"
++      },
++      {
++        "host": "www.tpex.org.tw",
++        "path": "/openapi/v1/mopsfin_t187ap03_O",
++        "ms": 29,
++        "ok": false,
++        "error": "curl: (22) The requested URL returned error: 403\n"
++      },
++      {
++        "host": "openapi.twse.com.tw",
++        "path": "/v1/opendata/t187ap03_L",
++        "ms": 37,
++        "ok": false,
++        "error": "curl: (22) The requested URL returned error: 403\n"
++      },
++      {
++        "host": "www.tpex.org.tw",
++        "path": "/www/zh-tw/insti/dailyTrade",
++        "ms": 17,
++        "ok": false,
++        "error": "curl: (22) The requested URL returned error: 403\n"
++      },
++      {
++        "host": "www.tpex.org.tw",
++        "path": "/openapi/v1/tpex_mainboard_daily_close_quotes",
++        "ms": 15,
++        "ok": false,
++        "error": "curl: (22) The requested URL returned error: 403\n"
++      },
++      {
++        "host": "www.tpex.org.tw",
++        "path": "/openapi/v1/tpex_3insti_daily_trading",
++        "ms": 18,
++        "ok": false,
++        "error": "curl: (22) The requested URL returned error: 403\n"
++      }
++    ]
++  },
++  "browser": {
++    "result": "PASS",
++    "browser": "Chromium",
++    "viewport": "390x844",
++    "network": "deterministic financial fixtures",
++    "checks": [
++      "5/10/20 enabled only with verified history",
++      "all four data-driven quadrants",
++      "nonidentical Y positions",
++      "selected period changes actual strength and acceleration",
++      "seven days disables 10/20 with explicit reason",
++      "missing prior window is unknown and never NaN"
++    ]
++  },
++  "touch_motion_compatibility": {
++    "result": "PASS",
++    "browser": "Chromium",
++    "viewport": "390x844",
++    "checks": [
++      "same DOM node on data update",
++      "intermediate coordinate interpolation",
++      "intermediate size interpolation",
++      "real touch selection with all core data",
++      "touch switches selection",
++      "blank touch closes",
++      "fixed mobile detail",
++      "reduced motion disables transitions, animation and replay"
++    ],
++    "coordinateDelta": 49.98,
++    "sizeDelta": 14.77
++  }
++}
+diff --git a/sites-source/scripts/verify-history-browser.mjs b/sites-source/scripts/verify-history-browser.mjs
+new file mode 100644
+index 0000000..7133641
+--- /dev/null
++++ b/sites-source/scripts/verify-history-browser.mjs
+@@ -0,0 +1,46 @@
++// Real Chromium touch/CSS checks against the actual component, without deploying a Site.
++import {build} from 'esbuild';
++import {mkdtemp,writeFile,readFile,rm} from 'node:fs/promises';
++import {tmpdir} from 'node:os';
++import {join,resolve} from 'node:path';
++import {spawn} from 'node:child_process';
++import {createServer} from 'node:http';
++import assert from 'node:assert/strict';
++const temp=await mkdtemp(join(tmpdir(),'stock-star-browser-'));
++const entry=`import React from 'react';import {createRoot} from 'react-dom/client';import {FundFlowMap} from ${JSON.stringify(resolve('components/stock/fund-flow-map.tsx'))};
++const root=createRoot(document.getElementById('app'));
++const dates=[];for(let d=new Date('2026-10-02T12:00:00Z');dates.length<30;d.setUTCDate(d.getUTCDate()-1)){if(d.getUTCDay()!==0&&d.getUTCDay()!==6)dates.unshift(d.toISOString().slice(0,10));}
++const days=dates.map((date,i)=>({date,rows:[['2330','台積電','晶圓代工',.2+i*.01],['6488','環球晶','矽晶圓',.7-i*.01],['2308','台達電','電源',-.2-i*.01],['3008','大立光','光學',-.7+i*.01]].map(([id,name,segment,n])=>({id,name,industry:segment,segment,classificationConfidence:'High',market:id==='6488'?'上櫃':'上市',foreign:n*1e6,trust:0,dealer:0,total:n*1e6,close:100,changePct:1,turnover:1e8,volume:1e6}))}));
++window.renderHistory=(count=30)=>root.render(<FundFlowMap days={days.slice(-count)} rows={days.at(-1).rows} date="2026-10-02" source="deterministic financial fixtures" fetchedAt="2026-10-02T08:00:00Z" onPick={()=>{}}/>);window.renderHistory();`;
++const bundled=await build({stdin:{contents:entry,resolveDir:process.cwd(),loader:'tsx'},bundle:true,format:'iife',write:false,jsx:'automatic',tsconfig:resolve('tsconfig.json'),define:{'process.env.NODE_ENV':'"production"'}});
++await writeFile(join(temp,'bundle.js'),bundled.outputFiles[0].text);
++await writeFile(join(temp,'test.html'),`<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><style>${await readFile('app/globals.css','utf8')}</style><div id="app"></div><script src="bundle.js"></script>`);
++const server=createServer(async(req,res)=>{const file=req.url==='/bundle.js'?'bundle.js':'test.html';res.setHeader('Content-Type',file.endsWith('.js')?'application/javascript':'text/html');res.end(await readFile(join(temp,file)))});
++await new Promise(r=>server.listen(0,'127.0.0.1',r));
++const origin='http://127.0.0.1:'+server.address().port;
++const chrome=spawn('/usr/bin/chromium',['--headless','--no-sandbox','--disable-dev-shm-usage','--disable-gpu','--remote-debugging-port=0','--user-data-dir='+join(temp,'profile'),'about:blank'],{stdio:['ignore','ignore','pipe']});
++let ws,seq=0,pending=new Map();
++try{
++ const endpoint=await new Promise((yes,no)=>{let s='';const timer=setTimeout(()=>no(Error('Chrome startup timeout')),10_000);chrome.stderr.on('data',d=>{s+=d;const m=s.match(/DevTools listening on (ws:\/\/\S+)/);if(m){clearTimeout(timer);yes(m[1])}});chrome.on('error',no)});
++ const page=(await(await fetch(endpoint.replace(/^ws:/,'http:').replace(/\/devtools\/browser\/.*/, '/json/list'))).json()).find(p=>p.type==='page');
++ ws=new WebSocket(page.webSocketDebuggerUrl);await new Promise(r=>ws.addEventListener('open',r,{once:true}));
++ ws.addEventListener('message',e=>{const m=JSON.parse(e.data);if(m.id){const p=pending.get(m.id);pending.delete(m.id);m.error?p.reject(Error(m.error.message)):p.resolve(m.result)}});
++ ws.addEventListener('message',e=>{const m=JSON.parse(e.data);if(m.method==='Runtime.exceptionThrown')console.error(JSON.stringify(m.params.exceptionDetails));});
++ const cdp=(method,params={})=>new Promise((resolve,reject)=>{const id=++seq;pending.set(id,{resolve,reject});ws.send(JSON.stringify({id,method,params}))});
++ const evaluate=async expression=>{const r=await cdp('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true});if(r.exceptionDetails)throw Error(r.exceptionDetails.text+' '+r.exceptionDetails.exception?.description);return r.result.value};
++ const wait=ms=>new Promise(r=>setTimeout(r,ms));
++ await cdp('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});await cdp('Emulation.setTouchEmulationEnabled',{enabled:true});
++ await cdp('Runtime.enable');
++ await cdp('Page.navigate',{url:origin});
++ for(let i=0;i<30;i++){if(await evaluate("typeof window.renderHistory==='function' && document.querySelectorAll('.fund-bubble').length===4"))break;await wait(100)}
++ await wait(800);
++ const rows=()=>evaluate("[...document.querySelectorAll('.fund-bubble')].map(b=>({quadrant:b.dataset.quadrant,strength:b.dataset.strength,acceleration:b.dataset.acceleration,period:b.dataset.period,left:b.style.left,top:b.style.top}))");
++ const first=await rows();assert.equal(first.length,4);assert.equal(new Set(first.map(r=>r.quadrant)).size,4);assert.ok(new Set(first.map(r=>r.top)).size>1);
++ for(const p of [5,10,20]){assert.equal(await evaluate(`[...document.querySelectorAll('.control-group button')].find(b=>b.textContent==='${p}日').disabled`),false);await evaluate(`[...document.querySelectorAll('.control-group button')].find(b=>b.textContent==='${p}日').click()`);await wait(800);const r=await rows();assert.ok(r.every(x=>x.period===String(p)));assert.equal(new Set(r.map(x=>x.quadrant)).size,4);assert.notDeepEqual(r.map(x=>[x.strength,x.acceleration]),first.map(x=>[x.strength,x.acceleration]));assert.ok(r.every(x=>!x.left.includes('NaN')&&!x.top.includes('NaN')))}
++ await evaluate('window.renderHistory(7)');await wait(900);
++ assert.equal(await evaluate("[...document.querySelectorAll('.control-group button')].find(b=>b.textContent==='5日').disabled"),false);
++ for(const p of [10,20])assert.equal(await evaluate(`[...document.querySelectorAll('.control-group button')].find(b=>b.textContent==='${p}日').disabled`),true);
++ assert.ok((await evaluate("document.body.innerText")).includes('7 個有效交易日'));
++ await evaluate("[...document.querySelectorAll('.control-group button')].find(b=>b.textContent==='今日').click()");await evaluate('window.renderHistory(1)');await wait(900);const one=await rows();assert.equal(one.length,4);assert.ok(one.every(r=>r.acceleration==='unknown'));assert.ok(one.every(r=>!r.top.includes('NaN')));
++ console.log(JSON.stringify({result:'PASS',browser:'Chromium',viewport:'390x844',network:'deterministic financial fixtures',checks:['5/10/20 enabled only with verified history','all four data-driven quadrants','nonidentical Y positions','selected period changes actual strength and acceleration','seven days disables 10/20 with explicit reason','missing prior window is unknown and never NaN']},null,2));
++}finally{ws?.close();chrome.kill('SIGTERM');await new Promise(r=>chrome.once('exit',r));await new Promise(r=>server.close(r));await rm(temp,{recursive:true,force:true})}
+diff --git a/sites-source/scripts/verify-history-runtime.mjs b/sites-source/scripts/verify-history-runtime.mjs
+new file mode 100644
+index 0000000..c2c075f
+--- /dev/null
++++ b/sites-source/scripts/verify-history-runtime.mjs
+@@ -0,0 +1,64 @@
++// Built Worker + real local D1. Never contacts or changes a hosted Site.
++// --live-twse uses official network reports through the configured system proxy.
++import {Miniflare} from 'miniflare';
++import {resolve,join} from 'node:path';
++import {readFile,writeFile,mkdir} from 'node:fs/promises';
++import {execFile} from 'node:child_process';
++import {promisify} from 'node:util';
++import {createHash} from 'node:crypto';
++import assert from 'node:assert/strict';
++import {prices,institutional,tpIds} from '../tests/market-product-fixtures.mjs';
++import {loadTS} from '../tests/load-ts.mjs';
++const live=process.argv.includes('--live-twse'),calls=[],exec=promisify(execFile),network=[];
++const cache='/tmp/stock-history-official-cache';if(live)await mkdir(cache,{recursive:true});
++const mf=new Miniflare({unsafeTriggerHandlers:true,modules:true,scriptPath:resolve('dist/server/index.js'),modulesRoot:resolve('dist/server'),modulesRules:[{type:'ESModule',include:['**/*.js'],fallthrough:true}],compatibilityDate:'2026-05-15',compatibilityFlags:['nodejs_compat'],d1Databases:{DB:'history-local-verification'},outboundService:async req=>{
++ const u=new URL(req.url);calls.push(u.toString());
++ if(live){
++  const file=join(cache,createHash('sha256').update(req.url).digest('hex')+'.json');
++  try{return Response.json(JSON.parse(await readFile(file,'utf8')))}catch{}
++  const started=performance.now();
++  try{
++   const {stdout}=await exec('curl',['--silent','--show-error','--fail','--max-time','12','-H','Accept: application/json','-H','User-Agent: Mozilla/5.0','-H','Referer: '+u.origin+'/',req.url],{maxBuffer:10*1024*1024});
++   const j=JSON.parse(stdout);await writeFile(file,JSON.stringify(j));network.push({host:u.hostname,path:u.pathname,ms:Math.round(performance.now()-started),ok:true});return Response.json(j);
++  }catch(e){network.push({host:u.hostname,path:u.pathname,ms:Math.round(performance.now()-started),ok:false,error:String(e.stderr||e.message).slice(0,140)});return new Response('Official request unavailable in verification environment',{status:503})}
++ }
++ const d=(u.searchParams.get('date')||'20261002').replaceAll('/','').replaceAll('-','');
++ if(u.pathname.endsWith('MI_INDEX'))return Response.json(prices(d));
++ if(u.pathname.endsWith('T86'))return Response.json(institutional(d));
++ if(u.pathname.endsWith('dailyQuotes'))return Response.json(prices(d,tpIds,true));
++ if(u.pathname.endsWith('dailyTrade'))return Response.json(institutional(d,tpIds,true));
++ return Response.json([]);
++}});
++try{
++ const db=await mf.getD1Database('DB');await db.exec('CREATE TABLE data_snapshots (key TEXT PRIMARY KEY,payload TEXT NOT NULL,data_date TEXT,updated_at INTEGER NOT NULL); CREATE TABLE data_snapshot_chunks (key TEXT NOT NULL,chunk_index INTEGER NOT NULL,payload TEXT NOT NULL,PRIMARY KEY (key,chunk_index));');
++ const stateKey='market-history:backfill-status:v1';
++ const stored=async key=>{const row=await db.prepare('SELECT payload FROM data_snapshots WHERE key=?').bind(key).first();if(!row)return null;if(!row.payload.startsWith('@chunks:'))return JSON.parse(row.payload);const parts=row.payload.split(':'),key2=parts.slice(1,-1).join(':');const chunks=await db.prepare('SELECT payload FROM data_snapshot_chunks WHERE key=? ORDER BY chunk_index').bind(key2).all();return JSON.parse(chunks.results.map(r=>r.payload).join(''))};
++ const json=async path=>{const r=await mf.dispatchFetch('http://local'+path);assert.ok(r.ok,path+' '+await r.clone().text());return r.json()};
++ const due=async()=>{const s=await stored(stateKey);if(s)await db.prepare('UPDATE data_snapshots SET payload=? WHERE key=?').bind(JSON.stringify({...s,nextRunAt:0}),stateKey).run()};
++ const tick=async()=>{const today=new Date(Date.now()+8*3600000).toISOString().slice(0,10);const r=await mf.dispatchFetch('http://local/cdn-cgi/handler/scheduled?time='+Date.parse(today+'T05:00:00Z'));assert.equal(r.status,200,await r.text())};
++ const before=(await db.prepare("SELECT COUNT(*) AS n FROM data_snapshots WHERE key LIKE 'market-session:official-v1:%'").first()).n;assert.equal(before,0);
++ const coldStart=performance.now(),cold=await mf.dispatchFetch('http://local/api/market-flow?cached=1');
++ assert.equal(cold.status,202);const coldReadMs=+(performance.now()-coldStart).toFixed(1);
++ // The HTTP read has already returned; await only the local test's background
++ // completion to inspect its checkpoint before advancing the next due interval.
++ for(let i=0;i<150;i++){const s=await stored(stateKey);if(s&&s.status!=='RUNNING')break;await new Promise(r=>setTimeout(r,100))}
++ const started=performance.now(),milestones={};let status;
++ for(let i=0;i<24;i++){
++  await due();await tick();status=await stored(stateKey);
++  const c=status?.counts?.twse||0;for(const n of [5,10,20,30])if(c>=n&&!milestones[n])milestones[n]={batch:i+1,twse:c,tpex:status.counts.tpex};
++  console.error('history progress',JSON.stringify({batch:i+1,status:status?.status,counts:status?.counts}));
++  if(c>=30&&(!live?status.counts.tpex>=30:true))break;
++ }
++ assert.equal(status.counts.twse,30,JSON.stringify(status));if(!live)assert.equal(status.counts.tpex,30);
++ const totalMs=Math.round(performance.now()-started),data=await json('/api/market-flow?cached=1');
++ const star=await json('/api/star-map?cached=1');assert.ok(star.sectorFrames.every(f=>f.byMarket));assert.equal(star.historyDays,30);
++ const tw=await json('/api/institutional-anomaly?symbol=2330');assert.equal(tw.days.length,30);assert.equal(tw.institutionalTradingDates.length,30);
++ let tp=null;if(!live){tp=await json('/api/institutional-anomaly?symbol=6488');assert.equal(tp.days.length,30)}
++ const ranking=await json('/api/institutional-anomaly');assert.ok(ranking.coverage.twse>0);
++ const {aggregateFundPeriod}=await loadTS('lib/fund-flow-period.ts'),{bubbleAxisScale,bubbleCoordinates}=await loadTS('lib/bubble-layout.ts');
++ const periods={};for(const p of [1,5,10,20]){const rows=aggregateFundPeriod(star.sectorFrames,star.date,p,'total',star.historyTradingDates),xs=bubbleAxisScale(rows.map(r=>r.strength)),ys=bubbleAxisScale(rows.map(r=>r.acceleration??0));const coords=rows.map(r=>bubbleCoordinates(r.strength,r.acceleration??0,xs,ys,r.acceleration!==null,false));assert.ok(coords.every(c=>Number.isFinite(c.x)&&Number.isFinite(c.y)));if(live)assert.ok(new Set(coords.map(c=>c.y)).size>1);periods[p]={sectors:rows.length,uniqueY:new Set(coords.map(c=>c.y)).size,quadrants:[...new Set(rows.map(r=>r.strength>=0?(r.acceleration>=0?'加速流入':'流入放緩'):(r.acceleration<0?'加速流出':'流出放緩')))]}}
++ const successful=await db.prepare("SELECT key,updated_at FROM data_snapshots WHERE key LIKE 'market-session:official-v1:%' ORDER BY key").all();
++ const requestCount=calls.length,readStart=performance.now();await Promise.all(Array.from({length:8},()=>json('/api/market-flow?cached=1')));const eightCachedReadersMs=+(performance.now()-readStart).toFixed(1);assert.equal(calls.length,requestCount);
++ await due();await tick();assert.equal(calls.length,requestCount);assert.deepEqual((await db.prepare("SELECT key,updated_at FROM data_snapshots WHERE key LIKE 'market-session:official-v1:%' ORDER BY key").all()).results,successful.results);
++ const dates=star.historyTradingDates.twse;console.log(JSON.stringify({result:'PASS',runtime:'built production Worker + real local D1',network:live?'Official TWSE reports fetched this session and cached for repeatability; TPEx denied by environment policy':'deterministic official fixtures, both exchanges',originalLocalD1Days:before,coldReadMs,counts:status.counts,storedSessions:successful.results.length,milestones,date:data.date,historyRange:{first:dates[0],last:dates.at(-1)},stock2330Days:tw.days.length,stock6488Days:tp?.days.length??null,rankingCoverage:ranking.coverage,periods,totalBackfillMs:totalMs,eightCachedReadersMs,cachedOfficialRequests:0,rerunOfficialRequests:0,duplicateWrites:0,upstreamRequests:requestCount,networkRequests:network},null,2));
++}finally{await mf.dispose()}
+diff --git a/sites-source/tests/history-backfill.test.mjs b/sites-source/tests/history-backfill.test.mjs
+new file mode 100644
+index 0000000..1c64413
+--- /dev/null
++++ b/sites-source/tests/history-backfill.test.mjs
+@@ -0,0 +1,65 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import {bundle,setup,request} from './market-product-fixtures.mjs';
++const keys=()=>[...globalThis.productDB.keys()].filter(k=>k.startsWith('market-session:official-v1:')&&globalThis.productDB.get(k).data.coverage&&Object.values(globalThis.productDB.get(k).data.coverage).some(Boolean));
++async function finish(t,job){let state;for(let i=0;i<12;i++){state=await job.runHistoricalBackfill();if(state.status==='COMPLETE'||state.status==='PARTIAL')return state;t.mock.timers.tick(60_001)}throw Error('incomplete '+JSON.stringify(state))}
++test('empty D1 backfills 30 real validated sessions and 2330/6488 without waiting 30 new days',async t=>{
++ setup(t);const job=await bundle('lib/market-history-backfill.ts');const before=await job.marketHistoryStatus();assert.deepEqual(before.counts,{twse:0,tpex:0});const result=await finish(t,job);assert.equal(result.status,'COMPLETE');
++ const after=await job.marketHistoryStatus();assert.deepEqual(after.counts,{twse:30,tpex:30});assert.ok(keys().length>=30);
++ const reader=await bundle('lib/institutional-reader.ts');for(const id of ['2330','6488']){const s=await reader.readInstitutionalStock(id);assert.equal(s.days.length,30);assert.equal(s.institutionalTradingDates.length,30)}
++});
++test('TPEx failure cannot starve TWSE 30-day progress or occupy every historical batch',async t=>{
++ const {calls}=setup(t,{tpex:false});const job=await bundle('lib/market-history-backfill.ts');await finish(t,job);const status=await job.marketHistoryStatus();assert.deepEqual(status.counts,{twse:30,tpex:0});assert.equal(status.status,'PARTIAL');
++ const historicalTP=calls.filter(c=>c.u.hostname.includes('tpex')&&c.u.searchParams.get('date')&&c.u.searchParams.get('date').replaceAll('/','')!=='20261002');assert.equal(historicalTP.length,0);
++});
++test('completed backfill rerun and interrupted resume never rewrite successful date snapshots',async t=>{
++ const {calls}=setup(t);const job=await bundle('lib/market-history-backfill.ts');await job.runHistoricalBackfill({maxBatches:1});const existing=new Map(keys().map(k=>[k,globalThis.productDB.get(k)]));t.mock.timers.tick(60_001);
++ const resumed=await bundle('lib/market-history-backfill.ts');await finish(t,resumed);for(const[k,value]of existing)assert.equal(globalThis.productDB.get(k),value);
++ const beforeCalls=calls.length,beforeKeys=keys().length;t.mock.timers.tick(1_800_001);assert.equal((await resumed.runHistoricalBackfill()).skipped,true);assert.equal(calls.length,beforeCalls);assert.equal(keys().length,beforeKeys);
++});
++test('many callers coalesce background backfill through persisted job lease',async t=>{
++ setup(t,{latency:10});const a=await bundle('lib/market-history-backfill.ts'),b=await bundle('lib/market-history-backfill.ts');const results=await Promise.all([a.runHistoricalBackfill({maxBatches:1}),b.runHistoricalBackfill({maxBatches:1})]);assert.equal(results.filter(r=>r.reason==='LOCKED').length,1);assert.equal(keys().length,3);
++});
++test('official holidays have separate proofs and never count as daily trading sessions',async t=>{
++ setup(t,{closed:'20260930'});const job=await bundle('lib/market-history-backfill.ts');await finish(t,job);assert.ok(keys().length>=30);assert.equal(globalThis.productDB.has('market-session:official-v1:2026-09-30'),false);assert.equal(globalThis.productDB.get('market-session-closure:v1:2026-09-30').data.closures.twse,true);
++});
++test('unconfirmed historical outage stays missing; cannot fabricate enabled five-day period',async t=>{
++ setup(t,{hole:'20260930'});const job=await bundle('lib/market-history-backfill.ts');for(let i=0;i<5;i++){await job.runHistoricalBackfill();t.mock.timers.tick(60_001)}const status=await job.marketHistoryStatus();assert.equal(status.counts.twse,2);assert.equal(globalThis.productDB.has('market-session:official-v1:2026-09-30'),false);assert.ok(globalThis.productDB.has('market-session-attempt:v1:twse:2026-09-30'));
++});
++test('5/10/20/30 availability is driven by exchange calendars; partial TPEx never masquerades as 20 days',async()=>{
++ const {periodAvailability}=await bundle('lib/fund-flow-period.ts');const dates=Array.from({length:30},(_,i)=>'2026-09-'+String(i+1).padStart(2,'0'));
++ for(const n of [1,5,10,20,30])for(const p of [5,10,20,30]){const a=periodAvailability({twse:dates.slice(-n),tpex:[]},'2026-09-30',p);assert.equal(a.enabled,n>=p)}
++ const partial=periodAvailability({twse:dates,tpex:dates.slice(-1)},'2026-09-30',20);assert.deepEqual(partial.markets,['twse']);assert.equal(partial.counts.tpex,1);
++});
++const flowDays=()=>Array.from({length:30},(_,i)=>({date:'2026-09-'+String(i+1).padStart(2,'0'),rows:[['2330','晶圓代工',.2+i*.01],['6488','矽晶圓',.7-i*.01],['2308','電源',-.2-i*.01],['3008','光學',-.7+i*.01]].map(([id,segment,value])=>({id,name:id,industry:segment,segment,classificationConfidence:'High',market:id==='6488'?'上櫃':'上市',close:100,turnover:1e8,volume:1e6,foreign:value*1e6,trust:0,dealer:0,total:value*1e6}))}));
++test('real formulas yield four quadrants, different Y, and data-driven period changes',async()=>{
++ const {buildSectorSnapshots}=await bundle('lib/sector-snapshot.ts'),{aggregateFundPeriod,frameTradingDates}=await bundle('lib/fund-flow-period.ts'),{bubbleAxisScale,bubbleCoordinates}=await bundle('lib/bubble-layout.ts');
++ const frames=buildSectorSnapshots(flowDays()),dates=frameTradingDates(frames);assert.equal(new Set(frames.map(f=>f.date)).size,30);
++ const quadrants=new Set(),positions=[];
++ for(const period of [1,5,10,20]){const rows=aggregateFundPeriod(frames,'2026-09-30',period,'total',dates);assert.equal(rows.length,4);assert.ok(rows.every(r=>Number.isFinite(r.acceleration)));const scale=bubbleAxisScale(rows.map(r=>r.acceleration));positions.push(rows.map(r=>bubbleCoordinates(r.strength,r.acceleration,bubbleAxisScale(rows.map(r=>r.strength)),scale,true,false)));for(const r of rows)quadrants.add((r.strength>=0?'in':'out')+(r.acceleration>=0?'+':'-'));assert.ok(new Set(rows.map(r=>r.acceleration)).size>1)}
++ assert.equal(quadrants.size,4);assert.notDeepEqual(positions[0],positions[3]);
++});
++test('missing comparison is unknown, never fabricated zero or NaN; insufficient TPEx excluded from multi-day sums',async()=>{
++ const {buildSectorSnapshots}=await bundle('lib/sector-snapshot.ts'),{aggregateFundPeriod,frameTradingDates}=await bundle('lib/fund-flow-period.ts');const one=buildSectorSnapshots(flowDays().slice(-1));const rows=aggregateFundPeriod(one,'2026-09-30',1,'total',frameTradingDates(one));assert.ok(rows.every(r=>r.acceleration===null));assert.ok(rows.every(r=>Number.isFinite(r.strength)));
++ const frames=buildSectorSnapshots(flowDays()),dates=frameTradingDates(frames);dates.tpex=dates.tpex.slice(-1);const p=aggregateFundPeriod(frames,'2026-09-30',20,'total',dates);assert.ok(!p.some(r=>r.name==='矽晶圓'));
++});
++test('source configuration exposes required names and headers, never credential values',async t=>{
++ setup(t);globalThis.productEnv={MARKET_SOURCE_PROXY_ANON_KEY:'test-value-not-for-display',MARKET_SOURCE_PROXY_URL:'https://relay.example/functions/v1/stock-source'};const {marketSourceConfiguration,bindMarketSourceEnvironment}=await bundle('lib/market-source-proxy.ts');bindMarketSourceEnvironment(globalThis.productEnv);const c=marketSourceConfiguration();assert.equal(c.credentialConfigured,true);assert.ok(c.requiredBindings.includes('MARKET_SOURCE_PROXY_ANON_KEY'));assert.ok(!JSON.stringify(c).includes('test-value-not-for-display'));
++});
++test('completed legacy history upgrades market-separated frames without redownloading successful sessions',async t=>{
++ const {calls}=setup(t);const job=await bundle('lib/market-history-backfill.ts');await finish(t,job);
++ const history=[...globalThis.productDB.values()].find(s=>s.data.historyTargetReached&&s.data.sectorFrames?.length);
++ for(const frame of history.data.sectorFrames)delete frame.byMarket;
++ const dated=()=>calls.filter(c=>c.u.searchParams.has('date')).length;const before=dated();t.mock.timers.tick(1_800_001);const result=await job.runHistoricalBackfill();assert.equal(result.status,'COMPLETE');assert.equal(dated(),before);
++ const rebuilt=[...globalThis.productDB.values()].find(s=>s.data.historyTargetReached&&s.data.sectorFrames?.length);assert.ok(rebuilt.data.sectorFrames.every(f=>f.byMarket));
++});
++test('an older market calendar cannot be mixed into another exchange newer trading date',async()=>{
++ const {periodAvailability}=await bundle('lib/fund-flow-period.ts');
++ const dates=['2026-09-25','2026-09-28','2026-09-29','2026-09-30','2026-10-01','2026-10-02'];
++ assert.deepEqual(periodAvailability({twse:dates.slice(0,5),tpex:dates},'2026-10-02',5).markets,['tpex']);
++});
++test('a queued older history job cannot replace a newer summary after acquiring the shared write lease',async t=>{
++ setup(t);const {refreshMarketSnapshot}=await bundle('app/api/market-flow/route.ts');
++ const latest=await (await refreshMarketSnapshot(request('/api/market-flow?refresh=1'))).json();assert.equal(latest.date,'2026-10-02');
++ const older=await (await refreshMarketSnapshot(request('/api/market-flow?mode=history'),{targetDate:'2026-10-01',reuseComplete:true})).json();assert.equal(older.date,latest.date);
++});
+diff --git a/sites-source/tests/market-freshness.test.mjs b/sites-source/tests/market-freshness.test.mjs
+index 949f1f7..37f4b2d 100644
+--- a/sites-source/tests/market-freshness.test.mjs
++++ b/sites-source/tests/market-freshness.test.mjs
+@@ -112,7 +112,7 @@ for(const scenario of [{name:'TWSE actual date differs',wrongTwse:true},{name:'T
+     const state=setup(t,scenario),saved={date:'2026-09-30',checkedAt:'2026-09-30T11:07:34Z'};
+     state.snapshots.set('last-valid',{data:saved});
+     const {GET}=await route('app/api/market-flow/route.ts'),r=await GET(new Request('http://local/api/market-flow?refresh=1'));
+-    if(scenario.fail){assert.equal(r.status,503);assert.ok(state.writes.every(w=>w.key==='market:company-metadata:v1'));}
++    if(scenario.fail){assert.equal(r.status,503);assert.ok(state.writes.every(w=>w.key==='market:company-metadata:v1'||w.key.startsWith('market-session-attempt:v1:')));assert.ok(!state.writes.some(w=>w.key.startsWith('market-session:official-v1:')));}
+     else {assert.equal(r.status,200);const j=await r.json();assert.ok(j.warnings.length);assert.ok(j.rows.every(row=>row.tradeDate===j.date));assert.equal(scenario.wrongTwse?j.twseCount:j.tpexCount,0);}
+     assert.equal(state.snapshots.get('last-valid').data,saved);
+   });
+diff --git a/sites-source/tests/market-product-fixtures.mjs b/sites-source/tests/market-product-fixtures.mjs
+index a6eeb38..87acf1f 100644
+--- a/sites-source/tests/market-product-fixtures.mjs
++++ b/sites-source/tests/market-product-fixtures.mjs
+@@ -7,7 +7,7 @@ export async function bundle(path,extra={}) {
+  b.onResolve({filter:/market-source-proxy$/},(args)=>args.importer.includes('stock-lens-product-baseline')?null:({path:process.cwd()+'/lib/market-source-proxy.ts',namespace:'proxy'}));
+  b.onLoad({filter:/.*/,namespace:'proxy'},async()=>({contents:await readFile(process.cwd()+'/lib/market-source-proxy.ts','utf8').then(s=>s+'\nbindMarketSourceEnvironment(globalThis.productEnv||{});') ,loader:'ts'}));
+  b.onResolve({filter:/market-refresh-lock$/},()=>({path:'lock',namespace:'lock'}));
+- b.onLoad({filter:/.*/,namespace:'lock'},()=>({contents:`export async function acquireMarketRefreshLock(){if(globalThis.productLease)return null;const owner={};globalThis.productLease=owner;return {async renew(){return globalThis.productLease===owner},async release(){if(globalThis.productLease===owner)globalThis.productLease=null}}}`}));
++ b.onLoad({filter:/.*/,namespace:'lock'},()=>({contents:`export async function acquireMarketRefreshLock(now,key){if(key){if(globalThis.productJobLease)return null;globalThis.productJobLease=true;return {async renew(){return true},async release(){globalThis.productJobLease=false}}}if(globalThis.productLease)return null;const owner={};globalThis.productLease=owner;return {async renew(){return globalThis.productLease===owner},async release(){if(globalThis.productLease===owner)globalThis.productLease=null}}}`}));
+  b.onResolve({filter:/server-snapshot$/},()=>({path:'db',namespace:'fixture'}));
+  b.onLoad({filter:/.*/,namespace:'fixture'},()=>({contents:`export async function readSnapshot(k){return globalThis.productDB.get(k)||null} export async function writeSnapshot(k,data,dataDate){globalThis.productWrites++;globalThis.productDB.set(k,{data,dataDate,updatedAt:Date.now()})} export async function snapshotKeys(p){return [...globalThis.productDB.keys()].filter(k=>k.startsWith(p))}`}));
+  b.onResolve({filter:/^cloudflare:workers$/},()=>({path:'env',namespace:'env'}));
+@@ -29,7 +29,7 @@ export function institutional(d,ids=twIds,tpex=false){
+ }
+ export function setup(t,{tpex=true,mismatch=false,latency=0,hole=null,closed=null,now='2026-10-02T12:00:00Z'}={}){
+  t.mock.timers.enable({apis:['Date'],now:Date.parse(now)});
+- t.mock.method(console,'error',()=>{});globalThis.productDB=new Map();globalThis.productWrites=0;globalThis.productLease=null;globalThis.productEnv={};
++ t.mock.method(console,'error',()=>{});globalThis.productDB=new Map();globalThis.productWrites=0;globalThis.productLease=null;globalThis.productJobLease=false;globalThis.productEnv={};
+  const prev=process.env.MARKET_SOURCE_PROXY_ANON_KEY;delete process.env.MARKET_SOURCE_PROXY_ANON_KEY;
+  t.after(()=>{if(prev===undefined)delete process.env.MARKET_SOURCE_PROXY_ANON_KEY;else process.env.MARKET_SOURCE_PROXY_ANON_KEY=prev});
+  const calls=[];let active=0,maxActive=0;
+@@ -52,4 +52,4 @@ export function setup(t,{tpex=true,mismatch=false,latency=0,hole=null,closed=nul
+  });return {calls,maxActive:()=>maxActive};
+ }
+ export const request=(path)=>new Request('http://local'+path);
+-export async function history(GET,target=30){let j;for(let i=0;i<12;i++){const r=await GET(request('/api/market-flow?mode=history'));if(!r.ok)throw Error(await r.text());j=await r.json();if(j.historyDays>=target)return j}throw Error('history incomplete '+j?.historyDays)}
++export async function history(GET,target=30){let j;for(let i=0;i<12;i++){const r=await GET(request('/api/market-flow?mode=history'));if(!r.ok)throw Error(await r.text());j=await r.json();if((j.storedHistoryDays||j.historyDays)>=target)return j}throw Error('history incomplete '+j?.historyDays)}
+diff --git a/sites-source/worker/index.ts b/sites-source/worker/index.ts
+index 9efa175..a4780cf 100644
+--- a/sites-source/worker/index.ts
++++ b/sites-source/worker/index.ts
+@@ -1,3 +1,4 @@
++import {runHistoricalBackfill} from '../lib/market-history-backfill';
+ import {runPostCloseRefresh} from '../lib/post-close-refresh';
+ import {bindMarketSourceEnvironment} from '../lib/market-source-proxy';
+ import {refreshAnomalyUniverse} from '../lib/institutional-history-sync';
+@@ -10,6 +11,8 @@ import handler from "vinext/server/app-router-entry";
+ interface Env {
+   ASSETS: Fetcher;
+   DB: D1Database;
++  MARKET_SOURCE_PROXY_URL?:string;
++  MARKET_SOURCE_PROXY_ANON_KEY?:string;
+   IMAGES: {
+     input(stream: ReadableStream): {
+       transform(options: Record<string, unknown>): {
+@@ -33,11 +36,14 @@ interface ExecutionContext {
+ const worker = {
+   scheduled(controller:{scheduledTime:number}, env:Env, ctx:ExecutionContext) {
+     bindMarketSourceEnvironment(env as unknown as Record<string,any>);
+-    ctx.waitUntil(runPostCloseRefresh(controller.scheduledTime));
++    ctx.waitUntil((async()=>{await runPostCloseRefresh(controller.scheduledTime);await runHistoricalBackfill()})());
+   },
+   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+     bindMarketSourceEnvironment(env as unknown as Record<string,any>);
+     const url = new URL(request.url);
++    // Return the D1 response first. One persisted, resumable background job is
++    // kicked by lightweight polling even before close or without native cron.
++    if(request.method==='GET'&&['/api/market-flow','/api/market-status','/api/market-history-status'].includes(url.pathname))ctx.waitUntil(runHistoricalBackfill());
+     if(request.method==='GET'&&(url.pathname==='/api/institutional-anomaly'||url.pathname==='/api/stock-summary')){
+       const started=performance.now();
+       const response=await (url.pathname==='/api/stock-summary'?summaryGET:anomalyGET)(request);
