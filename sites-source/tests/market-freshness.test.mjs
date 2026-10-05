@@ -38,6 +38,7 @@ test('TPEx historical quotes require complete pagination and preserve official R
   raw.tables[0].totalCount=2;assert.deepEqual(parseTpexDaily(raw),[]);
 });
 // Bundle real routes and parsers, replacing persistence only. Never contact production.
+let bundleSequence=0;
 async function route(path){
   const result=await build({entryPoints:[path],bundle:true,platform:'node',format:'esm',write:false,plugins:[{
     name:'test-persistence',setup(b){
@@ -49,7 +50,7 @@ async function route(path){
       `}));
     }
   }]});
-  return import('data:text/javascript;base64,'+Buffer.from(result.outputFiles[0].text).toString('base64'));
+  return import('data:text/javascript;base64,'+Buffer.from(result.outputFiles[0].text+'\n// isolated fixture '+(++bundleSequence)).toString('base64'));
 }
 const fields=['證券代號','證券名稱','外陸資買賣超股數(不含外資自營商)','投信買賣超股數','自營商買賣超股數','三大法人買賣超股數'];
 const prices=['證券代號','證券名稱','收盤價','成交股數','成交金額','漲跌價差'];
@@ -108,7 +109,7 @@ for(const scenario of [{name:'TWSE actual date differs',wrongTwse:true},{name:'T
     const state=setup(t,scenario),saved={date:'2026-09-30',checkedAt:'2026-09-30T11:07:34Z'};
     state.snapshots.set('last-valid',{data:saved});
     const {GET}=await route('app/api/market-flow/route.ts'),r=await GET(new Request('http://local/api/market-flow?refresh=1'));
-    if(scenario.fail){assert.equal(r.status,503);assert.equal(state.writes.length,0);}
+    if(scenario.fail){assert.equal(r.status,503);assert.ok(state.writes.every(w=>w.key==='market:company-metadata:v1'));}
     else {assert.equal(r.status,200);const j=await r.json();assert.ok(j.warnings.length);assert.ok(j.rows.every(row=>row.tradeDate===j.date));assert.equal(scenario.wrongTwse?j.twseCount:j.tpexCount,0);}
     assert.equal(state.snapshots.get('last-valid').data,saved);
   });

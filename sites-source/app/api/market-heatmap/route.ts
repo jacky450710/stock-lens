@@ -76,7 +76,7 @@ function build(flow: any) {
     institutionalDate: flow.institutionalDate || flow.date,
     checkedAt: flow.checkedAt,
     fetchedAt,
-    source: "TWSE＋TPEx 每日收盤官方成交金額",
+    source: flow.source,
     classificationVersion: CLASSIFICATION_VERSION,
     marketRecordVersion: MARKET_RECORD_VERSION,
     rawFetchedAt: flow.rawFetchedAt || null,
@@ -109,6 +109,7 @@ export async function GET(req: Request) {
     // The UI passes derived=1 only after successful source refresh. Direct callers
     // of refresh=1 must fetch official sources themselves, not rebuild an old DB row.
     const sourceURL = new URL('/api/market-flow', req.url);
+    if(p.get('derived')==='1')sourceURL.searchParams.set('cached','1');
     if (force && p.get('derived') !== '1') sourceURL.searchParams.set('refresh', '1');
     const response = await marketFlowGET(new Request(sourceURL, {headers: req.headers}));
     if (!response.ok) throw Error('官方市場資料更新失敗，保留前次快照');

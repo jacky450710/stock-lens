@@ -21,6 +21,7 @@ export async function GET(req: Request) {
       || await readClassifiedFlow('history');
     if (!history?.data?.historyComplete || !marketSnapshotFresh(history?.data) || new URL(req.url).searchParams.get('refresh') === '1') {
       const url = new URL('/api/market-flow?mode=history',req.url);
+      if(new URL(req.url).searchParams.get('refresh')==='1')url.searchParams.set('refresh','1');
       const result = await marketFlowGET(new Request(url,{headers:req.headers}));
       if (!result.ok) return result;
       history = {data:await result.json()} as any;

@@ -72,7 +72,7 @@ export function MarketHub({
           localStorage.getItem("stock-lens-market-heatmap-v34-classification-v3") || "null",
         ),
         savedStar = JSON.parse(localStorage.getItem("stock-lens-star-map-complete-v1") || "null");
-      if (savedStar?.historyComplete && savedStar?.rows?.length && savedStar?.sectorFrames?.length >= 10)
+      if (savedStar?.historyComplete && savedStar?.rows?.length && savedStar?.sectorFrames?.length >= 1)
         setStarFlow(savedStar);
       if (savedHeatmap?.stocks?.length) setHeatmap(savedHeatmap);
       if (saved?.rows?.length) {
@@ -117,10 +117,10 @@ export function MarketHub({
     loading.current = true;
     setError("");
     try {
-      const j = await request(`/api/market-flow${force ? "?refresh=1" : ""}`);
+      const j = await request(`/api/market-flow${force ? "?refresh=1" : "?cached=1"}`);
       saveSummary(j, force);
       if (j.warnings?.length) setError(j.warnings.join(" "));
-      if (!force && j.cacheStatus === "snapshot") {
+      if (!force && j.needsRevalidation) {
         request("/api/market-flow?background=1")
           .then(async (fresh) => {
             saveSummary(fresh);
@@ -152,7 +152,7 @@ export function MarketHub({
           JSON.stringify(j),
         );
       } catch {}
-      if (!force && j.cacheStatus === "snapshot")
+      if (!force && j.needsRevalidation)
         request("/api/market-heatmap?background=1")
           .then((fresh) => {
             setHeatmap(fresh);
@@ -177,46 +177,37 @@ export function MarketHub({
     }
   }
   async function loadHistory(force = false) {
-    if (historyBusy.current || (!force && flowRef.current?.historyComplete))
+    if (historyBusy.current || (!force && flowRef.current?.historyTargetReached === true))
       return;
     historyBusy.current = true;
     setHistoryLoading(true);
     try {
       let j = await request(`/api/market-flow?mode=history${force ? "&refresh=1" : ""}`);
-      for (let batch=1;batch<8 && (j.historyDays || 0)<21;batch++) {
-        const previous=j.historyDays;
+      for (let batch=0;batch<10;batch++) {
+        const current=mergeMarketHistory(flowRef.current,j);
+        setFlow(current);flowRef.current=current;
+        window.dispatchEvent(new Event('stock-lens-market-data-updated'));
+        if(j.sectorFrames?.length)setStarFlow(j);
+        if(j.historyTargetReached)break;
+        const previous=j.historyDays,previousCursor=j.historyCursor;
         const next=await request('/api/market-flow?mode=history');
         j=next;
-        if (j.historyDays===previous && !j.historyCursor) break;
+        if(j.historyDays===previous && j.historyCursor===previousCursor)break;
       }
       const latest = flowRef.current,
         next = mergeMarketHistory(latest, j);
       setFlow(next);
       flowRef.current = next;
       if (j.historyComplete) void loadStarMap();
-      if (tab === 'ranking') { anomalySnapshotCheckedAt=0; await loadAnomalySnapshot(false); window.dispatchEvent(new Event('stock-lens-anomaly-updated')); }
+      anomalySnapshotCheckedAt=0;
+      window.dispatchEvent(new Event('stock-lens-market-data-updated'));
+      window.dispatchEvent(new Event('stock-lens-anomaly-updated'));
       try {
         localStorage.setItem(
           "stock-lens-market-history-v35-anomaly-v2",
           JSON.stringify(j),
         );
       } catch {}
-      if (!force && j.cacheStatus === "snapshot") {
-        request("/api/market-flow?mode=history&background=1")
-          .then((fresh) => {
-            const now = flowRef.current,
-              merged = mergeMarketHistory(now, fresh);
-            setFlow(merged);
-            flowRef.current = merged;
-            try {
-              localStorage.setItem(
-              "stock-lens-market-history-v35-anomaly-v2",
-                JSON.stringify(fresh),
-              );
-            } catch {}
-          })
-          .catch(() => {});
-      }
     } catch {
     } finally {
       historyBusy.current = false;
@@ -227,17 +218,17 @@ export function MarketHub({
     if (refreshing) return;
     setRefreshing(true);
     void (async () => {
-      const stockRefresh = onRefreshStock?.();
       try {
         // The heatmap is derived from the market-flow snapshot. Refresh the
         // official TWSE/TPEx source first so it can never rebuild from the
         // previous trading day's snapshot during a forced refresh.
         const sourceUpdated = await load(true);
         if (sourceUpdated) await loadHeatmap(true);
-        if (tab === "waterfall") await loadHistory(true);
-        if (tab === "ranking") { await loadAnomalySnapshot(true); window.dispatchEvent(new Event("stock-lens-anomaly-updated")); }
+        if (sourceUpdated) { window.dispatchEvent(new Event('stock-lens-market-data-updated')); void onRefreshStock?.(); }
+        void loadHistory(false);
+        if (tab === "waterfall") void loadStarMap();
+        if (tab === "ranking") { await loadAnomalySnapshot(false); window.dispatchEvent(new Event("stock-lens-anomaly-updated")); }
       } finally {
-        await stockRefresh;
         setRefreshing(false);
       }
     })();
@@ -245,7 +236,7 @@ export function MarketHub({
   useEffect(() => {
     if (initialLoad.current) return;
     initialLoad.current = true;
-    void load(false).then(ok => { if (ok) return loadHeatmap(true); });
+    void load(false).then(ok => { if (ok) { void loadHistory(false); return loadHeatmap(true); } });
   }, []);
   useEffect(() => {
     const check = () => { if (document.visibilityState === 'visible') void load(false).then(ok => { if (ok) return loadHeatmap(true); }); };
@@ -380,20 +371,20 @@ export function MarketHub({
             refreshing={refreshing}
           />
         )}{" "}
-        {!starFlow && tab === "waterfall" && (
+        {!starFlow && !flow?.rows?.length && tab === "waterfall" && (
           <div className="hub-empty">
             <Activity className="spin" />
             正在整理最新法人資料…
           </div>
         )}
-        {tab === "waterfall" && starFlow && (
+        {tab === "waterfall" && (starFlow || flow?.rows?.length) && (
           <FundFlowMap
-            days={starFlow.replay || []}
-            frames={starFlow.sectorFrames || []}
-            rows={starFlow.rows}
-            date={starFlow.date}
-            source={starFlow.source}
-            fetchedAt={starFlow.fetchedAt}
+            days={(starFlow?.date===flow?.date ? starFlow : flow)?.replay || []}
+            frames={(starFlow?.date===flow?.date ? starFlow : flow)?.sectorFrames || []}
+            rows={(starFlow?.date===flow?.date ? starFlow : flow)?.rows || []}
+            date={(starFlow?.date===flow?.date ? starFlow : flow)?.date}
+            source={(starFlow?.date===flow?.date ? starFlow : flow)?.source}
+            fetchedAt={(starFlow?.date===flow?.date ? starFlow : flow)?.fetchedAt}
             historyLoading={historyLoading}
             onPick={onAnalyze}
           />

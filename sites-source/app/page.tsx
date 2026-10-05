@@ -47,6 +47,18 @@ export default function Home(){const [input,setInput]=useState('2383'),[sourceDa
  }
  const [secondary,setSecondary]=useState<any>(null);
  useEffect(()=>{setSecondary(null);if(!sourceData?.id||!sourceData.secondaryPending)return;let active=true;fetch('/api/stock?id='+encodeURIComponent(sourceData.id)+'&secondary=1').then(r=>{if(!r.ok)throw Error('公司資料暫時無法取得');return r.json()}).then(j=>{if(active)setSecondary(j)}).catch(()=>{if(active)setSecondary({secondaryError:true})});return()=>{active=false}},[sourceData?.id,sourceData?.secondaryPending]);
+ // Market history can finish after the stock view opens. Enrich from D1 without
+ // rerunning price analysis, spending trial credits or fetching upstream history.
+ useEffect(()=>{
+  const id=sourceData?.id;if(!id)return;let active=true;
+  const update=()=>{void stockSummary(id,true).then(j=>{
+   if(!active || j.priceDataDate!==sourceData.priceDataDate)return;
+   const fields={flowAnalysis:j.flowAnalysis,institutionalDataDate:j.institutionalDataDate,institutionalAnomaly:j.institutionalAnomaly,institutionalAnomalies:j.institutionalAnomalies};
+   setData((old:any)=>old?.id===id?{...old,...fields}:old);
+  }).catch(()=>{})};
+  window.addEventListener('stock-lens-market-data-updated',update);
+  return()=>{active=false;window.removeEventListener('stock-lens-market-data-updated',update)};
+ },[sourceData?.id,sourceData?.priceDataDate]);
  const unit={day:'日',week:'週',month:'月'}[timeframe],modeLabel=(priceMode==='adjusted'?'還原':'一般')+unit+' K';
  const view=useMemo(()=>{if(!sourceData)return null;const bars=priceMode==='adjusted'?historyData?.adjusted:historyData?.raw||sourceData.bars;if(!bars?.length)return null;return chartView(bars,sourceData.id,timeframe,priceMode,historyData?.adjustmentVersion)},[sourceData,historyData,timeframe,priceMode]);
  const count=visibleBarCount(view?.bars||[],CHART_RANGES[timeframe][ranges[timeframe]].months);
@@ -89,7 +101,7 @@ export default function Home(){const [input,setInput]=useState('2383'),[sourceDa
  <Panel title="產業營運觀察" tag="營收資料判讀"><p className="pad">{data?.revenue?.at(-1)?.yoy!==undefined?`最近月營收年增 ${fmt(data.revenue.at(-1).yoy)}%、月增 ${fmt(data.revenue.at(-1).mom)}%。${data.revenue.at(-1).yoy>0?'營收較去年同期擴張，仍需檢查毛利率與獲利能否跟上。':'營收較去年同期收縮，留意需求與產品組合變化。'}`:'尚無可比較的同期營收，無法判定產業受惠程度。'}</p>{data?.revenue?.at(-1)?.note&&<div className="footnote">公司申報說明：{data.revenue.at(-1).note}</div>}</Panel><Panel title="公司概況" tag={data?.industry}><p className="pad">{data?.company?.business||(sourceData?.secondaryPending&&!secondary?'公司資料載入中…':'公司營業項目尚未取得。')}</p>{data&&<a className="source-link" href={`https://tw.stock.yahoo.com/quote/${data.id}`} target="_blank" rel="noreferrer">查看個股資料 <ArrowUpRight size={15}/></a>}</Panel></aside></div>
  <div className="conclusion"><Activity size={22}/><div><b>整體結論</b><p>{a?.summary||'輸入股號並取得行情後，將在此彙整技術面觀察。'}</p></div></div><AnalysisShare data={view?data:null}/>
  <Panel title="📰 產業時事與新聞" tag="近 14 日 · 個股優先"><div className="news-grid">{data?.news?.length?data.news.map((v:any,i:number)=><a key={i} href={v.url} target="_blank" rel="noreferrer"><span>{v.source} · {new Date(v.date).toLocaleDateString('zh-TW',{timeZone:'Asia/Taipei'})} · {v.topic}</span><h3>{v.title}</h3><ArrowUpRight size={17}/></a>):<p className="pad">新聞來源目前未回傳資料，無法判讀當前產業事件。</p>}</div><div className="footnote">來源狀態：{data?.newsStatuses?.join('；')||'未查詢'}。新聞依個股相關度及日期排列，僅彙整標題，未讀取全文；不據此認定營收受惠、主力進出或產業因果。</div></Panel>
- <details className="method"><summary>資料來源與分析方法</summary><p>行情優先使用 FinMind，失敗時嘗試 Yahoo Finance 日線。公司簡介來自證交所公開資料；法人、估值與月營收優先使用 FinMind，上市股票另以證交所 T86 與 OpenAPI 備援。各欄位保留其資料日期，未取得資料不以零或推測替代。日線可能包含尚未收盤的當日資料，非即時報價；未還原股價可能受除權息影響。</p><p>MA 為簡單移動平均；KD 初值 50，RSV 採 9 日區間；MACD 採 EMA12−EMA26、DEA9，柱狀體為 2×(DIF−DEA)。W／M 會比較多個區間、確認頸線及檢查失效，詳見型態面板的方法說明，不保證後續方向。交易計畫的目標採歷史上方壓力；找不到時不估計風報比。此版不提供未經回測的勝率、主力集中度或內外盤。</p><p><a href="https://finmind.github.io/tutor/TaiwanMarket/Technical/" target="_blank" rel="noreferrer">FinMind 資料說明</a> · <a href="https://openapi.twse.com.tw/" target="_blank" rel="noreferrer">證交所公開資料</a></p>{data?.warnings?.length>0&&<p>本次來源受限（部分欄位已由備援補足）：{data.warnings.join('、')}。</p>}</details></>}
+ <details className="method"><summary>資料來源與分析方法</summary><p>行情優先使用 FinMind，失敗時嘗試 Yahoo Finance 日線。公司簡介來自證交所公開資料；法人籌碼與期間累計使用 TWSE／TPEx 官方同日報表及已驗證的共用歷史快照；估值與月營收另由既有來源提供。各欄位保留其資料日期，未取得資料不以零或推測替代。日線可能包含尚未收盤的當日資料，非即時報價；未還原股價可能受除權息影響。</p><p>MA 為簡單移動平均；KD 初值 50，RSV 採 9 日區間；MACD 採 EMA12−EMA26、DEA9，柱狀體為 2×(DIF−DEA)。W／M 會比較多個區間、確認頸線及檢查失效，詳見型態面板的方法說明，不保證後續方向。交易計畫的目標採歷史上方壓力；找不到時不估計風報比。此版不提供未經回測的勝率、主力集中度或內外盤。</p><p><a href="https://finmind.github.io/tutor/TaiwanMarket/Technical/" target="_blank" rel="noreferrer">FinMind 資料說明</a> · <a href="https://openapi.twse.com.tw/" target="_blank" rel="noreferrer">證交所公開資料</a></p>{data?.warnings?.length>0&&<p>本次來源受限（部分欄位已由備援補足）：{data.warnings.join('、')}。</p>}</details></>}
  </>}
  <footer><span>股析 STOCK LENS</span><span>{data?`擷取時間 ${new Date(data.fetchedAt).toLocaleString('zh-TW',{timeZone:'Asia/Taipei'})}（台北）`:'以資料來源最新可取得日期為準'} · 研究參考，不保證投資報酬</span></footer></main>
 }

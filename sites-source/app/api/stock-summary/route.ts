@@ -9,5 +9,5 @@ export async function GET(req:Request){
  const base={id,name:data?.name||stock?.name||id,market:data?.market||stock?.market,bars:(data?.bars||[]).slice(-2),priceDataDate:data?.priceDataDate??null};
  const enriched=await attachReadyInstitutional(base);
  // Public summary only, never a complete quota-gated analysis result.
- return Response.json(enriched,{headers:{'Cache-Control':'public, max-age=30, stale-while-revalidate=300'}});
+ return Response.json(enriched,{headers:{'Cache-Control':'no-store'}});
 }

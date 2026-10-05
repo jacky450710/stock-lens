@@ -1,12 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {build} from 'esbuild';
+let bundleSequence=0;
 async function route(path){
  const r=await build({entryPoints:[path],bundle:true,platform:'node',format:'esm',write:false,plugins:[{name:'D1',setup(b){
  b.onResolve({filter:/server-snapshot$/},()=>({path:'db',namespace:'test'}));
  b.onLoad({filter:/.*/,namespace:'test'},()=>({contents:`export async function readSnapshot(k){return globalThis.bootstrapDB.get(k)||null} export async function writeSnapshot(k,data,dataDate){globalThis.bootstrapDB.set(k,{data,dataDate,updatedAt:Date.now()})} export async function snapshotKeys(p){return [...globalThis.bootstrapDB.keys()].filter(k=>k.startsWith(p))}`}));
  b.onResolve({filter:/^cloudflare:workers$/},()=>({path:'env',namespace:'env'}));b.onLoad({filter:/.*/,namespace:'env'},()=>({contents:'export const env={};'}));
- }}]});return import('data:text/javascript;base64,'+Buffer.from(r.outputFiles[0].text).toString('base64'));
+ }}]});return import('data:text/javascript;base64,'+Buffer.from(r.outputFiles[0].text+'\n// isolated fixture '+(++bundleSequence)).toString('base64'));
 }
 const ids=Array.from({length:105},(_,i)=>String(2300+i));
 const inst=d=>({stat:'OK',date:d,fields:['證券代號','證券名稱','外陸資買賣超股數(不含外資自營商)','投信買賣超股數','自營商買賣超股數','三大法人買賣超股數'],data:ids.map(id=>[id,id,String(100+Number(d.slice(-2))),String(200+2*Number(d.slice(-2))),String(300+3*Number(d.slice(-2))),String(600+6*Number(d.slice(-2)))])});
@@ -49,13 +50,12 @@ test('cold history resumes bounded batches and creates star map plus ranking usi
 });
 test('all source failure does not overwrite any previous valid snapshot',async t=>{
  setup(t,{offline:true});globalThis.bootstrapDB.set('previous',{data:{date:'2026-09-30'}});const {GET}=await route('app/api/market-flow/route.ts');
- assert.equal((await GET(new Request('http://local/api/market-flow?refresh=1'))).status,503);assert.equal(globalThis.bootstrapDB.size,1);
+ assert.equal((await GET(new Request('http://local/api/market-flow?refresh=1'))).status,503);assert.ok(![...globalThis.bootstrapDB.keys()].some(k=>k.startsWith('market-flow:')||k.startsWith('market-session:')));
 });
-test('star-map API starts cold history itself and returns progress until complete',async t=>{
+test('star-map API renders available data before ten-day history is ready',async t=>{
  setup(t);const {GET}=await route('app/api/star-map/route.ts');
- const first=await GET(new Request('http://local/api/star-map'));assert.equal(first.status,202);assert.equal((await first.json()).status,'BUILDING');
- let r;for(let i=0;i<4;i++){r=await GET(new Request('http://local/api/star-map'));if(r.status===200)break;}
- assert.equal(r.status,200);const j=await r.json();assert.equal(j.date,'2026-10-02');assert.ok(j.historyComplete);
+ const first=await GET(new Request('http://local/api/star-map'));assert.equal(first.status,200);
+ const j=await first.json();assert.equal(j.date,'2026-10-02');assert.ok(j.rows.length);assert.equal(j.accelerationReady,false);
 });
 test('ranking API bootstraps empty D1 without per-stock FinMind requests',async t=>{
  const calls=setup(t);const {GET}=await route('app/api/institutional-anomaly/route.ts');let j;

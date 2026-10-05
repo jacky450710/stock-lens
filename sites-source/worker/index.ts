@@ -1,3 +1,4 @@
+import {bindMarketSourceEnvironment} from '../lib/market-source-proxy';
 import {refreshAnomalyUniverse} from '../lib/institutional-history-sync';
 import {GET as anomalyGET} from '../app/api/institutional-anomaly/route';
 import {GET as summaryGET} from '../app/api/stock-summary/route';
@@ -30,6 +31,7 @@ interface ExecutionContext {
 
 const worker = {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+    bindMarketSourceEnvironment(env as unknown as Record<string,any>);
     const url = new URL(request.url);
     if(request.method==='GET'&&(url.pathname==='/api/institutional-anomaly'||url.pathname==='/api/stock-summary')){
       const started=performance.now();

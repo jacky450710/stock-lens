@@ -1,0 +1,97 @@
+{
+  "base_commit": "3ebae1a64f4f9baa6c887dad893ccda770b32f38",
+  "date": "2026-10-05 Asia/Taipei",
+  "regression": {
+    "new": 14,
+    "pass": 14,
+    "fail": 0
+  },
+  "full_tests": {
+    "total": 176,
+    "pass": 168,
+    "fail": 8,
+    "existing_failures": [
+      "actual FinMind foreign dealer name completes the same day and five days",
+      "emits the catalog's animation and scrolling utilities",
+      "falls back to the nearest complete institutional day when the quote day is partial",
+      "five-day total requires every category for all five quote dates",
+      "memory products are not promoted to HBM and exact evidence wins",
+      "renders development preview metadata",
+      "small local high is ignored, close overhead MA is retained",
+      "tests/membership.test.mjs"
+    ],
+    "new_regressions": []
+  },
+  "production_build": "PASS",
+  "local_production_runtime": {
+    "result": "PASS",
+    "runtime": "production workerd + local D1",
+    "officialNetwork": "fixtures only",
+    "coverage": {
+      "twse": true,
+      "tpex": true
+    },
+    "date": "2026-10-02",
+    "historyDays": 30,
+    "heatmap": 210,
+    "bubbleSectors": 5,
+    "ranking": {
+      "eligible": 210,
+      "twse": 105,
+      "tpex": 105,
+      "sessions": 30,
+      "unavailableReason": null
+    },
+    "summaryMs": 124.3,
+    "requests": 137,
+    "cachedReadRequests": 0
+  },
+  "profiling": {
+    "controlledUpstreamLatencyMs": 25,
+    "metrics": [
+      {
+        "label": "before",
+        "summaryMs": 102.19,
+        "historyBatchMs": 173.65,
+        "historyDays": 5,
+        "historyRequests": 18,
+        "cachedReadMs": 1.46,
+        "cachedReadRequests": 0,
+        "maxConcurrent": 4
+      },
+      {
+        "label": "after",
+        "summaryMs": 41.42,
+        "historyBatchMs": 82.26,
+        "historyDays": 5,
+        "historyRequests": 16,
+        "cachedReadMs": 1.85,
+        "cachedReadRequests": 0,
+        "maxConcurrent": 16
+      }
+    ]
+  },
+  "live_official": {
+    "TWSE": {
+      "date": "2026-10-02",
+      "T86_rows": 1338,
+      "2330": {
+        "foreign": -5913974,
+        "trust": 253678,
+        "dealer": 316882,
+        "total": -5343414
+      }
+    },
+    "TPEx": {
+      "status": "BLOCKED_BY_WORKSPACE_NETWORK_POLICY",
+      "error": "Tunnel connection failed: 403 Forbidden",
+      "live_date": null,
+      "saved_official_schema_fixture": {
+        "date": "2026-09-17",
+        "symbol": "6488"
+      }
+    }
+  },
+  "deploy_publish": false,
+  "site_operations": false
+}

@@ -15,13 +15,13 @@ export async function GET(req:Request){
  const refresh=new URL(req.url).searchParams.get('refresh')==='1';
  let existing=await readAnomalySummary();
  let progress:any=null;
- if(refresh || !existing?.records?.length || (existing.coverage?.sessions && existing.coverage.sessions<21)) {
+ if(refresh || !existing?.records?.length || (existing.coverage?.sessions && existing.coverage.sessions<30)) {
   const url=new URL('/api/market-flow?mode=history',req.url);
   if(refresh)url.searchParams.set('refresh','1');
   const response=await marketFlowGET(new Request(url,{headers:req.headers}));
   if(!response.ok)return response;
   const flow=await response.json();
-  progress={processedSessions:flow.historyDays,historyComplete:flow.historyDays>=21};
+  progress={processedSessions:flow.historyDays,historyComplete:flow.historyDays>=30};
  }
 
  const started=performance.now(),s=await readAnomalySummary();const {rows,...ranking}=s;return Response.json({...ranking,...(progress?{refreshProgress:progress}:{})},{headers:{'Server-Timing':`snapshot;dur=${(performance.now()-started).toFixed(1)}`,'Cache-Control':refresh?'no-store':'public, max-age=30, stale-while-revalidate=300'}});

@@ -6,7 +6,7 @@ export function completeStarMap(history: any) {
   const frames = history?.sectorFrames || [];
   const dates = [...new Set<string>(frames.map((frame: any) => frame.date))].sort();
   const latest = history?.replay?.at(-1);
-  if (!history?.historyComplete || dates.length < 10 || !latest?.rows?.length ||
+  if (dates.length < 1 || !latest?.rows?.length ||
       dates.at(-1) !== latest.date) return null;
   return {
     date: latest.date,
@@ -23,6 +23,8 @@ export function completeStarMap(history: any) {
       })),
     })),
     historyComplete: true,
+    historyDays: dates.length,
+    accelerationReady: dates.length>=10,
     marketCoverage: history.marketCoverage,
     warnings: history.warnings,
     checkedAt: history.checkedAt,

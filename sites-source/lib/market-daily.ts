@@ -130,8 +130,8 @@ const dailyDate = (value: unknown) => {
 export function parseTpexDaily(payload: unknown): ParsedDailyMarket[] {
   // Historical TPEx dailyQuotes tables and latest OpenAPI rows share the contract.
   const raw: any = payload;
-  const table = raw?.tables?.find((t: any) => Array.isArray(t.fields) && t.fields.includes('代號') && t.fields.includes('收盤'));
-  const aliases: Record<string, string> = { '代號': 'SecuritiesCompanyCode', '名稱': 'CompanyName', '收盤': 'Close', '漲跌': 'Change', '開盤': 'Open', '最高': 'High', '最低': 'Low', '成交股數': 'TradingShares', '成交金額': 'TransactionAmount' };
+  const table = raw?.tables?.find((t: any) => Array.isArray(t.fields) && t.fields.includes('代號') && (t.fields.includes('收盤') || t.fields.includes('收盤價')));
+  const aliases: Record<string, string> = { '代號': 'SecuritiesCompanyCode', '名稱': 'CompanyName', '收盤': 'Close', '漲跌': 'Change', '開盤': 'Open', '最高': 'High', '最低': 'Low', '成交股數': 'TradingShares', '成交金額': 'TransactionAmount', '證券代號':'SecuritiesCompanyCode', '證券名稱':'CompanyName', '收盤價':'Close', '開盤價':'Open', '最高價':'High', '最低價':'Low', '漲跌價差':'Change' };
   const rows = Array.isArray(payload) ? payload : raw?.stat === 'ok' && table && Number(table.totalCount) === table.data?.length
     ? table.data.map((r: unknown[]) => Object.fromEntries([['Date', raw.date], ...table.fields.map((f: string, i: number) => [aliases[f] || f, r[i]])])) : [];
   return rows
@@ -176,9 +176,9 @@ export function parseTpexDaily(payload: unknown): ParsedDailyMarket[] {
         previousClose,
         change,
         changePercent: pct(close, previousClose),
-        volume: marketNumber(objectValue(raw, ["TradingShares", "TradeVolume", "成交股數"])),
+        volume: marketNumber(objectValue(raw, ["TradingShares", "TradingVolume", "TradeVolume", "成交股數"])),
         turnoverValue: marketNumber(
-          objectValue(raw, ["TransactionAmount", "TradingValue", "TradeValue", "成交金額"]),
+          objectValue(raw, ["TransactionAmount", "TradingAmount", "TradingValue", "TradeValue", "成交金額"]),
         ),
         source: "TPEx 每日收盤 OpenAPI",
         raw,

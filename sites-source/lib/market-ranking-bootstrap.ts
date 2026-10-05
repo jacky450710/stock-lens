@@ -6,7 +6,7 @@ import { writeSnapshot } from './server-snapshot';
 
 // Reuse the existing scorer and share-unit canonicalizer. Empty D1 must not
 // depend on users having opened every stock or on a separate FinMind backfill.
-export async function writeMarketRanking(sessions: any[], latestRows: any[]) {
+export async function writeMarketRanking(sessions: any[], latestRows: any[], calendars?:Record<string,string[]>) {
   const ordered = [...sessions].sort((a,b) => a.date.localeCompare(b.date));
   const maps = ordered.map(day => ({
     day,
@@ -16,9 +16,9 @@ export async function writeMarketRanking(sessions: any[], latestRows: any[]) {
   const records: any[] = [], rows: any[] = [];
   for (const row of latestRows) {
     const chips: any[] = [], bars: any[] = [];
-    for (const {institutional, prices} of maps) {
+    for (const {day,institutional, prices} of maps) {
       const r: any = institutional.get(row.id), p: any = prices.get(row.id);
-      if (!r || !p || r.date !== p.tradeDate) continue;
+      if (!r || !p || r.date !== p.tradeDate || (calendars && !calendars[row.market==='上櫃'?'TPEx':'TWSE']?.includes(day.date))) continue;
       chips.push(...toChipRows([r], row.id));
       bars.push({date:p.tradeDate,volume:p.volume,turnoverValue:p.turnoverValue});
     }

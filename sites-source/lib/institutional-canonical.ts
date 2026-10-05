@@ -14,7 +14,7 @@ export function canonicalFromStock(data:any){
   rows.set(c.name,old&&(number(old.buy)!==number(c.buy)||number(old.sell)!==number(c.sell))?{buy:null,sell:null}:c);dates.set(c.date,rows);
  }
  const series:InstitutionalDay[]=[...dates].map(([date,rows])=>{
-  const sum=(names:string[])=>{let total=0;for(const name of names){const c=rows.get(name),buy=number(c?.buy),sell=number(c?.sell);if(buy===null||sell===null)return null;total+=buy-sell}return total};
+  const sum=(names:string[])=>{let total=0;for(const name of names){const c=rows.get(name),buy=number(c?.buy),sell=number(c?.sell);const net=number(c?.canonicalNet);if(net!==null){total+=net;continue}if(buy===null||sell===null)return null;total+=buy-sell}return total};
   const bar=barMap.get(date);
   // FinMind's documented foreign-dealer enum differs from our official adapter.
   const foreignDealer=rows.has('Foreign_Dealer_Self')?'Foreign_Dealer_Self':'Foreign_Dealer';

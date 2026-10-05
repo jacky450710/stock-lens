@@ -195,7 +195,7 @@ export function MarketHeatmap({
                   return (
                     <button
                       key={r.item.symbol}
-                      className={`heatmap-stock ${tone(r.item.changePercent)}`}
+                      className={`heatmap-stock ${tone(r.item.changePercent)} heatmap-${tier}`}
                       style={{
                         left: r.x - gr.x,
                         top: r.y - gr.y,
@@ -205,8 +205,8 @@ export function MarketHeatmap({
                       onClick={() => onPick(r.item.symbol)}
                       aria-label={`${r.item.symbol} ${r.item.name}，成交值 ${amount(r.item.turnoverValue)}，漲跌幅 ${r.item.changePercent.toFixed(2)}%`}
                     >
-                      <b>{r.item.symbol}</b>
-                      {(large||medium) && <strong>{r.item.name}</strong>}
+                      <strong>{r.item.name || r.item.symbol}</strong>
+                      {(large||medium) && <b>{r.item.symbol}</b>}
                       {large && <span>{amount(r.item.turnoverValue)}</span>}
                       {large && r.height>148 && signal && <small className={`heatmap-anomaly ${signal.side === "buy" ? "heatmap-anomaly-buy" : "heatmap-anomaly-sell"}`}>{signal.label}</small>}
                       {large && (

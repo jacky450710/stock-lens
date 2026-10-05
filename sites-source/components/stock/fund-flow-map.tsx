@@ -78,7 +78,7 @@ const pct = (n: number) =>
 const clamp = (n: number, a: number, b: number) => Math.max(a, Math.min(b, n));
 const bubbleDiameter = (size: number, mobile: boolean) =>
   mobile ? clamp(40 + ((size - 38) * 56) / 27, 40, 96) : size * 2;
-const hierarchy = (r: FlowRow) => ({
+const hierarchy = (r: FlowRow) => r.classificationConfidence === "Low" ? {major:"其他／待分類",theme:"待分類",segment:"待分類"} : ({
   major: r.majorIndustry || r.industry.split("／")[0] || "其他",
   theme: r.fundTheme || r.industry.split("／")[0] || "其他",
   segment:
@@ -146,8 +146,6 @@ function sectorFrame(
     >();
   for (const day of picked)
     for (const r of day.rows) {
-      if (r.classificationConfidence === "Low" || r.segment === "待分類")
-        continue;
       const h = hierarchy(r);
       if (majorFilter !== "全部" && h.major !== majorFilter) continue;
       const old = members.get(r.id) || {
@@ -360,10 +358,6 @@ export function FundFlowMap({
       "全部",
       ...new Set(
         rows
-          .filter(
-            (r) =>
-              r.classificationConfidence !== "Low" && r.segment !== "待分類",
-          )
           .map((r) => hierarchy(r).major),
       ),
     ],
@@ -450,7 +444,7 @@ export function FundFlowMap({
       s.x = clamp(50 + (s.strength / xScale) * span, edge, 100 - edge);
       s.y = historyReady
         ? clamp(50 - (s.acceleration / yScale) * span, edge, 100 - edge)
-        : Number.NaN;
+        : 50;
       s.size = 38 + ((importance[i] - minI) / (maxI - minI || 1)) * 27;
       s.quadrant = historyReady
         ? s.strength >= 0
@@ -600,6 +594,7 @@ export function FundFlowMap({
             <button
               key={p}
               aria-pressed={period === p}
+              disabled={normalized.length<p}
               onClick={() => setPeriod(p)}
             >
               {p === 1 ? "今日" : `${p}日`}
