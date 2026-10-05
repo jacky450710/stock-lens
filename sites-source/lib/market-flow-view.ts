@@ -1,7 +1,12 @@
+export function sameMarketGeneration(a:any,b:any){
+ if(!a||!b||a.date!==b.date)return false;
+ if(a.officialRevision!==b.officialRevision)return false;
+ return !!a.marketCoverage?.twse===!!b.marketCoverage?.twse && !!a.marketCoverage?.tpex===!!b.marketCoverage?.tpex;
+}
 // History adds analysis but cannot change the identity of displayed summary rows.
 export function mergeMarketHistory(summary: any, history: any) {
   if (!summary) return history;
-  if (!history || summary.date !== history.date) return summary;
+  if (!sameMarketGeneration(summary,history)) return summary;
   return {
     ...summary, ...history,
     rows: summary.rows,

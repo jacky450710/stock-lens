@@ -1,0 +1,11 @@
+{
+  "description": "Prepared only; not deployed or activated. Cloudflare cron expressions use UTC.",
+  "handler": "worker/index.ts default.scheduled",
+  "triggers": {
+    "crons": ["35,45,55 5 * * 1-5", "5,15,25,35,45,55 6-15 * * 1-5"]
+  },
+  "timezone": "Asia/Taipei",
+  "first_check": "13:35",
+  "retry": "10 minutes until 16:00, then 30 minutes; completed markets are not refetched",
+  "configuration_required_after_deployment": true
+}

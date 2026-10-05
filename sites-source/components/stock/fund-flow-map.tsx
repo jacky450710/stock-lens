@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ChevronLeft,
   ChevronRight,
@@ -17,6 +17,8 @@ import {
   type Resonance,
   type ResonanceKind,
 } from "@/lib/institutional-resonance";
+
+import {bubbleAxisScale,bubbleCoordinates} from '@/lib/bubble-layout';
 
 type Investor = "total" | "foreign" | "trust" | "dealer";
 type FlowRow = {
@@ -419,20 +421,8 @@ export function FundFlowMap({
             (1 + Math.min(2, s.activity / 12))
           : 0;
     }
-    const absX = base.map((s) => Math.abs(s.strength)).sort((a, b) => a - b),
-      absY = base.map((s) => Math.abs(s.acceleration)).sort((a, b) => a - b),
-      xScale = Math.max(
-        0.01,
-        mobile
-          ? absX[Math.floor(absX.length * 0.88)] || absX.at(-1) || 1
-          : Math.max(...absX, 1),
-      ),
-      yScale = Math.max(
-        0.01,
-        mobile
-          ? absY[Math.floor(absY.length * 0.88)] || absY.at(-1) || 1
-          : Math.max(...absY, 1),
-      ),
+    const xScale = bubbleAxisScale(base.map(s=>s.strength)),
+      yScale = bubbleAxisScale(base.map(s=>s.acceleration)),
       importance = base.map(
         (s) => Math.log1p(Math.abs(s.netAmount)) * 0.62 + s.activity * 0.38,
       ),
@@ -441,10 +431,7 @@ export function FundFlowMap({
       edge = mobile ? 15 : 7,
       span = mobile ? 35 : 42;
     for (const [i, s] of base.entries()) {
-      s.x = clamp(50 + (s.strength / xScale) * span, edge, 100 - edge);
-      s.y = historyReady
-        ? clamp(50 - (s.acceleration / yScale) * span, edge, 100 - edge)
-        : 50;
+      Object.assign(s,bubbleCoordinates(s.strength,s.acceleration,xScale,yScale,historyReady,mobile));
       s.size = 38 + ((importance[i] - minI) / (maxI - minI || 1)) * 27;
       s.quadrant = historyReady
         ? s.strength >= 0
@@ -518,33 +505,8 @@ export function FundFlowMap({
         : signaled.filter((s) => s.resonance?.kind === resFilter),
     [signaled, resFilter],
   );
-  const visible = useMemo(() => {
-      const placed = filtered.slice(0, mobile ? 16 : 22).map((s) => ({ ...s })),
-        xf = mobile ? 3.25 : 7.2,
-        yf = mobile ? 5.2 : 5.2,
-        edge = mobile ? 15 : 7;
-      for (let step = 0; step < 52; step++)
-        for (let i = 0; i < placed.length; i++)
-          for (let j = i + 1; j < placed.length; j++) {
-            const a = placed[i],
-              b = placed[j],
-              dx = (b.x - a.x) * xf,
-              dy = (b.y - a.y) * yf,
-              dist = Math.sqrt(dx * dx + dy * dy) || 1,
-              ar = bubbleDiameter(a.size, mobile) / 2,
-              br = bubbleDiameter(b.size, mobile) / 2,
-              min = (ar + br) * 0.82;
-            if (dist < min) {
-              const push = (min - dist) / 2;
-              a.x = clamp(a.x - ((dx / dist) * push) / xf, edge, 100 - edge);
-              b.x = clamp(b.x + ((dx / dist) * push) / xf, edge, 100 - edge);
-              a.y = clamp(a.y - ((dy / dist) * push) / yf, edge, 100 - edge);
-              b.y = clamp(b.y + ((dy / dist) * push) / yf, edge, 100 - edge);
-            }
-          }
-      return placed;
-    }, [filtered, mobile]),
-    selected = signaled.find((s) => s.name === selectedName) || visible[0],
+  const visible = useMemo(() => filtered.slice(0, mobile ? 16 : 22), [filtered, mobile]),
+    selected = signaled.find((s) => s.name === selectedName),
     hotspots = historyReady
       ? [...signaled]
           .filter((s) => s.hotScore > 0)
@@ -556,6 +518,20 @@ export function FundFlowMap({
     if (selectedName && !sectors.some((s) => s.name === selectedName))
       setSelectedName("");
   }, [sectors, selectedName]);
+  const rootRef=useRef<HTMLDivElement>(null);
+  const [reducedMotion,setReducedMotion]=useState(false);
+  useEffect(()=>{
+    const media=window.matchMedia('(prefers-reduced-motion: reduce)');
+    const change=()=>{setReducedMotion(media.matches);if(media.matches)setPlaying(false)};
+    change();media.addEventListener('change',change);return()=>media.removeEventListener('change',change);
+  },[]);
+  useEffect(()=>{
+    if(!selectedName)return;
+    const close=(event:PointerEvent)=>{const target=event.target as HTMLElement;if(!rootRef.current?.contains(target)||!target.closest('.fund-bubble,.sector-detail,.fund-list,.hotspots'))setSelectedName('')};
+    const escape=(event:KeyboardEvent)=>{if(event.key==='Escape')setSelectedName('')};
+    document.addEventListener('pointerdown',close);document.addEventListener('keydown',escape);
+    return()=>{document.removeEventListener('pointerdown',close);document.removeEventListener('keydown',escape)};
+  },[selectedName]);
   const strongStocks = useMemo(() => {
     if (!selected) return [];
     const momentum = (id: string) => {
@@ -586,7 +562,7 @@ export function FundFlowMap({
       </div>
     );
   return (
-    <div className="fund-flow-v1">
+    <div className="fund-flow-v1" ref={rootRef}>
       <div className="fund-controls">
         <div className="control-group">
           <span>時間區間</span>
@@ -626,6 +602,7 @@ export function FundFlowMap({
           </button>
           <button
             className="play"
+            disabled={reducedMotion}
             onClick={() => {
               if (index === normalized.length - 1) setIndex(0);
               setPlaying((v) => !v);
@@ -726,7 +703,7 @@ export function FundFlowMap({
             <div className="star-scroll">
               <div
                 className="star-canvas"
-                role="img"
+                role="group"
                 aria-label={`${current.date} ${investorLabels[kind]}資金星圖`}
               >
                 <div className="axis axis-x" />
@@ -747,6 +724,7 @@ export function FundFlowMap({
                 <span className="axis-label x-right">資金流入 →</span>
                 <span className="axis-label y-top">↑ 資金加速</span>
                 <span className="axis-label y-bottom">↓ 資金減速</span>
+                <span className="bubble-scale-note">{historyReady?'中心為零，強度與加速度依實際數值作非線性縮放':'歷史資料尚未完整，暫不計算加速度'}</span>
                 {visible.filter((s) => Number.isFinite(s.y)).map((s) => {
                   const diameter = bubbleDiameter(s.size, mobile);
                   return (
@@ -760,6 +738,9 @@ export function FundFlowMap({
                         height: diameter,
                       }}
                       onClick={() => setSelectedName(s.name)}
+                      aria-pressed={selectedName===s.name}
+                      aria-controls="fund-sector-detail"
+                      title={`${s.name}：強度 ${pct(s.strength)}，加速度 ${historyReady?pct(s.acceleration):'尚無完整歷史'}`}
                       aria-label={`${s.name} ${money(s.netAmount)}，${s.quadrant}${s.resonance?.kind !== "none" ? `，${s.resonance?.label}` : ""}`}
                     >
                       {s.resonance?.kind !== "none" && (
@@ -857,11 +838,11 @@ export function FundFlowMap({
             </div>
           </div>
         </section>
-        <aside className="sector-detail">
+        <aside id="fund-sector-detail" className={`sector-detail ${selected ? "is-selected" : ""}`} aria-live="polite">
           {selected ? (
             <>
               <div className="sector-detail-title">
-                <span>板塊詳情</span>
+                <span>板塊詳情 <button className="bubble-detail-close" aria-label="關閉資金詳情" onClick={()=>setSelectedName('')}>關閉 ×</button></span>
                 <b>{selected.name}</b>
                 <em>{selected.quadrant}</em>
                 <strong className={selected.netAmount >= 0 ? "red" : "green"}>
@@ -939,6 +920,7 @@ export function FundFlowMap({
                   );
                 })}
               </div>
+              <p className="bubble-detail-date">以下個股行情日 {date} · {investorLabels[kind]}當日買賣超</p>
               <h3>板塊強勢個股</h3>
               <div className="strong-stocks">
                 {strongStocks.map((r: any, i) => {
@@ -959,6 +941,8 @@ export function FundFlowMap({
                               : ""}
                           </small>
                         )}
+                        <small>漲跌幅 {r.changePct==null?'未取得':pct(r.changePct)} · 成交值 {r.turnover==null?'未取得':money(r.turnover/1e8)}</small>
+                        <small>法人估算 {r.close==null?'未取得':money(field(r,kind)*price(r)/1e8)} · {field(r,kind)>0?'買超／資金流入':field(r,kind)<0?'賣超／資金流出':'中性'} · {selected.name}</small>
                         <small>
                           外{" "}
                           {Math.round(

@@ -42,6 +42,9 @@ let bundleSequence=0;
 async function route(path){
   const result=await build({entryPoints:[path],bundle:true,platform:'node',format:'esm',write:false,plugins:[{
     name:'test-persistence',setup(b){
+      // Persistence is mocked here; distributed lease behavior is tested with real D1 separately.
+      b.onResolve({filter:/market-refresh-lock$/},()=>({path:'lock',namespace:'lock-fixture'}));
+      b.onLoad({filter:/.*/,namespace:'lock-fixture'},()=>({contents:`export async function acquireMarketRefreshLock(){const state=globalThis.marketTest||globalThis.bootstrapDB;if(state.testLease)return null;state.testLease=true;return {async renew(){return true},async release(){state.testLease=false}}}`}));
       b.onResolve({filter:/server-snapshot$/},()=>({path:'snapshot',namespace:'test'}));
       b.onLoad({filter:/.*/,namespace:'test'},()=>({contents:`
         export async function readSnapshot(key){return globalThis.marketTest.snapshots.get(key)||null}

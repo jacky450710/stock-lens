@@ -4,7 +4,10 @@ import {build} from 'esbuild';
 let bundleSequence=0;
 async function route(path){
  const r=await build({entryPoints:[path],bundle:true,platform:'node',format:'esm',write:false,plugins:[{name:'D1',setup(b){
- b.onResolve({filter:/server-snapshot$/},()=>({path:'db',namespace:'test'}));
+ // Persistence is mocked here; distributed lease behavior is tested with real D1 separately.
+      b.onResolve({filter:/market-refresh-lock$/},()=>({path:'lock',namespace:'lock-fixture'}));
+      b.onLoad({filter:/.*/,namespace:'lock-fixture'},()=>({contents:`export async function acquireMarketRefreshLock(){const state=globalThis.marketTest||globalThis.bootstrapDB;if(state.testLease)return null;state.testLease=true;return {async renew(){return true},async release(){state.testLease=false}}}`}));
+      b.onResolve({filter:/server-snapshot$/},()=>({path:'db',namespace:'test'}));
  b.onLoad({filter:/.*/,namespace:'test'},()=>({contents:`export async function readSnapshot(k){return globalThis.bootstrapDB.get(k)||null} export async function writeSnapshot(k,data,dataDate){globalThis.bootstrapDB.set(k,{data,dataDate,updatedAt:Date.now()})} export async function snapshotKeys(p){return [...globalThis.bootstrapDB.keys()].filter(k=>k.startsWith(p))}`}));
  b.onResolve({filter:/^cloudflare:workers$/},()=>({path:'env',namespace:'env'}));b.onLoad({filter:/.*/,namespace:'env'},()=>({contents:'export const env={};'}));
  }}]});return import('data:text/javascript;base64,'+Buffer.from(r.outputFiles[0].text+'\n// isolated fixture '+(++bundleSequence)).toString('base64'));

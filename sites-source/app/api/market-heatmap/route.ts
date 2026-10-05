@@ -94,6 +94,7 @@ export async function GET(req: Request) {
     await memberToken(req);
     const p = new URL(req.url).searchParams,
       force = p.get("refresh") === "1" || p.get("background") === "1";
+    if(p.get('cached')==='1'){const stored=await readSnapshot<any>(snapshotKey);return Response.json(stored?.data?.stocks?.length?{...stored.data,cacheStatus:'snapshot'}:{status:'BUILDING',stocks:[]},{status:stored?.data?.stocks?.length?200:202,headers:{'Cache-Control':'no-store'}})}
     const hit = memory.get(snapshotKey);
     if (!force && hit && marketSnapshotFresh(hit.data))
       return Response.json({ ...hit.data, cacheStatus: "memory" }, {headers: {"Cache-Control": "no-store"}});
@@ -109,7 +110,7 @@ export async function GET(req: Request) {
     // The UI passes derived=1 only after successful source refresh. Direct callers
     // of refresh=1 must fetch official sources themselves, not rebuild an old DB row.
     const sourceURL = new URL('/api/market-flow', req.url);
-    if(p.get('derived')==='1')sourceURL.searchParams.set('cached','1');
+    if(!force||p.get('derived')==='1')sourceURL.searchParams.set('cached','1');
     if (force && p.get('derived') !== '1') sourceURL.searchParams.set('refresh', '1');
     const response = await marketFlowGET(new Request(sourceURL, {headers: req.headers}));
     if (!response.ok) throw Error('官方市場資料更新失敗，保留前次快照');

@@ -1,3 +1,4 @@
+import {runPostCloseRefresh} from '../lib/post-close-refresh';
 import {bindMarketSourceEnvironment} from '../lib/market-source-proxy';
 import {refreshAnomalyUniverse} from '../lib/institutional-history-sync';
 import {GET as anomalyGET} from '../app/api/institutional-anomaly/route';
@@ -30,6 +31,10 @@ interface ExecutionContext {
 // const imageConfig: ImageConfig = { dangerouslyAllowSVG: true };
 
 const worker = {
+  scheduled(controller:{scheduledTime:number}, env:Env, ctx:ExecutionContext) {
+    bindMarketSourceEnvironment(env as unknown as Record<string,any>);
+    ctx.waitUntil(runPostCloseRefresh(controller.scheduledTime));
+  },
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     bindMarketSourceEnvironment(env as unknown as Record<string,any>);
     const url = new URL(request.url);

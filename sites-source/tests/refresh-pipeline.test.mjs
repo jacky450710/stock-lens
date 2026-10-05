@@ -18,6 +18,9 @@ test("forced refresh updates official market flow before rebuilding heatmap", ()
   );
 });
 
-test("background SWR refresh also regenerates the derived heatmap snapshot", () => {
-  assert.match(source, /request\("\/api\/market-flow\?background=1"\)[\s\S]*await loadHeatmap\(true\)/);
+test("automatic foreground polling reads D1 snapshots without upstream refresh", () => {
+  assert.doesNotMatch(source, /background=1/);
+  assert.match(source, /mode=history&cached=1/);
+  assert.match(source, /api\/market-status/);
+  assert.match(source, /setInterval\(check, 60_000\)/);
 });

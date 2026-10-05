@@ -13,6 +13,7 @@ export async function GET(req: Request) {
     const started = performance.now();
     const stored = await readStarMap();
     const readMs = performance.now() - started;
+    if(new URL(req.url).searchParams.get('cached')==='1')return Response.json(stored?{...stored.data,cacheStatus:'snapshot'}:{status:'BUILDING',rows:[]},{status:stored?200:202,headers:{'Cache-Control':'no-store'}});
     if (stored && marketSnapshotFresh(stored.data) && new URL(req.url).searchParams.get('refresh') !== '1') return Response.json({ ...stored.data, cacheStatus: 'snapshot' }, {
       headers: { 'Server-Timing': `snapshot;dur=${readMs.toFixed(1)}`, 'Cache-Control': 'no-store' },
     });

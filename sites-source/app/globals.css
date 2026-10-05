@@ -86,3 +86,16 @@ html[data-theme=dark] .heatmap-stock.flat{background:#566372}html[data-theme=dar
 
 /* Keep company names readable without changing treemap geometry. */
 .heatmap-stock strong{order:0;font-size:14px;line-height:1.2;overflow:hidden;text-overflow:ellipsis;flex-shrink:0}.heatmap-stock em{order:1}.heatmap-stock b{order:2;font-size:11px;font-weight:500;opacity:.85}.heatmap-stock span{order:3}.heatmap-stock small{order:4}.heatmap-small{gap:1px;padding:3px 4px}.heatmap-small strong{font-size:11px}.heatmap-small em{font-size:10px}@media(max-width:760px){.heatmap-stock strong{font-size:12px}.heatmap-small strong{font-size:10px}.heatmap-stock b{font-size:10px}}
+
+/* Data-driven star-map transitions; no continuous coordinate or size animation. */
+.fund-bubble{transition:left .85s cubic-bezier(.2,.8,.2,1),top .85s cubic-bezier(.2,.8,.2,1),width .85s cubic-bezier(.2,.8,.2,1),height .85s cubic-bezier(.2,.8,.2,1),background-color .3s;animation:none!important;will-change:auto}
+.fund-bubble[aria-pressed=true]{z-index:6;outline:2px solid #fff;outline-offset:3px}
+.fund-bubble[aria-pressed=true]::after{content:"";position:absolute;inset:-6px;border:1px solid currentColor;border-radius:50%;pointer-events:none;animation:bubble-selection-breathe 4s ease-in-out infinite}
+@keyframes bubble-selection-breathe{0%,100%{opacity:.45}50%{opacity:.85}}
+.bubble-scale-note{position:absolute;bottom:8px;left:8px;font-size:10px;color:var(--muted-foreground);pointer-events:none}
+.bubble-detail-close{float:right;border:1px solid var(--border);border-radius:8px;padding:7px 10px;background:var(--card);color:var(--foreground);min-height:40px}
+.bubble-detail-date{font-size:12px;color:var(--muted-foreground)}
+.market-close-status{display:flex;gap:8px 14px;flex-wrap:wrap;padding:10px 12px;margin:8px 0;border:1px solid var(--border);border-radius:10px;font-size:12px;background:var(--card)}
+.market-close-status strong{font-weight:600}.market-close-status small{color:var(--muted-foreground)}
+@media(max-width:760px){.sector-detail.is-selected{position:fixed;z-index:80;left:8px;right:8px;bottom:calc(72px + env(safe-area-inset-bottom));max-height:38dvh;overflow:auto;overscroll-behavior:contain;box-shadow:0 4px 30px #0005}.sector-detail.is-selected .sector-detail-title{position:sticky;top:-13px;background:var(--card);padding:8px 0;z-index:1}.sector-detail.is-selected .strong-stocks button{min-height:72px}.bubble-scale-note{font-size:9px;max-width:90%}}
+@media(prefers-reduced-motion:reduce){.fund-bubble,.fund-bubble::after{transition:none!important;animation:none!important}.fund-bubble:hover,.fund-bubble:focus{transform:translate(-50%,-50%)}}

@@ -26,6 +26,7 @@ export function completeStarMap(history: any) {
     historyDays: dates.length,
     accelerationReady: dates.length>=10,
     marketCoverage: history.marketCoverage,
+    officialRevision:history.officialRevision,
     warnings: history.warnings,
     checkedAt: history.checkedAt,
     dateValidation: history.dateValidation,
