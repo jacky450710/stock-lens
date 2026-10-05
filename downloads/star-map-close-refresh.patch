@@ -1,0 +1,1242 @@
+diff --git a/STAR_MAP_CLOSE_REFRESH_REPORT.md b/STAR_MAP_CLOSE_REFRESH_REPORT.md
+new file mode 100644
+index 0000000..aee851f
+--- /dev/null
++++ b/STAR_MAP_CLOSE_REFRESH_REPORT.md
+@@ -0,0 +1,37 @@
++# Stock Lens 資金星圖動畫與收盤更新
++
++基準：`b608a87cb2f96c8bb82ac41b03adb694bfdd4f4b`。本輪沒有 Deploy / Publish，沒有操作任何 Site，也沒有重新分析或改寫已修好的官方來源與 parser。
++
++## 星圖
++
++- 保留板塊 bubble 與既有功能；相同板塊使用穩定 React key，在資料改變時用 CSS 對 left/top/width/height 作 850ms 平滑轉場。
++- 去除 52 輪碰撞排斥造成的座標偏移；不加入隨機漂浮。僅選取中的 bubble 邊框有輕微 opacity 呼吸，最多一個，不使用持續 JavaScript animation loop。
++- 移除桌面固定至少 1 的軸尺度。以非零資料的實際 90th percentile 和單調 asinh 尺度呈現有效差異；保留零點與正負方向。歷史不足時 Y=50 並明示尚未計算加速度，不製造差異。
++- 點選板塊後固定詳情，手機為可捲動底部面板。保留股名、代號、漲跌幅、當日法人估算金額／買賣超、成交值、資金方向與分類；個股行情日明確標示，板塊歷史區間與個股當日行情不混稱。
++- 點其他 bubble 切換、點空白或關閉按鈕／Escape 關閉。所有核心資訊不依賴 hover；`prefers-reduced-motion` 停用轉場、呼吸與播放。
++
++## 收盤更新
++
++- Worker `scheduled` handler 已完成，排程範本在 `sites-source/config/post-close-schedule.json`，操作说明在同目錄 `POST_CLOSE_SCHEDULE.md`。**此範本尚未啟用，不代表 Sites 已建立 cron。**
++- Asia/Taipei 台灣平日最早 13:35 檢查。13:30 前不納入今日收盤資料。週末跳過；休市或今日官方資料尚未發布時，不產生今日 snapshot，也不覆蓋舊有效資料日。
++- 今日行情＋法人資料以官方實際日期及完整性獨立驗證 TWSE / TPEx。今日已確認市場直接重用同日 session，僅查延遲市場；不要求兩市場同步到齊才提供已確認市場。
++- 13:35 起每 10 分鐘重試，16:00 後每 30 分鐘。今日完整市場不再抓今日行情或法人來源；冷啟動歷史補建每 tick 最多四個缺少日期，達標後不再抓任何官方來源。有效資料及歷史的補建分開，summary／heatmap 優先寫入 D1，前端可立即讀取。
++- 手動和 scheduled refresh 共用原子 D1 lease，跨 isolate 防止並行抓取。租約五分鐘、每分鐘續租；過期可恢復，只有原 owner 能釋放。鎖忙時返回現有 snapshot＋refreshInProgress，空 DB 返回 BUILDING，避免清空畫面或重複上游請求。
++- 手動刷新某市場暫時失敗，也不能刪掉該市場已驗證的同日 session；只保留同一交易日並明示 retainedMarkets／warning，絕不以不同交易日湊資料。
++- 同日新官方資料／新市場到齊時，比對 officialRevision 與 marketCoverage，避免 merge 或選用同日舊星圖歷史；補建會重建對齊的新 frame。
++- 前端顯示資料日、更新時間、最後檢查、等待官方今日資料／部分市場尚未完成／今日資料已完成。可见頁面每 60 秒讀取小型 D1 狀態；快照世代改變或五分鐘補查時才讀取完整快照。一般頁面讀取、history、star-map、heatmap 讀取均不觸發 upstream，強制更新仍可用。
++
++## 驗證
++
++- 本輪 regression **23/23 通過**：收盤前、週末、首次冷讀、今日官方尚未發布、TWSE-only、TPEx-only、雙市場完成、日期不一致、重複刷新／重試間隔、跨 isolate lock、租約續期／過期恢復／owner-safe release、同日資料保留、新市場到齊後歷史重建、Y 分布、座標與尺寸转场設定、reduced-motion、快照世代一致性。
++- 真正 Chromium，390×844 touch：8 項通過，驗證同 DOM 更新中間座標與尺寸、真實 touch 固定／切換／空白關閉詳情、核心資料、固定手機面板與 reduced-motion。觀測座標位移 42.78px、尺寸变化 14.77px，轉場中間值介於前後值。
++- **production build 通過**。對建出的 production Worker，觸發真正 scheduled event，使用本地真實 SQLite/D1：收盤前零 upstream、空 D1 自動初始化、兩市場同日完整、210 檔 heatmap、歷史分批、80 frames、完成後停止重抓、8 位並行快照讀者零 upstream、手動鎖忙讀舊有效快照皆通過。
++- fixture profiling：首個 scheduled tick 229.2ms；8 個並行 cached 讀取 67.5ms。這是可重現的本地 fixture，不是正式網路速度或正式官方資料日驗證。
++- 依本輪要求沒有重跑無關的完整測試／大型分析；既有持久化測試 fixture 僅補上新的鎖依賴，不改原驗收 assertions。
++- 詳細結果：`sites-source/reports/star-map-close-refresh-verification.json`。下載 ZIP 的 `VERSION_MANIFEST.json` 記錄本次 commit SHA、基準與驗證資訊，`SECRETS_SCAN.json` 記錄匯出檢查。
++
++## 仍須平台設定／正式驗證
++
++部署本 commit 後，須先確認 Sites/Work 是否提供此 Site **同一 Worker 的 scheduled event**，再設定範本中的 UTC cron。若無此能力，平台必須提供排程入口；本專案沒有假裝已排程，也沒有未驗證的公開排程 URL。設定前正常每日自動更新不會自行啟用，手動強制刷新仍可用。
++
++正式 Unlocked V1 的 URL 沒有可從目前 repository 驗證的新站紀錄；不以舊 hosting metadata 或建議 slug 冒充。需正式平台確認 cron 實際觸發、官方发布延遲、TWSE / TPEx 可達性與實機顯示。本次未 Deploy / Publish、未建立或修改 Site、未改會員／正式設定。
+diff --git a/sites-source/app/api/market-flow/route.ts b/sites-source/app/api/market-flow/route.ts
+index c42fce3..133c3a4 100644
+--- a/sites-source/app/api/market-flow/route.ts
++++ b/sites-source/app/api/market-flow/route.ts
+@@ -1,3 +1,5 @@
++import {closeStatus,taipeiClock,type CloseStatus} from '@/lib/post-close-policy';
++import {acquireMarketRefreshLock} from '@/lib/market-refresh-lock';
+ import catalog from '@/lib/data/stocks.json';
+ import {writeInstitutionalIndex} from '@/lib/market-institutional-index';
+ import {readClassifiedFlow} from '@/lib/classified-flow-cache';
+@@ -151,7 +153,8 @@ function streak(
+   }
+   return count * sign;
+ }
+-async function buildMarketFlow(req: Request) {
++type RefreshOptions={targetDate?:string;reuseComplete?:boolean};
++async function buildMarketFlow(req: Request, options:RefreshOptions={}) {
+   try {
+     await memberToken(req);
+     const params = new URL(req.url).searchParams,
+@@ -160,7 +163,7 @@ async function buildMarketFlow(req: Request) {
+       mode = params.get("mode") === "history" ? "history" : "summary",
+       snapshotKey = `market-flow:${mode}:${CLASSIFICATION_VERSION}:${MARKET_RECORD_VERSION}:freshness-v2:anomaly-v1`;
+     const hit = cache.get(snapshotKey);
+-    if (!force && !background && hit && marketSnapshotFresh(hit.data) && (mode !== "history" || hit.data.historyTargetReached === true))
++    if (!options.targetDate && !force && !background && hit && marketSnapshotFresh(hit.data) && (mode !== "history" || hit.data.historyTargetReached === true))
+       return Response.json(
+         { ...hit.data, cacheStatus: "memory" },
+         {
+@@ -169,7 +172,7 @@ async function buildMarketFlow(req: Request) {
+           },
+         },
+       );
+-    if (!force && !background) {
++    if (!options.targetDate && !force && !background) {
+       const stored = await readClassifiedFlow(mode);
+       if (stored?.data?.rows?.length && marketSnapshotFresh(stored.data) && (mode !== "history" || stored.data.historyTargetReached === true)) {
+         cache.set(snapshotKey, { at: stored.updatedAt, data: stored.data });
+@@ -205,7 +208,8 @@ async function buildMarketFlow(req: Request) {
+     async function fetchSessionData(date: string, refresh = false) {
+       const iso = `${date.slice(0,4)}-${date.slice(4,6)}-${date.slice(6,8)}`;
+       const saved = await readSnapshot<any>(sessionKey(iso));
+-      const reuse=!refresh && iso<taipeiDate();
++      if(mode==='history'&&options.reuseComplete&&iso===options.targetDate&&(saved?.data?.coverage?.twse||saved?.data?.coverage?.tpex))return saved.data;
++      const reuse=options.reuseComplete===true || (!refresh && iso<taipeiDate());
+       if (!refresh && saved?.data && ((iso < taipeiDate() && saved.data.coverage?.twse && saved.data.coverage?.tpex) || marketSnapshotFresh(saved.data) || (saved.data.retryAt > Date.now()))) return saved.data;
+       const [daily, inst, tpDailyRaw, tpInstRaw] = await Promise.all([
+         reuse&&saved?.data?.coverage?.twse ? saved.data.twDaily : safe(fetchTwseDaily(date)),
+@@ -217,15 +221,21 @@ async function buildMarketFlow(req: Request) {
+       const tpInst: any[] = Array.isArray(tpInstRaw) ? tpInstRaw : [];
+       const result: any = {twDaily: daily, t86: inst, twInstitutional: reuse&&saved?.data?.coverage?.twse ? saved.data.twInstitutional : parseTwseT86(inst), tpexDaily: tpDaily, tpexInstitutional: tpInst};
+       result.closures={twse:iso<taipeiDate() && daily.closed===true && inst.closed===true,tpex:iso<taipeiDate() && Array.isArray(tpDailyRaw)&&Array.isArray(tpInstRaw)&&!tpDailyRaw.length&&!tpInstRaw.length};
+-      const coverage = marketDayCoverage(result, iso);
++      let coverage = marketDayCoverage(result, iso);
++      const previousCoverage=saved?.data?.date===iso?marketDayCoverage(saved.data,iso):{twse:false,tpex:false};
++      result.retainedMarkets=[];
++      // An exceptional manual refresh cannot erase a market already verified for this exact date.
++      if(!coverage.twse && previousCoverage.twse){result.twDaily=saved!.data.twDaily;result.t86=saved!.data.t86;result.twInstitutional=saved!.data.twInstitutional;result.retainedMarkets.push('TWSE')}
++      if(!coverage.tpex && previousCoverage.tpex){result.tpexDaily=saved!.data.tpexDaily;result.tpexInstitutional=saved!.data.tpexInstitutional;result.retainedMarkets.push('TPEx')}
++      coverage=marketDayCoverage(result,iso);
+       if (!coverage.twse && !coverage.tpex && !result.closures.twse && !result.closures.tpex) throw Error('NO_CONFIRMED_MARKET_SESSION: '+diagnostics.slice(-4).join('; '));
+       // Exclude the entire unconfirmed market; preserve truthful coverage and dates.
+       if (!coverage.twse) { result.twDaily = {payload:null,rows:[]}; result.t86 = {date,fields:[],data:[]}; result.twInstitutional=[]; }
+       if (!coverage.tpex) { result.tpexDaily=[]; result.tpexInstitutional=[]; }
+       result.coverage=coverage; result.checkedAt=new Date().toISOString(); result.dateValidation='official-complete-v1'; result.date=iso; result.retryAt=Date.now()+300_000;
+       // Persist normalized records once; large raw report tables are not duplicated in D1.
+-      result.twDaily={payload:{stat:daily.payload?.stat,date:daily.payload?.date},rows:(result.twDaily?.rows||[]).map(({raw,...p}:any)=>p)};
+-      result.t86={date:inst.date,stat:inst.stat};
++      result.twDaily={payload:{stat:result.twDaily.payload?.stat,date:result.twDaily.payload?.date},rows:(result.twDaily?.rows||[]).map(({raw,...p}:any)=>p)};
++      result.t86={date:result.t86.date,stat:result.t86.stat};
+       result.tpexDaily=result.tpexDaily.map(({raw,...p}:any)=>p);
+       await writeSnapshot(sessionKey(iso), result, iso);
+       return result;
+@@ -236,8 +246,10 @@ async function buildMarketFlow(req: Request) {
+       const task=fetchSessionData(date,refresh).finally(()=>sessionInFlight.delete(key));
+       sessionInFlight.set(key,task);return task;
+     }
+-    const latest = await latestValidTradingDay(date => fetchSession(date, force || background || mode==='summary'),
+-      (value, date) => value.date === date && (value.coverage.twse || value.coverage.tpex));
++    const latest = options.targetDate
++      ? {date:options.targetDate,data:await fetchSession(options.targetDate.replaceAll('-',''),true)}
++      : await latestValidTradingDay(date => fetchSession(date, force || background || mode==='summary'),
++        (value, date) => value.date === date && (value.coverage.twse || value.coverage.tpex));
+     const [{tw:twCompanies,tp:tpexCompanies}] = await Promise.all([companyTask]);
+     const {twDaily, t86, tpexDaily: parsedTpexPrices, tpexInstitutional: tpexNorm} = latest.data;
+     const sourceDate = latest.date.replaceAll('-',''), marketDate = latest.date;
+@@ -416,8 +428,10 @@ async function buildMarketFlow(req: Request) {
+       tpexDate,
+       rows: leaders,
+       marketCoverage: latest.data.coverage,
++      officialRevision:latest.data.checkedAt,
++      retainedMarkets:latest.data.retainedMarkets||[],
+       sourceDiagnostics: [...new Set(diagnostics)],
+-      warnings: [!latest.data.coverage.twse ? 'TWSE 官方資料未取得；未納入本次市場資料。' : '', !latest.data.coverage.tpex ? 'TPEx 官方資料未取得；本次只顯示已驗證的 TWSE 資料。' : ''].filter(Boolean),
++      warnings: [!latest.data.coverage.twse ? 'TWSE 官方資料未取得；未納入本次市場資料。' : '', !latest.data.coverage.tpex ? 'TPEx 官方資料未取得；本次只顯示已驗證的 TWSE 資料。' : '',...(latest.data.retainedMarkets||[]).map((market:string)=>`${market} 本次查詢未完成，保留同一交易日已驗證資料。`)].filter(Boolean),
+       count: rows.length,
+       twseCount: twRows.length,
+       tpexCount: tpexRows.length,
+@@ -471,6 +485,11 @@ async function buildMarketFlow(req: Request) {
+     if (mode === "history") await writeSnapshot(`market-flow:summary:${CLASSIFICATION_VERSION}:${MARKET_RECORD_VERSION}:freshness-v2:anomaly-v1`, {...data, replay:replay.slice(-1), sectorFrames:[]}, data.date);
+     cache.set(snapshotKey, { at: Date.now(), data });
+     if (mode === "history") await writeStarMap(data);
++    if(data.date===taipeiClock().date){
++      const previous=await readSnapshot<CloseStatus>('market-refresh:close-status:v1');
++      const status=closeStatus(data.marketCoverage);
++      await writeSnapshot('market-refresh:close-status:v1',{...(previous?.data?.date===data.date?previous.data:{}),...status,checkedAt:data.checkedAt,snapshotUpdatedAt:data.fetchedAt,officialRevision:data.officialRevision,historyReady:mode==='history'&&data.historyTargetReached===true},data.date);
++    }
+     return Response.json(data, {
+       headers: {
+         "Cache-Control": "no-store",
+@@ -481,17 +500,36 @@ async function buildMarketFlow(req: Request) {
+   }
+ }
+ 
++export async function refreshMarketSnapshot(req:Request,options:RefreshOptions={}) {
++  const mode=new URL(req.url).searchParams.get('mode')==='history'?'history':'summary';
++  // All refresh modes share a lock; concurrent readers keep seeing the last snapshot.
++  const key=mode+':'+(options.targetDate||'latest')+':'+(options.reuseComplete?'reuse':'force');
++  const existing=inFlight.get(key);
++  if(existing && !options.targetDate)return (await existing).clone();
++  const task=(async()=>{
++    let lease;
++    try{lease=await acquireMarketRefreshLock()}catch(error){console.error('Market refresh lock unavailable',String(error));return Response.json({error:'更新鎖暫時無法取得，保留最近有效快照'},{status:503,headers:{'Cache-Control':'no-store'}})}
++    if(!lease){
++      const saved=await readClassifiedFlow(mode);
++      return Response.json(saved?.data?.rows?.length?{...saved.data,refreshInProgress:true}:{status:'BUILDING',refreshInProgress:true},{status:saved?.data?.rows?.length?200:202,headers:{'Cache-Control':'no-store'}});
++    }
++    const heartbeat=setInterval(()=>{void lease.renew().catch(e=>console.error('Market lease renewal failed',String(e)))},60_000);
++    const started=performance.now();
++    try {
++      const r=await buildMarketFlow(req,options),body=await r.json();
++      return Response.json(body,{status:r.status,headers:{...Object.fromEntries(r.headers),'Server-Timing':`market;dur=${(performance.now()-started).toFixed(1)}`}});
++    } finally {clearInterval(heartbeat);await lease.release();}
++  })().finally(()=>{if(inFlight.get(key)===task)inFlight.delete(key)});
++  inFlight.set(key,task);return (await task).clone();
++}
+ export async function GET(req:Request) {
++  await memberToken(req);
+   const p=new URL(req.url).searchParams,mode=p.get('mode')==='history'?'history':'summary';
+   if(p.get('cached')==='1') {
+-    await memberToken(req);
+     const saved=await readClassifiedFlow(mode);
+     if(saved?.data?.rows?.length)return Response.json({...saved.data,cacheStatus:'snapshot',needsRevalidation:!marketSnapshotFresh(saved.data),historyTarget:HISTORY_TARGET},{headers:{'Cache-Control':'no-store'}});
++    // Cold reads never fan out to official APIs. The schedule bootstraps D1.
++    return Response.json({status:'BUILDING',rows:[],message:'等待排程建立官方市場快照'},{status:202,headers:{'Cache-Control':'no-store'}});
+   }
+-  const key=mode+':'+(p.get('refresh')==='1'||p.get('background')==='1'?'refresh':'read');
+-  const existing=inFlight.get(key);
+-  if(existing)return (await existing).clone();
+-  const started=performance.now();
+-  const task=buildMarketFlow(req).then(async r=>{const body=await r.json();return Response.json(body,{status:r.status,headers:{...Object.fromEntries(r.headers),'Server-Timing':`market;dur=${(performance.now()-started).toFixed(1)}`}})}).finally(()=>inFlight.delete(key));
+-  inFlight.set(key,task);return (await task).clone();
++  return refreshMarketSnapshot(req);
+ }
+diff --git a/sites-source/app/api/market-heatmap/route.ts b/sites-source/app/api/market-heatmap/route.ts
+index 9d4b244..30e9341 100644
+--- a/sites-source/app/api/market-heatmap/route.ts
++++ b/sites-source/app/api/market-heatmap/route.ts
+@@ -94,6 +94,7 @@ export async function GET(req: Request) {
+     await memberToken(req);
+     const p = new URL(req.url).searchParams,
+       force = p.get("refresh") === "1" || p.get("background") === "1";
++    if(p.get('cached')==='1'){const stored=await readSnapshot<any>(snapshotKey);return Response.json(stored?.data?.stocks?.length?{...stored.data,cacheStatus:'snapshot'}:{status:'BUILDING',stocks:[]},{status:stored?.data?.stocks?.length?200:202,headers:{'Cache-Control':'no-store'}})}
+     const hit = memory.get(snapshotKey);
+     if (!force && hit && marketSnapshotFresh(hit.data))
+       return Response.json({ ...hit.data, cacheStatus: "memory" }, {headers: {"Cache-Control": "no-store"}});
+@@ -109,7 +110,7 @@ export async function GET(req: Request) {
+     // The UI passes derived=1 only after successful source refresh. Direct callers
+     // of refresh=1 must fetch official sources themselves, not rebuild an old DB row.
+     const sourceURL = new URL('/api/market-flow', req.url);
+-    if(p.get('derived')==='1')sourceURL.searchParams.set('cached','1');
++    if(!force||p.get('derived')==='1')sourceURL.searchParams.set('cached','1');
+     if (force && p.get('derived') !== '1') sourceURL.searchParams.set('refresh', '1');
+     const response = await marketFlowGET(new Request(sourceURL, {headers: req.headers}));
+     if (!response.ok) throw Error('官方市場資料更新失敗，保留前次快照');
+diff --git a/sites-source/app/api/market-status/route.ts b/sites-source/app/api/market-status/route.ts
+new file mode 100644
+index 0000000..2b8ee1c
+--- /dev/null
++++ b/sites-source/app/api/market-status/route.ts
+@@ -0,0 +1,3 @@
++import {readCloseStatus} from '@/lib/post-close-refresh';
++import {memberToken} from '@/lib/supabase-server';
++export async function GET(req:Request){await memberToken(req);return Response.json(await readCloseStatus(),{headers:{'Cache-Control':'no-store'}})}
+diff --git a/sites-source/app/api/star-map/route.ts b/sites-source/app/api/star-map/route.ts
+index 337666d..cf7c515 100644
+--- a/sites-source/app/api/star-map/route.ts
++++ b/sites-source/app/api/star-map/route.ts
+@@ -13,6 +13,7 @@ export async function GET(req: Request) {
+     const started = performance.now();
+     const stored = await readStarMap();
+     const readMs = performance.now() - started;
++    if(new URL(req.url).searchParams.get('cached')==='1')return Response.json(stored?{...stored.data,cacheStatus:'snapshot'}:{status:'BUILDING',rows:[]},{status:stored?200:202,headers:{'Cache-Control':'no-store'}});
+     if (stored && marketSnapshotFresh(stored.data) && new URL(req.url).searchParams.get('refresh') !== '1') return Response.json({ ...stored.data, cacheStatus: 'snapshot' }, {
+       headers: { 'Server-Timing': `snapshot;dur=${readMs.toFixed(1)}`, 'Cache-Control': 'no-store' },
+     });
+diff --git a/sites-source/app/globals.css b/sites-source/app/globals.css
+index c6cb508..c40c831 100644
+--- a/sites-source/app/globals.css
++++ b/sites-source/app/globals.css
+@@ -86,3 +86,16 @@ html[data-theme=dark] .heatmap-stock.flat{background:#566372}html[data-theme=dar
+ 
+ /* Keep company names readable without changing treemap geometry. */
+ .heatmap-stock strong{order:0;font-size:14px;line-height:1.2;overflow:hidden;text-overflow:ellipsis;flex-shrink:0}.heatmap-stock em{order:1}.heatmap-stock b{order:2;font-size:11px;font-weight:500;opacity:.85}.heatmap-stock span{order:3}.heatmap-stock small{order:4}.heatmap-small{gap:1px;padding:3px 4px}.heatmap-small strong{font-size:11px}.heatmap-small em{font-size:10px}@media(max-width:760px){.heatmap-stock strong{font-size:12px}.heatmap-small strong{font-size:10px}.heatmap-stock b{font-size:10px}}
++
++/* Data-driven star-map transitions; no continuous coordinate or size animation. */
++.fund-bubble{transition:left .85s cubic-bezier(.2,.8,.2,1),top .85s cubic-bezier(.2,.8,.2,1),width .85s cubic-bezier(.2,.8,.2,1),height .85s cubic-bezier(.2,.8,.2,1),background-color .3s;animation:none!important;will-change:auto}
++.fund-bubble[aria-pressed=true]{z-index:6;outline:2px solid #fff;outline-offset:3px}
++.fund-bubble[aria-pressed=true]::after{content:"";position:absolute;inset:-6px;border:1px solid currentColor;border-radius:50%;pointer-events:none;animation:bubble-selection-breathe 4s ease-in-out infinite}
++@keyframes bubble-selection-breathe{0%,100%{opacity:.45}50%{opacity:.85}}
++.bubble-scale-note{position:absolute;bottom:8px;left:8px;font-size:10px;color:var(--muted-foreground);pointer-events:none}
++.bubble-detail-close{float:right;border:1px solid var(--border);border-radius:8px;padding:7px 10px;background:var(--card);color:var(--foreground);min-height:40px}
++.bubble-detail-date{font-size:12px;color:var(--muted-foreground)}
++.market-close-status{display:flex;gap:8px 14px;flex-wrap:wrap;padding:10px 12px;margin:8px 0;border:1px solid var(--border);border-radius:10px;font-size:12px;background:var(--card)}
++.market-close-status strong{font-weight:600}.market-close-status small{color:var(--muted-foreground)}
++@media(max-width:760px){.sector-detail.is-selected{position:fixed;z-index:80;left:8px;right:8px;bottom:calc(72px + env(safe-area-inset-bottom));max-height:38dvh;overflow:auto;overscroll-behavior:contain;box-shadow:0 4px 30px #0005}.sector-detail.is-selected .sector-detail-title{position:sticky;top:-13px;background:var(--card);padding:8px 0;z-index:1}.sector-detail.is-selected .strong-stocks button{min-height:72px}.bubble-scale-note{font-size:9px;max-width:90%}}
++@media(prefers-reduced-motion:reduce){.fund-bubble,.fund-bubble::after{transition:none!important;animation:none!important}.fund-bubble:hover,.fund-bubble:focus{transform:translate(-50%,-50%)}}
+diff --git a/sites-source/components/stock/fund-flow-map.tsx b/sites-source/components/stock/fund-flow-map.tsx
+index fc08961..5401992 100644
+--- a/sites-source/components/stock/fund-flow-map.tsx
++++ b/sites-source/components/stock/fund-flow-map.tsx
+@@ -1,5 +1,5 @@
+ "use client";
+-import { useEffect, useMemo, useState } from "react";
++import { useEffect, useMemo, useRef, useState } from "react";
+ import {
+   ChevronLeft,
+   ChevronRight,
+@@ -18,6 +18,8 @@ import {
+   type ResonanceKind,
+ } from "@/lib/institutional-resonance";
+ 
++import {bubbleAxisScale,bubbleCoordinates} from '@/lib/bubble-layout';
++
+ type Investor = "total" | "foreign" | "trust" | "dealer";
+ type FlowRow = {
+   id: string;
+@@ -419,20 +421,8 @@ export function FundFlowMap({
+             (1 + Math.min(2, s.activity / 12))
+           : 0;
+     }
+-    const absX = base.map((s) => Math.abs(s.strength)).sort((a, b) => a - b),
+-      absY = base.map((s) => Math.abs(s.acceleration)).sort((a, b) => a - b),
+-      xScale = Math.max(
+-        0.01,
+-        mobile
+-          ? absX[Math.floor(absX.length * 0.88)] || absX.at(-1) || 1
+-          : Math.max(...absX, 1),
+-      ),
+-      yScale = Math.max(
+-        0.01,
+-        mobile
+-          ? absY[Math.floor(absY.length * 0.88)] || absY.at(-1) || 1
+-          : Math.max(...absY, 1),
+-      ),
++    const xScale = bubbleAxisScale(base.map(s=>s.strength)),
++      yScale = bubbleAxisScale(base.map(s=>s.acceleration)),
+       importance = base.map(
+         (s) => Math.log1p(Math.abs(s.netAmount)) * 0.62 + s.activity * 0.38,
+       ),
+@@ -441,10 +431,7 @@ export function FundFlowMap({
+       edge = mobile ? 15 : 7,
+       span = mobile ? 35 : 42;
+     for (const [i, s] of base.entries()) {
+-      s.x = clamp(50 + (s.strength / xScale) * span, edge, 100 - edge);
+-      s.y = historyReady
+-        ? clamp(50 - (s.acceleration / yScale) * span, edge, 100 - edge)
+-        : 50;
++      Object.assign(s,bubbleCoordinates(s.strength,s.acceleration,xScale,yScale,historyReady,mobile));
+       s.size = 38 + ((importance[i] - minI) / (maxI - minI || 1)) * 27;
+       s.quadrant = historyReady
+         ? s.strength >= 0
+@@ -518,33 +505,8 @@ export function FundFlowMap({
+         : signaled.filter((s) => s.resonance?.kind === resFilter),
+     [signaled, resFilter],
+   );
+-  const visible = useMemo(() => {
+-      const placed = filtered.slice(0, mobile ? 16 : 22).map((s) => ({ ...s })),
+-        xf = mobile ? 3.25 : 7.2,
+-        yf = mobile ? 5.2 : 5.2,
+-        edge = mobile ? 15 : 7;
+-      for (let step = 0; step < 52; step++)
+-        for (let i = 0; i < placed.length; i++)
+-          for (let j = i + 1; j < placed.length; j++) {
+-            const a = placed[i],
+-              b = placed[j],
+-              dx = (b.x - a.x) * xf,
+-              dy = (b.y - a.y) * yf,
+-              dist = Math.sqrt(dx * dx + dy * dy) || 1,
+-              ar = bubbleDiameter(a.size, mobile) / 2,
+-              br = bubbleDiameter(b.size, mobile) / 2,
+-              min = (ar + br) * 0.82;
+-            if (dist < min) {
+-              const push = (min - dist) / 2;
+-              a.x = clamp(a.x - ((dx / dist) * push) / xf, edge, 100 - edge);
+-              b.x = clamp(b.x + ((dx / dist) * push) / xf, edge, 100 - edge);
+-              a.y = clamp(a.y - ((dy / dist) * push) / yf, edge, 100 - edge);
+-              b.y = clamp(b.y + ((dy / dist) * push) / yf, edge, 100 - edge);
+-            }
+-          }
+-      return placed;
+-    }, [filtered, mobile]),
+-    selected = signaled.find((s) => s.name === selectedName) || visible[0],
++  const visible = useMemo(() => filtered.slice(0, mobile ? 16 : 22), [filtered, mobile]),
++    selected = signaled.find((s) => s.name === selectedName),
+     hotspots = historyReady
+       ? [...signaled]
+           .filter((s) => s.hotScore > 0)
+@@ -556,6 +518,20 @@ export function FundFlowMap({
+     if (selectedName && !sectors.some((s) => s.name === selectedName))
+       setSelectedName("");
+   }, [sectors, selectedName]);
++  const rootRef=useRef<HTMLDivElement>(null);
++  const [reducedMotion,setReducedMotion]=useState(false);
++  useEffect(()=>{
++    const media=window.matchMedia('(prefers-reduced-motion: reduce)');
++    const change=()=>{setReducedMotion(media.matches);if(media.matches)setPlaying(false)};
++    change();media.addEventListener('change',change);return()=>media.removeEventListener('change',change);
++  },[]);
++  useEffect(()=>{
++    if(!selectedName)return;
++    const close=(event:PointerEvent)=>{const target=event.target as HTMLElement;if(!rootRef.current?.contains(target)||!target.closest('.fund-bubble,.sector-detail,.fund-list,.hotspots'))setSelectedName('')};
++    const escape=(event:KeyboardEvent)=>{if(event.key==='Escape')setSelectedName('')};
++    document.addEventListener('pointerdown',close);document.addEventListener('keydown',escape);
++    return()=>{document.removeEventListener('pointerdown',close);document.removeEventListener('keydown',escape)};
++  },[selectedName]);
+   const strongStocks = useMemo(() => {
+     if (!selected) return [];
+     const momentum = (id: string) => {
+@@ -586,7 +562,7 @@ export function FundFlowMap({
+       </div>
+     );
+   return (
+-    <div className="fund-flow-v1">
++    <div className="fund-flow-v1" ref={rootRef}>
+       <div className="fund-controls">
+         <div className="control-group">
+           <span>時間區間</span>
+@@ -626,6 +602,7 @@ export function FundFlowMap({
+           </button>
+           <button
+             className="play"
++            disabled={reducedMotion}
+             onClick={() => {
+               if (index === normalized.length - 1) setIndex(0);
+               setPlaying((v) => !v);
+@@ -726,7 +703,7 @@ export function FundFlowMap({
+             <div className="star-scroll">
+               <div
+                 className="star-canvas"
+-                role="img"
++                role="group"
+                 aria-label={`${current.date} ${investorLabels[kind]}資金星圖`}
+               >
+                 <div className="axis axis-x" />
+@@ -747,6 +724,7 @@ export function FundFlowMap({
+                 <span className="axis-label x-right">資金流入 →</span>
+                 <span className="axis-label y-top">↑ 資金加速</span>
+                 <span className="axis-label y-bottom">↓ 資金減速</span>
++                <span className="bubble-scale-note">{historyReady?'中心為零，強度與加速度依實際數值作非線性縮放':'歷史資料尚未完整，暫不計算加速度'}</span>
+                 {visible.filter((s) => Number.isFinite(s.y)).map((s) => {
+                   const diameter = bubbleDiameter(s.size, mobile);
+                   return (
+@@ -760,6 +738,9 @@ export function FundFlowMap({
+                         height: diameter,
+                       }}
+                       onClick={() => setSelectedName(s.name)}
++                      aria-pressed={selectedName===s.name}
++                      aria-controls="fund-sector-detail"
++                      title={`${s.name}：強度 ${pct(s.strength)}，加速度 ${historyReady?pct(s.acceleration):'尚無完整歷史'}`}
+                       aria-label={`${s.name} ${money(s.netAmount)}，${s.quadrant}${s.resonance?.kind !== "none" ? `，${s.resonance?.label}` : ""}`}
+                     >
+                       {s.resonance?.kind !== "none" && (
+@@ -857,11 +838,11 @@ export function FundFlowMap({
+             </div>
+           </div>
+         </section>
+-        <aside className="sector-detail">
++        <aside id="fund-sector-detail" className={`sector-detail ${selected ? "is-selected" : ""}`} aria-live="polite">
+           {selected ? (
+             <>
+               <div className="sector-detail-title">
+-                <span>板塊詳情</span>
++                <span>板塊詳情 <button className="bubble-detail-close" aria-label="關閉資金詳情" onClick={()=>setSelectedName('')}>關閉 ×</button></span>
+                 <b>{selected.name}</b>
+                 <em>{selected.quadrant}</em>
+                 <strong className={selected.netAmount >= 0 ? "red" : "green"}>
+@@ -939,6 +920,7 @@ export function FundFlowMap({
+                   );
+                 })}
+               </div>
++              <p className="bubble-detail-date">以下個股行情日 {date} · {investorLabels[kind]}當日買賣超</p>
+               <h3>板塊強勢個股</h3>
+               <div className="strong-stocks">
+                 {strongStocks.map((r: any, i) => {
+@@ -959,6 +941,8 @@ export function FundFlowMap({
+                               : ""}
+                           </small>
+                         )}
++                        <small>漲跌幅 {r.changePct==null?'未取得':pct(r.changePct)} · 成交值 {r.turnover==null?'未取得':money(r.turnover/1e8)}</small>
++                        <small>法人估算 {r.close==null?'未取得':money(field(r,kind)*price(r)/1e8)} · {field(r,kind)>0?'買超／資金流入':field(r,kind)<0?'賣超／資金流出':'中性'} · {selected.name}</small>
+                         <small>
+                           外{" "}
+                           {Math.round(
+diff --git a/sites-source/components/stock/market-hub.tsx b/sites-source/components/stock/market-hub.tsx
+index 0132d29..73c5f83 100644
+--- a/sites-source/components/stock/market-hub.tsx
++++ b/sites-source/components/stock/market-hub.tsx
+@@ -15,7 +15,9 @@ import { accessToken } from "@/lib/supabase-client";
+ import { selectAnomalyRanking } from "@/lib/anomaly-ranking";
+ import { stockSummary } from "@/lib/stock-client-cache";
+ 
+-import { mergeMarketHistory } from "@/lib/market-flow-view";
++import {closeStatusLabel,type CloseStatus} from '@/lib/post-close-policy';
++
++import { mergeMarketHistory,sameMarketGeneration } from "@/lib/market-flow-view";
+ 
+ const fmt = (v: number) => Math.round(v / 1000).toLocaleString("zh-TW");
+ const tabs = [
+@@ -46,6 +48,8 @@ export function MarketHub({
+     [flow, setFlow] = useState<any>(null),
+     [starFlow, setStarFlow] = useState<any>(null),
+     [heatmap, setHeatmap] = useState<any>(null),
++    [closeState, setCloseState] = useState<CloseStatus|null>(null),
++    [refreshInProgress,setRefreshInProgress]=useState(false),
+     [error, setError] = useState(""),
+     [watch, setWatch] = useState<string[]>([]),
+     [refreshing, setRefreshing] = useState(false),
+@@ -118,17 +122,11 @@ export function MarketHub({
+     setError("");
+     try {
+       const j = await request(`/api/market-flow${force ? "?refresh=1" : "?cached=1"}`);
+-      saveSummary(j, force);
++      setRefreshInProgress(!!j.refreshInProgress);
++      if(!j.rows?.length)return false;
++      saveSummary(j, force && !j.refreshInProgress);
+       if (j.warnings?.length) setError(j.warnings.join(" "));
+-      if (!force && j.needsRevalidation) {
+-        request("/api/market-flow?background=1")
+-          .then(async (fresh) => {
+-            saveSummary(fresh);
+-            await loadHeatmap(true);
+-          })
+-          .catch(() => {});
+-      }
+-      return true;
++      return !j.refreshInProgress;
+     } catch (e: any) {
+       setError(
+         flowRef.current
+@@ -143,8 +141,9 @@ export function MarketHub({
+   async function loadHeatmap(force = false) {
+     try {
+       const j = await request(
+-        `/api/market-heatmap${force ? "?refresh=1&derived=1" : ""}`,
++        `/api/market-heatmap${force ? "?refresh=1&derived=1" : "?cached=1"}`,
+       );
++      if(!j.stocks?.length)return;
+       setHeatmap(j);
+       try {
+         localStorage.setItem(
+@@ -152,23 +151,11 @@ export function MarketHub({
+           JSON.stringify(j),
+         );
+       } catch {}
+-      if (!force && j.needsRevalidation)
+-        request("/api/market-heatmap?background=1")
+-          .then((fresh) => {
+-            setHeatmap(fresh);
+-            try {
+-              localStorage.setItem(
+-                "stock-lens-market-heatmap-v34-classification-v3",
+-                JSON.stringify(fresh),
+-              );
+-            } catch {}
+-          })
+-          .catch(() => {});
+     } catch {}
+   }
+   async function loadStarMap() {
+     try {
+-      const j = await request('/api/star-map');
++      const j = await request('/api/star-map?cached=1');
+       if (!j.historyComplete || !j.rows?.length || !j.sectorFrames?.length) return;
+       setStarFlow(j);
+       try { localStorage.setItem('stock-lens-star-map-complete-v1', JSON.stringify(j)); } catch {}
+@@ -182,18 +169,9 @@ export function MarketHub({
+     historyBusy.current = true;
+     setHistoryLoading(true);
+     try {
+-      let j = await request(`/api/market-flow?mode=history${force ? "&refresh=1" : ""}`);
+-      for (let batch=0;batch<10;batch++) {
+-        const current=mergeMarketHistory(flowRef.current,j);
+-        setFlow(current);flowRef.current=current;
+-        window.dispatchEvent(new Event('stock-lens-market-data-updated'));
+-        if(j.sectorFrames?.length)setStarFlow(j);
+-        if(j.historyTargetReached)break;
+-        const previous=j.historyDays,previousCursor=j.historyCursor;
+-        const next=await request('/api/market-flow?mode=history');
+-        j=next;
+-        if(j.historyDays===previous && j.historyCursor===previousCursor)break;
+-      }
++      const j = await request('/api/market-flow?mode=history&cached=1');
++      if(!j.rows?.length)return;
++      if(j.sectorFrames?.length && j.date===flowRef.current?.date)setStarFlow(j);
+       const latest = flowRef.current,
+         next = mergeMarketHistory(latest, j);
+       setFlow(next);
+@@ -224,6 +202,7 @@ export function MarketHub({
+         // previous trading day's snapshot during a forced refresh.
+         const sourceUpdated = await load(true);
+         if (sourceUpdated) await loadHeatmap(true);
++        void request('/api/market-status').then(setCloseState).catch(()=>{});
+         if (sourceUpdated) { window.dispatchEvent(new Event('stock-lens-market-data-updated')); void onRefreshStock?.(); }
+         void loadHistory(false);
+         if (tab === "waterfall") void loadStarMap();
+@@ -236,11 +215,20 @@ export function MarketHub({
+   useEffect(() => {
+     if (initialLoad.current) return;
+     initialLoad.current = true;
+-    void load(false).then(ok => { if (ok) { void loadHistory(false); return loadHeatmap(true); } });
++    void load(false).then(ok => { if (ok) { void loadHistory(false); return loadHeatmap(false); } });
+   }, []);
+   useEffect(() => {
+-    const check = () => { if (document.visibilityState === 'visible') void load(false).then(ok => { if (ok) return loadHeatmap(true); }); };
+-    const timer = window.setInterval(check, 300_000);
++    const check = async () => { if (document.visibilityState === 'visible') {
++      try {
++        const status=await request('/api/market-status');setCloseState(status);
++        // Poll only small D1 metadata; download full snapshots when their generation changes.
++        if(flowRef.current && status.snapshotUpdatedAt===flowRef.current.fetchedAt && Date.now()-lastCheck.current<300_000)return;
++        const ok=await load(false);
++        if(ok){void loadHistory(false);void loadStarMap();void loadHeatmap(false);}
++      }catch{}
++    } };
++    check();
++    const timer = window.setInterval(check, 60_000);
+     document.addEventListener('visibilitychange', check);
+     return () => { window.clearInterval(timer); document.removeEventListener('visibilitychange', check); };
+   }, []);
+@@ -315,6 +303,7 @@ export function MarketHub({
+     localStorage.setItem("stock-lens-watch", JSON.stringify(next));
+   }
+   const rows = flow?.rows || [];
++  const starView=sameMarketGeneration(starFlow,flow)?starFlow:flow;
+   return (
+     <>
+       <section id="market-hub" className="market-hub" hidden={detailOpen && tab !== 'today'}>
+@@ -334,7 +323,7 @@ export function MarketHub({
+             </div>
+             <div className="hub-refresh">
+               <button disabled={refreshing} onClick={() => refreshFn.current()}>
+-                {refreshing ? "更新中…" : "↻ 強制重新整理"}
++                {refreshing ? "檢查官方來源，現有資料可繼續使用" : "↻ 強制重新整理"}
+               </button>
+               {flow && (
+                 <small>
+@@ -350,6 +339,16 @@ export function MarketHub({
+             </div>
+           </div>
+         )}
++        <div className="market-close-status" role="status">
++          <span>資料日 {(tab==='today'?heatmap?.dataDate:flow?.date) || '尚未取得'}</span>
++          {(flow?.fetchedAt || heatmap?.fetchedAt) && <span>更新時間 {new Date(flow?.fetchedAt || heatmap.fetchedAt).toLocaleString('zh-TW',{timeZone:'Asia/Taipei',hour12:false})}</span>}
++          <strong>{closeState ? closeStatusLabel(closeState.status) : '讀取市場狀態'}</strong>
++          {closeState?.status==='PARTIAL' && <span>{closeState.coverage.twse?'TWSE 已完成；TPEx 等待官方資料':'TPEx 已完成；TWSE 等待官方資料'}</span>}
++          {closeState?.checkedAt && <small>最後檢查 {new Date(closeState.checkedAt).toLocaleString('zh-TW',{timeZone:'Asia/Taipei',hour12:false})}</small>}
++          {closeState?.nextCheckAt && <small>下次檢查 {new Date(closeState.nextCheckAt).toLocaleTimeString('zh-TW',{timeZone:'Asia/Taipei',hour12:false})}</small>}
++          {refreshInProgress && <small>已有更新工作執行中，先顯示有效快照</small>}
++          {refreshing && <small>正在檢查官方來源；不會清除目前快照</small>}
++        </div>
+         {error && (
+           <div className="hub-empty">
+             {error}
+@@ -379,12 +378,12 @@ export function MarketHub({
+         )}
+         {tab === "waterfall" && (starFlow || flow?.rows?.length) && (
+           <FundFlowMap
+-            days={(starFlow?.date===flow?.date ? starFlow : flow)?.replay || []}
+-            frames={(starFlow?.date===flow?.date ? starFlow : flow)?.sectorFrames || []}
+-            rows={(starFlow?.date===flow?.date ? starFlow : flow)?.rows || []}
+-            date={(starFlow?.date===flow?.date ? starFlow : flow)?.date}
+-            source={(starFlow?.date===flow?.date ? starFlow : flow)?.source}
+-            fetchedAt={(starFlow?.date===flow?.date ? starFlow : flow)?.fetchedAt}
++            days={starView?.replay || []}
++            frames={starView?.sectorFrames || []}
++            rows={starView?.rows || []}
++            date={starView?.date}
++            source={starView?.source}
++            fetchedAt={starView?.fetchedAt}
+             historyLoading={historyLoading}
+             onPick={onAnalyze}
+           />
+diff --git a/sites-source/config/POST_CLOSE_SCHEDULE.md b/sites-source/config/POST_CLOSE_SCHEDULE.md
+new file mode 100644
+index 0000000..3dbb224
+--- /dev/null
++++ b/sites-source/config/POST_CLOSE_SCHEDULE.md
+@@ -0,0 +1,14 @@
++# 收盤後更新排程（尚未啟用）
++
++程式提供 Cloudflare Worker 的 `scheduled(controller, env, ctx)` handler，使用目前 Worker 的 D1 `DB` binding，不需要新的資料庫或憑證。`post-close-schedule.json` 是待設定的 production 排程範本，**不是已生效的部署設定**。本輪沒有操作 Site 或建立排程。
++
++部署此 commit 後，請在 Sites/Work 確認是否能設定 **此 Site 同一 Worker 的 scheduled event**。若能：設定下列 UTC cron（對應台灣週一至五）：
++
++- `35,45,55 5 * * 1-5`
++- `5,15,25,35,45,55 6-15 * * 1-5`
++
++第一個 tick 台灣時間 13:35，之後每 10 分鐘。程式 16:00 後只在距上次檢查 30 分鐘後才抓官方資料，完成的市場不再查今日來源。每個 tick 最多補四個缺少的歷史交易日；兩市場今日完成且歷史建置達標後，其餘 tick 只讀狀態，不抓官方 API。週末直接跳過。休市日沒有官方當日完整資料就不會建立今日快照，保留上一個有效資料日。
++
++若 Sites/Work 不提供原生 Worker scheduled event，**目前不會自動執行**；需平台方提供同一 Worker 的排程入口／排程能力。本專案沒有加入未驗證的公開 refresh URL 或宣稱 Work 可直接呼叫 TypeScript。不要以每位訪客開頁面代替排程。部署前應確認平台排程支援；設定完成前，手動「強制重新整理」仍可取得實際有效資料。
++
++驗收：查看 `/api/market-status` 的 `checkedAt`、`coverage`、`nextCheckAt`；使用 scheduled event 測試觸發器確認 D1 的 `market-refresh:close-status:v1`，而不是只測 HTTP request。先立即寫入今日 summary/heatmap，歷史資料分批建置；前端每 60 秒（頁面可見時）只讀 D1，不重抓 upstream。租約五分鐘、每分鐘續租，手動與排程共用原子 D1 鎖。
+diff --git a/sites-source/config/post-close-schedule.json b/sites-source/config/post-close-schedule.json
+new file mode 100644
+index 0000000..cc09bbf
+--- /dev/null
++++ b/sites-source/config/post-close-schedule.json
+@@ -0,0 +1,11 @@
++{
++  "description": "Prepared only; not deployed or activated. Cloudflare cron expressions use UTC.",
++  "handler": "worker/index.ts default.scheduled",
++  "triggers": {
++    "crons": ["35,45,55 5 * * 1-5", "5,15,25,35,45,55 6-15 * * 1-5"]
++  },
++  "timezone": "Asia/Taipei",
++  "first_check": "13:35",
++  "retry": "10 minutes until 16:00, then 30 minutes; completed markets are not refetched",
++  "configuration_required_after_deployment": true
++}
+diff --git a/sites-source/lib/bubble-layout.ts b/sites-source/lib/bubble-layout.ts
+new file mode 100644
+index 0000000..775d95f
+--- /dev/null
++++ b/sites-source/lib/bubble-layout.ts
+@@ -0,0 +1,11 @@
++// A monotone, sign-preserving axis. Small but valid signals stay visible without
++// invented jitter or collision forces changing the financial coordinates.
++export function bubbleAxisScale(values:number[]){
++ const nonzero=values.map(Math.abs).filter(v=>Number.isFinite(v)&&v>0).sort((a,b)=>a-b);
++ return Math.max(1e-9,nonzero[Math.floor((nonzero.length-1)*0.9)]||1e-9);
++}
++export function bubbleCoordinates(strength:number,acceleration:number,xScale:number,yScale:number,historyReady:boolean,mobile:boolean){
++ const edge=mobile?15:7,span=50-edge;
++ const axis=(v:number,scale:number)=>Math.max(-1,Math.min(1,Math.asinh(v/(scale*0.3))/Math.asinh(1/0.3)));
++ return {x:50+axis(strength,xScale)*span,y:historyReady?50-axis(acceleration,yScale)*span:50};
++}
+diff --git a/sites-source/lib/market-flow-view.ts b/sites-source/lib/market-flow-view.ts
+index da2be4c..6138a9a 100644
+--- a/sites-source/lib/market-flow-view.ts
++++ b/sites-source/lib/market-flow-view.ts
+@@ -1,7 +1,12 @@
++export function sameMarketGeneration(a:any,b:any){
++ if(!a||!b||a.date!==b.date)return false;
++ if(a.officialRevision!==b.officialRevision)return false;
++ return !!a.marketCoverage?.twse===!!b.marketCoverage?.twse && !!a.marketCoverage?.tpex===!!b.marketCoverage?.tpex;
++}
+ // History adds analysis but cannot change the identity of displayed summary rows.
+ export function mergeMarketHistory(summary: any, history: any) {
+   if (!summary) return history;
+-  if (!history || summary.date !== history.date) return summary;
++  if (!sameMarketGeneration(summary,history)) return summary;
+   return {
+     ...summary, ...history,
+     rows: summary.rows,
+diff --git a/sites-source/lib/market-refresh-lock.ts b/sites-source/lib/market-refresh-lock.ts
+new file mode 100644
+index 0000000..2b6b20f
+--- /dev/null
++++ b/sites-source/lib/market-refresh-lock.ts
+@@ -0,0 +1,12 @@
++import {env} from 'cloudflare:workers';
++const KEY='market-refresh:lease:v1';
++const LEASE_MS=300_000;
++// One atomic D1 compare-and-set covers every isolate, manual and scheduled refresh.
++export async function acquireMarketRefreshLock(now=Date.now()) {
++ const db=(env as any).DB as D1Database|undefined;
++ if(!db)throw Error('MARKET_REFRESH_DB_UNAVAILABLE');
++ const owner=crypto.randomUUID();
++ const result=await db.prepare('INSERT INTO data_snapshots (key,payload,data_date,updated_at) VALUES (?,?,NULL,?) ON CONFLICT(key) DO UPDATE SET payload=excluded.payload,updated_at=excluded.updated_at WHERE data_snapshots.updated_at <= ?').bind(KEY,owner,now+LEASE_MS,now).run();
++ if(!result.meta?.changes)return null;
++ return {owner,async renew(){const r=await db.prepare('UPDATE data_snapshots SET updated_at=? WHERE key=? AND payload=?').bind(Date.now()+LEASE_MS,KEY,owner).run();return !!r.meta?.changes},async release(){await db.prepare('DELETE FROM data_snapshots WHERE key=? AND payload=?').bind(KEY,owner).run()}};
++}
+diff --git a/sites-source/lib/post-close-policy.ts b/sites-source/lib/post-close-policy.ts
+new file mode 100644
+index 0000000..feb6229
+--- /dev/null
++++ b/sites-source/lib/post-close-policy.ts
+@@ -0,0 +1,23 @@
++export function taipeiClock(now=new Date()) {
++ const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(now);
++ const part=(type:string)=>parts.find(p=>p.type===type)!.value;
++ const date=`${part('year')}-${part('month')}-${part('day')}`;
++ const weekday=new Date(date+'T00:00:00Z').getUTCDay();
++ return {date,minutes:Number(part('hour'))*60+Number(part('minute')),weekday};
++}
++export type CloseStatus={date:string;status:'BEFORE_CLOSE'|'WAITING'|'PARTIAL'|'COMPLETE'|'NON_TRADING_DAY';coverage:{twse:boolean;tpex:boolean};checkedAt?:string;nextCheckAt?:string;error?:string;historyReady?:boolean;snapshotUpdatedAt?:string;officialRevision?:string};
++export function closeStatus(coverage:{twse?:boolean;tpex?:boolean},now=new Date()):CloseStatus {
++ const {date,minutes,weekday}=taipeiClock(now),c={twse:!!coverage.twse,tpex:!!coverage.tpex};
++ const status=weekday===0||weekday===6?'NON_TRADING_DAY':minutes<810?'BEFORE_CLOSE':c.twse&&c.tpex?'COMPLETE':c.twse||c.tpex?'PARTIAL':'WAITING';
++ return {date,status,coverage:c};
++}
++export function shouldCheckClose(now:Date,stored:CloseStatus|null){
++ const c=taipeiClock(now);
++ if(c.weekday===0||c.weekday===6||c.minutes<815)return false;
++ if(stored?.date===c.date){
++  if(stored.status==='COMPLETE'&&stored.historyReady)return false;
++  if(stored.nextCheckAt && Date.parse(stored.nextCheckAt)>now.getTime())return false;
++ }
++ return true;
++}
++export const closeStatusLabel=(status:CloseStatus['status'])=>({BEFORE_CLOSE:'尚未收盤，顯示最近有效資料',WAITING:'等待官方今日資料',PARTIAL:'部分市場尚未完成',COMPLETE:'今日資料已完成',NON_TRADING_DAY:'週末，顯示最近有效資料'}[status]);
+diff --git a/sites-source/lib/post-close-refresh.ts b/sites-source/lib/post-close-refresh.ts
+new file mode 100644
+index 0000000..90bc987
+--- /dev/null
++++ b/sites-source/lib/post-close-refresh.ts
+@@ -0,0 +1,47 @@
++import {sameMarketGeneration} from './market-flow-view';
++import {GET as heatmapGET} from '@/app/api/market-heatmap/route';
++import {refreshMarketSnapshot} from '@/app/api/market-flow/route';
++import {readSnapshot,writeSnapshot} from './server-snapshot';
++import {readClassifiedFlow} from './classified-flow-cache';
++import {closeStatus,shouldCheckClose,taipeiClock,type CloseStatus} from './post-close-policy';
++export const CLOSE_STATUS_KEY='market-refresh:close-status:v1';
++export async function readCloseStatus(now=new Date()):Promise<CloseStatus>{
++ const {date}=taipeiClock(now),saved=await readSnapshot<CloseStatus>(CLOSE_STATUS_KEY);
++ if(saved?.data?.date===date)return {...saved.data,...closeStatus(saved.data.coverage,now)};
++ const session=await readSnapshot<any>(`market-session:official-v1:${date}`);
++ const current=closeStatus(session?.data?.date===date?session.data.coverage:{},now);
++ return {...current,officialRevision:session?.data?.date===date?session.data.checkedAt:undefined};
++}
++// Cloudflare scheduled event entry. No public scheduler HTTP endpoint is exposed.
++export async function runPostCloseRefresh(scheduledTime=Date.now()){
++ const now=new Date(scheduledTime),stored=await readSnapshot<CloseStatus>(CLOSE_STATUS_KEY);
++ if(!shouldCheckClose(now,stored?.data||null))return {skipped:true,status:await readCloseStatus(now)};
++ const {date,minutes}=taipeiClock(now);
++ let status=await readCloseStatus(now),error:string|undefined;
++ // Completed markets are read from the verified daily session; only delayed markets are polled.
++ if(status.status!=='COMPLETE'){
++  const response=await refreshMarketSnapshot(new Request('https://scheduler.internal/api/market-flow?refresh=1'),{targetDate:date,reuseComplete:true});
++  const result=await response.json() as any;
++  if(result.refreshInProgress)return {skipped:true,reason:'LOCKED'};
++  if(!response.ok)error=String(result.error||'官方今日資料尚未完整');
++  status=await readCloseStatus(now);
++  if(response.ok && result.date===date)await heatmapGET(new Request('https://scheduler.internal/api/market-heatmap?refresh=1&derived=1'));
++ }
++ // Bounded historical maintenance runs separately after the quick current-day snapshot.
++ // It reuses today's confirmed session and fetches at most four missing past sessions per tick.
++ await writeSnapshot(CLOSE_STATUS_KEY,{...status,checkedAt:now.toISOString(),error,nextCheckAt:new Date(scheduledTime+600_000).toISOString()},date);
++ const history=await readClassifiedFlow('history');
++ let historyReady=sameMarketGeneration({date,officialRevision:status.officialRevision,marketCoverage:status.coverage},history?.data) && history!.data.historyTargetReached===true;
++ if((status.coverage.twse||status.coverage.tpex)&&!historyReady){
++  const response=await refreshMarketSnapshot(new Request('https://scheduler.internal/api/market-flow?mode=history'),{targetDate:date,reuseComplete:true});
++  const result=await response.json() as any;
++  if(result.refreshInProgress)return {skipped:true,reason:'LOCKED'};
++  historyReady=!!(response.ok&&result.date===date&&result.historyTargetReached);
++  status=await readCloseStatus(now);
++ }
++ // Ten minutes initially; thirty minutes after 16:00. Successful current-day markets never refetch.
++ const nextCheckAt=new Date(scheduledTime+(minutes<960?10:30)*60_000).toISOString();
++ const next:CloseStatus={...status,checkedAt:now.toISOString(),historyReady,error,nextCheckAt:status.status==='COMPLETE'&&historyReady?undefined:nextCheckAt};
++ await writeSnapshot(CLOSE_STATUS_KEY,next,date);
++ return {skipped:false,status:next};
++}
+diff --git a/sites-source/lib/star-map-snapshot.ts b/sites-source/lib/star-map-snapshot.ts
+index 1c14e99..7a275fb 100644
+--- a/sites-source/lib/star-map-snapshot.ts
++++ b/sites-source/lib/star-map-snapshot.ts
+@@ -26,6 +26,7 @@ export function completeStarMap(history: any) {
+     historyDays: dates.length,
+     accelerationReady: dates.length>=10,
+     marketCoverage: history.marketCoverage,
++    officialRevision:history.officialRevision,
+     warnings: history.warnings,
+     checkedAt: history.checkedAt,
+     dateValidation: history.dateValidation,
+diff --git a/sites-source/reports/star-map-close-refresh-verification.json b/sites-source/reports/star-map-close-refresh-verification.json
+new file mode 100644
+index 0000000..56c5aed
+--- /dev/null
++++ b/sites-source/reports/star-map-close-refresh-verification.json
+@@ -0,0 +1,65 @@
++{
++  "base_commit": "b608a87cb2f96c8bb82ac41b03adb694bfdd4f4b",
++  "scope": "star-map animation, touch and scheduled post-close refresh",
++  "regression": {
++    "passed": 23,
++    "failed": 0,
++    "files": [
++      "post-close-refresh.test.mjs",
++      "star-map-close-ui.test.mjs",
++      "market-refresh-d1-lock.test.mjs",
++      "refresh-pipeline.test.mjs"
++    ]
++  },
++  "browser": {
++    "result": "PASS",
++    "browser": "Chromium",
++    "viewport": "390x844",
++    "checks": [
++      "same DOM node on data update",
++      "intermediate coordinate interpolation",
++      "intermediate size interpolation",
++      "real touch selection with all core data",
++      "touch switches selection",
++      "blank touch closes",
++      "fixed mobile detail",
++      "reduced motion disables transitions, animation and replay"
++    ],
++    "coordinateDelta": 42.78,
++    "sizeDelta": 14.77
++  },
++  "production_runtime": {
++    "result": "PASS",
++    "runtime": "built production workerd + real local D1",
++    "network": "deterministic official fixtures",
++    "checks": [
++      "pre-close zero upstream",
++      "cold D1 scheduled initialization",
++      "same-day quotes + institutional both exchanges",
++      "derived heatmap",
++      "bounded history maintenance",
++      "today never refetched once complete",
++      "all fetch stop when ready",
++      "eight cached readers zero upstream",
++      "manual refresh lock returns existing snapshot"
++    ],
++    "marketDate": "2026-10-05",
++    "coverage": {
++      "twse": true,
++      "tpex": true
++    },
++    "heatmap": 210,
++    "historyReady": true,
++    "bubbleFrames": 80,
++    "currentOfficialRequests": 4,
++    "firstTickMs": 229.2,
++    "eightCachedReadersMs": 67.5
++  },
++  "production_build": "PASS",
++  "full_unrelated_suite": "not rerun, per request",
++  "schedule_activated": false,
++  "deployed": false,
++  "sites_modified": false,
++  "official_live_network": "not repeated; runtime verification uses fixtures",
++  "remaining": "Sites/Work must support and activate scheduled events on the same Worker after deployment; production URL not verified from current repository metadata"
++}
+diff --git a/sites-source/scripts/verify-post-close-runtime.mjs b/sites-source/scripts/verify-post-close-runtime.mjs
+new file mode 100644
+index 0000000..5d3477a
+--- /dev/null
++++ b/sites-source/scripts/verify-post-close-runtime.mjs
+@@ -0,0 +1,40 @@
++// Production artifact + local real D1 + scheduled events. No hosted Site requests.
++import {Miniflare} from 'miniflare';
++import {resolve} from 'node:path';
++import assert from 'node:assert/strict';
++import {prices,institutional,tpIds} from '../tests/market-product-fixtures.mjs';
++const calls=[];
++const isToday=s=>(new URL(s).searchParams.get('date')||'').replaceAll('/','').replaceAll('-','')==='20261005';
++const mf=new Miniflare({unsafeTriggerHandlers:true,modules:true,scriptPath:resolve('dist/server/index.js'),modulesRoot:resolve('dist/server'),modulesRules:[{type:'ESModule',include:['**/*.js'],fallthrough:true}],compatibilityDate:'2026-05-15',compatibilityFlags:['nodejs_compat'],d1Databases:{DB:'post-close-production-test'},outboundService:async req=>{
++ const u=new URL(req.url);calls.push(u.toString());const d=(u.searchParams.get('date')||'20261005').replaceAll('/','').replaceAll('-','');
++ if(u.pathname.endsWith('MI_INDEX'))return Response.json(prices(d));
++ if(u.pathname.endsWith('T86'))return Response.json(institutional(d));
++ if(u.pathname.endsWith('dailyQuotes'))return Response.json(prices(d,tpIds,true));
++ if(u.pathname.endsWith('dailyTrade'))return Response.json(institutional(d,tpIds,true));
++ return Response.json([]);
++}});
++try{
++ const db=await mf.getD1Database('DB');await db.exec('CREATE TABLE data_snapshots (key TEXT PRIMARY KEY,payload TEXT NOT NULL,data_date TEXT,updated_at INTEGER NOT NULL); CREATE TABLE data_snapshot_chunks (key TEXT NOT NULL,chunk_index INTEGER NOT NULL,payload TEXT NOT NULL,PRIMARY KEY (key,chunk_index));');
++ const json=async path=>{const r=await mf.dispatchFetch('http://local'+path);assert.ok(r.ok,path+' '+await r.clone().text());return r.json()};
++ const tick=async time=>{const r=await mf.dispatchFetch('http://local/cdn-cgi/handler/scheduled?time='+time+'&cron='+encodeURIComponent('35,45,55 5 * * 1-5'));assert.equal(r.status,200,await r.text())};
++ const empty=await mf.dispatchFetch('http://local/api/market-flow?cached=1');assert.equal(empty.status,202);assert.equal(calls.length,0);
++ await tick(Date.parse('2026-10-05T05:29:00Z'));assert.equal(calls.length,0);
++ const start=performance.now();let time=Date.parse('2026-10-05T05:35:00Z');await tick(time);const firstTickMs=performance.now()-start;
++ const market=await json('/api/market-flow?cached=1');assert.equal(market.date,'2026-10-05');assert.deepEqual(market.marketCoverage,{twse:true,tpex:true});
++ const heatmap=await json('/api/market-heatmap?cached=1');assert.equal(heatmap.dataDate,market.date);assert.equal(heatmap.count,210);
++ const currentOfficial=calls.filter(isToday).length;assert.equal(currentOfficial,4);
++ const before=calls.length;time+=600_000;await tick(time);assert.ok(calls.slice(before).every(s=>!isToday(s)));
++ let stored;
++ for(let i=0;i<10;i++){
++  const row=await db.prepare('SELECT payload FROM data_snapshots WHERE key=?').bind('market-refresh:close-status:v1').first();
++  if(row.payload.startsWith('@chunks:')){const parts=row.payload.split(':'),key=parts.slice(1,-1).join(':');const chunks=await db.prepare('SELECT payload FROM data_snapshot_chunks WHERE key=? ORDER BY chunk_index').bind(key).all();stored=JSON.parse(chunks.results.map(r=>r.payload).join(''))}else stored=JSON.parse(row.payload);
++  if(stored.historyReady)break;time+=600_000;await tick(time);
++ }
++ assert.equal(stored.status,'COMPLETE');assert.equal(stored.historyReady,true);
++ const completeCalls=calls.length;time+=600_000;await tick(time);assert.equal(calls.length,completeCalls);
++ const star=await json('/api/star-map?cached=1');assert.ok(star.sectorFrames.length);assert.equal(star.date,market.date);
++ const cachedStart=performance.now();await Promise.all(Array.from({length:8},()=>json('/api/market-flow?cached=1')));const cached8Ms=performance.now()-cachedStart;assert.equal(calls.length,completeCalls);
++ await db.prepare('INSERT INTO data_snapshots (key,payload,data_date,updated_at) VALUES (?,?,NULL,?)').bind('market-refresh:lease:v1','fixture-owner',Date.now()+300_000).run();
++ const busy=await json('/api/market-flow?refresh=1');assert.equal(busy.refreshInProgress,true);assert.equal(busy.date,market.date);assert.equal(calls.length,completeCalls);
++ console.log(JSON.stringify({result:'PASS',runtime:'built production workerd + real local D1',network:'deterministic official fixtures',checks:['pre-close zero upstream','cold D1 scheduled initialization','same-day quotes + institutional both exchanges','derived heatmap','bounded history maintenance','today never refetched once complete','all fetch stop when ready','eight cached readers zero upstream','manual refresh lock returns existing snapshot'],marketDate:market.date,coverage:market.marketCoverage,heatmap:heatmap.count,historyReady:stored.historyReady,bubbleFrames:star.sectorFrames.length,currentOfficialRequests:currentOfficial,firstTickMs:+firstTickMs.toFixed(1),eightCachedReadersMs:+cached8Ms.toFixed(1)},null,2));
++}finally{await mf.dispose()}
+diff --git a/sites-source/scripts/verify-star-map-interaction.mjs b/sites-source/scripts/verify-star-map-interaction.mjs
+new file mode 100644
+index 0000000..5c032f6
+--- /dev/null
++++ b/sites-source/scripts/verify-star-map-interaction.mjs
+@@ -0,0 +1,60 @@
++// Real Chromium touch/CSS checks against the actual component, without deploying a Site.
++import {build} from 'esbuild';
++import {mkdtemp,writeFile,readFile,rm} from 'node:fs/promises';
++import {tmpdir} from 'node:os';
++import {join,resolve} from 'node:path';
++import {spawn} from 'node:child_process';
++import {createServer} from 'node:http';
++import assert from 'node:assert/strict';
++const temp=await mkdtemp(join(tmpdir(),'stock-star-browser-'));
++const entry=`import React from 'react';import {createRoot} from 'react-dom/client';import {FundFlowMap} from ${JSON.stringify(resolve('components/stock/fund-flow-map.tsx'))};
++const root=createRoot(document.getElementById('app'));
++const base=[{id:'2330',name:'台積電',industry:'半導體',segment:'晶圓代工',classificationConfidence:'High',foreign:100,trust:200,dealer:300,total:600,close:100,changePct:1.2,volume:1e6,turnover:1e8},{id:'6488',name:'環球晶',industry:'半導體',segment:'矽晶圓',classificationConfidence:'High',foreign:10,trust:20,dealer:30,total:60,close:100,changePct:-.6,volume:1e6,turnover:1e8},{id:'2308',name:'台達電',industry:'電子',segment:'電源',classificationConfidence:'High',foreign:-100,trust:-200,dealer:-300,total:-600,close:100,changePct:2,volume:1e6,turnover:1e8}];
++window.renderStar=(next=false)=>{const rows=base.map((r,i)=>({...r,turnover:next&&i===1?3e8:r.turnover,total:next&&i===1?600:r.total}));const days=Array.from({length:10},(_,i)=>({date:'2026-09-'+String(21+i).padStart(2,'0'),rows:rows.map(r=>({...r,total:r.total*(i<5?.3:1)}))}));root.render(<FundFlowMap days={days} rows={rows} date="2026-09-30" source="官方 fixture" fetchedAt="2026-09-30T06:00:00Z" onPick={()=>{}}/>)};window.renderStar();`;
++const bundled=await build({stdin:{contents:entry,resolveDir:process.cwd(),loader:'tsx'},bundle:true,format:'iife',write:false,jsx:'automatic',tsconfig:resolve('tsconfig.json'),define:{'process.env.NODE_ENV':'"production"'}});
++await writeFile(join(temp,'bundle.js'),bundled.outputFiles[0].text);
++await writeFile(join(temp,'test.html'),`<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><style>${await readFile('app/globals.css','utf8')}</style><div id="app"></div><script src="bundle.js"></script>`);
++const server=createServer(async(req,res)=>{const file=req.url==='/bundle.js'?'bundle.js':'test.html';res.setHeader('Content-Type',file.endsWith('.js')?'application/javascript':'text/html');res.end(await readFile(join(temp,file)))});
++await new Promise(r=>server.listen(0,'127.0.0.1',r));
++const origin='http://127.0.0.1:'+server.address().port;
++const chrome=spawn('/usr/bin/chromium',['--headless','--no-sandbox','--disable-dev-shm-usage','--disable-gpu','--remote-debugging-port=0','--user-data-dir='+join(temp,'profile'),'about:blank'],{stdio:['ignore','ignore','pipe']});
++let ws,seq=0,pending=new Map();
++try{
++ const endpoint=await new Promise((yes,no)=>{let s='';const timer=setTimeout(()=>no(Error('Chrome startup timeout')),10_000);chrome.stderr.on('data',d=>{s+=d;const m=s.match(/DevTools listening on (ws:\/\/\S+)/);if(m){clearTimeout(timer);yes(m[1])}});chrome.on('error',no)});
++ const page=(await(await fetch(endpoint.replace(/^ws:/,'http:').replace(/\/devtools\/browser\/.*/, '/json/list'))).json()).find(p=>p.type==='page');
++ ws=new WebSocket(page.webSocketDebuggerUrl);await new Promise(r=>ws.addEventListener('open',r,{once:true}));
++ ws.addEventListener('message',e=>{const m=JSON.parse(e.data);if(m.id){const p=pending.get(m.id);pending.delete(m.id);m.error?p.reject(Error(m.error.message)):p.resolve(m.result)}});
++ ws.addEventListener('message',e=>{const m=JSON.parse(e.data);if(m.method==='Runtime.exceptionThrown')console.error(JSON.stringify(m.params.exceptionDetails));});
++ const cdp=(method,params={})=>new Promise((resolve,reject)=>{const id=++seq;pending.set(id,{resolve,reject});ws.send(JSON.stringify({id,method,params}))});
++ const evaluate=async expression=>{const r=await cdp('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true});if(r.exceptionDetails)throw Error(r.exceptionDetails.text+' '+r.exceptionDetails.exception?.description);return r.result.value};
++ const wait=ms=>new Promise(r=>setTimeout(r,ms));
++ await cdp('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});await cdp('Emulation.setTouchEmulationEnabled',{enabled:true});
++ await cdp('Runtime.enable');
++ await cdp('Page.navigate',{url:origin});
++ for(let i=0;i<30;i++){if(await evaluate("typeof window.renderStar==='function' && document.querySelectorAll('.fund-bubble').length===3"))break;await wait(100)}
++ await wait(1000);
++ assert.equal(await evaluate("document.querySelectorAll('.fund-bubble').length"),3,await evaluate("document.body.innerText"));
++ const before=await evaluate(`(()=>{const b=[...document.querySelectorAll('.fund-bubble')].find(b=>b.textContent.includes('矽晶圓'));window.retainedBubble=b;return {left:parseFloat(getComputedStyle(b).left),top:parseFloat(getComputedStyle(b).top),width:parseFloat(getComputedStyle(b).width),transition:getComputedStyle(b).transitionProperty}})()`);
++ assert.ok(before.transition.includes('width')&&before.transition.includes('height'));
++ await evaluate('window.renderStar(true)');await wait(200);
++ const during=await evaluate(`({same:window.retainedBubble.isConnected,left:parseFloat(getComputedStyle(window.retainedBubble).left),width:parseFloat(getComputedStyle(window.retainedBubble).width)})`);assert.equal(during.same,true);
++ await wait(1000);
++ const after=await evaluate(`({left:parseFloat(getComputedStyle(window.retainedBubble).left),width:parseFloat(getComputedStyle(window.retainedBubble).width)})`);
++ assert.notEqual(before.left,after.left);assert.notEqual(before.width,after.width);assert.ok(Math.abs(during.left-before.left)<Math.abs(after.left-before.left));assert.ok(Math.abs(during.width-before.width)<Math.abs(after.width-before.width));
++ const touch=async selector=>{
++  const point=await evaluate(`(()=>{const b=${selector};b.scrollIntoView({block:'center'});const r=b.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`);
++  await cdp('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{...point,radiusX:2,radiusY:2}]});await cdp('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await wait(100);
++ };
++ await touch("[...document.querySelectorAll('.fund-bubble')].find(b=>b.textContent.includes('晶圓代工'))");
++ const details=await evaluate(`(()=>{const p=document.querySelector('.sector-detail');return {text:p.textContent,position:getComputedStyle(p).position,selected:!!document.querySelector('.fund-bubble[aria-pressed=true]')}})()`);
++ assert.equal(details.position,'fixed');assert.equal(details.selected,true);
++ for(const word of ['台積電','2330','漲跌幅','法人估算','成交值','資金流入','晶圓代工'])assert.ok(details.text.includes(word),word);
++ await touch("[...document.querySelectorAll('.fund-bubble')].find(b=>b.textContent.includes('電源'))");assert.ok((await evaluate("document.querySelector('.sector-detail').textContent")).includes('台達電'));
++ // Tap an unobstructed canvas corner to close the persistent selection.
++ const blank=await evaluate(`(()=>{const c=document.querySelector('.star-canvas');c.scrollIntoView({block:'start'});const r=c.getBoundingClientRect();return {x:r.x+5,y:r.y+10}})()`);
++ await cdp('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[blank]});await cdp('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await wait(100);assert.equal(await evaluate("!!document.querySelector('.fund-bubble[aria-pressed=true]')"),false);
++ await cdp('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});await wait(100);
++ const reduced=await evaluate(`(()=>{const b=document.querySelector('.fund-bubble');return {transition:getComputedStyle(b).transitionDuration,animation:getComputedStyle(b).animationName,playDisabled:document.querySelector('.play').disabled}})()`);
++ assert.equal(reduced.transition,'0s');assert.equal(reduced.animation,'none');assert.equal(reduced.playDisabled,true);
++ console.log(JSON.stringify({result:'PASS',browser:'Chromium',viewport:'390x844',checks:['same DOM node on data update','intermediate coordinate interpolation','intermediate size interpolation','real touch selection with all core data','touch switches selection','blank touch closes','fixed mobile detail','reduced motion disables transitions, animation and replay'],coordinateDelta:+(after.left-before.left).toFixed(2),sizeDelta:+(after.width-before.width).toFixed(2)},null,2));
++}finally{ws?.close();chrome.kill('SIGTERM');await new Promise(r=>chrome.once('exit',r));await new Promise(r=>server.close(r));await rm(temp,{recursive:true,force:true})}
+diff --git a/sites-source/tests/market-bootstrap.test.mjs b/sites-source/tests/market-bootstrap.test.mjs
+index cd7418a..857c96f 100644
+--- a/sites-source/tests/market-bootstrap.test.mjs
++++ b/sites-source/tests/market-bootstrap.test.mjs
+@@ -4,7 +4,10 @@ import {build} from 'esbuild';
+ let bundleSequence=0;
+ async function route(path){
+  const r=await build({entryPoints:[path],bundle:true,platform:'node',format:'esm',write:false,plugins:[{name:'D1',setup(b){
+- b.onResolve({filter:/server-snapshot$/},()=>({path:'db',namespace:'test'}));
++ // Persistence is mocked here; distributed lease behavior is tested with real D1 separately.
++      b.onResolve({filter:/market-refresh-lock$/},()=>({path:'lock',namespace:'lock-fixture'}));
++      b.onLoad({filter:/.*/,namespace:'lock-fixture'},()=>({contents:`export async function acquireMarketRefreshLock(){const state=globalThis.marketTest||globalThis.bootstrapDB;if(state.testLease)return null;state.testLease=true;return {async renew(){return true},async release(){state.testLease=false}}}`}));
++      b.onResolve({filter:/server-snapshot$/},()=>({path:'db',namespace:'test'}));
+  b.onLoad({filter:/.*/,namespace:'test'},()=>({contents:`export async function readSnapshot(k){return globalThis.bootstrapDB.get(k)||null} export async function writeSnapshot(k,data,dataDate){globalThis.bootstrapDB.set(k,{data,dataDate,updatedAt:Date.now()})} export async function snapshotKeys(p){return [...globalThis.bootstrapDB.keys()].filter(k=>k.startsWith(p))}`}));
+  b.onResolve({filter:/^cloudflare:workers$/},()=>({path:'env',namespace:'env'}));b.onLoad({filter:/.*/,namespace:'env'},()=>({contents:'export const env={};'}));
+  }}]});return import('data:text/javascript;base64,'+Buffer.from(r.outputFiles[0].text+'\n// isolated fixture '+(++bundleSequence)).toString('base64'));
+diff --git a/sites-source/tests/market-freshness.test.mjs b/sites-source/tests/market-freshness.test.mjs
+index 7a0c0ca..949f1f7 100644
+--- a/sites-source/tests/market-freshness.test.mjs
++++ b/sites-source/tests/market-freshness.test.mjs
+@@ -42,6 +42,9 @@ let bundleSequence=0;
+ async function route(path){
+   const result=await build({entryPoints:[path],bundle:true,platform:'node',format:'esm',write:false,plugins:[{
+     name:'test-persistence',setup(b){
++      // Persistence is mocked here; distributed lease behavior is tested with real D1 separately.
++      b.onResolve({filter:/market-refresh-lock$/},()=>({path:'lock',namespace:'lock-fixture'}));
++      b.onLoad({filter:/.*/,namespace:'lock-fixture'},()=>({contents:`export async function acquireMarketRefreshLock(){const state=globalThis.marketTest||globalThis.bootstrapDB;if(state.testLease)return null;state.testLease=true;return {async renew(){return true},async release(){state.testLease=false}}}`}));
+       b.onResolve({filter:/server-snapshot$/},()=>({path:'snapshot',namespace:'test'}));
+       b.onLoad({filter:/.*/,namespace:'test'},()=>({contents:`
+         export async function readSnapshot(key){return globalThis.marketTest.snapshots.get(key)||null}
+diff --git a/sites-source/tests/market-product-fixtures.mjs b/sites-source/tests/market-product-fixtures.mjs
+index 6024aef..a6eeb38 100644
+--- a/sites-source/tests/market-product-fixtures.mjs
++++ b/sites-source/tests/market-product-fixtures.mjs
+@@ -6,6 +6,8 @@ export async function bundle(path,extra={}) {
+  const r=await build({entryPoints:[path],bundle:true,platform:'node',format:'esm',write:false,plugins:[{name:'test-runtime',setup(b){
+  b.onResolve({filter:/market-source-proxy$/},(args)=>args.importer.includes('stock-lens-product-baseline')?null:({path:process.cwd()+'/lib/market-source-proxy.ts',namespace:'proxy'}));
+  b.onLoad({filter:/.*/,namespace:'proxy'},async()=>({contents:await readFile(process.cwd()+'/lib/market-source-proxy.ts','utf8').then(s=>s+'\nbindMarketSourceEnvironment(globalThis.productEnv||{});') ,loader:'ts'}));
++ b.onResolve({filter:/market-refresh-lock$/},()=>({path:'lock',namespace:'lock'}));
++ b.onLoad({filter:/.*/,namespace:'lock'},()=>({contents:`export async function acquireMarketRefreshLock(){if(globalThis.productLease)return null;const owner={};globalThis.productLease=owner;return {async renew(){return globalThis.productLease===owner},async release(){if(globalThis.productLease===owner)globalThis.productLease=null}}}`}));
+  b.onResolve({filter:/server-snapshot$/},()=>({path:'db',namespace:'fixture'}));
+  b.onLoad({filter:/.*/,namespace:'fixture'},()=>({contents:`export async function readSnapshot(k){return globalThis.productDB.get(k)||null} export async function writeSnapshot(k,data,dataDate){globalThis.productWrites++;globalThis.productDB.set(k,{data,dataDate,updatedAt:Date.now()})} export async function snapshotKeys(p){return [...globalThis.productDB.keys()].filter(k=>k.startsWith(p))}`}));
+  b.onResolve({filter:/^cloudflare:workers$/},()=>({path:'env',namespace:'env'}));
+@@ -25,9 +27,9 @@ export function institutional(d,ids=twIds,tpex=false){
+  if(tpex)return {stat:'ok',date:d,tables:[{fields:['代號','名稱',...Array.from({length:21},()=> '買進股數'),'三大法人買賣超股數合計'],totalCount:ids.length,data:ids.map(id=>[id,id==='6488'?'環球晶':`公司${id}`,n+10,10,n,0,0,0,n+10,10,n,2*n+10,10,2*n,3*n+10,10,3*n,0,0,0,3*n+10,10,3*n,6*n].map(String))}]};
+  return {stat:'OK',date:d,fields:['證券代號','證券名稱','外陸資買賣超股數(不含外資自營商)','投信買賣超股數','自營商買賣超股數','三大法人買賣超股數'],data:ids.map(id=>[id,id==='2330'?'台積電':`公司${id}`,n,2*n,3*n,6*n].map(String))};
+ }
+-export function setup(t,{tpex=true,mismatch=false,latency=0,hole=null,closed=null}={}){
+- t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-10-02T12:00:00Z')});
+- t.mock.method(console,'error',()=>{});globalThis.productDB=new Map();globalThis.productWrites=0;globalThis.productEnv={};
++export function setup(t,{tpex=true,mismatch=false,latency=0,hole=null,closed=null,now='2026-10-02T12:00:00Z'}={}){
++ t.mock.timers.enable({apis:['Date'],now:Date.parse(now)});
++ t.mock.method(console,'error',()=>{});globalThis.productDB=new Map();globalThis.productWrites=0;globalThis.productLease=null;globalThis.productEnv={};
+  const prev=process.env.MARKET_SOURCE_PROXY_ANON_KEY;delete process.env.MARKET_SOURCE_PROXY_ANON_KEY;
+  t.after(()=>{if(prev===undefined)delete process.env.MARKET_SOURCE_PROXY_ANON_KEY;else process.env.MARKET_SOURCE_PROXY_ANON_KEY=prev});
+  const calls=[];let active=0,maxActive=0;
+diff --git a/sites-source/tests/market-refresh-d1-lock.test.mjs b/sites-source/tests/market-refresh-d1-lock.test.mjs
+new file mode 100644
+index 0000000..67b6d89
+--- /dev/null
++++ b/sites-source/tests/market-refresh-d1-lock.test.mjs
+@@ -0,0 +1,23 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import {build} from 'esbuild';
++import {Miniflare} from 'miniflare';
++import {resolve} from 'node:path';
++test('real D1 atomic lock: two isolates, renewal, expired recovery and owner-safe release',async()=>{
++ const entry=`import {acquireMarketRefreshLock} from ${JSON.stringify(resolve('lib/market-refresh-lock.ts'))};
++ const leases=new Map();export default {async fetch(req){const p=new URL(req.url).searchParams;const action=p.get('action');if(action==='acquire'){const l=await acquireMarketRefreshLock();if(!l)return Response.json({locked:true},{status:409});leases.set(l.owner,l);return Response.json({owner:l.owner})}const l=leases.get(p.get('owner'));if(action==='renew')return Response.json({renewed:await l.renew()});await l.release();return Response.json({released:true})}};`;
++ const {outputFiles}=await build({stdin:{contents:entry,resolveDir:process.cwd(),loader:'ts'},bundle:true,write:false,format:'esm',platform:'neutral',external:['cloudflare:workers']});
++ const mf=new Miniflare({workers:['a','b'].map(name=>({name,modules:true,script:outputFiles[0].text,compatibilityDate:'2026-05-15',d1Databases:{DB:'shared-lock-test'}}))});
++ try{
++  const db=await mf.getD1Database('DB','a');await db.exec('CREATE TABLE data_snapshots (key TEXT PRIMARY KEY,payload TEXT NOT NULL,data_date TEXT,updated_at INTEGER NOT NULL);');
++  const a=await mf.getWorker('a'),b=await mf.getWorker('b');
++  const [ra,rb]=await Promise.all([a.fetch('http://local/?action=acquire'),b.fetch('http://local/?action=acquire')]);assert.deepEqual([ra.status,rb.status].sort(),[200,409]);
++  const winner=ra.status===200?a:b,loser=ra.status===200?b:a,owner=(await(ra.status===200?ra:rb).json()).owner;
++  assert.equal((await(await winner.fetch('http://local/?action=renew&owner='+owner)).json()).renewed,true);
++  await db.prepare('UPDATE data_snapshots SET updated_at=0 WHERE key=?').bind('market-refresh:lease:v1').run();
++  const recovered=await loser.fetch('http://local/?action=acquire');assert.equal(recovered.status,200);const newOwner=(await recovered.json()).owner;
++  await winner.fetch('http://local/?action=release&owner='+owner);
++  assert.equal((await db.prepare('SELECT payload FROM data_snapshots WHERE key=?').bind('market-refresh:lease:v1').first()).payload,newOwner);
++  await loser.fetch('http://local/?action=release&owner='+newOwner);assert.equal(await db.prepare('SELECT payload FROM data_snapshots WHERE key=?').bind('market-refresh:lease:v1').first(),null);
++ }finally{await mf.dispose()}
++});
+diff --git a/sites-source/tests/post-close-refresh.test.mjs b/sites-source/tests/post-close-refresh.test.mjs
+new file mode 100644
+index 0000000..981103c
+--- /dev/null
++++ b/sites-source/tests/post-close-refresh.test.mjs
+@@ -0,0 +1,78 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import {bundle,setup,request,prices,institutional,history} from './market-product-fixtures.mjs';
++const now='2026-10-05T05:35:00Z';
++const coverage={twse:true,tpex:true};
++const todayCalls=calls=>calls.filter(c=>(c.u.searchParams.get('date')||'').replaceAll('/','').replaceAll('-','')==='20261005');
++test('Asia/Taipei: before close excluded; first scheduled check is 13:35',async()=>{
++ const p=await bundle('lib/post-close-policy.ts');
++ for(const instant of ['2026-10-05T04:59:00Z','2026-10-05T05:29:59Z']){assert.equal(p.closeStatus(coverage,new Date(instant)).status,'BEFORE_CLOSE');assert.equal(p.shouldCheckClose(new Date(instant),null),false)}
++ assert.equal(p.shouldCheckClose(new Date('2026-10-05T05:34:59Z'),null),false);assert.equal(p.shouldCheckClose(new Date(now),null),true);assert.equal(p.taipeiClock(new Date(now)).date,'2026-10-05');
++});
++test('weekends never query upstream or claim a completed trading session',async t=>{
++ const {calls}=setup(t,{now:'2026-10-04T06:00:00Z'});const job=await bundle('lib/post-close-refresh.ts');const j=await job.runPostCloseRefresh();assert.equal(j.skipped,true);assert.equal(j.status.status,'NON_TRADING_DAY');assert.equal(calls.length,0);
++});
++test('empty D1 cached reads do not bootstrap upstream per visitor',async t=>{
++ const {calls}=setup(t,{now});const {GET}=await bundle('app/api/market-flow/route.ts');const responses=await Promise.all(Array.from({length:8},()=>GET(request('/api/market-flow?cached=1'))));assert.ok(responses.every(r=>r.status===202));assert.equal(calls.length,0);
++});
++test('pre-close scheduled job does nothing even if official mock reports today',async t=>{
++ const {calls}=setup(t,{now:'2026-10-05T05:29:00Z'});const job=await bundle('lib/post-close-refresh.ts');const j=await job.runPostCloseRefresh();assert.equal(j.skipped,true);assert.equal(calls.length,0);assert.equal(globalThis.productWrites,0);
++});
++test('post-close prior official date keeps old summary untouched and reports WAITING',async t=>{
++ setup(t);const market=await bundle('app/api/market-flow/route.ts');const old=await(await market.GET(request('/api/market-flow?refresh=1'))).json();
++ t.mock.timers.setTime(Date.parse(now));const original=globalThis.fetch;
++ t.mock.method(globalThis,'fetch',async(input,options)=>{const u=new URL(input),r=await original(input,options);if((u.searchParams.get('date')||'').replaceAll('/','')==='20261005'){const j=await r.json();j.date='20261002';return Response.json(j)}return r});
++ const job=await bundle('lib/post-close-refresh.ts'),r=await job.runPostCloseRefresh();assert.equal(r.status.status,'WAITING');assert.equal(r.status.coverage.twse,false);
++ const cached=await(await market.GET(request('/api/market-flow?cached=1'))).json();assert.equal(cached.date,old.date);assert.equal(cached.fetchedAt,old.fetchedAt);assert.equal(globalThis.productDB.has('market-session:official-v1:2026-10-05'),false);
++});
++test('TWSE today + delayed TPEx publishes partial; retry never refetches confirmed TWSE today',async t=>{
++ const {calls}=setup(t,{now,tpex:false});const job=await bundle('lib/post-close-refresh.ts');const first=await job.runPostCloseRefresh();assert.equal(first.status.status,'PARTIAL');assert.deepEqual(first.status.coverage,{twse:true,tpex:false});
++ const market=await bundle('app/api/market-flow/route.ts');const cached=await(await market.GET(request('/api/market-flow?cached=1'))).json();assert.equal(cached.date,'2026-10-05');assert.ok(cached.rows.every(r=>r.market==='上市'));
++ const start=calls.length;t.mock.timers.tick(600_000);await job.runPostCloseRefresh();assert.ok(todayCalls(calls.slice(start)).every(c=>c.u.hostname.includes('tpex')));
++});
++test('TPEx today + delayed TWSE publishes real TPEx data and heatmap independently',async t=>{
++ setup(t,{now});const original=globalThis.fetch;
++ t.mock.method(globalThis,'fetch',async(input,options)=>{const u=new URL(input);if(!u.hostname.includes('tpex')&&['/rwd/zh/afterTrading/MI_INDEX','/rwd/zh/fund/T86'].includes(u.pathname))return Response.json(u.pathname.endsWith('T86')?institutional('20261002'):prices('20261002'));return original(input,options)});
++ const job=await bundle('lib/post-close-refresh.ts'),result=await job.runPostCloseRefresh();assert.deepEqual(result.status.coverage,{twse:false,tpex:true});
++ const heat=[...globalThis.productDB].find(([k])=>k.startsWith('market-heatmap:'))[1].data;assert.equal(heat.dataDate,'2026-10-05');assert.ok(heat.stocks.some(r=>r.symbol==='6488'));assert.ok(!heat.stocks.some(r=>r.symbol==='2330'));
++});
++test('both today complete; only history is maintained, then all official fetches stop',async t=>{
++ const {calls}=setup(t,{now});const job=await bundle('lib/post-close-refresh.ts');const result=await job.runPostCloseRefresh();assert.equal(result.status.status,'COMPLETE');
++ const before=calls.length;t.mock.timers.tick(600_000);await job.runPostCloseRefresh();assert.equal(todayCalls(calls.slice(before)).length,0);
++ const market=await bundle('app/api/market-flow/route.ts');await history(market.GET);t.mock.timers.tick(600_000);const ready=await job.runPostCloseRefresh();assert.equal(ready.status.historyReady,true);
++ const stopped=calls.length;t.mock.timers.tick(600_000);assert.equal((await job.runPostCloseRefresh()).skipped,true);assert.equal(calls.length,stopped);
++});
++test('retry interval suppresses duplicate scheduler ticks with zero official request',async t=>{
++ const {calls}=setup(t,{now,tpex:false});const job=await bundle('lib/post-close-refresh.ts');await job.runPostCloseRefresh();const start=calls.length;assert.equal((await job.runPostCloseRefresh()).skipped,true);assert.equal(calls.length,start);
++});
++test('manual refresh from separate isolates deduplicates through the shared lease',async t=>{
++ const {calls}=setup(t,{now,latency:20});const a=await bundle('app/api/market-flow/route.ts'),b=await bundle('app/api/market-flow/route.ts');const first=a.GET(request('/api/market-flow?refresh=1'));await new Promise(r=>setTimeout(r,2));const second=await b.GET(request('/api/market-flow?refresh=1'));assert.equal((await second.json()).refreshInProgress,true);assert.equal(second.status,202);assert.equal((await first).status,200);assert.equal(todayCalls(calls).length,4);assert.equal(globalThis.productLease,null);
++});
++test('quote/institution date mismatch never certifies that market today',async t=>{
++ setup(t,{now});const original=globalThis.fetch;t.mock.method(globalThis,'fetch',async(input,options)=>{const u=new URL(input);if(u.hostname.includes('tpex')&&u.pathname.endsWith('dailyTrade')){const r=await original(input,options),j=await r.json();j.date='20261002';return Response.json(j)}return original(input,options)});
++ const job=await bundle('lib/post-close-refresh.ts'),result=await job.runPostCloseRefresh();assert.deepEqual(result.status.coverage,{twse:true,tpex:false});assert.equal(result.status.status,'PARTIAL');
++});
++test('late retry gating and completed-day stop are explicit policy',async()=>{
++ const p=await bundle('lib/post-close-policy.ts');const complete={date:'2026-10-05',status:'COMPLETE',coverage,historyReady:true};assert.equal(p.shouldCheckClose(new Date('2026-10-05T08:35:00Z'),complete),false);const pending={...complete,status:'WAITING',historyReady:false,nextCheckAt:'2026-10-05T09:00:00Z'};assert.equal(p.shouldCheckClose(new Date('2026-10-05T08:35:00Z'),pending),false);
++});
++test('delayed TPEx arrives while TWSE unavailable: previously verified TWSE today stays intact',async t=>{
++ setup(t,{now,tpex:false});const job=await bundle('lib/post-close-refresh.ts');await job.runPostCloseRefresh();
++ const original=globalThis.fetch;t.mock.method(globalThis,'fetch',async(input,options)=>{const u=new URL(input),d=(u.searchParams.get('date')||'').replaceAll('/','');if(u.hostname.includes('tpex')&&u.pathname.endsWith('dailyQuotes'))return Response.json(prices(d,['6488',...Array.from({length:104},(_,i)=>String(6500+i))],true));if(u.hostname.includes('tpex')&&u.pathname.endsWith('dailyTrade'))return Response.json(institutional(d,['6488',...Array.from({length:104},(_,i)=>String(6500+i))],true));if(u.pathname.endsWith('MI_INDEX')||u.pathname.endsWith('T86'))return new Response('temporarily unavailable',{status:503});return original(input,options)});
++ t.mock.timers.tick(600_000);const done=await job.runPostCloseRefresh();assert.equal(done.status.status,'COMPLETE');assert.deepEqual(done.status.coverage,{twse:true,tpex:true});
++});
++test('manual refresh transient failure retains only same-date verified market and declares retention',async t=>{
++ setup(t,{now});const {GET}=await bundle('app/api/market-flow/route.ts');await GET(request('/api/market-flow?refresh=1'));
++ const original=globalThis.fetch;t.mock.method(globalThis,'fetch',async(input,options)=>{const u=new URL(input);if(u.pathname.endsWith('MI_INDEX')||u.pathname.endsWith('T86'))return new Response('offline',{status:503});return original(input,options)});
++ const j=await(await GET(request('/api/market-flow?refresh=1'))).json();assert.deepEqual(j.marketCoverage,coverage);assert.deepEqual(j.retainedMarkets,['TWSE']);assert.ok(j.rows.some(r=>r.id==='2330'));assert.ok(j.warnings.some(w=>w.includes('同一交易日')));
++});
++test('small status metadata reflects manual snapshot generation without a visitor-triggered source read',async t=>{
++ const {calls}=setup(t,{now});const {GET}=await bundle('app/api/market-flow/route.ts');const j=await(await GET(request('/api/market-flow?refresh=1'))).json();const before=calls.length;
++ const status=await bundle('app/api/market-status/route.ts');const s=await(await status.GET(request('/api/market-status'))).json();assert.equal(s.status,'COMPLETE');assert.equal(s.snapshotUpdatedAt,j.fetchedAt);assert.equal(calls.length,before);
++});
++test('completed partial-market history does not block rebuilding when the second exchange arrives',async t=>{
++ setup(t,{now,tpex:false});const job=await bundle('lib/post-close-refresh.ts');await job.runPostCloseRefresh();const market=await bundle('app/api/market-flow/route.ts');await history(market.GET);
++ t.mock.timers.tick(600_000);const original=globalThis.fetch;
++ t.mock.method(globalThis,'fetch',async(input,options)=>{const u=new URL(input),d=(u.searchParams.get('date')||'').replaceAll('/','');if(u.hostname.includes('tpex')&&u.pathname.endsWith('dailyQuotes'))return Response.json(prices(d,['6488',...Array.from({length:104},(_,i)=>String(6500+i))],true));if(u.hostname.includes('tpex')&&u.pathname.endsWith('dailyTrade'))return Response.json(institutional(d,['6488',...Array.from({length:104},(_,i)=>String(6500+i))],true));return original(input,options)});
++ const ready=await job.runPostCloseRefresh();assert.equal(ready.status.status,'COMPLETE');
++ const refreshed=[...globalThis.productDB].find(([k])=>k.startsWith('market-flow:history:'))[1].data;assert.deepEqual(refreshed.marketCoverage,coverage);assert.ok(refreshed.rows.some(r=>r.id==='6488'));
++});
+diff --git a/sites-source/tests/refresh-pipeline.test.mjs b/sites-source/tests/refresh-pipeline.test.mjs
+index f3c90bf..108e910 100644
+--- a/sites-source/tests/refresh-pipeline.test.mjs
++++ b/sites-source/tests/refresh-pipeline.test.mjs
+@@ -18,6 +18,9 @@ test("forced refresh updates official market flow before rebuilding heatmap", ()
+   );
+ });
+ 
+-test("background SWR refresh also regenerates the derived heatmap snapshot", () => {
+-  assert.match(source, /request\("\/api\/market-flow\?background=1"\)[\s\S]*await loadHeatmap\(true\)/);
++test("automatic foreground polling reads D1 snapshots without upstream refresh", () => {
++  assert.doesNotMatch(source, /background=1/);
++  assert.match(source, /mode=history&cached=1/);
++  assert.match(source, /api\/market-status/);
++  assert.match(source, /setInterval\(check, 60_000\)/);
+ });
+diff --git a/sites-source/tests/star-map-close-ui.test.mjs b/sites-source/tests/star-map-close-ui.test.mjs
+new file mode 100644
+index 0000000..bdf5780
+--- /dev/null
++++ b/sites-source/tests/star-map-close-ui.test.mjs
+@@ -0,0 +1,28 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import {bundle} from './market-product-fixtures.mjs';
++import {readFile} from 'node:fs/promises';
++test('bubble scale expands valid small Y signals and preserves order/sign/zero',async()=>{
++ const {bubbleAxisScale,bubbleCoordinates}=await bundle('lib/bubble-layout.ts');
++ const values=[-.004,-.0004,0,.0004,.004],scale=bubbleAxisScale(values),ys=values.map(v=>bubbleCoordinates(v,v,scale,scale,true,false).y);
++ assert.equal(ys[2],50);assert.ok(ys[0]>ys[1]&&ys[1]>ys[2]&&ys[2]>ys[3]&&ys[3]>ys[4]);assert.ok(Math.max(...ys)-Math.min(...ys)>70);
++ const unknown=bubbleCoordinates(.004,.004,scale,scale,false,true);assert.equal(unknown.y,50);
++ for(const mobile of [true,false]){for(const v of values){const p=bubbleCoordinates(v,v,scale,scale,true,mobile);assert.ok(p.x>=7&&p.x<=93&&p.y>=7&&p.y<=93)}}
++});
++test('zero-only and outlier inputs cannot create NaN or invented Y movement',async()=>{
++ const {bubbleAxisScale,bubbleCoordinates}=await bundle('lib/bubble-layout.ts');
++ assert.deepEqual(bubbleCoordinates(0,0,bubbleAxisScale([0,0]),bubbleAxisScale([0]),true,false),{x:50,y:50});
++ assert.deepEqual(bubbleCoordinates(1e9,-1e9,.001,.001,true,true),{x:85,y:85});
++});
++test('stable bubble identity animates left/top/width/height; reduced-motion disables all animation',async()=>{
++ const s=await readFile('components/stock/fund-flow-map.tsx','utf8'),css=await readFile('app/globals.css','utf8');
++ assert.match(s,/key=\{s.name\}/);assert.doesNotMatch(s,/step < 52|Math.random/);assert.match(css,/transition:left \.85s[^}]*top \.85s[^}]*width \.85s[^}]*height \.85s/);
++ assert.match(css,/@media\(prefers-reduced-motion:reduce\)\{\.fund-bubble,\.fund-bubble::after\{transition:none!important;animation:none!important\}/);
++});
++test('same date newer official revision or newly completed exchange never reuses old bubble history',async()=>{
++ const {sameMarketGeneration,mergeMarketHistory}=await bundle('lib/market-flow-view.ts');
++ const summary={date:'2026-10-05',officialRevision:'r2',marketCoverage:{twse:true,tpex:true},rows:[{id:'2330'},{id:'6488'}]};
++ const previous={date:summary.date,officialRevision:'r1',marketCoverage:{twse:true,tpex:false},rows:[{id:'2330'}],sectorFrames:[{date:summary.date}]};
++ assert.equal(sameMarketGeneration(summary,previous),false);assert.equal(mergeMarketHistory(summary,previous),summary);
++ const aligned={...previous,officialRevision:'r2',marketCoverage:summary.marketCoverage};assert.equal(sameMarketGeneration(summary,aligned),true);assert.equal(mergeMarketHistory(summary,aligned).rows,summary.rows);
++});
+diff --git a/sites-source/worker/index.ts b/sites-source/worker/index.ts
+index 1da1f91..9efa175 100644
+--- a/sites-source/worker/index.ts
++++ b/sites-source/worker/index.ts
+@@ -1,3 +1,4 @@
++import {runPostCloseRefresh} from '../lib/post-close-refresh';
+ import {bindMarketSourceEnvironment} from '../lib/market-source-proxy';
+ import {refreshAnomalyUniverse} from '../lib/institutional-history-sync';
+ import {GET as anomalyGET} from '../app/api/institutional-anomaly/route';
+@@ -30,6 +31,10 @@ interface ExecutionContext {
+ // const imageConfig: ImageConfig = { dangerouslyAllowSVG: true };
+ 
+ const worker = {
++  scheduled(controller:{scheduledTime:number}, env:Env, ctx:ExecutionContext) {
++    bindMarketSourceEnvironment(env as unknown as Record<string,any>);
++    ctx.waitUntil(runPostCloseRefresh(controller.scheduledTime));
++  },
+   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+     bindMarketSourceEnvironment(env as unknown as Record<string,any>);
+     const url = new URL(request.url);
