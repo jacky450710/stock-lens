@@ -1,0 +1,271 @@
+{
+  "base_commit": "ec6ec1e673c080d5e86147b575e3b51311f2c25f",
+  "new_regression_tests": {
+    "passed": 13,
+    "failed": 0
+  },
+  "related_regression_and_compatibility": {
+    "passed": 75,
+    "failed": 0
+  },
+  "production_build": "PASS",
+  "formalD1Read": "unavailable: no complete production URL, remote D1 binding or connector",
+  "official_network_provenance": "TWSE reports fetched this session through managed proxy, cached only in /tmp for repeatability; TPEx and default Supabase proxy rejected by environment egress policy",
+  "deployed": false,
+  "fixture_production_runtime": {
+    "result": "PASS",
+    "runtime": "built production Worker + real local D1",
+    "network": "deterministic official fixtures, both exchanges",
+    "originalLocalD1Days": 0,
+    "coldReadMs": 21.1,
+    "counts": {
+      "twse": 30,
+      "tpex": 30
+    },
+    "storedSessions": 31,
+    "milestones": {
+      "5": {
+        "batch": 1,
+        "twse": 9,
+        "tpex": 9
+      },
+      "10": {
+        "batch": 2,
+        "twse": 13,
+        "tpex": 13
+      },
+      "20": {
+        "batch": 4,
+        "twse": 21,
+        "tpex": 21
+      },
+      "30": {
+        "batch": 7,
+        "twse": 30,
+        "tpex": 30
+      }
+    },
+    "date": "2026-10-02",
+    "historyRange": {
+      "first": "2026-08-24",
+      "last": "2026-10-02"
+    },
+    "stock2330Days": 30,
+    "stock6488Days": 30,
+    "rankingCoverage": {
+      "eligible": 210,
+      "twse": 105,
+      "tpex": 105,
+      "sessions": 30,
+      "unavailableReason": null
+    },
+    "periods": {
+      "1": {
+        "sectors": 5,
+        "uniqueY": 1,
+        "quadrants": [
+          "加速流入"
+        ]
+      },
+      "5": {
+        "sectors": 5,
+        "uniqueY": 2,
+        "quadrants": [
+          "流入放緩"
+        ]
+      },
+      "10": {
+        "sectors": 5,
+        "uniqueY": 2,
+        "quadrants": [
+          "加速流入"
+        ]
+      },
+      "20": {
+        "sectors": 5,
+        "uniqueY": 2,
+        "quadrants": [
+          "流入放緩"
+        ]
+      }
+    },
+    "totalBackfillMs": 4713,
+    "eightCachedReadersMs": 149.5,
+    "cachedOfficialRequests": 0,
+    "rerunOfficialRequests": 0,
+    "duplicateWrites": 0,
+    "upstreamRequests": 126,
+    "networkRequests": []
+  },
+  "official_twse_production_runtime": {
+    "result": "PASS",
+    "runtime": "built production Worker + real local D1",
+    "network": "Official TWSE reports fetched this session and cached for repeatability; TPEx denied by environment policy",
+    "originalLocalD1Days": 0,
+    "coldReadMs": 13.3,
+    "counts": {
+      "twse": 30,
+      "tpex": 0
+    },
+    "storedSessions": 31,
+    "milestones": {
+      "5": {
+        "batch": 1,
+        "twse": 7,
+        "tpex": 0
+      },
+      "10": {
+        "batch": 2,
+        "twse": 11,
+        "tpex": 0
+      },
+      "20": {
+        "batch": 5,
+        "twse": 23,
+        "tpex": 0
+      },
+      "30": {
+        "batch": 7,
+        "twse": 30,
+        "tpex": 0
+      }
+    },
+    "date": "2026-10-02",
+    "historyRange": {
+      "first": "2026-08-20",
+      "last": "2026-10-02"
+    },
+    "stock2330Days": 30,
+    "stock6488Days": null,
+    "rankingCoverage": {
+      "eligible": 1075,
+      "twse": 1075,
+      "tpex": 0,
+      "sessions": 30,
+      "unavailableReason": null
+    },
+    "periods": {
+      "1": {
+        "sectors": 26,
+        "uniqueY": 26,
+        "quadrants": [
+          "加速流入",
+          "流入放緩",
+          "加速流出",
+          "流出放緩"
+        ]
+      },
+      "5": {
+        "sectors": 26,
+        "uniqueY": 26,
+        "quadrants": [
+          "加速流入",
+          "流入放緩",
+          "加速流出",
+          "流出放緩"
+        ]
+      },
+      "10": {
+        "sectors": 26,
+        "uniqueY": 26,
+        "quadrants": [
+          "加速流入",
+          "流出放緩",
+          "流入放緩",
+          "加速流出"
+        ]
+      },
+      "20": {
+        "sectors": 26,
+        "uniqueY": 26,
+        "quadrants": [
+          "流入放緩",
+          "加速流出",
+          "加速流入",
+          "流出放緩"
+        ]
+      }
+    },
+    "totalBackfillMs": 18086,
+    "eightCachedReadersMs": 729.6,
+    "cachedOfficialRequests": 0,
+    "rerunOfficialRequests": 0,
+    "duplicateWrites": 0,
+    "upstreamRequests": 72,
+    "networkRequests": [
+      {
+        "host": "www.tpex.org.tw",
+        "path": "/www/zh-tw/afterTrading/dailyQuotes",
+        "ms": 21,
+        "ok": false,
+        "error": "curl: (22) The requested URL returned error: 403\n"
+      },
+      {
+        "host": "www.tpex.org.tw",
+        "path": "/openapi/v1/mopsfin_t187ap03_O",
+        "ms": 29,
+        "ok": false,
+        "error": "curl: (22) The requested URL returned error: 403\n"
+      },
+      {
+        "host": "openapi.twse.com.tw",
+        "path": "/v1/opendata/t187ap03_L",
+        "ms": 37,
+        "ok": false,
+        "error": "curl: (22) The requested URL returned error: 403\n"
+      },
+      {
+        "host": "www.tpex.org.tw",
+        "path": "/www/zh-tw/insti/dailyTrade",
+        "ms": 17,
+        "ok": false,
+        "error": "curl: (22) The requested URL returned error: 403\n"
+      },
+      {
+        "host": "www.tpex.org.tw",
+        "path": "/openapi/v1/tpex_mainboard_daily_close_quotes",
+        "ms": 15,
+        "ok": false,
+        "error": "curl: (22) The requested URL returned error: 403\n"
+      },
+      {
+        "host": "www.tpex.org.tw",
+        "path": "/openapi/v1/tpex_3insti_daily_trading",
+        "ms": 18,
+        "ok": false,
+        "error": "curl: (22) The requested URL returned error: 403\n"
+      }
+    ]
+  },
+  "browser": {
+    "result": "PASS",
+    "browser": "Chromium",
+    "viewport": "390x844",
+    "network": "deterministic financial fixtures",
+    "checks": [
+      "5/10/20 enabled only with verified history",
+      "all four data-driven quadrants",
+      "nonidentical Y positions",
+      "selected period changes actual strength and acceleration",
+      "seven days disables 10/20 with explicit reason",
+      "missing prior window is unknown and never NaN"
+    ]
+  },
+  "touch_motion_compatibility": {
+    "result": "PASS",
+    "browser": "Chromium",
+    "viewport": "390x844",
+    "checks": [
+      "same DOM node on data update",
+      "intermediate coordinate interpolation",
+      "intermediate size interpolation",
+      "real touch selection with all core data",
+      "touch switches selection",
+      "blank touch closes",
+      "fixed mobile detail",
+      "reduced motion disables transitions, animation and replay"
+    ],
+    "coordinateDelta": 49.98,
+    "sizeDelta": 14.77
+  }
+}
