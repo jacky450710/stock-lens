@@ -1,0 +1,4260 @@
+{
+  "id": "2330",
+  "market": "上市",
+  "source": "TWSE STOCK_DAY",
+  "rawPriceBasis": "native",
+  "fetchedAt": "2026-10-05T11:16:51.787138+00:00",
+  "bars": [
+    {
+      "date": "2025-01-02",
+      "open": 1070.0,
+      "high": 1075.0,
+      "low": 1055.0,
+      "close": 1065.0,
+      "volume": 45045125,
+      "turnoverValue": 47883206644,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-01-03",
+      "open": 1080.0,
+      "high": 1085.0,
+      "low": 1075.0,
+      "close": 1075.0,
+      "volume": 31244211,
+      "turnoverValue": 33728652860,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-01-06",
+      "open": 1100.0,
+      "high": 1125.0,
+      "low": 1095.0,
+      "close": 1125.0,
+      "volume": 77874801,
+      "turnoverValue": 86585128825,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-01-07",
+      "open": 1150.0,
+      "high": 1160.0,
+      "low": 1130.0,
+      "close": 1130.0,
+      "volume": 54691485,
+      "turnoverValue": 62664127156,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-01-08",
+      "open": 1110.0,
+      "high": 1130.0,
+      "low": 1105.0,
+      "close": 1105.0,
+      "volume": 49181518,
+      "turnoverValue": 54760296689,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-01-09",
+      "open": 1100.0,
+      "high": 1115.0,
+      "low": 1100.0,
+      "close": 1100.0,
+      "volume": 29916198,
+      "turnoverValue": 33052210793,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-01-10",
+      "open": 1100.0,
+      "high": 1110.0,
+      "low": 1100.0,
+      "close": 1100.0,
+      "volume": 24475751,
+      "turnoverValue": 26996697889,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-01-13",
+      "open": 1110.0,
+      "high": 1115.0,
+      "low": 1070.0,
+      "close": 1075.0,
+      "volume": 62629547,
+      "turnoverValue": 68093421797,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-01-14",
+      "open": 1085.0,
+      "high": 1090.0,
+      "low": 1075.0,
+      "close": 1090.0,
+      "volume": 31280235,
+      "turnoverValue": 33915048410,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-01-15",
+      "open": 1085.0,
+      "high": 1085.0,
+      "low": 1065.0,
+      "close": 1065.0,
+      "volume": 37966582,
+      "turnoverValue": 40677529813,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-01-16",
+      "open": 1095.0,
+      "high": 1115.0,
+      "low": 1090.0,
+      "close": 1105.0,
+      "volume": 49872673,
+      "turnoverValue": 54934128041,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-01-17",
+      "open": 1125.0,
+      "high": 1125.0,
+      "low": 1095.0,
+      "close": 1120.0,
+      "volume": 60857371,
+      "turnoverValue": 67663576840,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-01-20",
+      "open": 1125.0,
+      "high": 1135.0,
+      "low": 1120.0,
+      "close": 1120.0,
+      "volume": 32062171,
+      "turnoverValue": 36076248367,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-01-21",
+      "open": 1115.0,
+      "high": 1125.0,
+      "low": 1110.0,
+      "close": 1120.0,
+      "volume": 24368832,
+      "turnoverValue": 27256307475,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-01-22",
+      "open": 1140.0,
+      "high": 1150.0,
+      "low": 1135.0,
+      "close": 1135.0,
+      "volume": 45996696,
+      "turnoverValue": 52510666410,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-02-03",
+      "open": 1065.0,
+      "high": 1075.0,
+      "low": 1060.0,
+      "close": 1070.0,
+      "volume": 113031525,
+      "turnoverValue": 120769676393,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-02-04",
+      "open": 1085.0,
+      "high": 1100.0,
+      "low": 1080.0,
+      "close": 1095.0,
+      "volume": 57904652,
+      "turnoverValue": 63132252012,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-02-05",
+      "open": 1110.0,
+      "high": 1120.0,
+      "low": 1105.0,
+      "close": 1110.0,
+      "volume": 43082532,
+      "turnoverValue": 47931709801,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-02-06",
+      "open": 1120.0,
+      "high": 1120.0,
+      "low": 1105.0,
+      "close": 1115.0,
+      "volume": 33768196,
+      "turnoverValue": 37638807097,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-02-07",
+      "open": 1110.0,
+      "high": 1125.0,
+      "low": 1105.0,
+      "close": 1125.0,
+      "volume": 31107545,
+      "turnoverValue": 34745052940,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-02-10",
+      "open": 1125.0,
+      "high": 1125.0,
+      "low": 1095.0,
+      "close": 1105.0,
+      "volume": 31037109,
+      "turnoverValue": 34425517969,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-02-11",
+      "open": 1110.0,
+      "high": 1115.0,
+      "low": 1100.0,
+      "close": 1110.0,
+      "volume": 21023057,
+      "turnoverValue": 23294288731,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-02-12",
+      "open": 1110.0,
+      "high": 1115.0,
+      "low": 1100.0,
+      "close": 1100.0,
+      "volume": 26190392,
+      "turnoverValue": 28966591975,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-02-13",
+      "open": 1090.0,
+      "high": 1095.0,
+      "low": 1080.0,
+      "close": 1090.0,
+      "volume": 35681521,
+      "turnoverValue": 38806197999,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-02-14",
+      "open": 1065.0,
+      "high": 1070.0,
+      "low": 1060.0,
+      "close": 1060.0,
+      "volume": 73417323,
+      "turnoverValue": 78100130074,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-02-17",
+      "open": 1065.0,
+      "high": 1085.0,
+      "low": 1065.0,
+      "close": 1085.0,
+      "volume": 37215861,
+      "turnoverValue": 40057489554,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-02-18",
+      "open": 1085.0,
+      "high": 1100.0,
+      "low": 1080.0,
+      "close": 1100.0,
+      "volume": 24018940,
+      "turnoverValue": 26204727000,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-02-19",
+      "open": 1090.0,
+      "high": 1095.0,
+      "low": 1085.0,
+      "close": 1090.0,
+      "volume": 28756849,
+      "turnoverValue": 31328641002,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-02-20",
+      "open": 1080.0,
+      "high": 1085.0,
+      "low": 1070.0,
+      "close": 1080.0,
+      "volume": 31108197,
+      "turnoverValue": 33537160793,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-02-21",
+      "open": 1085.0,
+      "high": 1095.0,
+      "low": 1080.0,
+      "close": 1095.0,
+      "volume": 31480715,
+      "turnoverValue": 34322859039,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-02-24",
+      "open": 1080.0,
+      "high": 1085.0,
+      "low": 1075.0,
+      "close": 1075.0,
+      "volume": 33837606,
+      "turnoverValue": 36461265148,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-02-25",
+      "open": 1055.0,
+      "high": 1060.0,
+      "low": 1050.0,
+      "close": 1055.0,
+      "volume": 53174277,
+      "turnoverValue": 56084293935,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-02-26",
+      "open": 1045.0,
+      "high": 1060.0,
+      "low": 1045.0,
+      "close": 1060.0,
+      "volume": 42921499,
+      "turnoverValue": 45208281264,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-02-27",
+      "open": 1065.0,
+      "high": 1065.0,
+      "low": 1040.0,
+      "close": 1040.0,
+      "volume": 61646900,
+      "turnoverValue": 64595715596,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-03-03",
+      "open": 1000.0,
+      "high": 1020.0,
+      "low": 1000.0,
+      "close": 1020.0,
+      "volume": 73279419,
+      "turnoverValue": 74076141634,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-03-04",
+      "open": 996.0,
+      "high": 1010.0,
+      "low": 996.0,
+      "close": 1000.0,
+      "volume": 70879417,
+      "turnoverValue": 71031410815,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-03-05",
+      "open": 1020.0,
+      "high": 1030.0,
+      "low": 1015.0,
+      "close": 1020.0,
+      "volume": 45086222,
+      "turnoverValue": 46126315408,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-03-06",
+      "open": 1020.0,
+      "high": 1025.0,
+      "low": 1005.0,
+      "close": 1005.0,
+      "volume": 49318590,
+      "turnoverValue": 49937586396,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-03-07",
+      "open": 1005.0,
+      "high": 1010.0,
+      "low": 1000.0,
+      "close": 1005.0,
+      "volume": 50358724,
+      "turnoverValue": 50550677397,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-03-10",
+      "open": 1005.0,
+      "high": 1005.0,
+      "low": 992.0,
+      "close": 998.0,
+      "volume": 55410836,
+      "turnoverValue": 55278923810,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-03-11",
+      "open": 969.0,
+      "high": 979.0,
+      "low": 963.0,
+      "close": 971.0,
+      "volume": 58764791,
+      "turnoverValue": 57064143987,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-03-12",
+      "open": 980.0,
+      "high": 995.0,
+      "low": 976.0,
+      "close": 988.0,
+      "volume": 38527201,
+      "turnoverValue": 37951553847,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-03-13",
+      "open": 1000.0,
+      "high": 1005.0,
+      "low": 965.0,
+      "close": 965.0,
+      "volume": 42915696,
+      "turnoverValue": 42199819801,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-03-14",
+      "open": 965.0,
+      "high": 969.0,
+      "low": 955.0,
+      "close": 959.0,
+      "volume": 42394920,
+      "turnoverValue": 40803705615,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-03-17",
+      "open": 977.0,
+      "high": 985.0,
+      "low": 968.0,
+      "close": 970.0,
+      "volume": 35012870,
+      "turnoverValue": 34177107575,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-03-18",
+      "open": 976.0,
+      "high": 978.0,
+      "low": 968.0,
+      "close": 971.0,
+      "volume": 25716157,
+      "turnoverValue": 24986151171,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-03-19",
+      "open": 965.0,
+      "high": 967.0,
+      "low": 950.0,
+      "close": 952.0,
+      "volume": 43493556,
+      "turnoverValue": 41620146409,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-03-20",
+      "open": 978.0,
+      "high": 985.0,
+      "low": 971.0,
+      "close": 985.0,
+      "volume": 31993556,
+      "turnoverValue": 31303215198,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-03-21",
+      "open": 985.0,
+      "high": 987.0,
+      "low": 970.0,
+      "close": 972.0,
+      "volume": 46869716,
+      "turnoverValue": 45683124466,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-03-24",
+      "open": 986.0,
+      "high": 987.0,
+      "low": 972.0,
+      "close": 972.0,
+      "volume": 16866075,
+      "turnoverValue": 16480791636,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-03-25",
+      "open": 989.0,
+      "high": 995.0,
+      "low": 985.0,
+      "close": 990.0,
+      "volume": 28306040,
+      "turnoverValue": 28011143558,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-03-26",
+      "open": 995.0,
+      "high": 995.0,
+      "low": 980.0,
+      "close": 980.0,
+      "volume": 25939071,
+      "turnoverValue": 25540092915,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-03-27",
+      "open": 961.0,
+      "high": 964.0,
+      "low": 958.0,
+      "close": 958.0,
+      "volume": 44589770,
+      "turnoverValue": 42834147980,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-03-28",
+      "open": 946.0,
+      "high": 955.0,
+      "low": 946.0,
+      "close": 952.0,
+      "volume": 37802947,
+      "turnoverValue": 35917004376,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-03-31",
+      "open": 920.0,
+      "high": 924.0,
+      "low": 910.0,
+      "close": 910.0,
+      "volume": 59733510,
+      "turnoverValue": 54820217557,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-04-01",
+      "open": 929.0,
+      "high": 946.0,
+      "low": 925.0,
+      "close": 944.0,
+      "volume": 33673400,
+      "turnoverValue": 31491275577,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-04-02",
+      "open": 949.0,
+      "high": 952.0,
+      "low": 938.0,
+      "close": 942.0,
+      "volume": 28201820,
+      "turnoverValue": 26641223575,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-04-07",
+      "open": 848.0,
+      "high": 848.0,
+      "low": 848.0,
+      "close": 848.0,
+      "volume": 37652704,
+      "turnoverValue": 32012146992,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-04-08",
+      "open": 797.0,
+      "high": 843.0,
+      "low": 797.0,
+      "close": 816.0,
+      "volume": 136580582,
+      "turnoverValue": 111279830476,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-04-09",
+      "open": 809.0,
+      "high": 826.0,
+      "low": 780.0,
+      "close": 785.0,
+      "volume": 122044966,
+      "turnoverValue": 97865587721,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-04-10",
+      "open": 863.0,
+      "high": 863.0,
+      "low": 863.0,
+      "close": 863.0,
+      "volume": 28397160,
+      "turnoverValue": 24506749080,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-04-11",
+      "open": 848.0,
+      "high": 889.0,
+      "low": 836.0,
+      "close": 889.0,
+      "volume": 81264878,
+      "turnoverValue": 70338979303,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-04-14",
+      "open": 895.0,
+      "high": 903.0,
+      "low": 865.0,
+      "close": 865.0,
+      "volume": 72625129,
+      "turnoverValue": 64302226102,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-04-15",
+      "open": 874.0,
+      "high": 879.0,
+      "low": 865.0,
+      "close": 877.0,
+      "volume": 35642588,
+      "turnoverValue": 31178394103,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-04-16",
+      "open": 867.0,
+      "high": 869.0,
+      "low": 852.0,
+      "close": 855.0,
+      "volume": 47199014,
+      "turnoverValue": 40541996319,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-04-17",
+      "open": 849.0,
+      "high": 856.0,
+      "low": 842.0,
+      "close": 847.0,
+      "volume": 36449601,
+      "turnoverValue": 30955774323,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-04-18",
+      "open": 853.0,
+      "high": 858.0,
+      "low": 850.0,
+      "close": 850.0,
+      "volume": 23249139,
+      "turnoverValue": 19831869687,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-04-21",
+      "open": 844.0,
+      "high": 847.0,
+      "low": 832.0,
+      "close": 835.0,
+      "volume": 20672773,
+      "turnoverValue": 17304529560,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-04-22",
+      "open": 826.0,
+      "high": 829.0,
+      "low": 816.0,
+      "close": 816.0,
+      "volume": 32057642,
+      "turnoverValue": 26346742317,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-04-23",
+      "open": 853.0,
+      "high": 873.0,
+      "low": 848.0,
+      "close": 873.0,
+      "volume": 40685613,
+      "turnoverValue": 34980602995,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-04-24",
+      "open": 886.0,
+      "high": 886.0,
+      "low": 859.0,
+      "close": 864.0,
+      "volume": 34499991,
+      "turnoverValue": 30099254355,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-04-25",
+      "open": 900.0,
+      "high": 901.0,
+      "low": 886.0,
+      "close": 888.0,
+      "volume": 39651775,
+      "turnoverValue": 35411585995,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-04-28",
+      "open": 898.0,
+      "high": 898.0,
+      "low": 893.0,
+      "close": 897.0,
+      "volume": 25396543,
+      "turnoverValue": 22758357535,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-04-29",
+      "open": 897.0,
+      "high": 902.0,
+      "low": 893.0,
+      "close": 902.0,
+      "volume": 31146996,
+      "turnoverValue": 27990673396,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-04-30",
+      "open": 901.0,
+      "high": 908.0,
+      "low": 899.0,
+      "close": 908.0,
+      "volume": 39204833,
+      "turnoverValue": 35471028626,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-05-02",
+      "open": 938.0,
+      "high": 950.0,
+      "low": 932.0,
+      "close": 950.0,
+      "volume": 48129292,
+      "turnoverValue": 45206565214,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-05-05",
+      "open": 956.0,
+      "high": 957.0,
+      "low": 923.0,
+      "close": 938.0,
+      "volume": 56516129,
+      "turnoverValue": 53055259965,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-05-06",
+      "open": 916.0,
+      "high": 930.0,
+      "low": 916.0,
+      "close": 920.0,
+      "volume": 43358708,
+      "turnoverValue": 40011158770,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-05-07",
+      "open": 925.0,
+      "high": 932.0,
+      "low": 911.0,
+      "close": 928.0,
+      "volume": 39021595,
+      "turnoverValue": 36011806469,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-05-08",
+      "open": 933.0,
+      "high": 939.0,
+      "low": 918.0,
+      "close": 918.0,
+      "volume": 30777988,
+      "turnoverValue": 28602519292,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-05-09",
+      "open": 938.0,
+      "high": 949.0,
+      "low": 934.0,
+      "close": 949.0,
+      "volume": 40878730,
+      "turnoverValue": 38557125038,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-05-12",
+      "open": 954.0,
+      "high": 962.0,
+      "low": 952.0,
+      "close": 957.0,
+      "volume": 25668469,
+      "turnoverValue": 24554284001,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-05-13",
+      "open": 990.0,
+      "high": 990.0,
+      "low": 969.0,
+      "close": 969.0,
+      "volume": 50960522,
+      "turnoverValue": 49747284080,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-05-14",
+      "open": 990.0,
+      "high": 999.0,
+      "low": 988.0,
+      "close": 999.0,
+      "volume": 55061671,
+      "turnoverValue": 54697821594,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-05-15",
+      "open": 1000.0,
+      "high": 1000.0,
+      "low": 993.0,
+      "close": 993.0,
+      "volume": 28518212,
+      "turnoverValue": 28422046465,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-05-16",
+      "open": 991.0,
+      "high": 998.0,
+      "low": 989.0,
+      "close": 998.0,
+      "volume": 18079325,
+      "turnoverValue": 17966857712,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-05-19",
+      "open": 993.0,
+      "high": 994.0,
+      "low": 980.0,
+      "close": 984.0,
+      "volume": 21936885,
+      "turnoverValue": 21653317847,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-05-20",
+      "open": 991.0,
+      "high": 994.0,
+      "low": 978.0,
+      "close": 978.0,
+      "volume": 24317788,
+      "turnoverValue": 23922516474,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-05-21",
+      "open": 986.0,
+      "high": 999.0,
+      "low": 983.0,
+      "close": 990.0,
+      "volume": 27677478,
+      "turnoverValue": 27418826043,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-05-22",
+      "open": 988.0,
+      "high": 988.0,
+      "low": 979.0,
+      "close": 982.0,
+      "volume": 19671417,
+      "turnoverValue": 19321581490,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-05-23",
+      "open": 993.0,
+      "high": 993.0,
+      "low": 975.0,
+      "close": 984.0,
+      "volume": 23744132,
+      "turnoverValue": 23343468899,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-05-26",
+      "open": 975.0,
+      "high": 984.0,
+      "low": 975.0,
+      "close": 976.0,
+      "volume": 20906797,
+      "turnoverValue": 20460682166,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-05-27",
+      "open": 971.0,
+      "high": 975.0,
+      "low": 961.0,
+      "close": 965.0,
+      "volume": 29843876,
+      "turnoverValue": 28842510221,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-05-28",
+      "open": 984.0,
+      "high": 985.0,
+      "low": 967.0,
+      "close": 967.0,
+      "volume": 31929816,
+      "turnoverValue": 31118692765,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-05-29",
+      "open": 986.0,
+      "high": 986.0,
+      "low": 967.0,
+      "close": 967.0,
+      "volume": 64850290,
+      "turnoverValue": 62982593605,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-06-02",
+      "open": 958.0,
+      "high": 961.0,
+      "low": 946.0,
+      "close": 946.0,
+      "volume": 40608468,
+      "turnoverValue": 38643155297,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-06-03",
+      "open": 960.0,
+      "high": 965.0,
+      "low": 950.0,
+      "close": 950.0,
+      "volume": 27482916,
+      "turnoverValue": 26302041072,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-06-04",
+      "open": 974.0,
+      "high": 990.0,
+      "low": 970.0,
+      "close": 990.0,
+      "volume": 43196396,
+      "turnoverValue": 42419360833,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-06-05",
+      "open": 1000.0,
+      "high": 1000.0,
+      "low": 991.0,
+      "close": 998.0,
+      "volume": 27047750,
+      "turnoverValue": 26936792104,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-06-06",
+      "open": 997.0,
+      "high": 997.0,
+      "low": 991.0,
+      "close": 995.0,
+      "volume": 18797346,
+      "turnoverValue": 18688985614,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-06-09",
+      "open": 1005.0,
+      "high": 1010.0,
+      "low": 1000.0,
+      "close": 1005.0,
+      "volume": 23952041,
+      "turnoverValue": 24100014375,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-06-10",
+      "open": 1025.0,
+      "high": 1050.0,
+      "low": 1020.0,
+      "close": 1045.0,
+      "volume": 55353908,
+      "turnoverValue": 57406744645,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-06-11",
+      "open": 1065.0,
+      "high": 1070.0,
+      "low": 1055.0,
+      "close": 1065.0,
+      "volume": 46137188,
+      "turnoverValue": 48960267029,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-06-12",
+      "open": 1055.0,
+      "high": 1060.0,
+      "low": 1045.0,
+      "close": 1045.0,
+      "volume": 28661875,
+      "turnoverValue": 30064888046,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-06-13",
+      "open": 1040.0,
+      "high": 1040.0,
+      "low": 1025.0,
+      "close": 1030.0,
+      "volume": 31371948,
+      "turnoverValue": 32434779823,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-06-16",
+      "open": 1030.0,
+      "high": 1030.0,
+      "low": 1015.0,
+      "close": 1025.0,
+      "volume": 31257555,
+      "turnoverValue": 31982385770,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-06-17",
+      "open": 1040.0,
+      "high": 1050.0,
+      "low": 1035.0,
+      "close": 1045.0,
+      "volume": 30890431,
+      "turnoverValue": 32183667155,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-06-18",
+      "open": 1040.0,
+      "high": 1055.0,
+      "low": 1030.0,
+      "close": 1055.0,
+      "volume": 41740374,
+      "turnoverValue": 43722320684,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-06-19",
+      "open": 1045.0,
+      "high": 1045.0,
+      "low": 1030.0,
+      "close": 1035.0,
+      "volume": 25354905,
+      "turnoverValue": 26287507815,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-06-20",
+      "open": 1030.0,
+      "high": 1055.0,
+      "low": 1025.0,
+      "close": 1055.0,
+      "volume": 67241164,
+      "turnoverValue": 70461692958,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-06-23",
+      "open": 1025.0,
+      "high": 1030.0,
+      "low": 1015.0,
+      "close": 1020.0,
+      "volume": 33543038,
+      "turnoverValue": 34292190910,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-06-24",
+      "open": 1045.0,
+      "high": 1050.0,
+      "low": 1040.0,
+      "close": 1050.0,
+      "volume": 30105394,
+      "turnoverValue": 31487543196,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-06-25",
+      "open": 1060.0,
+      "high": 1070.0,
+      "low": 1055.0,
+      "close": 1070.0,
+      "volume": 44519173,
+      "turnoverValue": 47370306720,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-06-26",
+      "open": 1075.0,
+      "high": 1080.0,
+      "low": 1065.0,
+      "close": 1075.0,
+      "volume": 39534708,
+      "turnoverValue": 42448279645,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-06-27",
+      "open": 1070.0,
+      "high": 1080.0,
+      "low": 1060.0,
+      "close": 1080.0,
+      "volume": 34877892,
+      "turnoverValue": 37353695324,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-06-30",
+      "open": 1075.0,
+      "high": 1080.0,
+      "low": 1060.0,
+      "close": 1060.0,
+      "volume": 35763093,
+      "turnoverValue": 38268458555,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-07-01",
+      "open": 1080.0,
+      "high": 1095.0,
+      "low": 1075.0,
+      "close": 1085.0,
+      "volume": 52818889,
+      "turnoverValue": 57235426744,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-07-02",
+      "open": 1075.0,
+      "high": 1085.0,
+      "low": 1070.0,
+      "close": 1085.0,
+      "volume": 24453697,
+      "turnoverValue": 26349711755,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-07-03",
+      "open": 1105.0,
+      "high": 1105.0,
+      "low": 1090.0,
+      "close": 1090.0,
+      "volume": 39719503,
+      "turnoverValue": 43590599965,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-07-04",
+      "open": 1095.0,
+      "high": 1100.0,
+      "low": 1080.0,
+      "close": 1085.0,
+      "volume": 23556842,
+      "turnoverValue": 25635862115,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-07-07",
+      "open": 1080.0,
+      "high": 1085.0,
+      "low": 1070.0,
+      "close": 1080.0,
+      "volume": 19949311,
+      "turnoverValue": 21467492525,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-07-08",
+      "open": 1070.0,
+      "high": 1080.0,
+      "low": 1065.0,
+      "close": 1080.0,
+      "volume": 29944918,
+      "turnoverValue": 32081882384,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-07-09",
+      "open": 1070.0,
+      "high": 1090.0,
+      "low": 1065.0,
+      "close": 1090.0,
+      "volume": 25899845,
+      "turnoverValue": 27998741278,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-07-10",
+      "open": 1095.0,
+      "high": 1100.0,
+      "low": 1090.0,
+      "close": 1100.0,
+      "volume": 23947482,
+      "turnoverValue": 26242095552,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-07-11",
+      "open": 1095.0,
+      "high": 1100.0,
+      "low": 1090.0,
+      "close": 1100.0,
+      "volume": 30615792,
+      "turnoverValue": 33607768195,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-07-14",
+      "open": 1100.0,
+      "high": 1100.0,
+      "low": 1085.0,
+      "close": 1095.0,
+      "volume": 29975913,
+      "turnoverValue": 32777573059,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-07-15",
+      "open": 1095.0,
+      "high": 1115.0,
+      "low": 1090.0,
+      "close": 1110.0,
+      "volume": 49458466,
+      "turnoverValue": 54619049312,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-07-16",
+      "open": 1120.0,
+      "high": 1130.0,
+      "low": 1120.0,
+      "close": 1130.0,
+      "volume": 34513639,
+      "turnoverValue": 38866594123,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-07-17",
+      "open": 1130.0,
+      "high": 1135.0,
+      "low": 1115.0,
+      "close": 1130.0,
+      "volume": 36971364,
+      "turnoverValue": 41632558135,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-07-18",
+      "open": 1155.0,
+      "high": 1160.0,
+      "low": 1145.0,
+      "close": 1155.0,
+      "volume": 50467755,
+      "turnoverValue": 58221053093,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-07-21",
+      "open": 1145.0,
+      "high": 1150.0,
+      "low": 1135.0,
+      "close": 1150.0,
+      "volume": 32374260,
+      "turnoverValue": 37068540960,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-07-22",
+      "open": 1145.0,
+      "high": 1160.0,
+      "low": 1130.0,
+      "close": 1130.0,
+      "volume": 54933274,
+      "turnoverValue": 62867010181,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-07-23",
+      "open": 1140.0,
+      "high": 1145.0,
+      "low": 1135.0,
+      "close": 1145.0,
+      "volume": 31360184,
+      "turnoverValue": 35765717715,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-07-24",
+      "open": 1150.0,
+      "high": 1155.0,
+      "low": 1145.0,
+      "close": 1145.0,
+      "volume": 16038287,
+      "turnoverValue": 18400221444,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-07-25",
+      "open": 1150.0,
+      "high": 1155.0,
+      "low": 1140.0,
+      "close": 1145.0,
+      "volume": 23026843,
+      "turnoverValue": 26418536660,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-07-28",
+      "open": 1155.0,
+      "high": 1160.0,
+      "low": 1145.0,
+      "close": 1145.0,
+      "volume": 23153187,
+      "turnoverValue": 26593770396,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-07-29",
+      "open": 1145.0,
+      "high": 1145.0,
+      "low": 1125.0,
+      "close": 1135.0,
+      "volume": 41471548,
+      "turnoverValue": 47077846101,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-07-30",
+      "open": 1150.0,
+      "high": 1160.0,
+      "low": 1145.0,
+      "close": 1155.0,
+      "volume": 37445435,
+      "turnoverValue": 43115792626,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-07-31",
+      "open": 1160.0,
+      "high": 1165.0,
+      "low": 1155.0,
+      "close": 1160.0,
+      "volume": 35986507,
+      "turnoverValue": 41712508468,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-08-01",
+      "open": 1145.0,
+      "high": 1150.0,
+      "low": 1130.0,
+      "close": 1140.0,
+      "volume": 45352225,
+      "turnoverValue": 51714816380,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-08-04",
+      "open": 1130.0,
+      "high": 1135.0,
+      "low": 1125.0,
+      "close": 1135.0,
+      "volume": 25256974,
+      "turnoverValue": 28532556011,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-08-05",
+      "open": 1145.0,
+      "high": 1150.0,
+      "low": 1140.0,
+      "close": 1150.0,
+      "volume": 20695955,
+      "turnoverValue": 23713307116,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-08-06",
+      "open": 1130.0,
+      "high": 1135.0,
+      "low": 1125.0,
+      "close": 1125.0,
+      "volume": 24015506,
+      "turnoverValue": 27066744255,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-08-07",
+      "open": 1160.0,
+      "high": 1180.0,
+      "low": 1155.0,
+      "close": 1180.0,
+      "volume": 64965686,
+      "turnoverValue": 76081290909,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-08-08",
+      "open": 1180.0,
+      "high": 1185.0,
+      "low": 1170.0,
+      "close": 1175.0,
+      "volume": 27434505,
+      "turnoverValue": 32303933490,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-08-11",
+      "open": 1170.0,
+      "high": 1195.0,
+      "low": 1165.0,
+      "close": 1180.0,
+      "volume": 37435809,
+      "turnoverValue": 44247026887,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-08-12",
+      "open": 1180.0,
+      "high": 1190.0,
+      "low": 1170.0,
+      "close": 1180.0,
+      "volume": 30137118,
+      "turnoverValue": 35563421901,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-08-13",
+      "open": 1185.0,
+      "high": 1200.0,
+      "low": 1185.0,
+      "close": 1200.0,
+      "volume": 39708109,
+      "turnoverValue": 47367251520,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-08-14",
+      "open": 1185.0,
+      "high": 1190.0,
+      "low": 1175.0,
+      "close": 1175.0,
+      "volume": 35269337,
+      "turnoverValue": 41625421848,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-08-15",
+      "open": 1175.0,
+      "high": 1185.0,
+      "low": 1170.0,
+      "close": 1180.0,
+      "volume": 23577178,
+      "turnoverValue": 27782518177,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-08-18",
+      "open": 1170.0,
+      "high": 1185.0,
+      "low": 1170.0,
+      "close": 1180.0,
+      "volume": 21182611,
+      "turnoverValue": 24952978606,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-08-19",
+      "open": 1180.0,
+      "high": 1185.0,
+      "low": 1175.0,
+      "close": 1185.0,
+      "volume": 22439999,
+      "turnoverValue": 26543054769,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-08-20",
+      "open": 1165.0,
+      "high": 1165.0,
+      "low": 1135.0,
+      "close": 1135.0,
+      "volume": 73148689,
+      "turnoverValue": 84039496961,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-08-21",
+      "open": 1140.0,
+      "high": 1155.0,
+      "low": 1140.0,
+      "close": 1150.0,
+      "volume": 25030476,
+      "turnoverValue": 28695638720,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-08-22",
+      "open": 1155.0,
+      "high": 1155.0,
+      "low": 1135.0,
+      "close": 1135.0,
+      "volume": 20220071,
+      "turnoverValue": 23147345045,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-08-25",
+      "open": 1165.0,
+      "high": 1180.0,
+      "low": 1160.0,
+      "close": 1170.0,
+      "volume": 27470807,
+      "turnoverValue": 32159334115,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-08-26",
+      "open": 1165.0,
+      "high": 1185.0,
+      "low": 1160.0,
+      "close": 1175.0,
+      "volume": 39495275,
+      "turnoverValue": 46349348727,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-08-27",
+      "open": 1190.0,
+      "high": 1190.0,
+      "low": 1180.0,
+      "close": 1190.0,
+      "volume": 23824689,
+      "turnoverValue": 28276839838,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-08-28",
+      "open": 1185.0,
+      "high": 1185.0,
+      "low": 1160.0,
+      "close": 1160.0,
+      "volume": 20960787,
+      "turnoverValue": 24563005745,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-08-29",
+      "open": 1180.0,
+      "high": 1185.0,
+      "low": 1160.0,
+      "close": 1160.0,
+      "volume": 21820054,
+      "turnoverValue": 25485864558,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-09-01",
+      "open": 1150.0,
+      "high": 1165.0,
+      "low": 1145.0,
+      "close": 1165.0,
+      "volume": 23022319,
+      "turnoverValue": 26647241918,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-09-02",
+      "open": 1170.0,
+      "high": 1175.0,
+      "low": 1155.0,
+      "close": 1160.0,
+      "volume": 14994018,
+      "turnoverValue": 17436038175,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-09-03",
+      "open": 1155.0,
+      "high": 1160.0,
+      "low": 1145.0,
+      "close": 1160.0,
+      "volume": 20211322,
+      "turnoverValue": 23350634915,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-09-04",
+      "open": 1170.0,
+      "high": 1175.0,
+      "low": 1160.0,
+      "close": 1160.0,
+      "volume": 25311450,
+      "turnoverValue": 29560102956,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-09-05",
+      "open": 1175.0,
+      "high": 1180.0,
+      "low": 1170.0,
+      "close": 1180.0,
+      "volume": 27931124,
+      "turnoverValue": 32835192457,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-09-08",
+      "open": 1195.0,
+      "high": 1195.0,
+      "low": 1180.0,
+      "close": 1180.0,
+      "volume": 28393035,
+      "turnoverValue": 33731539720,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-09-09",
+      "open": 1195.0,
+      "high": 1200.0,
+      "low": 1190.0,
+      "close": 1200.0,
+      "volume": 35720097,
+      "turnoverValue": 42775822699,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-09-10",
+      "open": 1220.0,
+      "high": 1230.0,
+      "low": 1215.0,
+      "close": 1225.0,
+      "volume": 43516678,
+      "turnoverValue": 53209559355,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-09-11",
+      "open": 1255.0,
+      "high": 1260.0,
+      "low": 1235.0,
+      "close": 1240.0,
+      "volume": 34811140,
+      "turnoverValue": 43495621610,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-09-12",
+      "open": 1255.0,
+      "high": 1260.0,
+      "low": 1250.0,
+      "close": 1260.0,
+      "volume": 28224895,
+      "turnoverValue": 35417505350,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-09-15",
+      "open": 1260.0,
+      "high": 1260.0,
+      "low": 1250.0,
+      "close": 1255.0,
+      "volume": 26019117,
+      "turnoverValue": 32646870966,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-09-16",
+      "open": 1265.0,
+      "high": 1285.0,
+      "low": 1260.0,
+      "close": 1280.0,
+      "volume": 42279997,
+      "turnoverValue": 53953521005,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-09-17",
+      "open": 1270.0,
+      "high": 1275.0,
+      "low": 1265.0,
+      "close": 1265.0,
+      "volume": 32019276,
+      "turnoverValue": 40619705144,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-09-18",
+      "open": 1275.0,
+      "high": 1285.0,
+      "low": 1265.0,
+      "close": 1285.0,
+      "volume": 26442220,
+      "turnoverValue": 33782903646,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-09-19",
+      "open": 1285.0,
+      "high": 1290.0,
+      "low": 1265.0,
+      "close": 1265.0,
+      "volume": 48894096,
+      "turnoverValue": 62155805270,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-09-22",
+      "open": 1270.0,
+      "high": 1295.0,
+      "low": 1270.0,
+      "close": 1295.0,
+      "volume": 30411595,
+      "turnoverValue": 39134679853,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-09-23",
+      "open": 1320.0,
+      "high": 1340.0,
+      "low": 1315.0,
+      "close": 1340.0,
+      "volume": 37523254,
+      "turnoverValue": 49887403390,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-09-24",
+      "open": 1350.0,
+      "high": 1355.0,
+      "low": 1325.0,
+      "close": 1340.0,
+      "volume": 47820358,
+      "turnoverValue": 64029838375,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-09-25",
+      "open": 1320.0,
+      "high": 1330.0,
+      "low": 1320.0,
+      "close": 1320.0,
+      "volume": 27800815,
+      "turnoverValue": 36807736035,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-09-26",
+      "open": 1310.0,
+      "high": 1315.0,
+      "low": 1295.0,
+      "close": 1300.0,
+      "volume": 29378983,
+      "turnoverValue": 38254039082,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-09-30",
+      "open": 1310.0,
+      "high": 1320.0,
+      "low": 1305.0,
+      "close": 1305.0,
+      "volume": 44853467,
+      "turnoverValue": 58790965499,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-10-01",
+      "open": 1325.0,
+      "high": 1350.0,
+      "low": 1325.0,
+      "close": 1325.0,
+      "volume": 36184828,
+      "turnoverValue": 48288398204,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-10-02",
+      "open": 1360.0,
+      "high": 1370.0,
+      "low": 1355.0,
+      "close": 1365.0,
+      "volume": 32693509,
+      "turnoverValue": 44593995225,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-10-03",
+      "open": 1365.0,
+      "high": 1400.0,
+      "low": 1365.0,
+      "close": 1400.0,
+      "volume": 34379158,
+      "turnoverValue": 47632272752,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-10-07",
+      "open": 1420.0,
+      "high": 1445.0,
+      "low": 1420.0,
+      "close": 1435.0,
+      "volume": 42424519,
+      "turnoverValue": 60729023099,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-10-08",
+      "open": 1410.0,
+      "high": 1420.0,
+      "low": 1405.0,
+      "close": 1415.0,
+      "volume": 27708676,
+      "turnoverValue": 39151506624,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-10-09",
+      "open": 1440.0,
+      "high": 1455.0,
+      "low": 1430.0,
+      "close": 1440.0,
+      "volume": 42507551,
+      "turnoverValue": 61324929553,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-10-13",
+      "open": 1390.0,
+      "high": 1420.0,
+      "low": 1390.0,
+      "close": 1415.0,
+      "volume": 60321869,
+      "turnoverValue": 84889085424,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-10-14",
+      "open": 1455.0,
+      "high": 1460.0,
+      "low": 1420.0,
+      "close": 1425.0,
+      "volume": 44821332,
+      "turnoverValue": 64625249986,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-10-15",
+      "open": 1435.0,
+      "high": 1465.0,
+      "low": 1425.0,
+      "close": 1465.0,
+      "volume": 45432176,
+      "turnoverValue": 65812420573,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-10-16",
+      "open": 1465.0,
+      "high": 1495.0,
+      "low": 1465.0,
+      "close": 1485.0,
+      "volume": 42490828,
+      "turnoverValue": 62810575702,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-10-17",
+      "open": 1455.0,
+      "high": 1465.0,
+      "low": 1450.0,
+      "close": 1450.0,
+      "volume": 43864962,
+      "turnoverValue": 63869792469,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-10-20",
+      "open": 1460.0,
+      "high": 1495.0,
+      "low": 1455.0,
+      "close": 1480.0,
+      "volume": 34972122,
+      "turnoverValue": 51667454455,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-10-21",
+      "open": 1485.0,
+      "high": 1500.0,
+      "low": 1480.0,
+      "close": 1480.0,
+      "volume": 37067269,
+      "turnoverValue": 55189404010,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-10-22",
+      "open": 1460.0,
+      "high": 1470.0,
+      "low": 1455.0,
+      "close": 1460.0,
+      "volume": 30679057,
+      "turnoverValue": 44813844075,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-10-23",
+      "open": 1440.0,
+      "high": 1455.0,
+      "low": 1435.0,
+      "close": 1450.0,
+      "volume": 26134949,
+      "turnoverValue": 37826608364,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-10-27",
+      "open": 1500.0,
+      "high": 1500.0,
+      "low": 1480.0,
+      "close": 1480.0,
+      "volume": 36024098,
+      "turnoverValue": 53691483433,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-10-28",
+      "open": 1480.0,
+      "high": 1490.0,
+      "low": 1470.0,
+      "close": 1475.0,
+      "volume": 35135504,
+      "turnoverValue": 51949405737,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-10-29",
+      "open": 1495.0,
+      "high": 1515.0,
+      "low": 1490.0,
+      "close": 1505.0,
+      "volume": 32775105,
+      "turnoverValue": 49265956549,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-10-30",
+      "open": 1515.0,
+      "high": 1520.0,
+      "low": 1500.0,
+      "close": 1505.0,
+      "volume": 30058497,
+      "turnoverValue": 45379071459,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-10-31",
+      "open": 1515.0,
+      "high": 1525.0,
+      "low": 1500.0,
+      "close": 1500.0,
+      "volume": 33838761,
+      "turnoverValue": 51073519270,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-11-03",
+      "open": 1510.0,
+      "high": 1520.0,
+      "low": 1490.0,
+      "close": 1510.0,
+      "volume": 30913479,
+      "turnoverValue": 46512471060,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-11-04",
+      "open": 1520.0,
+      "high": 1525.0,
+      "low": 1495.0,
+      "close": 1505.0,
+      "volume": 35922791,
+      "turnoverValue": 54169421541,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-11-05",
+      "open": 1480.0,
+      "high": 1485.0,
+      "low": 1455.0,
+      "close": 1460.0,
+      "volume": 63423241,
+      "turnoverValue": 93109323845,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-11-06",
+      "open": 1470.0,
+      "high": 1480.0,
+      "low": 1465.0,
+      "close": 1465.0,
+      "volume": 29955147,
+      "turnoverValue": 44104541986,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-11-07",
+      "open": 1460.0,
+      "high": 1465.0,
+      "low": 1455.0,
+      "close": 1460.0,
+      "volume": 23551721,
+      "turnoverValue": 34382089105,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-11-10",
+      "open": 1470.0,
+      "high": 1485.0,
+      "low": 1465.0,
+      "close": 1475.0,
+      "volume": 26579263,
+      "turnoverValue": 39203254959,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-11-11",
+      "open": 1490.0,
+      "high": 1495.0,
+      "low": 1465.0,
+      "close": 1465.0,
+      "volume": 24857058,
+      "turnoverValue": 36769705255,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-11-12",
+      "open": 1470.0,
+      "high": 1485.0,
+      "low": 1460.0,
+      "close": 1475.0,
+      "volume": 25998385,
+      "turnoverValue": 38344962465,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-11-13",
+      "open": 1460.0,
+      "high": 1470.0,
+      "low": 1460.0,
+      "close": 1460.0,
+      "volume": 23920639,
+      "turnoverValue": 35016372835,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-11-14",
+      "open": 1425.0,
+      "high": 1440.0,
+      "low": 1425.0,
+      "close": 1430.0,
+      "volume": 32778804,
+      "turnoverValue": 46933830385,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-11-17",
+      "open": 1450.0,
+      "high": 1460.0,
+      "low": 1445.0,
+      "close": 1445.0,
+      "volume": 34872653,
+      "turnoverValue": 50497384300,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-11-18",
+      "open": 1435.0,
+      "high": 1435.0,
+      "low": 1405.0,
+      "close": 1405.0,
+      "volume": 49856799,
+      "turnoverValue": 70572614780,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-11-19",
+      "open": 1400.0,
+      "high": 1415.0,
+      "low": 1395.0,
+      "close": 1395.0,
+      "volume": 42661060,
+      "turnoverValue": 59869558425,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-11-20",
+      "open": 1450.0,
+      "high": 1460.0,
+      "low": 1440.0,
+      "close": 1455.0,
+      "volume": 28295025,
+      "turnoverValue": 41079763730,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-11-21",
+      "open": 1395.0,
+      "high": 1405.0,
+      "low": 1385.0,
+      "close": 1385.0,
+      "volume": 64673494,
+      "turnoverValue": 90158936045,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-11-24",
+      "open": 1400.0,
+      "high": 1405.0,
+      "low": 1375.0,
+      "close": 1375.0,
+      "volume": 88861648,
+      "turnoverValue": 122824394320,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-11-25",
+      "open": 1425.0,
+      "high": 1425.0,
+      "low": 1405.0,
+      "close": 1415.0,
+      "volume": 31006765,
+      "turnoverValue": 43841816781,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-11-26",
+      "open": 1430.0,
+      "high": 1440.0,
+      "low": 1425.0,
+      "close": 1440.0,
+      "volume": 31659935,
+      "turnoverValue": 45354786526,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-11-27",
+      "open": 1450.0,
+      "high": 1455.0,
+      "low": 1430.0,
+      "close": 1435.0,
+      "volume": 24202285,
+      "turnoverValue": 34888318204,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-11-28",
+      "open": 1440.0,
+      "high": 1455.0,
+      "low": 1435.0,
+      "close": 1440.0,
+      "volume": 26130506,
+      "turnoverValue": 37773913469,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-12-01",
+      "open": 1445.0,
+      "high": 1445.0,
+      "low": 1410.0,
+      "close": 1410.0,
+      "volume": 33722188,
+      "turnoverValue": 47998505254,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-12-02",
+      "open": 1430.0,
+      "high": 1440.0,
+      "low": 1420.0,
+      "close": 1430.0,
+      "volume": 27923064,
+      "turnoverValue": 39916596995,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-12-03",
+      "open": 1440.0,
+      "high": 1450.0,
+      "low": 1435.0,
+      "close": 1450.0,
+      "volume": 25462840,
+      "turnoverValue": 36775822053,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-12-04",
+      "open": 1445.0,
+      "high": 1450.0,
+      "low": 1430.0,
+      "close": 1445.0,
+      "volume": 21934952,
+      "turnoverValue": 31600541870,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-12-05",
+      "open": 1445.0,
+      "high": 1460.0,
+      "low": 1440.0,
+      "close": 1460.0,
+      "volume": 22539737,
+      "turnoverValue": 32677962256,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-12-08",
+      "open": 1465.0,
+      "high": 1495.0,
+      "low": 1460.0,
+      "close": 1495.0,
+      "volume": 27405663,
+      "turnoverValue": 40634878504,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-12-09",
+      "open": 1495.0,
+      "high": 1500.0,
+      "low": 1480.0,
+      "close": 1480.0,
+      "volume": 27555343,
+      "turnoverValue": 40931363559,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-12-10",
+      "open": 1490.0,
+      "high": 1505.0,
+      "low": 1485.0,
+      "close": 1505.0,
+      "volume": 26387641,
+      "turnoverValue": 39493603134,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-12-11",
+      "open": 1510.0,
+      "high": 1515.0,
+      "low": 1465.0,
+      "close": 1470.0,
+      "volume": 31820417,
+      "turnoverValue": 47234941277,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-12-12",
+      "open": 1475.0,
+      "high": 1485.0,
+      "low": 1470.0,
+      "close": 1480.0,
+      "volume": 24025183,
+      "turnoverValue": 35489107425,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-12-15",
+      "open": 1450.0,
+      "high": 1455.0,
+      "low": 1445.0,
+      "close": 1450.0,
+      "volume": 28160888,
+      "turnoverValue": 40860472555,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-12-16",
+      "open": 1435.0,
+      "high": 1445.0,
+      "low": 1425.0,
+      "close": 1435.0,
+      "volume": 36751412,
+      "turnoverValue": 52683827934,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-12-17",
+      "open": 1435.0,
+      "high": 1445.0,
+      "low": 1425.0,
+      "close": 1430.0,
+      "volume": 33103549,
+      "turnoverValue": 47488282612,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-12-18",
+      "open": 1420.0,
+      "high": 1435.0,
+      "low": 1415.0,
+      "close": 1430.0,
+      "volume": 33103697,
+      "turnoverValue": 47179906765,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-12-19",
+      "open": 1455.0,
+      "high": 1455.0,
+      "low": 1430.0,
+      "close": 1430.0,
+      "volume": 42614140,
+      "turnoverValue": 61256957568,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-12-22",
+      "open": 1465.0,
+      "high": 1470.0,
+      "low": 1455.0,
+      "close": 1465.0,
+      "volume": 23919483,
+      "turnoverValue": 34974497115,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-12-23",
+      "open": 1475.0,
+      "high": 1490.0,
+      "low": 1470.0,
+      "close": 1490.0,
+      "volume": 22337117,
+      "turnoverValue": 33151333901,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-12-24",
+      "open": 1495.0,
+      "high": 1500.0,
+      "low": 1485.0,
+      "close": 1495.0,
+      "volume": 13707427,
+      "turnoverValue": 20441056275,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-12-26",
+      "open": 1505.0,
+      "high": 1510.0,
+      "low": 1495.0,
+      "close": 1510.0,
+      "volume": 20806344,
+      "turnoverValue": 31326715665,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-12-29",
+      "open": 1515.0,
+      "high": 1530.0,
+      "low": 1510.0,
+      "close": 1530.0,
+      "volume": 24010398,
+      "turnoverValue": 36576386420,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-12-30",
+      "open": 1515.0,
+      "high": 1530.0,
+      "low": 1510.0,
+      "close": 1520.0,
+      "volume": 21819219,
+      "turnoverValue": 33198645416,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2025-12-31",
+      "open": 1520.0,
+      "high": 1550.0,
+      "low": 1515.0,
+      "close": 1550.0,
+      "volume": 31389568,
+      "turnoverValue": 48402721875,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-01-02",
+      "open": 1555.0,
+      "high": 1585.0,
+      "low": 1545.0,
+      "close": 1585.0,
+      "volume": 39836425,
+      "turnoverValue": 62469965712,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-01-05",
+      "open": 1630.0,
+      "high": 1695.0,
+      "low": 1625.0,
+      "close": 1670.0,
+      "volume": 76182999,
+      "turnoverValue": 126883687153,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-01-06",
+      "open": 1645.0,
+      "high": 1705.0,
+      "low": 1645.0,
+      "close": 1705.0,
+      "volume": 54073389,
+      "turnoverValue": 90850194276,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-01-07",
+      "open": 1665.0,
+      "high": 1685.0,
+      "low": 1665.0,
+      "close": 1675.0,
+      "volume": 54807595,
+      "turnoverValue": 91717350741,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-01-08",
+      "open": 1660.0,
+      "high": 1700.0,
+      "low": 1655.0,
+      "close": 1685.0,
+      "volume": 31485749,
+      "turnoverValue": 52977674570,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-01-09",
+      "open": 1665.0,
+      "high": 1700.0,
+      "low": 1655.0,
+      "close": 1680.0,
+      "volume": 42191307,
+      "turnoverValue": 70809011639,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-01-12",
+      "open": 1700.0,
+      "high": 1705.0,
+      "low": 1690.0,
+      "close": 1690.0,
+      "volume": 34556660,
+      "turnoverValue": 58621235802,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-01-13",
+      "open": 1720.0,
+      "high": 1720.0,
+      "low": 1700.0,
+      "close": 1710.0,
+      "volume": 34064122,
+      "turnoverValue": 58268432955,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-01-14",
+      "open": 1705.0,
+      "high": 1715.0,
+      "low": 1700.0,
+      "close": 1710.0,
+      "volume": 33253803,
+      "turnoverValue": 56791719787,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-01-15",
+      "open": 1685.0,
+      "high": 1700.0,
+      "low": 1680.0,
+      "close": 1690.0,
+      "volume": 41703827,
+      "turnoverValue": 70435079598,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-01-16",
+      "open": 1735.0,
+      "high": 1750.0,
+      "low": 1710.0,
+      "close": 1740.0,
+      "volume": 58108842,
+      "turnoverValue": 100655531778,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-01-19",
+      "open": 1725.0,
+      "high": 1780.0,
+      "low": 1725.0,
+      "close": 1760.0,
+      "volume": 32242493,
+      "turnoverValue": 56290961765,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-01-20",
+      "open": 1740.0,
+      "high": 1775.0,
+      "low": 1740.0,
+      "close": 1775.0,
+      "volume": 32687106,
+      "turnoverValue": 57524295396,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-01-21",
+      "open": 1745.0,
+      "high": 1765.0,
+      "low": 1740.0,
+      "close": 1740.0,
+      "volume": 50745376,
+      "turnoverValue": 88675053916,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-01-22",
+      "open": 1765.0,
+      "high": 1770.0,
+      "low": 1750.0,
+      "close": 1760.0,
+      "volume": 34437982,
+      "turnoverValue": 60653857784,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-01-23",
+      "open": 1770.0,
+      "high": 1775.0,
+      "low": 1750.0,
+      "close": 1770.0,
+      "volume": 29676301,
+      "turnoverValue": 52422945816,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-01-26",
+      "open": 1765.0,
+      "high": 1785.0,
+      "low": 1755.0,
+      "close": 1755.0,
+      "volume": 25989274,
+      "turnoverValue": 45904955646,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-01-27",
+      "open": 1760.0,
+      "high": 1785.0,
+      "low": 1755.0,
+      "close": 1780.0,
+      "volume": 32183611,
+      "turnoverValue": 57062828515,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-01-28",
+      "open": 1790.0,
+      "high": 1820.0,
+      "low": 1790.0,
+      "close": 1820.0,
+      "volume": 31327933,
+      "turnoverValue": 56586009010,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-01-29",
+      "open": 1830.0,
+      "high": 1835.0,
+      "low": 1800.0,
+      "close": 1805.0,
+      "volume": 36079326,
+      "turnoverValue": 65452000580,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-01-30",
+      "open": 1790.0,
+      "high": 1800.0,
+      "low": 1775.0,
+      "close": 1775.0,
+      "volume": 46341867,
+      "turnoverValue": 82692717518,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-02-02",
+      "open": 1750.0,
+      "high": 1765.0,
+      "low": 1745.0,
+      "close": 1765.0,
+      "volume": 33342359,
+      "turnoverValue": 58467099660,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-02-03",
+      "open": 1810.0,
+      "high": 1810.0,
+      "low": 1785.0,
+      "close": 1800.0,
+      "volume": 30386718,
+      "turnoverValue": 54587495232,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-02-04",
+      "open": 1785.0,
+      "high": 1805.0,
+      "low": 1775.0,
+      "close": 1785.0,
+      "volume": 29087857,
+      "turnoverValue": 51994350134,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-02-05",
+      "open": 1765.0,
+      "high": 1780.0,
+      "low": 1760.0,
+      "close": 1765.0,
+      "volume": 28974303,
+      "turnoverValue": 51204573629,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-02-06",
+      "open": 1745.0,
+      "high": 1780.0,
+      "low": 1740.0,
+      "close": 1780.0,
+      "volume": 36484181,
+      "turnoverValue": 64250417914,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-02-09",
+      "open": 1830.0,
+      "high": 1835.0,
+      "low": 1815.0,
+      "close": 1815.0,
+      "volume": 40350444,
+      "turnoverValue": 73691322355,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-02-10",
+      "open": 1845.0,
+      "high": 1880.0,
+      "low": 1840.0,
+      "close": 1880.0,
+      "volume": 45674475,
+      "turnoverValue": 85190057142,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-02-11",
+      "open": 1880.0,
+      "high": 1925.0,
+      "low": 1875.0,
+      "close": 1915.0,
+      "volume": 44684131,
+      "turnoverValue": 85272506875,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-02-23",
+      "open": 1900.0,
+      "high": 1935.0,
+      "low": 1900.0,
+      "close": 1900.0,
+      "volume": 80768993,
+      "turnoverValue": 154476054854,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-02-24",
+      "open": 1915.0,
+      "high": 1975.0,
+      "low": 1915.0,
+      "close": 1965.0,
+      "volume": 44316733,
+      "turnoverValue": 86410656276,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-02-25",
+      "open": 1995.0,
+      "high": 2025.0,
+      "low": 1995.0,
+      "close": 2015.0,
+      "volume": 47398835,
+      "turnoverValue": 95168256834,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-02-26",
+      "open": 2000.0,
+      "high": 2010.0,
+      "low": 1995.0,
+      "close": 1995.0,
+      "volume": 74411249,
+      "turnoverValue": 148677652002,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-03-02",
+      "open": 1940.0,
+      "high": 1995.0,
+      "low": 1940.0,
+      "close": 1975.0,
+      "volume": 57404594,
+      "turnoverValue": 113190016272,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-03-03",
+      "open": 1970.0,
+      "high": 1980.0,
+      "low": 1935.0,
+      "close": 1935.0,
+      "volume": 54577298,
+      "turnoverValue": 106561209060,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-03-04",
+      "open": 1895.0,
+      "high": 1910.0,
+      "low": 1865.0,
+      "close": 1865.0,
+      "volume": 84647010,
+      "turnoverValue": 159499070920,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-03-05",
+      "open": 1940.0,
+      "high": 1960.0,
+      "low": 1895.0,
+      "close": 1900.0,
+      "volume": 56489914,
+      "turnoverValue": 108468004433,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-03-06",
+      "open": 1880.0,
+      "high": 1900.0,
+      "low": 1880.0,
+      "close": 1890.0,
+      "volume": 34307388,
+      "turnoverValue": 64781776164,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-03-09",
+      "open": 1775.0,
+      "high": 1810.0,
+      "low": 1770.0,
+      "close": 1810.0,
+      "volume": 94441296,
+      "turnoverValue": 169437885289,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-03-10",
+      "open": 1870.0,
+      "high": 1890.0,
+      "low": 1830.0,
+      "close": 1850.0,
+      "volume": 46926862,
+      "turnoverValue": 87458820143,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-03-11",
+      "open": 1885.0,
+      "high": 1950.0,
+      "low": 1875.0,
+      "close": 1940.0,
+      "volume": 39238328,
+      "turnoverValue": 75243103048,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-03-12",
+      "open": 1900.0,
+      "high": 1915.0,
+      "low": 1885.0,
+      "close": 1885.0,
+      "volume": 40662382,
+      "turnoverValue": 77082966123,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-03-13",
+      "open": 1840.0,
+      "high": 1885.0,
+      "low": 1840.0,
+      "close": 1865.0,
+      "volume": 36317450,
+      "turnoverValue": 67622758569,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-03-16",
+      "open": 1875.0,
+      "high": 1880.0,
+      "low": 1845.0,
+      "close": 1845.0,
+      "volume": 35401289,
+      "turnoverValue": 65728459791,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-03-17",
+      "open": 1875.0,
+      "high": 1880.0,
+      "low": 1860.0,
+      "close": 1870.0,
+      "volume": 26754183,
+      "turnoverValue": 50039306073,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-03-18",
+      "open": 1900.0,
+      "high": 1910.0,
+      "low": 1890.0,
+      "close": 1905.0,
+      "volume": 25694925,
+      "turnoverValue": 48868043836,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-03-19",
+      "open": 1875.0,
+      "high": 1880.0,
+      "low": 1850.0,
+      "close": 1850.0,
+      "volume": 38750629,
+      "turnoverValue": 72170579700,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-03-20",
+      "open": 1860.0,
+      "high": 1870.0,
+      "low": 1840.0,
+      "close": 1840.0,
+      "volume": 53705722,
+      "turnoverValue": 99109745990,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-03-23",
+      "open": 1790.0,
+      "high": 1815.0,
+      "low": 1785.0,
+      "close": 1810.0,
+      "volume": 41950478,
+      "turnoverValue": 75569592075,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-03-24",
+      "open": 1850.0,
+      "high": 1850.0,
+      "low": 1800.0,
+      "close": 1810.0,
+      "volume": 30569936,
+      "turnoverValue": 55773861470,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-03-25",
+      "open": 1865.0,
+      "high": 1875.0,
+      "low": 1845.0,
+      "close": 1845.0,
+      "volume": 46664345,
+      "turnoverValue": 86692213662,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-03-26",
+      "open": 1850.0,
+      "high": 1865.0,
+      "low": 1840.0,
+      "close": 1840.0,
+      "volume": 24634887,
+      "turnoverValue": 45564939400,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-03-27",
+      "open": 1805.0,
+      "high": 1825.0,
+      "low": 1800.0,
+      "close": 1820.0,
+      "volume": 33883223,
+      "turnoverValue": 61384010665,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-03-30",
+      "open": 1780.0,
+      "high": 1800.0,
+      "low": 1780.0,
+      "close": 1780.0,
+      "volume": 46272405,
+      "turnoverValue": 82684350734,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-03-31",
+      "open": 1775.0,
+      "high": 1790.0,
+      "low": 1760.0,
+      "close": 1760.0,
+      "volume": 75832456,
+      "turnoverValue": 134202434218,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-04-01",
+      "open": 1840.0,
+      "high": 1855.0,
+      "low": 1830.0,
+      "close": 1855.0,
+      "volume": 46457423,
+      "turnoverValue": 85667372522,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-04-02",
+      "open": 1865.0,
+      "high": 1865.0,
+      "low": 1805.0,
+      "close": 1810.0,
+      "volume": 29332490,
+      "turnoverValue": 53540295381,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-04-07",
+      "open": 1850.0,
+      "high": 1860.0,
+      "low": 1835.0,
+      "close": 1860.0,
+      "volume": 19895445,
+      "turnoverValue": 36785851775,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-04-08",
+      "open": 1935.0,
+      "high": 1950.0,
+      "low": 1925.0,
+      "close": 1950.0,
+      "volume": 53813263,
+      "turnoverValue": 104453237705,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-04-09",
+      "open": 1945.0,
+      "high": 1955.0,
+      "low": 1930.0,
+      "close": 1955.0,
+      "volume": 36054784,
+      "turnoverValue": 70112621815,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-04-10",
+      "open": 1975.0,
+      "high": 2000.0,
+      "low": 1970.0,
+      "close": 2000.0,
+      "volume": 39096242,
+      "turnoverValue": 77669362959,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-04-13",
+      "open": 1985.0,
+      "high": 1995.0,
+      "low": 1975.0,
+      "close": 1990.0,
+      "volume": 31882568,
+      "turnoverValue": 63311620986,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-04-14",
+      "open": 2015.0,
+      "high": 2055.0,
+      "low": 2010.0,
+      "close": 2055.0,
+      "volume": 46188401,
+      "turnoverValue": 93890695630,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-04-15",
+      "open": 2065.0,
+      "high": 2100.0,
+      "low": 2060.0,
+      "close": 2080.0,
+      "volume": 46824833,
+      "turnoverValue": 97435290780,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-04-16",
+      "open": 2080.0,
+      "high": 2090.0,
+      "low": 2055.0,
+      "close": 2085.0,
+      "volume": 35974352,
+      "turnoverValue": 74662997629,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-04-17",
+      "open": 2055.0,
+      "high": 2060.0,
+      "low": 2030.0,
+      "close": 2030.0,
+      "volume": 44433257,
+      "turnoverValue": 90757552556,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-04-20",
+      "open": 2030.0,
+      "high": 2055.0,
+      "low": 2025.0,
+      "close": 2025.0,
+      "volume": 30566172,
+      "turnoverValue": 62379639275,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-04-21",
+      "open": 2050.0,
+      "high": 2075.0,
+      "low": 2045.0,
+      "close": 2050.0,
+      "volume": 28055761,
+      "turnoverValue": 57761069758,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-04-22",
+      "open": 2045.0,
+      "high": 2070.0,
+      "low": 2040.0,
+      "close": 2050.0,
+      "volume": 27457065,
+      "turnoverValue": 56435407734,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-04-23",
+      "open": 2090.0,
+      "high": 2135.0,
+      "low": 2055.0,
+      "close": 2080.0,
+      "volume": 54918117,
+      "turnoverValue": 114822791851,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-04-24",
+      "open": 2110.0,
+      "high": 2190.0,
+      "low": 2105.0,
+      "close": 2185.0,
+      "volume": 52391785,
+      "turnoverValue": 112917570260,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-04-27",
+      "open": 2280.0,
+      "high": 2330.0,
+      "low": 2265.0,
+      "close": 2265.0,
+      "volume": 79778277,
+      "turnoverValue": 183309899207,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-04-28",
+      "open": 2245.0,
+      "high": 2280.0,
+      "low": 2215.0,
+      "close": 2215.0,
+      "volume": 57336004,
+      "turnoverValue": 128432565716,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-04-29",
+      "open": 2175.0,
+      "high": 2210.0,
+      "low": 2165.0,
+      "close": 2180.0,
+      "volume": 49147402,
+      "turnoverValue": 107324137160,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-04-30",
+      "open": 2205.0,
+      "high": 2215.0,
+      "low": 2135.0,
+      "close": 2135.0,
+      "volume": 59584011,
+      "turnoverValue": 129082703075,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-05-04",
+      "open": 2200.0,
+      "high": 2285.0,
+      "low": 2195.0,
+      "close": 2275.0,
+      "volume": 44458732,
+      "turnoverValue": 99944198300,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-05-05",
+      "open": 2250.0,
+      "high": 2270.0,
+      "low": 2240.0,
+      "close": 2250.0,
+      "volume": 26644983,
+      "turnoverValue": 60009590420,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-05-06",
+      "open": 2250.0,
+      "high": 2285.0,
+      "low": 2240.0,
+      "close": 2250.0,
+      "volume": 38026963,
+      "turnoverValue": 85874042414,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-05-07",
+      "open": 2335.0,
+      "high": 2345.0,
+      "low": 2310.0,
+      "close": 2310.0,
+      "volume": 41966283,
+      "turnoverValue": 97374950118,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-05-08",
+      "open": 2300.0,
+      "high": 2310.0,
+      "low": 2265.0,
+      "close": 2290.0,
+      "volume": 31730352,
+      "turnoverValue": 72760055995,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-05-11",
+      "open": 2265.0,
+      "high": 2275.0,
+      "low": 2235.0,
+      "close": 2235.0,
+      "volume": 46172626,
+      "turnoverValue": 104025934565,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-05-12",
+      "open": 2235.0,
+      "high": 2280.0,
+      "low": 2210.0,
+      "close": 2255.0,
+      "volume": 54239538,
+      "turnoverValue": 121891443938,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-05-13",
+      "open": 2205.0,
+      "high": 2240.0,
+      "low": 2205.0,
+      "close": 2220.0,
+      "volume": 43727683,
+      "turnoverValue": 96933847961,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-05-14",
+      "open": 2250.0,
+      "high": 2270.0,
+      "low": 2230.0,
+      "close": 2270.0,
+      "volume": 39564699,
+      "turnoverValue": 89220307307,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-05-15",
+      "open": 2310.0,
+      "high": 2325.0,
+      "low": 2250.0,
+      "close": 2265.0,
+      "volume": 34360513,
+      "turnoverValue": 78454021723,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-05-18",
+      "open": 2225.0,
+      "high": 2260.0,
+      "low": 2215.0,
+      "close": 2240.0,
+      "volume": 32966937,
+      "turnoverValue": 73654895962,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-05-19",
+      "open": 2220.0,
+      "high": 2230.0,
+      "low": 2205.0,
+      "close": 2205.0,
+      "volume": 45585931,
+      "turnoverValue": 100876592734,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-05-20",
+      "open": 2205.0,
+      "high": 2210.0,
+      "low": 2185.0,
+      "close": 2185.0,
+      "volume": 38332945,
+      "turnoverValue": 84197244281,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-05-21",
+      "open": 2240.0,
+      "high": 2255.0,
+      "low": 2230.0,
+      "close": 2230.0,
+      "volume": 24929331,
+      "turnoverValue": 55826019099,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-05-22",
+      "open": 2245.0,
+      "high": 2260.0,
+      "low": 2225.0,
+      "close": 2255.0,
+      "volume": 26823133,
+      "turnoverValue": 60188140377,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-05-25",
+      "open": 2275.0,
+      "high": 2310.0,
+      "low": 2275.0,
+      "close": 2310.0,
+      "volume": 28250944,
+      "turnoverValue": 64901118325,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-05-26",
+      "open": 2320.0,
+      "high": 2325.0,
+      "low": 2270.0,
+      "close": 2270.0,
+      "volume": 32781470,
+      "turnoverValue": 75166410300,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-05-27",
+      "open": 2310.0,
+      "high": 2330.0,
+      "low": 2290.0,
+      "close": 2300.0,
+      "volume": 40272350,
+      "turnoverValue": 93104987424,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-05-28",
+      "open": 2350.0,
+      "high": 2360.0,
+      "low": 2270.0,
+      "close": 2295.0,
+      "volume": 42313277,
+      "turnoverValue": 98017950283,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-05-29",
+      "open": 2340.0,
+      "high": 2375.0,
+      "low": 2330.0,
+      "close": 2355.0,
+      "volume": 104783831,
+      "turnoverValue": 246787941206,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-06-01",
+      "open": 2355.0,
+      "high": 2415.0,
+      "low": 2350.0,
+      "close": 2355.0,
+      "volume": 60942792,
+      "turnoverValue": 144105259583,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-06-02",
+      "open": 2390.0,
+      "high": 2400.0,
+      "low": 2360.0,
+      "close": 2380.0,
+      "volume": 41532527,
+      "turnoverValue": 98885005900,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-06-03",
+      "open": 2425.0,
+      "high": 2440.0,
+      "low": 2410.0,
+      "close": 2425.0,
+      "volume": 29219904,
+      "turnoverValue": 70861766012,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-06-04",
+      "open": 2385.0,
+      "high": 2415.0,
+      "low": 2385.0,
+      "close": 2385.0,
+      "volume": 32542948,
+      "turnoverValue": 77931338144,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-06-05",
+      "open": 2395.0,
+      "high": 2405.0,
+      "low": 2350.0,
+      "close": 2365.0,
+      "volume": 43403895,
+      "turnoverValue": 102970368110,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-06-08",
+      "open": 2230.0,
+      "high": 2320.0,
+      "low": 2230.0,
+      "close": 2295.0,
+      "volume": 52273858,
+      "turnoverValue": 119557290165,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-06-09",
+      "open": 2305.0,
+      "high": 2320.0,
+      "low": 2295.0,
+      "close": 2305.0,
+      "volume": 38847544,
+      "turnoverValue": 89604249837,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-06-10",
+      "open": 2285.0,
+      "high": 2300.0,
+      "low": 2255.0,
+      "close": 2255.0,
+      "volume": 54194021,
+      "turnoverValue": 123146622990,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-06-11",
+      "open": 2240.0,
+      "high": 2260.0,
+      "low": 2210.0,
+      "close": 2250.0,
+      "volume": 46417523,
+      "turnoverValue": 104091484739,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-06-12",
+      "open": 2325.0,
+      "high": 2325.0,
+      "low": 2290.0,
+      "close": 2310.0,
+      "volume": 26306885,
+      "turnoverValue": 60666936905,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-06-15",
+      "open": 2360.0,
+      "high": 2375.0,
+      "low": 2345.0,
+      "close": 2375.0,
+      "volume": 30228535,
+      "turnoverValue": 71454258620,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-06-16",
+      "open": 2375.0,
+      "high": 2400.0,
+      "low": 2350.0,
+      "close": 2400.0,
+      "volume": 37145708,
+      "turnoverValue": 88421095704,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-06-17",
+      "open": 2355.0,
+      "high": 2385.0,
+      "low": 2350.0,
+      "close": 2385.0,
+      "volume": 30059393,
+      "turnoverValue": 71151958866,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-06-18",
+      "open": 2395.0,
+      "high": 2415.0,
+      "low": 2385.0,
+      "close": 2410.0,
+      "volume": 49982610,
+      "turnoverValue": 120198889493,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-06-22",
+      "open": 2455.0,
+      "high": 2510.0,
+      "low": 2455.0,
+      "close": 2510.0,
+      "volume": 45207883,
+      "turnoverValue": 112735082698,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-06-23",
+      "open": 2510.0,
+      "high": 2535.0,
+      "low": 2490.0,
+      "close": 2490.0,
+      "volume": 39537895,
+      "turnoverValue": 99064704659,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-06-24",
+      "open": 2435.0,
+      "high": 2445.0,
+      "low": 2390.0,
+      "close": 2390.0,
+      "volume": 67304477,
+      "turnoverValue": 162505741547,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-06-25",
+      "open": 2410.0,
+      "high": 2420.0,
+      "low": 2390.0,
+      "close": 2390.0,
+      "volume": 41099957,
+      "turnoverValue": 98673938497,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-06-26",
+      "open": 2360.0,
+      "high": 2370.0,
+      "low": 2325.0,
+      "close": 2340.0,
+      "volume": 53800344,
+      "turnoverValue": 126177715258,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-06-29",
+      "open": 2330.0,
+      "high": 2395.0,
+      "low": 2330.0,
+      "close": 2370.0,
+      "volume": 38133782,
+      "turnoverValue": 90337385683,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-06-30",
+      "open": 2440.0,
+      "high": 2475.0,
+      "low": 2410.0,
+      "close": 2410.0,
+      "volume": 49540227,
+      "turnoverValue": 120516271220,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-07-01",
+      "open": 2495.0,
+      "high": 2505.0,
+      "low": 2475.0,
+      "close": 2505.0,
+      "volume": 37544470,
+      "turnoverValue": 93600076825,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-07-02",
+      "open": 2450.0,
+      "high": 2480.0,
+      "low": 2445.0,
+      "close": 2465.0,
+      "volume": 35919290,
+      "turnoverValue": 88369879773,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-07-03",
+      "open": 2415.0,
+      "high": 2465.0,
+      "low": 2415.0,
+      "close": 2445.0,
+      "volume": 32905868,
+      "turnoverValue": 80082636340,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-07-06",
+      "open": 2465.0,
+      "high": 2500.0,
+      "low": 2455.0,
+      "close": 2460.0,
+      "volume": 21041918,
+      "turnoverValue": 52022654454,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-07-07",
+      "open": 2480.0,
+      "high": 2500.0,
+      "low": 2440.0,
+      "close": 2440.0,
+      "volume": 31400854,
+      "turnoverValue": 77617188273,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-07-08",
+      "open": 2445.0,
+      "high": 2465.0,
+      "low": 2420.0,
+      "close": 2465.0,
+      "volume": 25519599,
+      "turnoverValue": 62400639776,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-07-09",
+      "open": 2450.0,
+      "high": 2460.0,
+      "low": 2415.0,
+      "close": 2415.0,
+      "volume": 34681018,
+      "turnoverValue": 84397735035,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-07-13",
+      "open": 2460.0,
+      "high": 2480.0,
+      "low": 2440.0,
+      "close": 2440.0,
+      "volume": 35310380,
+      "turnoverValue": 86697387632,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-07-14",
+      "open": 2410.0,
+      "high": 2430.0,
+      "low": 2390.0,
+      "close": 2420.0,
+      "volume": 42857055,
+      "turnoverValue": 103370532441,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-07-15",
+      "open": 2425.0,
+      "high": 2460.0,
+      "low": 2415.0,
+      "close": 2440.0,
+      "volume": 33665566,
+      "turnoverValue": 82213791038,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-07-16",
+      "open": 2430.0,
+      "high": 2470.0,
+      "low": 2420.0,
+      "close": 2470.0,
+      "volume": 30538604,
+      "turnoverValue": 74750491934,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-07-17",
+      "open": 2375.0,
+      "high": 2395.0,
+      "low": 2290.0,
+      "close": 2290.0,
+      "volume": 97362670,
+      "turnoverValue": 229051751965,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-07-20",
+      "open": 2300.0,
+      "high": 2345.0,
+      "low": 2300.0,
+      "close": 2320.0,
+      "volume": 55790346,
+      "turnoverValue": 129815956839,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-07-21",
+      "open": 2350.0,
+      "high": 2410.0,
+      "low": 2345.0,
+      "close": 2410.0,
+      "volume": 31605663,
+      "turnoverValue": 75429747048,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-07-22",
+      "open": 2440.0,
+      "high": 2445.0,
+      "low": 2385.0,
+      "close": 2400.0,
+      "volume": 31653123,
+      "turnoverValue": 76206482625,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-07-23",
+      "open": 2385.0,
+      "high": 2405.0,
+      "low": 2370.0,
+      "close": 2405.0,
+      "volume": 28001492,
+      "turnoverValue": 66833713878,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-07-24",
+      "open": 2355.0,
+      "high": 2365.0,
+      "low": 2345.0,
+      "close": 2350.0,
+      "volume": 24810509,
+      "turnoverValue": 58407263735,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-07-27",
+      "open": 2330.0,
+      "high": 2365.0,
+      "low": 2330.0,
+      "close": 2350.0,
+      "volume": 28939466,
+      "turnoverValue": 67885214772,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-07-28",
+      "open": 2270.0,
+      "high": 2305.0,
+      "low": 2270.0,
+      "close": 2280.0,
+      "volume": 45333029,
+      "turnoverValue": 103624205064,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-07-29",
+      "open": 2260.0,
+      "high": 2280.0,
+      "low": 2180.0,
+      "close": 2200.0,
+      "volume": 68139691,
+      "turnoverValue": 151551634905,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-07-30",
+      "open": 2205.0,
+      "high": 2260.0,
+      "low": 2190.0,
+      "close": 2205.0,
+      "volume": 51372177,
+      "turnoverValue": 114098819878,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-07-31",
+      "open": 2350.0,
+      "high": 2425.0,
+      "low": 2345.0,
+      "close": 2425.0,
+      "volume": 69478145,
+      "turnoverValue": 166661984712,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-08-03",
+      "open": 2390.0,
+      "high": 2395.0,
+      "low": 2365.0,
+      "close": 2370.0,
+      "volume": 35209944,
+      "turnoverValue": 83673350698,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-08-04",
+      "open": 2335.0,
+      "high": 2360.0,
+      "low": 2310.0,
+      "close": 2320.0,
+      "volume": 41021199,
+      "turnoverValue": 95455231293,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-08-05",
+      "open": 2385.0,
+      "high": 2415.0,
+      "low": 2370.0,
+      "close": 2405.0,
+      "volume": 36782301,
+      "turnoverValue": 88157683613,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-08-06",
+      "open": 2395.0,
+      "high": 2395.0,
+      "low": 2360.0,
+      "close": 2365.0,
+      "volume": 25536816,
+      "turnoverValue": 60600738669,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-08-07",
+      "open": 2390.0,
+      "high": 2395.0,
+      "low": 2355.0,
+      "close": 2370.0,
+      "volume": 24414025,
+      "turnoverValue": 57947015347,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-08-10",
+      "open": 2390.0,
+      "high": 2410.0,
+      "low": 2380.0,
+      "close": 2380.0,
+      "volume": 21498241,
+      "turnoverValue": 51385081395,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-08-11",
+      "open": 2390.0,
+      "high": 2405.0,
+      "low": 2375.0,
+      "close": 2395.0,
+      "volume": 18247582,
+      "turnoverValue": 43667182348,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-08-12",
+      "open": 2405.0,
+      "high": 2415.0,
+      "low": 2390.0,
+      "close": 2415.0,
+      "volume": 19448153,
+      "turnoverValue": 46798062170,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-08-13",
+      "open": 2440.0,
+      "high": 2445.0,
+      "low": 2425.0,
+      "close": 2435.0,
+      "volume": 26233385,
+      "turnoverValue": 63854331391,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-08-14",
+      "open": 2435.0,
+      "high": 2440.0,
+      "low": 2395.0,
+      "close": 2395.0,
+      "volume": 21162682,
+      "turnoverValue": 51159731253,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-08-17",
+      "open": 2410.0,
+      "high": 2420.0,
+      "low": 2390.0,
+      "close": 2400.0,
+      "volume": 13482456,
+      "turnoverValue": 32423014050,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-08-18",
+      "open": 2415.0,
+      "high": 2415.0,
+      "low": 2375.0,
+      "close": 2380.0,
+      "volume": 19997213,
+      "turnoverValue": 47742904360,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-08-19",
+      "open": 2340.0,
+      "high": 2355.0,
+      "low": 2335.0,
+      "close": 2350.0,
+      "volume": 23618612,
+      "turnoverValue": 55394691541,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-08-20",
+      "open": 2365.0,
+      "high": 2375.0,
+      "low": 2350.0,
+      "close": 2375.0,
+      "volume": 16967737,
+      "turnoverValue": 40117420293,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-08-21",
+      "open": 2375.0,
+      "high": 2410.0,
+      "low": 2365.0,
+      "close": 2410.0,
+      "volume": 18922480,
+      "turnoverValue": 45275662448,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-08-24",
+      "open": 2410.0,
+      "high": 2410.0,
+      "low": 2375.0,
+      "close": 2375.0,
+      "volume": 13073210,
+      "turnoverValue": 31234578255,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-08-25",
+      "open": 2355.0,
+      "high": 2400.0,
+      "low": 2350.0,
+      "close": 2400.0,
+      "volume": 13538447,
+      "turnoverValue": 32130079305,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-08-26",
+      "open": 2375.0,
+      "high": 2425.0,
+      "low": 2375.0,
+      "close": 2415.0,
+      "volume": 19467241,
+      "turnoverValue": 46818064372,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-08-27",
+      "open": 2430.0,
+      "high": 2435.0,
+      "low": 2410.0,
+      "close": 2410.0,
+      "volume": 19214481,
+      "turnoverValue": 46545167227,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-08-28",
+      "open": 2440.0,
+      "high": 2445.0,
+      "low": 2410.0,
+      "close": 2420.0,
+      "volume": 15025832,
+      "turnoverValue": 36465015980,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-08-31",
+      "open": 2395.0,
+      "high": 2405.0,
+      "low": 2375.0,
+      "close": 2405.0,
+      "volume": 32792740,
+      "turnoverValue": 78563954428,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-09-01",
+      "open": 2395.0,
+      "high": 2440.0,
+      "low": 2390.0,
+      "close": 2440.0,
+      "volume": 31855287,
+      "turnoverValue": 77463413685,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-09-02",
+      "open": 2415.0,
+      "high": 2420.0,
+      "low": 2385.0,
+      "close": 2385.0,
+      "volume": 25151394,
+      "turnoverValue": 60261105308,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-09-03",
+      "open": 2385.0,
+      "high": 2400.0,
+      "low": 2380.0,
+      "close": 2390.0,
+      "volume": 14252351,
+      "turnoverValue": 34060580249,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-09-04",
+      "open": 2415.0,
+      "high": 2415.0,
+      "low": 2390.0,
+      "close": 2410.0,
+      "volume": 14102018,
+      "turnoverValue": 33917316870,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-09-07",
+      "open": 2435.0,
+      "high": 2460.0,
+      "low": 2430.0,
+      "close": 2460.0,
+      "volume": 26898329,
+      "turnoverValue": 65839464484,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-09-08",
+      "open": 2465.0,
+      "high": 2505.0,
+      "low": 2460.0,
+      "close": 2470.0,
+      "volume": 28931697,
+      "turnoverValue": 71769230740,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-09-09",
+      "open": 2480.0,
+      "high": 2490.0,
+      "low": 2460.0,
+      "close": 2465.0,
+      "volume": 17798845,
+      "turnoverValue": 44036354474,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-09-10",
+      "open": 2445.0,
+      "high": 2455.0,
+      "low": 2435.0,
+      "close": 2450.0,
+      "volume": 19835796,
+      "turnoverValue": 48523945987,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-09-11",
+      "open": 2430.0,
+      "high": 2430.0,
+      "low": 2405.0,
+      "close": 2410.0,
+      "volume": 21131357,
+      "turnoverValue": 51050141409,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-09-14",
+      "open": 2385.0,
+      "high": 2395.0,
+      "low": 2380.0,
+      "close": 2380.0,
+      "volume": 21520958,
+      "turnoverValue": 51353895701,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-09-15",
+      "open": 2405.0,
+      "high": 2405.0,
+      "low": 2380.0,
+      "close": 2385.0,
+      "volume": 15215752,
+      "turnoverValue": 36376152215,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-09-16",
+      "open": 2375.0,
+      "high": 2395.0,
+      "low": 2375.0,
+      "close": 2380.0,
+      "volume": 20919285,
+      "turnoverValue": 49812874845,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-09-17",
+      "open": 2405.0,
+      "high": 2445.0,
+      "low": 2400.0,
+      "close": 2425.0,
+      "volume": 18116974,
+      "turnoverValue": 43933226530,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-09-18",
+      "open": 2460.0,
+      "high": 2460.0,
+      "low": 2435.0,
+      "close": 2460.0,
+      "volume": 40892688,
+      "turnoverValue": 100394074139,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-09-21",
+      "open": 2445.0,
+      "high": 2485.0,
+      "low": 2445.0,
+      "close": 2480.0,
+      "volume": 16086510,
+      "turnoverValue": 39772729100,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-09-22",
+      "open": 2505.0,
+      "high": 2510.0,
+      "low": 2460.0,
+      "close": 2460.0,
+      "volume": 22009927,
+      "turnoverValue": 54678491997,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-09-23",
+      "open": 2475.0,
+      "high": 2505.0,
+      "low": 2475.0,
+      "close": 2500.0,
+      "volume": 22817873,
+      "turnoverValue": 56893530280,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-09-24",
+      "open": 2480.0,
+      "high": 2490.0,
+      "low": 2470.0,
+      "close": 2475.0,
+      "volume": 14557662,
+      "turnoverValue": 36107476243,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-09-29",
+      "open": 2475.0,
+      "high": 2495.0,
+      "low": 2475.0,
+      "close": 2475.0,
+      "volume": 26893348,
+      "turnoverValue": 66658833984,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-09-30",
+      "open": 2495.0,
+      "high": 2510.0,
+      "low": 2480.0,
+      "close": 2480.0,
+      "volume": 34282491,
+      "turnoverValue": 85388527300,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-10-01",
+      "open": 2490.0,
+      "high": 2510.0,
+      "low": 2485.0,
+      "close": 2510.0,
+      "volume": 20666092,
+      "turnoverValue": 51702445610,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-10-02",
+      "open": 2505.0,
+      "high": 2515.0,
+      "low": 2495.0,
+      "close": 2500.0,
+      "volume": 15792206,
+      "turnoverValue": 39508159297,
+      "source": "TWSE STOCK_DAY"
+    },
+    {
+      "date": "2026-10-05",
+      "open": 2550.0,
+      "high": 2580.0,
+      "low": 2545.0,
+      "close": 2575.0,
+      "volume": 26800187,
+      "turnoverValue": 68799148330,
+      "source": "TWSE STOCK_DAY"
+    }
+  ],
+  "failedMonths": []
+}

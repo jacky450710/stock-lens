@@ -94,7 +94,12 @@ export function MarketHub({
     if (!data?.id) return;
     setWatch((old) => old);
   }, [data?.id]);
-  async function request(path: string) {
+  const pendingRequests=useRef(new Map<string,Promise<any>>());
+  function request(path:string):Promise<any>{
+    const previous=pendingRequests.current.get(path);if(previous)return previous;
+    const task=requestOnce(path).finally(()=>pendingRequests.current.delete(path));pendingRequests.current.set(path,task);return task;
+  }
+  async function requestOnce(path: string) {
     const token = await accessToken(),
       r = await fetch(path, {
         cache: "no-store",
@@ -220,7 +225,7 @@ export function MarketHub({
   useEffect(() => {
     if (initialLoad.current) return;
     initialLoad.current = true;
-    void load(false).then(ok => { if (ok) { void loadHistory(false); return loadHeatmap(false); } });
+    void Promise.all([load(false),loadHeatmap(false),loadStarMap()]).then(([ok])=>{if(ok)void loadHistory(false)});
   }, []);
   useEffect(() => {
     const check = async () => { if (document.visibilityState === 'visible') {
@@ -309,7 +314,7 @@ export function MarketHub({
     localStorage.setItem("stock-lens-watch", JSON.stringify(next));
   }
   const rows = flow?.rows || [];
-  const starView=sameMarketGeneration(starFlow,flow)?starFlow:flow;
+  const starView=!flow?.rows?.length?starFlow:sameMarketGeneration(starFlow,flow)?starFlow:flow;
   return (
     <>
       <section id="market-hub" className="market-hub" hidden={detailOpen && tab !== 'today'}>

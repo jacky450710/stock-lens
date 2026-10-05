@@ -1,0 +1,224 @@
+{
+  "capturedAt": "2026-10-05T11:16:51.794861+00:00",
+  "source": "Live official TWSE network responses; no filled or generated trading rows",
+  "counts": {
+    "2330": 425,
+    "2409": 306,
+    "0050": 108,
+    "2317": 106
+  },
+  "reportFamilies": [],
+  "failures": [
+    {
+      "symbol": "2409",
+      "month": "20260201",
+      "reason": "Expecting value: line 1 column 1 (char 0)"
+    },
+    {
+      "symbol": "2409",
+      "month": "20260301",
+      "reason": "Expecting value: line 1 column 1 (char 0)"
+    },
+    {
+      "symbol": "2409",
+      "month": "20260401",
+      "reason": "Expecting value: line 1 column 1 (char 0)"
+    },
+    {
+      "symbol": "2409",
+      "month": "20260601",
+      "reason": "Expecting value: line 1 column 1 (char 0)"
+    },
+    {
+      "symbol": "2409",
+      "month": "20260801",
+      "reason": "Expecting value: line 1 column 1 (char 0)"
+    },
+    {
+      "symbol": "2409",
+      "month": "20260901",
+      "reason": "Expecting value: line 1 column 1 (char 0)"
+    },
+    {
+      "symbol": "2409",
+      "month": "20261001",
+      "reason": "Expecting value: line 1 column 1 (char 0)"
+    },
+    {
+      "symbol": "0050",
+      "month": "20250101",
+      "reason": "Expecting value: line 1 column 1 (char 0)"
+    },
+    {
+      "symbol": "0050",
+      "month": "20250201",
+      "reason": "Expecting value: line 1 column 1 (char 0)"
+    },
+    {
+      "symbol": "0050",
+      "month": "20250301",
+      "reason": "Expecting value: line 1 column 1 (char 0)"
+    },
+    {
+      "symbol": "0050",
+      "month": "20250401",
+      "reason": "Expecting value: line 1 column 1 (char 0)"
+    },
+    {
+      "symbol": "0050",
+      "month": "20250501",
+      "reason": "Expecting value: line 1 column 1 (char 0)"
+    },
+    {
+      "symbol": "0050",
+      "month": "20250601",
+      "reason": "Expecting value: line 1 column 1 (char 0)"
+    },
+    {
+      "symbol": "0050",
+      "month": "20250701",
+      "reason": "Expecting value: line 1 column 1 (char 0)"
+    },
+    {
+      "symbol": "0050",
+      "month": "20250901",
+      "reason": "Expecting value: line 1 column 1 (char 0)"
+    },
+    {
+      "symbol": "0050",
+      "month": "20251001",
+      "reason": "Expecting value: line 1 column 1 (char 0)"
+    },
+    {
+      "symbol": "0050",
+      "month": "20251101",
+      "reason": "Expecting value: line 1 column 1 (char 0)"
+    },
+    {
+      "symbol": "0050",
+      "month": "20251201",
+      "reason": "Expecting value: line 1 column 1 (char 0)"
+    },
+    {
+      "symbol": "0050",
+      "month": "20260101",
+      "reason": "Expecting value: line 1 column 1 (char 0)"
+    },
+    {
+      "symbol": "0050",
+      "month": "20260201",
+      "reason": "Expecting value: line 1 column 1 (char 0)"
+    },
+    {
+      "symbol": "0050",
+      "month": "20260301",
+      "reason": "Expecting value: line 1 column 1 (char 0)"
+    },
+    {
+      "symbol": "0050",
+      "month": "20260401",
+      "reason": "Expecting value: line 1 column 1 (char 0)"
+    },
+    {
+      "symbol": "0050",
+      "month": "20260501",
+      "reason": "Expecting value: line 1 column 1 (char 0)"
+    },
+    {
+      "symbol": "2317",
+      "month": "20250101",
+      "reason": "Expecting value: line 1 column 1 (char 0)"
+    },
+    {
+      "symbol": "2317",
+      "month": "20250201",
+      "reason": "Expecting value: line 1 column 1 (char 0)"
+    },
+    {
+      "symbol": "2317",
+      "month": "20250301",
+      "reason": "Expecting value: line 1 column 1 (char 0)"
+    },
+    {
+      "symbol": "2317",
+      "month": "20250401",
+      "reason": "Expecting value: line 1 column 1 (char 0)"
+    },
+    {
+      "symbol": "2317",
+      "month": "20250501",
+      "reason": "Expecting value: line 1 column 1 (char 0)"
+    },
+    {
+      "symbol": "2317",
+      "month": "20250601",
+      "reason": "Expecting value: line 1 column 1 (char 0)"
+    },
+    {
+      "symbol": "2317",
+      "month": "20250701",
+      "reason": "Expecting value: line 1 column 1 (char 0)"
+    },
+    {
+      "symbol": "2317",
+      "month": "20250801",
+      "reason": "Expecting value: line 1 column 1 (char 0)"
+    },
+    {
+      "symbol": "2317",
+      "month": "20250901",
+      "reason": "Expecting value: line 1 column 1 (char 0)"
+    },
+    {
+      "symbol": "2317",
+      "month": "20251001",
+      "reason": "Expecting value: line 1 column 1 (char 0)"
+    },
+    {
+      "symbol": "2317",
+      "month": "20251101",
+      "reason": "Expecting value: line 1 column 1 (char 0)"
+    },
+    {
+      "symbol": "2317",
+      "month": "20251201",
+      "reason": "Expecting value: line 1 column 1 (char 0)"
+    },
+    {
+      "symbol": "2317",
+      "month": "20260101",
+      "reason": "Expecting value: line 1 column 1 (char 0)"
+    },
+    {
+      "symbol": "2317",
+      "month": "20260201",
+      "reason": "Expecting value: line 1 column 1 (char 0)"
+    },
+    {
+      "symbol": "2317",
+      "month": "20260301",
+      "reason": "Expecting value: line 1 column 1 (char 0)"
+    },
+    {
+      "symbol": "2317",
+      "month": "20260601",
+      "reason": "Expecting value: line 1 column 1 (char 0)"
+    },
+    {
+      "report": "dividends",
+      "reason": "Expecting value: line 1 column 1 (char 0)"
+    },
+    {
+      "report": "capital",
+      "reason": "Expecting value: line 1 column 1 (char 0)"
+    },
+    {
+      "report": "split",
+      "reason": "Expecting value: line 1 column 1 (char 0)"
+    },
+    {
+      "report": "par",
+      "reason": "Expecting value: line 1 column 1 (char 0)"
+    }
+  ]
+}

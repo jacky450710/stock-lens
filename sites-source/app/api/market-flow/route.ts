@@ -1,3 +1,4 @@
+import {sessionFinancialRevision} from '@/lib/market-financial-revision';
 import {closeStatus,taipeiClock,type CloseStatus} from '@/lib/post-close-policy';
 import {publishOfficialQuotes,writeDatasetStatus,readLatestOfficialQuotes,readDatasetStatus} from '@/lib/market-quote-snapshot';
 import {readMarketPeriod} from '@/lib/market-period-view';
@@ -59,7 +60,9 @@ type FlowRow = {
   trustStreak: number;
 };
 type InvestorDay = { foreign: number; trust: number };
-const inFlight = new Map<string, Promise<Response>>();
+type SharedMarketResult={body:string;status:number;headers:[string,string][]};
+const inFlight = new Map<string, Promise<SharedMarketResult>>();
+const marketResponse=(r:SharedMarketResult)=>new Response(r.body,{status:r.status,headers:r.headers});
 const sessionInFlight = new Map<string, Promise<any>>();
 const HISTORY_TARGET = 30;
 const cache = new Map<string, { at: number; data: any }>();
@@ -262,6 +265,8 @@ async function buildMarketFlow(req: Request, options:RefreshOptions={}) {
       result.tpexDaily=result.tpexDaily.map(({raw,...p}:any)=>p);
       if(!coverage.twse&&!coverage.tpex)return result; // Holiday proof is separate from trading sessions.
       if(!refresh && saved?.data?.dateValidation==='official-complete-v1' && previousCoverage.twse===coverage.twse && previousCoverage.tpex===coverage.tpex)return saved.data;
+      result.financialRevision=await sessionFinancialRevision(result);
+      if(saved?.data?.date===iso && !result.retainedMarkets.length && (saved.data.financialRevision||await sessionFinancialRevision(saved.data))===result.financialRevision)return {...saved.data,lastOfficialCheckAt:result.checkedAt,unchanged:true};
       await writeSnapshot(sessionKey(iso), result, iso);
       return result;
     }
@@ -276,6 +281,12 @@ async function buildMarketFlow(req: Request, options:RefreshOptions={}) {
       : await latestValidTradingDay(date => fetchSession(date, date===taipeiTradingCandidates(90)[0]?.replaceAll('-','')&&(force || background || mode==='summary')),
         (value, date) => value.date === date && (value.coverage.twse || value.coverage.tpex));
     const [{tw:twCompanies,tp:tpexCompanies}] = await Promise.all([companyTask]);
+    if(mode==='summary'&&latest.data.unchanged){
+      const prior=await readClassifiedFlow('summary');
+      if(prior?.data?.officialRevision===latest.data.checkedAt&&!prior.data.retainedMarkets?.length){
+        return Response.json({...prior.data,checkedAt:latest.data.lastOfficialCheckAt,sourceDiagnostics:[...new Set(diagnostics)],cacheStatus:'official-unchanged'},{headers:{'Cache-Control':'no-store'}});
+      }
+    }
     const {twDaily, t86, tpexDaily: parsedTpexPrices, tpexInstitutional: tpexNorm} = latest.data;
     const sourceDate = latest.date.replaceAll('-',''), marketDate = latest.date;
     const twPm = new Map<string, any>(twDaily.rows.map((p: any) => [p.symbol, p]));
@@ -550,7 +561,7 @@ export async function refreshMarketSnapshot(req:Request,options:RefreshOptions={
   // All refresh modes share a lock; concurrent readers keep seeing the last snapshot.
   const key=mode+':'+(options.targetDate||'latest')+':'+(options.reuseComplete?'reuse':'force');
   const existing=inFlight.get(key);
-  if(existing && !options.targetDate)return (await existing).clone();
+  if(existing && !options.targetDate)return marketResponse(await existing);
   const task=(async()=>{
     let lease;
     try{lease=await acquireMarketRefreshLock()}catch(error){console.error('Market refresh lock unavailable',String(error));return Response.json({error:'更新鎖暫時無法取得，保留最近有效快照'},{status:503,headers:{'Cache-Control':'no-store'}})}
@@ -564,7 +575,7 @@ export async function refreshMarketSnapshot(req:Request,options:RefreshOptions={
       const r=await buildMarketFlow(req,options),body=await r.json();
       const [quotes,datasetStatus]=await Promise.all([readLatestOfficialQuotes(),readDatasetStatus(options.targetDate)]);
       const quoteAvailable=!!quotes?.rows?.length&&quotes.date===datasetStatus.requestedDate&&[datasetStatus.twse,datasetStatus.tpex].some(s=>s.quotes.status==='COMPLETE');
-      if(r.ok&&!options.reuseComplete&&new URL(req.url).searchParams.get('refresh')==='1'){
+      if(r.ok&&!options.reuseComplete&&new URL(req.url).searchParams.get('refresh')==='1'&&!(body.cacheStatus==='official-unchanged'&&body.historyTargetReached===true)){
         const state=await readSnapshot<any>('market-history:backfill-status:v1');
         if(state?.data)await writeSnapshot('market-history:backfill-status:v1',{...state.data,nextRunAt:0},body.date||null);
       }
@@ -573,8 +584,8 @@ export async function refreshMarketSnapshot(req:Request,options:RefreshOptions={
         ...(!r.ok&&quoteAvailable?{status:'QUOTES_READY',quoteOnly:true,rows:[],error:undefined,institutionalError:body.error,message:'行情已更新、法人待官方發布'}:{})},
         {status:!r.ok&&quoteAvailable?200:r.status,headers:{...Object.fromEntries(r.headers),'Server-Timing':`market;dur=${(performance.now()-started).toFixed(1)}`}});
     } finally {clearInterval(heartbeat);await lease.release();}
-  })().finally(()=>{if(inFlight.get(key)===task)inFlight.delete(key)});
-  inFlight.set(key,task);return (await task).clone();
+  })().then(async response=>({body:await response.text(),status:response.status,headers:[...response.headers.entries()]} as SharedMarketResult)).finally(()=>{if(inFlight.get(key)===task)inFlight.delete(key)});
+  inFlight.set(key,task);return marketResponse(await task);
 }
 export async function GET(req:Request) {
   await memberToken(req);

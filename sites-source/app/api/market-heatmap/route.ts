@@ -102,6 +102,7 @@ export async function GET(req: Request) {
     if((!force||p.get('cached')==='1'||p.get('derived')==='1')&&quoteSnapshot && (!storedHeatmap?.data?.dataDate||quoteSnapshot.date>=storedHeatmap.data.dataDate) && quoteSnapshot.quoteRevision!==storedHeatmap?.data?.quoteRevision){
       const data=build(quoteSnapshot);if(data.stocks.length>=100){await writeSnapshot(snapshotKey,data,data.dataDate);memory.set(snapshotKey,{at:Date.now(),data});return Response.json({...data,cacheStatus:'quotes-refreshed'},{headers:{'Cache-Control':'no-store'}})}
     }
+    if(p.get('derived')==='1'&&quoteSnapshot&&storedHeatmap?.data?.quoteRevision===quoteSnapshot.quoteRevision)return Response.json({...storedHeatmap.data,cacheStatus:'unchanged'},{headers:{'Cache-Control':'no-store'}});
     if(p.get('cached')==='1'){return Response.json(storedHeatmap?.data?.stocks?.length?{...storedHeatmap.data,cacheStatus:'snapshot'}:{status:'BUILDING',stocks:[]},{status:storedHeatmap?.data?.stocks?.length?200:202,headers:{'Cache-Control':'no-store'}})}
     const hit = memory.get(snapshotKey);
     if (!force && hit && marketSnapshotFresh(hit.data))

@@ -143,9 +143,9 @@ export function validatedAdjusted(raw:DailyRecord[],rows:any[],symbol:string,pro
  * Recover native prices using explicit split ratios before validating factors.
  * Original volume is deliberately left outside this price-only conversion.
  */
-export function yahooAdjustmentRows(result:any,symbol:string){
- const q=result.indicators?.quote?.[0],adj=result.indicators?.adjclose?.[0]?.adjclose;
- if(!Array.isArray(result.timestamp)||!q||!adj)throw Error('YAHOO_ADJUSTMENT_UNAVAILABLE');
+export function yahooNativeRows(result:any,symbol:string){
+ const q=result.indicators?.quote?.[0];
+ if(!Array.isArray(result.timestamp)||!result.timestamp.length||!q)throw Error('YAHOO_RAW_UNAVAILABLE');
  const splits=Object.values(result.events?.splits||{}).map((event:any)=>{
   const ratio=Number(event.numerator)/Number(event.denominator);
   if(!Number.isFinite(ratio)||ratio<=0||!Number.isFinite(event.date))throw Error('INVALID_SPLIT_RATIO');
@@ -156,6 +156,12 @@ export function yahooAdjustmentRows(result:any,symbol:string){
   const ratio=splits.filter(s=>b.date<s.date).reduce((n,s)=>n*s.ratio,1);
   return {stock_id:symbol,date:b.date,open:b.open*ratio,max:b.high*ratio,min:b.low*ratio,close:b.close*ratio};
  });
+ return {providerRaw,quotes};
+}
+export function yahooAdjustmentRows(result:any,symbol:string){
+ const adj=result.indicators?.adjclose?.[0]?.adjclose;
+ if(!Array.isArray(adj))throw Error('YAHOO_ADJUSTMENT_UNAVAILABLE');
+ const {providerRaw,quotes}=yahooNativeRows(result,symbol);
  const rows=quotes.map((b,i)=>{const factor=adj[i]/b.close;return {stock_id:symbol,date:b.date,open:b.open*factor,max:b.high*factor,min:b.low*factor,close:adj[i]}});
  return {rows,providerRaw,quotes};
 }

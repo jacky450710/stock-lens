@@ -218,7 +218,7 @@ export function FundFlowMap({
   );
   const dailyFrames=useMemo(()=>frames.length?frames:buildSectorSnapshots(normalized),[frames,normalized]);
   const timelineDate=normalized[index]?.date||date;
-  const verifiedDates=useMemo(()=>periodView?.date===timelineDate?periodView.historyTradingDates||frameTradingDates(dailyFrames):frameTradingDates(dailyFrames),[periodView,timelineDate,dailyFrames]);
+  const verifiedDates=useMemo(()=>periodView&&periodView.date===timelineDate?periodView.historyTradingDates||frameTradingDates(dailyFrames):frameTradingDates(dailyFrames),[periodView,timelineDate,dailyFrames]);
   const viewMatches=periodView?.period===period&&periodView?.investor===kind&&periodView?.date===timelineDate;
   useEffect(()=>{
     if(!periodFetcher)return;let active=true;

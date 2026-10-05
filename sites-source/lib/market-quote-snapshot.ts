@@ -1,3 +1,4 @@
+import {financialRevision} from './market-financial-revision';
 import {readSnapshot,writeSnapshot} from './server-snapshot';
 import {taipeiTradingCandidates} from './latest-trading-day';
 type Market='twse'|'tpex';
@@ -12,8 +13,10 @@ export async function publishOfficialQuotes(market:Market,date:string,rows:any[]
  if(!taipeiTradingCandidates(90).includes(date)||!completeOfficialQuotes(rows,date))return false;
  const key=`market-quotes:latest:${market}`,old=await readSnapshot<any>(key);
  if(old?.data?.date>date||(!refetched&&old?.data?.date===date))return true;
+ const revision=await financialRevision(rows,'quotes');
+ if(old?.data?.date===date && (old.data.financialRevision||await financialRevision(old.data.rows,'quotes'))===revision)return true;
  const checkedAt=new Date().toISOString();
- await writeSnapshot(key,{market,date,checkedAt,rows:rows.map(({raw,...r}:any)=>r)},date);
+ await writeSnapshot(key,{market,date,checkedAt,financialRevision:revision,rows:rows.map(({raw,...r}:any)=>r)},date);
  return true;
 }
 export async function readLatestOfficialQuotes(){
