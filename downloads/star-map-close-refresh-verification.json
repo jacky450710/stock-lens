@@ -1,0 +1,65 @@
+{
+  "base_commit": "b608a87cb2f96c8bb82ac41b03adb694bfdd4f4b",
+  "scope": "star-map animation, touch and scheduled post-close refresh",
+  "regression": {
+    "passed": 23,
+    "failed": 0,
+    "files": [
+      "post-close-refresh.test.mjs",
+      "star-map-close-ui.test.mjs",
+      "market-refresh-d1-lock.test.mjs",
+      "refresh-pipeline.test.mjs"
+    ]
+  },
+  "browser": {
+    "result": "PASS",
+    "browser": "Chromium",
+    "viewport": "390x844",
+    "checks": [
+      "same DOM node on data update",
+      "intermediate coordinate interpolation",
+      "intermediate size interpolation",
+      "real touch selection with all core data",
+      "touch switches selection",
+      "blank touch closes",
+      "fixed mobile detail",
+      "reduced motion disables transitions, animation and replay"
+    ],
+    "coordinateDelta": 42.78,
+    "sizeDelta": 14.77
+  },
+  "production_runtime": {
+    "result": "PASS",
+    "runtime": "built production workerd + real local D1",
+    "network": "deterministic official fixtures",
+    "checks": [
+      "pre-close zero upstream",
+      "cold D1 scheduled initialization",
+      "same-day quotes + institutional both exchanges",
+      "derived heatmap",
+      "bounded history maintenance",
+      "today never refetched once complete",
+      "all fetch stop when ready",
+      "eight cached readers zero upstream",
+      "manual refresh lock returns existing snapshot"
+    ],
+    "marketDate": "2026-10-05",
+    "coverage": {
+      "twse": true,
+      "tpex": true
+    },
+    "heatmap": 210,
+    "historyReady": true,
+    "bubbleFrames": 80,
+    "currentOfficialRequests": 4,
+    "firstTickMs": 229.2,
+    "eightCachedReadersMs": 67.5
+  },
+  "production_build": "PASS",
+  "full_unrelated_suite": "not rerun, per request",
+  "schedule_activated": false,
+  "deployed": false,
+  "sites_modified": false,
+  "official_live_network": "not repeated; runtime verification uses fixtures",
+  "remaining": "Sites/Work must support and activate scheduled events on the same Worker after deployment; production URL not verified from current repository metadata"
+}
