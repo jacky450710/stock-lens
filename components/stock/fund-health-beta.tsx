@@ -1,4 +1,4 @@
-import {anomalyDescription,anomalyTooltip,scoreTooltip} from '@/lib/anomaly-display';
+import {anomalyDescription} from '@/lib/anomaly-display';
 import type {FlowAnalysis} from '@/lib/flow-analysis';
 
 export function priceInstitutionLabel(flow:FlowAnalysis){
@@ -18,7 +18,7 @@ export function FundHealthBeta({flow,records=[]}:{flow:FlowAnalysis;records?:any
  return <><section className="panel" aria-label="資金體檢 Beta">
   <div className="panel-head"><h2>資金體檢 Beta</h2><span>法人日 {flow.displayDate||'未取得'}</span></div>
   <h3>今日法人方向</h3><div className="rows">{today.map(g=><div key={g.label}><span>{g.label}</span><b className={g.net!==null&&g.net>0?'red':g.net!==null&&g.net<0?'green':''}>{signed(g.net)}</b></div>)}</div>
-  <h3>法人異常摘要</h3>{signals.length?<div className="rows">{signals.map(r=><div key={`${r.symbol}:${r.institution}:${r.tradeDate}`} style={{flexWrap:'wrap',gap:'0.5rem'}}><span>{labels[r.institution]||r.institution} {r.direction==='BUY'?'異常買超 BUY':'異常賣超 SELL'}</span><span title={anomalyTooltip(r.zScore)}>異常程度：{anomalyDescription(r.zScore)} <small>Z = {r.zScore.toFixed(2)}</small></span><b title={scoreTooltip}>異常強度 {r.anomalyScore.toFixed(0)}/100</b></div>)}</div>:<p className="footnote">當日異常摘要尚無可用資料</p>}
+  <h3>法人異常摘要</h3>{signals.length?<div className="fund-anomaly-list">{signals.map(r=><article className="fund-anomaly-card" key={`${r.symbol}:${r.institution}:${r.tradeDate}`}><h4>{labels[r.institution]||r.institution}｜<span className={r.direction==='BUY'?'red':'green'}>{r.direction==='BUY'?'異常買超':'異常賣超'}</span></h4><p>異常程度：{anomalyDescription(r.zScore)}</p><b title="異常強度綜合資金變化、成交量參與、連續性與流動性，分數為 0–100；不是上漲機率。">異常強度 {r.anomalyScore.toFixed(0)}/100</b></article>)}</div>:<p className="footnote">當日異常摘要尚無可用資料</p>}
   <h3>價格 × 法人</h3><p>{priceInstitutionLabel(flow)}</p><p className="footnote">行情日 {flow.quoteDate||'未取得'} · 法人日 {flow.displayDate||'未取得'}。方向描述，不代表買賣建議。</p>
  </section>
  <section className="panel" aria-label="法人買賣超">
