@@ -67,7 +67,7 @@ export async function POST(req:Request){
  if(!/^\d{4,6}$/.test(id))return Response.json({error:'INVALID_SYMBOL'},{status:400});
  const refreshingDetail=u.searchParams.get('detailRefresh')==='1';
  const membership=locked()?await import('@/lib/membership'):null;
- const member=membership?(refreshingDetail?await membership!.canReadStock(req,id,(await readSnapshot<any>(`stock:${id}`))?.data?.bars?.at(-1)?.date||null):await membership!.startAnalysis(req)):null;
+ const member=membership?(refreshingDetail?await membership!.canReadStock(req,id,(await readSnapshot<any>(`stock:${id}`))?.data?.bars?.at(-1)?.date||null):await membership!.startAnalysis(req,id,(await readSnapshot<any>(`stock:${id}`))?.data?.bars?.at(-1)?.date||null)):null;
  let response:Response;
  if(u.searchParams.get('detailRefresh')==='1'){
   const stored=(await readSnapshot<any>(`stock:${id}`))?.data;
@@ -77,9 +77,9 @@ export async function POST(req:Request){
  }else response=await stockData(req);
  if(!response.ok)return response;
  let data=await response.json();
- if(member&&!refreshingDetail)await membership!.finishAnalysis(member.id,id,data.bars.at(-1).date);
  try{data=await attachReadyInstitutional(data)}catch{data={...data,anomalyStatus:'REQUEST_FAILED'}}
  data=await detailSnapshot(data);
+ if(member){if(!data.bars?.length||!data.analysis)throw new membership!.AccessError('行情分析未完成，未扣除試用次數',503);await membership!.finishAnalysis(member.id,id,data.bars.at(-1).date)}
  return Response.json(data,{headers:{'Cache-Control':locked()?'private, no-store':'no-store'}});
  }catch(e){return stockFailure(e)}
 }

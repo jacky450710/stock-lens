@@ -1,0 +1,14 @@
+import {build} from 'esbuild';
+import {createRequire} from 'node:module';
+globalThis.__memberUIRequire=createRequire(import.meta.url);
+const r=await build({stdin:{resolveDir:process.cwd(),loader:'tsx',contents:`
+import test from 'node:test';import assert from 'node:assert/strict';import {renderToString} from 'react-dom/server';import {AuthForm,LockedGate,MemberDetails,MemberNav} from './components/member/member-portal';import {AdminPanel} from './components/member/admin-panel';
+const member={id:'test',email:'trial@example.com',status:'trial',role:'member',remaining:5,canAnalyze:true,expires_at:0};
+test('anonymous gate does not mount market components',()=>{let mounted=false;function Market(){mounted=true;return <div>股票搜尋</div>}const html=renderToString(<LockedGate><Market/></LockedGate>);assert.equal(mounted,false);assert.doesNotMatch(html,/股票搜尋|正在讀取最近有效成交資料/)});
+test('auth UI provides email/password login and account creation without credential strings',()=>{const html=renderToString(<AuthForm/>);assert.match(html,/登入/);assert.match(html,/建立帳號/);assert.match(html,/type="email"/);assert.match(html,/type="password"/);assert.doesNotMatch(html,/credential|RESEND|OAuth|email delivery/)});
+test('my member UI shows remaining quota and actual recent analysis charges',()=>{const html=renderToString(<MemberDetails data={{member,recent:[{id:'a',created_at:Date.now(),stock_id:'2330',company_name:'台積電',charged:1},{id:'b',created_at:Date.now(),stock_id:'2303',company_name:'聯電',charged:0}]}}/>);for(const text of ['我的會員','剩餘 5 次','最近分析','台積電','扣 1 次','未扣次'])assert.ok(html.includes(text));assert.doesNotMatch(html,/進入 Jacky 管理後台/)});
+test('exhausted trial shows Jacky activation CTA and hides analysis entry',()=>{const html=renderToString(<MemberDetails data={{member:{...member,remaining:0,canAnalyze:false},recent:[]}}/>);assert.match(html,/免費試用次數已用完/);assert.match(html,/請聯絡 Jacky 開通正式會員/);assert.doesNotMatch(html,/進入 Stock Lens/)});
+test('active member shows expiry and admin entry relies on role',()=>{const html=renderToString(<MemberDetails data={{member:{...member,status:'active',role:'admin',expires_at:Date.now()+86400000},recent:[]}}/>);assert.match(html,/會員到期日/);assert.match(html,/不限次數/);assert.match(html,/進入 Jacky 管理後台/)});
+test('five member tabs and admin email search/status filters are rendered',()=>{const nav=renderToString(<MemberNav/>);for(const text of ['今日','資金流向','籌碼排行榜','自選','我的'])assert.ok(nav.includes(text));const html=renderToString(<AdminPanel/>);for(const text of ['Jacky 管理後台','Email 搜尋','全部','試用帳號','正式會員','待開通','暫停','操作備註','管理操作紀錄'])assert.ok(html.includes(text))});
+`},jsx:'automatic',bundle:true,platform:'node',format:'esm',write:false,banner:{js:'const require=globalThis.__memberUIRequire;'}});
+await import('data:text/javascript;base64,'+Buffer.from(r.outputFiles[0].text).toString('base64'));

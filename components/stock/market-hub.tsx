@@ -25,6 +25,7 @@ const tabs = [
 ] as const;
 
 export function MarketHub({
+  memberNavigation=false,
   data,
   onAnalyze,
   activeTab,
@@ -34,6 +35,7 @@ export function MarketHub({
 }: {
   data: any;
   onAnalyze: (id: string) => void;
+  memberNavigation?:boolean;
   activeTab: string;
   onTabChange: (tab: string) => void;
   onRefreshStock?: () => Promise<void>;
@@ -458,8 +460,8 @@ export function MarketHub({
               : "資料以來源最新完整交易日為準。"}
         </div>
       </section>
-      <nav className="mobile-dock" style={{gridTemplateColumns:`repeat(${isTrialEmbed?5:4},minmax(0,1fr))`}} aria-label="主要功能">
-        {(isTrialEmbed ? [...tabs, ["account", "我的", UserRound] as const] : tabs).map(([id, label, Icon]) => (
+      <nav className="mobile-dock" style={{gridTemplateColumns:`repeat(${isTrialEmbed||memberNavigation?5:4},minmax(0,1fr))`}} aria-label="主要功能">
+        {(isTrialEmbed||memberNavigation ? [...tabs, ["account", "我的", UserRound] as const] : tabs).map(([id, label, Icon]) => (
           <button
             key={id}
             aria-current={tab === id ? "page" : undefined}

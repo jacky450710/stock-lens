@@ -35,8 +35,10 @@ interface ExecutionContext {
 const worker = {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
-    if(locked()&&url.pathname.startsWith('/api/')&&!['/api/member','/api/mode','/api/admin/members','/api/stock','/api/diagnostics','/api/stock-news'].includes(url.pathname)){try{const {authenticated}=await import('../lib/membership');const m=await authenticated(request);if(m.suspended||m.mode==='unauthorized')return Response.json({error:'沒有存取權限'},{status:403,headers:{'Cache-Control':'no-store'}})}catch(e){const {failure}=await import('../lib/membership');return failure(e)}}
-    if(request.method==='GET'&&['/','/api/institutional-anomaly','/api/market-flow','/api/etf-flow'].includes(url.pathname))ctx.waitUntil(refreshRankingSnapshots().catch(e=>console.error('ranking_refresh_failed',e instanceof Error?e.name:'unknown')));
+    if(locked()&&url.pathname.startsWith('/api/')&&!['/api/member','/api/mode','/api/admin/members','/api/stock','/api/diagnostics','/api/stock-news'].includes(url.pathname)){try{const {authenticated}=await import('../lib/membership');const m=await authenticated(request);if(!m.canAnalyze)return Response.json({error:'沒有存取權限'},{status:403,headers:{'Cache-Control':'no-store'}})}catch(e){const {failure}=await import('../lib/membership');return failure(e)}}
+    if(locked()&&url.pathname==='/admin'){try{const {requireAdmin}=await import('../lib/membership');await requireAdmin(request)}catch(e){const {failure}=await import('../lib/membership');return failure(e)}}
+    let rootReady=!locked();if(locked()&&url.pathname==='/'){try{const {authenticated}=await import('../lib/membership');rootReady=(await authenticated(request)).canAnalyze}catch{rootReady=false}}
+    if((url.pathname!=='/'||rootReady)&&request.method==='GET'&&['/','/api/institutional-anomaly','/api/market-flow','/api/etf-flow'].includes(url.pathname))ctx.waitUntil(refreshRankingSnapshots().catch(e=>console.error('ranking_refresh_failed',e instanceof Error?e.name:'unknown')));
     if(request.method==='GET'&&(url.pathname==='/api/institutional-anomaly'||url.pathname==='/api/stock-summary')){
       const started=performance.now();
       const response=await (url.pathname==='/api/stock-summary'?summaryGET:anomalyGET)(request);

@@ -14,7 +14,7 @@ export const dataSnapshotChunks=sqliteTable('data_snapshot_chunks',{
  payload:text('payload').notNull()
 },table=>[primaryKey({columns:[table.key,table.chunkIndex]})]);
 export const members=sqliteTable('members',{
- id:text('id').primaryKey(),email:text('email').notNull(),credits:integer('credits').notNull().default(5),expiresAt:integer('expires_at').notNull().default(0),suspended:integer('suspended').notNull().default(0),createdAt:integer('created_at').notNull(),lastRequestAt:integer('last_request_at').notNull().default(0)
+ id:text('id').primaryKey(),email:text('email').notNull(),credits:integer('credits').notNull().default(5),expiresAt:integer('expires_at').notNull().default(0),suspended:integer('suspended').notNull().default(0),createdAt:integer('created_at').notNull(),lastRequestAt:integer('last_request_at').notNull().default(0),status:text('status').notNull().default('trial'),role:text('role').notNull().default('member'),lastLoginAt:integer('last_login_at'),opensCount:integer('opens_count').notNull().default(0)
 });
 export const analyses=sqliteTable('member_analyses',{
  memberId:text('member_id').notNull().references(()=>members.id),stockId:text('stock_id').notNull(),tradeDate:text('trade_date').notNull(),charged:integer('charged').notNull(),createdAt:integer('created_at').notNull()
@@ -36,3 +36,7 @@ export const emailVerifications=sqliteTable('email_verifications',{tokenHash:tex
 export const institutionalDailyHistory=sqliteTable('institutional_daily_history',{
  symbol:text('symbol').notNull(),market:text('market').notNull(),tradeDate:text('trade_date').notNull(),foreign:integer('foreign'),investmentTrust:integer('investment_trust'),dealer:integer('dealer'),totalInstitutional:integer('total_institutional'),source:text('source').notNull(),updatedAt:integer('updated_at').notNull()
 },t=>[primaryKey({columns:[t.symbol,t.market,t.tradeDate]})]);
+
+export const analysisHistory=sqliteTable('analysis_history',{id:text('id').primaryKey(),memberId:text('member_id').notNull().references(()=>members.id),stockId:text('stock_id').notNull(),companyName:text('company_name').notNull(),tradeDate:text('trade_date').notNull(),charged:integer('charged').notNull(),createdAt:integer('created_at').notNull()});
+export const membershipPeriods=sqliteTable('membership_periods',{id:text('id').primaryKey(),memberId:text('member_id').notNull().references(()=>members.id),startsAt:integer('starts_at').notNull(),expiresAt:integer('expires_at').notNull(),actorId:text('actor_id').notNull(),createdAt:integer('created_at').notNull()});
+export const adminActions=sqliteTable('admin_actions',{id:text('id').primaryKey(),memberId:text('member_id').notNull().references(()=>members.id),actorId:text('actor_id').notNull(),action:text('action').notNull(),note:text('note').notNull(),beforeState:text('before_state').notNull(),afterState:text('after_state').notNull(),createdAt:integer('created_at').notNull()});
