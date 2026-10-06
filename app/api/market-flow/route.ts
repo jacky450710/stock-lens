@@ -289,7 +289,7 @@ export async function GET(req: Request) {
         };
       })
       .filter(
-        (r) => /^\d{4,6}$/.test(r.id) && !/^0/.test(r.id) && twCm.has(r.id),
+        (r) => /^\d{4,6}$/.test(r.id) && !/^0/.test(r.id),
       );
     const tpexNorm = parseTpex(tpexInstRaw);
     const tpexRows: FlowRow[] = tpexNorm
@@ -376,7 +376,7 @@ export async function GET(req: Request) {
             };
           })
           .filter(
-            (r) => /^\d{4,6}$/.test(r.id) && !/^0/.test(r.id) && twCm.has(r.id),
+            (r) => /^\d{4,6}$/.test(r.id) && !/^0/.test(r.id),
           ),
       }));
     // Add TPEx to the latest replay frame. Historical TPEx snapshots are not fabricated when the public latest-snapshot API does not provide date-range history.

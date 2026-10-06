@@ -1,5 +1,6 @@
+import {officialPriceHistory} from '@/lib/official-price-history';
 import {detailSnapshot,refreshDetail,persistedHistory} from '@/lib/v2-data';
-import {locked,startAnalysis,finishAnalysis,canReadStock,failure} from '@/lib/membership';
+import {locked} from '@/lib/site-mode';
 import {requestMarketJSON,UpstreamRequestError} from '@/lib/upstream-data';
 import {env} from 'cloudflare:workers';
 import {analyze,Bar} from '@/lib/analysis';
@@ -34,16 +35,18 @@ async function stockData(req:Request){const url=new URL(req.url),id=url.searchPa
  const val=(i:number):any[]=>result[i].status==='fulfilled'?(result[i] as PromiseFulfilledResult<any>).value:[];
  let bars:(Bar & Partial<DailyRecord>)[]=val(0).map(x=>({date:x.date,open:x.open,high:x.max,low:x.min,close:x.close,volume:x.Trading_Volume,previousClose:Number.isFinite(x.spread)?x.close-x.spread:null,turnoverValue:Number.isFinite(x.Trading_money)?x.Trading_money:null}));let source='FinMind 日成交資料';let name=val(1).filter(x=>x.stock_id===id).sort((a,b)=>b.date.localeCompare(a.date))[0];
  if(bars.length<60){for(const market of ['TW','TWO']){try{let j;try{j=await json(`https://query1.finance.yahoo.com/v8/finance/chart/${id}.${market}?range=1y&interval=1d`)}catch{j=await marketSourceProxy({kind:'yahoo',id,market})}const r=j.chart.result[0],q=r.indicators.quote[0];bars=r.timestamp.map((t:number,i:number)=>({date:new Date(t*1000).toLocaleDateString('sv-SE',{timeZone:'Asia/Taipei'}),open:q.open[i],high:q.high[i],low:q.low[i],close:q.close[i],volume:q.volume[i]}));source='Yahoo Finance 日線（備援通道，可能延遲）';name=name||{stock_name:r.meta.shortName||r.meta.longName||id,industry_category:'產業資料未取得'};break}catch{}}}
+ if(bars.length<60){try{const official=await officialPriceHistory(id,market);if(official.length>=60){bars=official;source=market==='上櫃'?'TPEx 官方月成交行情':'TWSE 官方月成交行情'}}catch{}}
  const dailyWarnings:string[]=[];
  // The analysis series must use the same official latest-close record as the ranking pipeline.
  try{let official:any=null;if(market==='上櫃'){official=parseTpexDaily(await json('https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes')).filter(r=>r.symbol===id&&r.open!==null&&r.high!==null&&r.low!==null&&r.close!==null&&r.volume!==null).sort((a,b)=>b.tradeDate.localeCompare(a.tradeDate))[0]||null}else{const latest=await latestValidTradingDay(twseDaily,(rows,date)=>rows.some(r=>r.symbol===id&&r.tradeDate===date&&r.open!==null&&r.high!==null&&r.low!==null&&r.close!==null&&r.volume!==null));official=latest.data.find(r=>r.symbol===id)||null}if(official){bars=[...bars.filter(b=>b.date!==official.tradeDate),{date:official.tradeDate,open:official.open,high:official.high,low:official.low,close:official.close,volume:official.volume,previousClose:official.previousClose,turnoverValue:official.turnoverValue,source:official.source}];source=`${official.source}（最新有效日）`}}catch(e){dailyWarnings.push(e instanceof Error?e.message:'官方日線更新失敗')}
  bars=canonicalDaily(bars,id,market,source);
  const priceDataDate=bars.at(-1)?.date;
+ if(bars.length<60){const old=(await readSnapshot<any>(`stock:${id}`))?.data;if(old?.bars?.length)return Response.json({...old,rawPriceStale:true,cacheStatus:'stale-snapshot',warnings:[...(old.warnings||[]),'行情來源暫時失敗，保留最近有效行情及原資料日期']},{headers:{'Cache-Control':'no-store'}})}
  if(bars.length<60)return Response.json({error:'未取得足夠的歷史行情。可能是股號不存在、上市未滿 60 日，或資料來源限制連線。請稍後重試。'},{status:503});
  const news:any[]=[],newsStatuses:string[]=['背景載入'];
 
  const company=val(5).find(x=>x['公司代號']===id);
- const ready=await readInstitutionalStock(id),chips:any[]=[],chipSource=ready.source,chipAttempts:string[]=['shared canonical snapshot'];
+ const ready=await readInstitutionalStock(id).catch(()=>({days:[],source:'法人快照暫時無法取得',anomaly:null})),chips:any[]=[],chipSource=ready.source,chipAttempts:string[]=['shared canonical snapshot'];
 
  const roc=(s:string)=>s&&s.length===7?`${Number(s.slice(0,3))+1911}-${s.slice(3,5)}-${s.slice(5)}`:s;
  const pv=val(6).find(x=>x.Code===id),rv=val(7).find(x=>x['公司代號']===id);const per=val(3).at(-1)||(pv?{date:roc(pv.Date),PER:Number(pv.PEratio)||null,PBR:Number(pv.PBratio)||null,dividend_yield:Number(pv.DividendYield)||null}:null);
@@ -51,37 +54,44 @@ async function stockData(req:Request){const url=new URL(req.url),id=url.searchPa
  const chipDetail=summarizeChipDetail(val(8),val(9),val(10));
  const flowAnalysis=analyzeFlow(bars,chips,chipSource,new Date(),ready.days),actions=adjustmentActions(val(11));
  const anomaly=ready.anomaly;
- const data={id,secondaryPending:true,dailyVersion:DAILY_VERSION,needsRevalidation:false,priceDataDate,latestCompletedDailyBarDate:priceDataDate,checkedAt:new Date().toISOString(),dailyWarnings,market:market||'市場別未判定',name:company?.['公司簡稱']||name?.stock_name||stockCatalog.stocks.find(s=>s.id===id)?.name||id,industry:rv?.['產業別']||name?.industry_category||'產業資料未取得',bars,adjustmentActions:actions,analysis:analyze(bars,id),flowAnalysis,institutionalDataDate:flowAnalysis.displayDate,institutionalAnomaly:anomaly,chipDiagnostics:{quoteDate:flowAnalysis.quoteDate,institutionalDate:flowAnalysis.displayDate,source:chipSource,status:flowAnalysis.status,attempts:chipAttempts},chips,chipDetail,per,revenue:revenues,company:company?{name:company['公司名稱'],business:company['主要經營業務'],date:company['出表日期']}:null,news,newsStatuses,source,fetchedAt:new Date().toISOString(),cacheStatus:'refreshed',warnings:result.map((r,i)=>r.status==='rejected'?['FinMind 行情','公司分類','法人籌碼','估值','月營收','公司簡介','證交所估值','證交所營收','融資融券','外資持股','借券成交','除權息／公司行動'][i]:null).filter(Boolean)};if(cache.size>100)cache.delete(cache.keys().next().value!);cache.set(id,{time:Date.now(),data});await writeSnapshot(`stock:${id}`,data,flowAnalysis.quoteDate);return Response.json(data,{headers:{'Cache-Control':force?'no-store':'public, max-age=30, stale-while-revalidate=300'}});
+ const data={id,secondaryPending:true,dailyVersion:DAILY_VERSION,needsRevalidation:false,priceDataDate,latestCompletedDailyBarDate:priceDataDate,checkedAt:new Date().toISOString(),dailyWarnings,market:market||'市場別未判定',name:company?.['公司簡稱']||name?.stock_name||stockCatalog.stocks.find(s=>s.id===id)?.name||id,industry:rv?.['產業別']||name?.industry_category||'產業資料未取得',bars,adjustmentActions:actions,analysis:analyze(bars,id),flowAnalysis,institutionalDataDate:flowAnalysis.displayDate,institutionalAnomaly:anomaly,chipDiagnostics:{quoteDate:flowAnalysis.quoteDate,institutionalDate:flowAnalysis.displayDate,source:chipSource,status:flowAnalysis.status,attempts:chipAttempts},chips,chipDetail,per,revenue:revenues,company:company?{name:company['公司名稱'],business:company['主要經營業務'],date:company['出表日期']}:null,news,newsStatuses,source,fetchedAt:new Date().toISOString(),cacheStatus:'refreshed',warnings:result.map((r,i)=>r.status==='rejected'?['FinMind 行情','公司分類','法人籌碼','估值','月營收','公司簡介','證交所估值','證交所營收','融資融券','外資持股','借券成交','除權息／公司行動'][i]:null).filter(Boolean)};if(cache.size>100)cache.delete(cache.keys().next().value!);cache.set(id,{time:Date.now(),data});try{await writeSnapshot(`stock:${id}`,data,flowAnalysis.quoteDate)}catch{data.warnings.push('行情快照寫入失敗；目前行情仍可顯示')};return Response.json(data,{headers:{'Cache-Control':force?'no-store':'public, max-age=30, stale-while-revalidate=300'}});
+}
+async function stockFailure(e:unknown){
+ if(locked()){const m=await import('@/lib/membership');if(e instanceof m.AccessError)return m.failure(e)}
+ console.error('stock_data_failed',e instanceof Error?e.name:'unknown');
+ return Response.json({error:'行情資料暫時無法取得，請稍後重試。',status:'DATA_UNAVAILABLE'},{status:503,headers:{'Cache-Control':'no-store'}});
 }
 export async function POST(req:Request){
  try{
  const u=new URL(req.url),id=u.searchParams.get('id')||'';
  if(!/^\d{4,6}$/.test(id))return Response.json({error:'INVALID_SYMBOL'},{status:400});
  const refreshingDetail=u.searchParams.get('detailRefresh')==='1';
- const member=locked()?(refreshingDetail?await canReadStock(req,id,(await readSnapshot<any>(`stock:${id}`))?.data?.bars?.at(-1)?.date||null):await startAnalysis(req)):null;
+ const membership=locked()?await import('@/lib/membership'):null;
+ const member=membership?(refreshingDetail?await membership!.canReadStock(req,id,(await readSnapshot<any>(`stock:${id}`))?.data?.bars?.at(-1)?.date||null):await membership!.startAnalysis(req)):null;
  let response:Response;
  if(u.searchParams.get('detailRefresh')==='1'){
   const stored=(await readSnapshot<any>(`stock:${id}`))?.data;
   if(!stored?.bars?.length)return Response.json({error:'RAW_PRICE_UNAVAILABLE'},{status:503});
-  if(member)await canReadStock(req,id,stored.bars.at(-1).date);
+  if(member)await membership!.canReadStock(req,id,stored.bars.at(-1).date);
   await refreshDetail(stored);response=Response.json(stored);
  }else response=await stockData(req);
  if(!response.ok)return response;
  let data=await response.json();
- if(member&&!refreshingDetail)await finishAnalysis(member.id,id,data.bars.at(-1).date);
+ if(member&&!refreshingDetail)await membership!.finishAnalysis(member.id,id,data.bars.at(-1).date);
  try{data=await attachReadyInstitutional(data)}catch{data={...data,anomalyStatus:'REQUEST_FAILED'}}
  data=await detailSnapshot(data);
  return Response.json(data,{headers:{'Cache-Control':locked()?'private, no-store':'no-store'}});
- }catch(e){return failure(e)}
+ }catch(e){return stockFailure(e)}
 }
 export async function GET(req:Request){
  const u=new URL(req.url),id=u.searchParams.get('id')||'';
  if(!/^\d{4,6}$/.test(id))return Response.json({error:'INVALID_SYMBOL'},{status:400});
  try{
   const stored=(await readSnapshot<any>(`stock:${id}`))?.data;
-  if(locked())await canReadStock(req,id,stored?.bars?.at(-1)?.date||null);
+  const membership=locked()?await import('@/lib/membership'):null;
+  if(membership)await membership.canReadStock(req,id,stored?.bars?.at(-1)?.date||null);
   if(u.searchParams.get('history')==='1')return Response.json(await persistedHistory(id),{headers:{'Cache-Control':'no-store'}});
   if(u.searchParams.get('secondary')==='1')return Response.json(await detailSnapshot(stored||{id}),{headers:{'Cache-Control':'no-store'}});
   return Response.json({error:'請從網站搜尋列送出分析。'},{status:405,headers:{Allow:'POST'}});
- }catch(e){return failure(e)}
+ }catch(e){return stockFailure(e)}
 }

@@ -1,7 +1,7 @@
 import {env} from 'cloudflare:workers';
 export class AccessError extends Error{constructor(message:string,public status=403){super(message)}}
 const db=()=>{if(!(env as any).DB)throw new AccessError('會員資料庫尚未就緒',503);return (env as any).DB as D1Database};
-export const locked=()=> (env as any).STOCK_LENS_MODE==='locked';
+export {locked} from './site-mode';
 export function sameOrigin(req:Request){if(req.headers.get('origin')!==new URL(req.url).origin)throw new AccessError('跨站操作已拒絕')}
 export async function digest(s:string){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s));return Array.from(new Uint8Array(b)).map(n=>n.toString(16).padStart(2,'0')).join('')}
 export async function passwordHash(password:string,salt:string){const key=await crypto.subtle.importKey('raw',new TextEncoder().encode(password),'PBKDF2',false,['deriveBits']);const bytes=await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:new TextEncoder().encode(salt),iterations:100000},key,256);return Array.from(new Uint8Array(bytes)).map(n=>n.toString(16).padStart(2,'0')).join('')}

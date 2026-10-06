@@ -25,7 +25,7 @@ export async function readInstitutionalStock(symbol:string){
   const day={date:latest.date,foreign:latest.foreign??null,trust:latest.trust??null,dealer:latest.dealer??null,total:latest.total??null,volume:null,turnoverValue:null};
   const index=days.findIndex(d=>d.date===day.date);if(index>=0)days[index]={...days[index],...day};else days.push(day);
  }
- return {symbol,days,institutionalTradingDates,tradeDate:days.at(-1)?.date??null,source:latest?.source||snapshot?.records?.[0]?.source||'未取得',anomaly:snapshot?.tradeDate===days.at(-1)?.date?snapshot.anomaly:null,records:snapshot?.tradeDate===days.at(-1)?.date?snapshot.records:[]};
+ return {symbol,days,institutionalTradingDates,tradeDate:days.at(-1)?.date??null,source:latest?.source||snapshot?.records?.[0]?.source||'未取得',anomaly:snapshot&&snapshot.tradeDate===days.at(-1)?.date?snapshot.anomaly:null,records:snapshot&&snapshot.tradeDate===days.at(-1)?.date?snapshot.records:[]};
 }
 export async function attachReadyInstitutional(data:any){
  const ready=await readInstitutionalStock(String(data.id));

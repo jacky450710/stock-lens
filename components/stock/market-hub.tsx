@@ -694,8 +694,9 @@ function AnomalyRanking({kind, direction, onKind, onDirection, onPick}: any) {
   }, [retry]);
   useEffect(() => {
     const update = () => setSnapshot(anomalySnapshotCache);
+    const timer=window.setInterval(()=>{loadAnomalySnapshot().then(setSnapshot).catch(()=>{})},60_000);
     window.addEventListener('stock-lens-anomaly-updated', update);
-    return () => window.removeEventListener('stock-lens-anomaly-updated', update);
+    return () => {window.clearInterval(timer);window.removeEventListener('stock-lens-anomaly-updated', update)};
   }, []);
   const institution = kind === 'trust' ? 'trust' : 'total';
   const ranked = useMemo(() => selectAnomalyRanking(snapshot, institution, direction).slice(0, 30), [snapshot, institution, direction]);

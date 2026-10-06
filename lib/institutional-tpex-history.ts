@@ -1,7 +1,7 @@
 import {finalizeInstitutionalHistory} from './institutional-market-history';
 import {parseTpex} from './institutional';
 import {readSnapshot,writeSnapshot,snapshotKeys} from './server-snapshot';
-import {marketSourceProxy} from './market-source-proxy';
+import {institutionalSource} from './institutional-source';
 import catalog from './data/stocks.json';
 export const tpexUniverse=catalog.stocks.filter(s=>s.market==='上櫃'&&/^[1-9]\d{3}$/.test(s.id));
 const prefix='institutional-history:market:TPEx:';
@@ -36,7 +36,7 @@ export async function backfillTpexDay(date:string){
  const old=await readSnapshot<any>(prefix+date);if(old?.data.status==='NO_DATA')return {tradeDate:date,status:'NO_DATA',cached:true};
  if(old?.data.status==='READY')return {tradeDate:date,recordCount:old.data.recordCount,cached:true};
  tpexHistoryURL(date); // Validate before forwarding to the existing official-source proxy.
- const raw=await marketSourceProxy({kind:'tpex-institutional',date},18000);
+ const raw=await institutionalSource('TPEx',date);
  if(isTpexNoData(date,raw)){await writeSnapshot(prefix+date,{tradeDate:date,status:'NO_DATA',response:raw},date);return {tradeDate:date,status:'NO_DATA'};}
  const day=await storeTpexDay(date,raw);return {tradeDate:date,recordCount:day.recordCount,cached:false,quarantine:day.quarantine.length};
 }

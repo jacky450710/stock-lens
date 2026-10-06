@@ -1,6 +1,6 @@
 import {readSnapshot,writeSnapshot,snapshotKeys} from './server-snapshot';
 import {parseTwseT86} from './institutional';
-import {marketSourceProxy} from './market-source-proxy';
+import {institutionalSource} from './institutional-source';
 import catalog from './data/stocks.json';
 export type InstitutionalMarket='TWSE'|'TPEx';
 export const marketUniverse=(market:InstitutionalMarket)=>catalog.stocks.filter(s=>s.market===(market==='TWSE'?'上市':'上櫃')&&/^[1-9]\d{3}$/.test(s.id));
@@ -22,7 +22,7 @@ export async function backfillTwseDay(date:string){
  const key='institutional-history:market:TWSE:'+date,old=(await readSnapshot<any>(key))?.data;
  if(old?.status==='READY')return {tradeDate:date,recordCount:old.recordCount,cached:true};
  if(old?.status==='NO_DATA')return {tradeDate:date,status:'NO_DATA',cached:true};
- const raw=await marketSourceProxy({kind:'t86',date:date.replaceAll('-','')});
+ const raw=await institutionalSource('TWSE',date);
  if(raw?.stat==='很抱歉，沒有符合條件的資料!'&&(!raw.data||raw.data.length===0)){
   await writeSnapshot(key,{market:'TWSE',tradeDate:date,status:'NO_DATA',response:raw},date);return {tradeDate:date,status:'NO_DATA'};
  }

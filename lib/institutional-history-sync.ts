@@ -1,4 +1,4 @@
-import {marketSourceProxy} from './market-source-proxy';
+import {institutionalSource} from './institutional-source';
 import {env} from 'cloudflare:workers';
 import {parseTwseT86,parseTpex,toChipRows,type NormalizedInstitutional} from './institutional';
 import {latestValidTradingDay} from './latest-trading-day';
@@ -12,12 +12,12 @@ const progressKey='institutional-history:progress-v1';
 const validSymbols=new Set(catalog.stocks.filter(s=>/^\d{4}$/.test(s.id)&&!s.id.startsWith('0')).map(s=>s.id));
 let pending:Promise<any>|null=null;
 async function json(url:string){return requestMarketJSON(new URL(url),{symbol:'market',market:'TWSE/TPEx'},{Accept:'application/json,text/plain,*/*','User-Agent':'Mozilla/5.0 (compatible; StockLens/1.0)',Referer:'https://www.twse.com.tw/'})}
-async function officialLatest(force:boolean){
+export async function officialLatest(force:boolean){
  const cached=await readSnapshot<any>(sourceKey);
  if(!force&&cached&&Date.now()-cached.updatedAt<15*60_000)return cached.data;
  const results=await Promise.allSettled([
   latestValidTradingDay(async date=>parseTwseT86(await json(`https://www.twse.com.tw/rwd/zh/fund/T86?response=json&selectType=ALLBUT0999&date=${date}`)),(r,date)=>r.length>100&&r.every(x=>x.date===date)),
-  marketSourceProxy({kind:'tpex-institutional'},18000).then(parseTpex)
+  latestValidTradingDay(async date=>parseTpex(await institutionalSource('TPEx',`${date.slice(0,4)}-${date.slice(4,6)}-${date.slice(6,8)}`)),(r,date)=>r.length>100&&r.every(x=>x.date===date)).then(r=>r.data)
  ]);
  const tw=results[0].status==='fulfilled'?results[0].value.data:(cached?.data.rows||[]).filter((r:any)=>r.market==='上市');
  const tp=results[1].status==='fulfilled'?results[1].value:(cached?.data.rows||[]).filter((r:any)=>r.market==='上櫃');
@@ -54,7 +54,7 @@ export function mergeHistory(base:any,chips:any[],prices:any[],official:Normaliz
  return {...base,id:official.id,name:official.name,market:official.market,bars,chips:[...chipMap.values()].sort((a,b)=>a.date.localeCompare(b.date)),priceDataDate:bars.at(-1)?.date??null,chipDiagnostics:{source:`${official.source} + FinMind 歷史（股／元）`},fetchedAt:new Date().toISOString()};
 }
 /** Bounded incremental backfill. A refresh never downloads 20 days × the entire market. */
-export function refreshAnomalyUniverse(force=false):Promise<any>{
+export function refreshAnomalyUniverse(force=false,batchSize=8):Promise<any>{
  if(pending)return pending;
  pending=(async()=>{
   const old=(await readSnapshot<any>(progressKey))?.data||{completed:{},errors:{}};
@@ -66,7 +66,7 @@ export function refreshAnomalyUniverse(force=false):Promise<any>{
   for(const key of storedKeys){const r=rows.find(r=>r.id===key.slice(6));if(r)priority.set(r.id,r)}
   for(const r of rows)priority.set(r.id,r);
   const queue=[...priority.values()].filter(r=>old.completed[r.id]!==r.date&&(!old.errors[r.id]?.at||Date.now()-old.errors[r.id].at>15*60_000));
-  const selected=queue.slice(0,8);
+  const selected=queue.slice(0,batchSize);
   const results:PromiseSettledResult<string>[]=[];
   for(let offset=0;offset<selected.length;offset+=2)results.push(...await Promise.allSettled(selected.slice(offset,offset+2).map(async r=>{
    const saved=await readSnapshot<any>(`institutional-history:stock:${r.id}`);
