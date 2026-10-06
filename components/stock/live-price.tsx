@@ -55,14 +55,12 @@ function taipeiPollDelay() {
 export function LivePrice({
   id,
   fallback,
-  change,
-  pct,
   onLimitState,
 }: {
   id: string;
   fallback: any;
-  change: number;
-  pct: number;
+  change?: number;
+  pct?: number;
   onLimitState?: (state: LimitState) => void;
 }) {
   const [quote, setQuote] = useState<any>(null),
@@ -109,12 +107,12 @@ export function LivePrice({
       ? quote.previous
         ? quote.price - quote.previous
         : null
-      : change,
+      : fallback?.previousTradeDate ? fallback.change : null,
     percent = quote
       ? quote.previous
         ? (diff / quote.previous) * 100
         : null
-      : pct;
+      : fallback?.previousTradeDate ? fallback.changePercent : null;
   const format = (n: any) =>
     typeof n === "number" && Number.isFinite(n)
       ? n.toLocaleString("zh-TW", {
@@ -143,7 +141,7 @@ export function LivePrice({
   return (
     <>
       <div className="live-price-row">
-        <div className={"price " + (diff >= 0 ? "red" : "green")}>
+        <div className={"price " + (diff === null ? "" : diff >= 0 ? "red" : "green")}>
           {format(price)}
           <span>TWD</span>
         </div>
@@ -158,8 +156,8 @@ export function LivePrice({
           </b>
         )}
       </div>
-      <div className={"change " + (diff >= 0 ? "red" : "green")}>
-        {format(diff)} ({format(percent)}%)
+      <div className={"change " + (diff === null ? "" : diff >= 0 ? "red" : "green")}>
+        {diff===null?'漲跌資料暫無資料':`${format(diff)} (${format(percent)}%)`}
       </div>
       <div className="quote-date">
         {quote

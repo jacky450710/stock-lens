@@ -1,3 +1,4 @@
+import {completeOfficialPrices} from '@/lib/official-daily';
 import {readClassifiedFlow} from '@/lib/classified-flow-cache';
 import { memberToken, supabaseFailure } from "@/lib/supabase-server";
 import {
@@ -43,6 +44,9 @@ type FlowRow = {
   low: number | null;
   close: number | null;
   previousClose: number | null;
+  previousTradeDate: string | null;
+  source: string | null;
+  changeUnavailable: boolean;
   change: number | null;
   changePct: number | null;
   volume: number | null;
@@ -185,7 +189,7 @@ export async function GET(req: Request) {
       t86:any=latestInstitutional.data,
       sourceDate=String(t86.date||latestInstitutional.date.replaceAll('-','')),
       marketDate=latestMarket.date,
-      twDaily=latestMarket.data;
+      twDaily={...latestMarket.data,rows:await completeOfficialPrices(latestMarket.data.rows,"上市")};
     const [twCompanies, tpexInstRaw, tpexPrices, tpexCompanies] =
       await Promise.all([
         json("https://openapi.twse.com.tw/v1/opendata/t187ap03_L").catch(
@@ -208,7 +212,7 @@ export async function GET(req: Request) {
         c,
       ]),
     );
-    const parsedTpexPrices = parseTpexDaily(tpexPrices);
+    const parsedTpexPrices = await completeOfficialPrices(parseTpexDaily(tpexPrices),"上櫃");
     const tpexPm = new Map(parsedTpexPrices.map((p) => [p.symbol, p]));
     const tpexCm = new Map(
       (Array.isArray(tpexCompanies) ? tpexCompanies : []).map((c: any) => [
@@ -280,6 +284,9 @@ export async function GET(req: Request) {
           low: p?.low ?? null,
           close,
           previousClose: p?.previousClose ?? null,
+          previousTradeDate: p?.previousTradeDate ?? null,
+          source: p?.source || null,
+          changeUnavailable: p?.previousClose == null,
           change,
           changePct: p?.changePercent ?? null,
           volume: p?.volume ?? null,
@@ -331,6 +338,9 @@ export async function GET(req: Request) {
           low: p?.low ?? null,
           close,
           previousClose: p?.previousClose ?? null,
+          previousTradeDate: p?.previousTradeDate ?? null,
+          source: p?.source || null,
+          changeUnavailable: p?.previousClose == null,
           change,
           changePct: p?.changePercent ?? null,
           volume: p?.volume ?? null,
@@ -444,8 +454,8 @@ export async function GET(req: Request) {
       ),
       cacheStatus: "refreshed",
     };
-    cache.set(snapshotKey, { at: Date.now(), data });
     await writeSnapshot(snapshotKey, data, data.date);
+    cache.set(snapshotKey, { at: Date.now(), data });
     if (mode === "history") await writeStarMap(data);
     return Response.json(data, {
       headers: {
