@@ -90,7 +90,7 @@ export async function GET(req:Request){
   const stored=(await readSnapshot<any>(`stock:${id}`))?.data;
   const membership=locked()?await import('@/lib/membership'):null;
   if(membership)await membership.canReadStock(req,id,stored?.bars?.at(-1)?.date||null);
-  if(u.searchParams.get('history')==='1')return Response.json(await persistedHistory(id),{headers:{'Cache-Control':'no-store'}});
+  if(u.searchParams.get('history')==='1')return Response.json(await persistedHistory(id,u.searchParams.get('adjusted')==='1'||u.searchParams.get('refresh')==='1'),{headers:{'Cache-Control':'no-store'}});
   if(u.searchParams.get('secondary')==='1')return Response.json(await detailSnapshot(stored||{id}),{headers:{'Cache-Control':'no-store'}});
   return Response.json({error:'請從網站搜尋列送出分析。'},{status:405,headers:{Allow:'POST'}});
  }catch(e){return stockFailure(e)}
