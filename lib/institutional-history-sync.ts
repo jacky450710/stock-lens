@@ -1,4 +1,3 @@
-import {institutionalSource} from './institutional-source';
 import {env} from 'cloudflare:workers';
 import {parseTwseT86,parseTpex,toChipRows,type NormalizedInstitutional} from './institutional';
 import {latestValidTradingDay} from './latest-trading-day';
@@ -11,13 +10,14 @@ const sourceKey='institutional-history:official-v1';
 const progressKey='institutional-history:progress-v1';
 const validSymbols=new Set(catalog.stocks.filter(s=>/^\d{4}$/.test(s.id)&&!s.id.startsWith('0')).map(s=>s.id));
 let pending:Promise<any>|null=null;
+let latestPending:Promise<any>|null=null;
 async function json(url:string){return requestMarketJSON(new URL(url),{symbol:'market',market:'TWSE/TPEx'},{Accept:'application/json,text/plain,*/*','User-Agent':'Mozilla/5.0 (compatible; StockLens/1.0)',Referer:'https://www.twse.com.tw/'})}
-export async function officialLatest(force:boolean){
+async function loadOfficialLatest(force:boolean){
  const cached=await readSnapshot<any>(sourceKey);
  if(!force&&cached&&Date.now()-cached.updatedAt<15*60_000)return cached.data;
  const results=await Promise.allSettled([
   latestValidTradingDay(async date=>parseTwseT86(await json(`https://www.twse.com.tw/rwd/zh/fund/T86?response=json&selectType=ALLBUT0999&date=${date}`)),(r,date)=>r.length>100&&r.every(x=>x.date===date)),
-  latestValidTradingDay(async date=>parseTpex(await institutionalSource('TPEx',`${date.slice(0,4)}-${date.slice(4,6)}-${date.slice(6,8)}`)),(r,date)=>r.length>100&&r.every(x=>x.date===date)).then(r=>r.data)
+  fetch('https://www.tpex.org.tw/openapi/v1/tpex_3insti_daily_trading',{headers:{Accept:'application/json','User-Agent':'Mozilla/5.0 StockLensV2/2.0'},signal:AbortSignal.timeout(8000)}).then(async r=>{if(!r.ok)throw Error('TPEX_LATEST_UNAVAILABLE');const rows=parseTpex(await r.json());if(rows.length<100||rows.some(r=>!r.date))throw Error('TPEX_LATEST_SCHEMA_UNVERIFIED');return rows})
  ]);
  const tw=results[0].status==='fulfilled'?results[0].value.data:(cached?.data.rows||[]).filter((r:any)=>r.market==='上市');
  const tp=results[1].status==='fulfilled'?results[1].value:(cached?.data.rows||[]).filter((r:any)=>r.market==='上櫃');
@@ -26,6 +26,7 @@ export async function officialLatest(force:boolean){
  const data={rows,checkedAt:new Date().toISOString(),dates:{twse:tw[0]?.date??null,tpex:tp[0]?.date??null},sourceStatus:{twse:results[0].status,tpex:results[1].status}};
  await writeSnapshot(sourceKey,data,[tw[0]?.date,tp[0]?.date].filter(Boolean).sort().at(-1)!);return data;
 }
+export function officialLatest(force:boolean){if(latestPending)return latestPending;latestPending=loadOfficialLatest(force).finally(()=>{latestPending=null});return latestPending;}
 export function historyRequestStart(data:any,latestDate:string,now=Date.now()){
  const floor=new Date(now-65*86400000).toISOString().slice(0,10);
  const chips=(data.chips||[]).filter((c:any)=>c.date<=latestDate),bars=(data.bars||[]).filter((b:any)=>b.date<=latestDate);
