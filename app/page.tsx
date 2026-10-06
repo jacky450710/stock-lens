@@ -1,6 +1,6 @@
 'use client';
 import {StockNewsPanel} from '@/components/stock/stock-news-panel';
-import {V2Fundamentals,ValuationMetrics} from '@/components/stock/v2-fundamentals';
+import {ValuationRevenue} from '@/components/stock/revenue-trends';
 import {stockSummary} from '@/lib/stock-client-cache';
 import {CHART_RANGES,visibleBarCount} from '@/lib/chart-range';
 import {chartView} from '@/lib/chart-view';
@@ -9,7 +9,7 @@ import {useCoreMode} from '@/lib/core-access';
 import {DeductionPanel} from '@/components/stock/deduction-panel';
 import {LivePrice} from '@/components/stock/live-price';
 import {useEffect,useState,useRef,useMemo} from 'react';
-import {Search,Activity,ArrowUpRight,RefreshCw,Info,BarChart3} from 'lucide-react';
+import {Search,Activity,RefreshCw,Info,BarChart3} from 'lucide-react';
 import {Table,TableBody,TableCell,TableHead,TableHeader,TableRow} from '@/components/ui/table';
 import {selectedBarIndex} from '@/lib/chart-selection';
 import {PatternPanel} from '@/components/stock/pattern-panel';
@@ -91,8 +91,8 @@ export default function Home(){const [input,setInput]=useState('2383'),[sourceDa
  </div><aside><Panel title="🔎 技術分析總覽" tag={modeLabel}><div className="rows">{[['趨勢方向',a?(bull?'短線偏多':'短線偏弱'):'—'],['均線結構',a?(a.aligned?'多頭排列':'未完整多排'):'—'],['KD 指標',k?(k.k>80?'高檔觀察':k.k>k.d?'動能偏多':'動能偏弱'):'—'],['MACD',a?(a.hist[n]>0?'動能偏多':'動能偏弱'):'—'],['量能狀況',a?(a.vr>1.5?'量能放大':'未明顯放量'):'—']].map(([l,v])=><div key={l}><span>{l}</span><b>{v}</b></div>)}</div><div className="score"><span>多方條件符合</span><b>{a?.score??'—'}<small> / 5</small></b></div><div className="footnote">MA20、均線、KD、MACD、量價各 1 分；非勝率</div></Panel>
  <Panel title="價格觀察" tag={"近 20 "+unit}><div className="rows"><div><span>支撐參考</span><b className="green">{fmt(a?.support)}</b></div><div><span>壓力參考</span><b className="red">{fmt(a?.resistance)}</b></div><div><span>MA20 位置</span><b>{fmt(a?.m20[n])}</b></div></div><p className="pad">{a?(bull?'觀察回測 MA20時能否守穩；突破壓力需搭配量能確認。':'觀察支撐是否守穩；重返 MA20前保守看待反彈。'):'取得行情後產生觀察重點。'}</p></Panel>
  <Panel title="法人籌碼" tag={data?.flowAnalysis?.latestDate||'未取得'}><button className="chip-refresh" disabled={busy||!data?.id} onClick={()=>load(data.id,true)}>{busy?'重新取得中…':'↻ 重新整理籌碼資料'}</button><div className="rows">{(data?.flowAnalysis?.latestInvestors||[]).map((g:any)=><div key={g.label}><span>{g.label}</span><b className={g.net>0?'red':g.net<0?'green':''}>{g.net===null?'資料未齊':`${g.net>0?'+':''}${fmt(g.net/1000,1)} 張`}</b></div>)}</div>{data?.flowAnalysis&&!data.flowAnalysis.complete&&<div className="chip-waiting">官方資料仍在公布或同步中，可稍後按上方按鈕重新取得；系統不會把缺漏資料顯示成 0。</div>}<ChipDetailRows data={data?.chipDetail}/><div className="footnote">當日買賣超不代表資金淨流入金額。主力分點、集中度、內外盤：未接授權資料。</div></Panel>
- <Panel title="估值與營收" tag={data?.per?.date||'基本面'}><div className="rows"><ValuationMetrics valuation={data?.valuation} legacy={data?.per}/><div><span>月營收</span><b>{fmt(data?.revenue?.at(-1)?.revenue/1e8)} 億</b></div></div><div className="footnote">{data?.revenue?.length?`${data.revenue.at(-1).revenue_year}/${data.revenue.at(-1).revenue_month} 營收；各資料更新日期可能不同。`:'尚未取得營收資料。'}</div></Panel>
- <Panel title="產業營運觀察" tag="營收資料判讀"><p className="pad">{data?.revenue?.at(-1)?.yoy!==undefined?`最近月營收年增 ${fmt(data.revenue.at(-1).yoy)}%、月增 ${fmt(data.revenue.at(-1).mom)}%。${data.revenue.at(-1).yoy>0?'營收較去年同期擴張，仍需檢查毛利率與獲利能否跟上。':'營收較去年同期收縮，留意需求與產品組合變化。'}`:'尚無可比較的同期營收，無法判定產業受惠程度。'}</p>{data?.revenue?.at(-1)?.note&&<div className="footnote">公司申報說明：{data.revenue.at(-1).note}</div>}</Panel><Panel title="公司概況" tag={data?.industry}><p className="pad">{data?.company?.business||(sourceData?.secondaryPending&&!secondary?'公司資料載入中…':'公司營業項目尚未取得。')}</p>{data&&<a className="source-link" href={`https://tw.stock.yahoo.com/quote/${data.id}`} target="_blank" rel="noreferrer">查看個股資料 <ArrowUpRight size={15}/></a>}</Panel><V2Fundamentals data={data}/></aside></div>
+ <ValuationRevenue data={data}/>
+ <Panel title="產業營運觀察" tag="營收資料判讀"><p className="pad">{data?.revenue?.at(-1)?.yoy!==undefined?`最近月營收年增 ${fmt(data.revenue.at(-1).yoy)}%、月增 ${fmt(data.revenue.at(-1).mom)}%。${data.revenue.at(-1).yoy>0?'營收較去年同期擴張，仍需檢查毛利率與獲利能否跟上。':'營收較去年同期收縮，留意需求與產品組合變化。'}`:'尚無可比較的同期營收，無法判定產業受惠程度。'}</p>{data?.revenue?.at(-1)?.note&&<div className="footnote">公司申報說明：{data.revenue.at(-1).note}</div>}</Panel></aside></div>
  <div className="conclusion"><Activity size={22}/><div><b>整體結論</b><p>{a?.summary||'輸入股號並取得行情後，將在此彙整技術面觀察。'}</p></div></div><AnalysisShare data={view?data:null}/>
  <StockNewsPanel data={newsData}/>
  <details className="method"><summary>資料來源與分析方法</summary><p>行情優先使用 FinMind，失敗時嘗試 Yahoo Finance 日線。公司簡介來自證交所公開資料；法人、估值與月營收優先使用 FinMind，上市股票另以證交所 T86 與 OpenAPI 備援。各欄位保留其資料日期，未取得資料不以零或推測替代。日線可能包含尚未收盤的當日資料，非即時報價；未還原股價可能受除權息影響。</p><p>MA 為簡單移動平均；KD 初值 50，RSV 採 9 日區間；MACD 採 EMA12−EMA26、DEA9，柱狀體為 2×(DIF−DEA)。W／M 會比較多個區間、確認頸線及檢查失效，詳見型態面板的方法說明，不保證後續方向。交易計畫的目標採歷史上方壓力；找不到時不估計風報比。此版不提供未經回測的勝率、主力集中度或內外盤。</p><p><a href="https://finmind.github.io/tutor/TaiwanMarket/Technical/" target="_blank" rel="noreferrer">FinMind 資料說明</a> · <a href="https://openapi.twse.com.tw/" target="_blank" rel="noreferrer">證交所公開資料</a></p>{data?.warnings?.length>0&&<p>本次來源受限（部分欄位已由備援補足）：{data.warnings.join('、')}。</p>}</details></>}
