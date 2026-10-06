@@ -1,3 +1,4 @@
+import {refreshRevenueHistory} from '../lib/revenue-history';
 import {readSnapshot} from '../lib/server-snapshot';
 import {refreshInstitutionalHistory} from '../lib/institutional-history-store';
 import {refreshStockNews} from '../lib/stock-news-cache';
@@ -59,7 +60,7 @@ const worker = {
 
     const response = await handler.fetch(request, env, ctx);
     if(response.ok&&request.method==='GET'&&url.pathname==='/api/stock-news'&&/^\d{4,6}$/.test(url.searchParams.get('id')||''))ctx.waitUntil(refreshStockNews(url.searchParams.get('id')!).catch(()=>{}));
-    if(response.ok&&url.pathname==='/api/stock'&&(/^\d{4,6}$/.test(url.searchParams.get('id')||''))&&(request.method==='POST'||url.searchParams.get('secondary')==='1'))ctx.waitUntil((async()=>{const base=(await readSnapshot<any>(`stock:${url.searchParams.get('id')}`))?.data;if(base?.bars?.length)await refreshInstitutionalHistory(base)})().catch(()=>{}));
+    if(response.ok&&url.pathname==='/api/stock'&&(/^\d{4,6}$/.test(url.searchParams.get('id')||''))&&(request.method==='POST'||url.searchParams.get('secondary')==='1'))ctx.waitUntil((async()=>{const base=(await readSnapshot<any>(`stock:${url.searchParams.get('id')}`))?.data;if(base?.bars?.length)await Promise.allSettled([refreshInstitutionalHistory(base),refreshRevenueHistory(base)])})().catch(()=>{}));
     return response;
   },
 };
