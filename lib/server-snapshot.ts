@@ -1,4 +1,5 @@
 import {env} from 'cloudflare:workers';
+import {assertSnapshotIntegrity} from './data-integrity';
 
 type StoredSnapshot={payload:string;data_date:string|null;updated_at:number};
 type StoredChunk={payload:string};
@@ -10,7 +11,7 @@ export async function snapshotKeys(prefix:string,limit=2000):Promise<string[]>{
  const result=await binding.prepare('SELECT key FROM data_snapshots WHERE key >= ? AND key < ? ORDER BY key LIMIT ?').bind(prefix,prefix+'\uffff',limit).all<{key:string}>();
  return (result.results||[]).map((row:{key:string})=>row.key);
 }
-export async function readSnapshot<T>(key:string):Promise<{data:T;dataDate:string|null;updatedAt:number}|null>{
+export async function readSnapshot<T>(key:string):Promise<{data:T;dataDate:string|null;updatedAt:number;generation:string}|null>{
  try{
   const binding=db();if(!binding)return null;
   const row=await binding.prepare('SELECT payload,data_date,updated_at FROM data_snapshots WHERE key=?').bind(key).first<StoredSnapshot>();
@@ -22,11 +23,12 @@ export async function readSnapshot<T>(key:string):Promise<{data:T;dataDate:strin
    if(result.results?.length!==expected)throw Error('SNAPSHOT_CHUNK_COUNT_MISMATCH');
    payload=(result.results||[]).map((x:StoredChunk)=>x.payload).join('');
   }
-  return {data:JSON.parse(payload) as T,dataDate:row.data_date,updatedAt:Number(row.updated_at)||0};
+  return {data:JSON.parse(payload) as T,dataDate:row.data_date,updatedAt:Number(row.updated_at)||0,generation:row.payload};
  }catch(e){console.error('Snapshot read failed',key,e instanceof Error?e.message:String(e));return null}
 }
 export async function writeSnapshot(key:string,data:unknown,dataDate:string|null){
  const binding=db();if(!binding)throw Error('SNAPSHOT_DB_UNAVAILABLE');
+ assertSnapshotIntegrity(key,data,dataDate,await readSnapshot(key));
  const payload=JSON.stringify(data);
  if(typeof payload!=='string')throw Error('SNAPSHOT_SERIALIZATION_FAILED');
  const chunks:string[]=[];
@@ -37,7 +39,15 @@ export async function writeSnapshot(key:string,data:unknown,dataDate:string|null
   const verified=await binding.prepare('SELECT COUNT(*) AS count FROM data_snapshot_chunks WHERE key=?').bind(chunkKey).first<{count:number}>();
   if(Number(verified?.count)!==chunks.length)throw Error('SNAPSHOT_WRITE_COUNT_MISMATCH');
   // Only a fully staged, verified generation becomes active. Failed writes keep the old pointer.
-  await binding.prepare('INSERT INTO data_snapshots (key,payload,data_date,updated_at) VALUES (?,?,?,?) ON CONFLICT(key) DO UPDATE SET payload=excluded.payload,data_date=excluded.data_date,updated_at=excluded.updated_at WHERE excluded.updated_at >= data_snapshots.updated_at').bind(key,`@chunks:${chunkKey}:${chunks.length}`,dataDate,updatedAt).run();
+  const priceKey=/^(stock:\d{4,6}$|market-heatmap:|market-flow:|official-price-day:)/.test(key);
+  let activated=false;
+  for(let attempt=0;attempt<3&&!activated;attempt++){
+   const current=priceKey?await readSnapshot(key):null;
+   if(priceKey)assertSnapshotIntegrity(key,data,dataDate,current);
+   const result=await binding.prepare('INSERT INTO data_snapshots (key,payload,data_date,updated_at) VALUES (?,?,?,?) ON CONFLICT(key) DO UPDATE SET payload=excluded.payload,data_date=excluded.data_date,updated_at=excluded.updated_at WHERE excluded.updated_at >= data_snapshots.updated_at'+(priceKey?' AND data_snapshots.payload=? AND (data_snapshots.data_date IS NULL OR excluded.data_date>=data_snapshots.data_date)':'')).bind(key,`@chunks:${chunkKey}:${chunks.length}`,dataDate,updatedAt,...(priceKey?[current?.generation||'']:[])).run();
+   activated=result.meta?.changes!==0;
+  }
+  if(!activated)throw Error('SNAPSHOT_CONCURRENT_UPDATE_REJECTED');
  }catch(e){console.error('Snapshot write failed',key,e instanceof Error?e.message:String(e));throw e}
  // D1 rejects long LIKE patterns. Indexed bounds also avoid matching wildcard characters in keys.
  // Retain recent generations so an in-flight reader of the previous pointer can finish.

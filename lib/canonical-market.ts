@@ -1,4 +1,5 @@
-export const MARKET_RECORD_VERSION = "2026-09-09-v4-mi-index";
+import {priceIntegrity} from './data-integrity';
+export const MARKET_RECORD_VERSION = "daily-integrity-v5";
 export type MarketStatus = "valid" | "invalid" | "dataUnavailable";
 export type CanonicalMarketRecord = {
   symbol: string;
@@ -10,6 +11,8 @@ export type CanonicalMarketRecord = {
   low: number | null;
   close: number | null;
   previousClose: number | null;
+  previousTradeDate?: string | null;
+  changeUnavailable?: boolean;
   change: number | null;
   changePercent: number | null;
   volume: number | null;
@@ -51,67 +54,12 @@ export function canonicalMarketRecord(
   input: Partial<CanonicalMarketRecord> & { symbol: string; name?: string },
   expected?: { symbol?: string; tradeDate?: string },
 ): CanonicalMarketRecord {
-  const close = marketNumber(input.close),
-    change = marketNumber(input.change),
-    providedPrevious = marketNumber(input.previousClose),
-    providedPct = marketNumber(input.changePercent),
-    previousClose =
-      providedPrevious ??
-      (close !== null && change !== null
-        ? close - change
-        : close !== null && providedPct !== null && providedPct > -100
-          ? close / (1 + providedPct / 100)
-          : null),
-    computed = verifiedChangePercent(close, previousClose),
-    tradeDate = normalizeTradeDate(input.tradeDate),
-    turnoverValue = marketNumber(input.turnoverValue),
-    volume = marketNumber(input.volume);
-  let status: MarketStatus = "valid",
-    validationError: string | null = null;
-  if (
-    !/^\d{4,6}$/.test(String(input.symbol)) ||
-    (expected?.symbol !== undefined && String(input.symbol) !== String(expected.symbol)) ||
-    (expected?.tradeDate !== undefined &&
-      tradeDate !== normalizeTradeDate(expected.tradeDate)) ||
-    !tradeDate ||
-    close === null ||
-    close <= 0 ||
-    previousClose === null ||
-    previousClose <= 0 ||
-    turnoverValue === null ||
-    turnoverValue < 0 ||
-    change === null
-  ) {
-    status = "dataUnavailable";
-    validationError = "missing_or_mismatched_same_day_market_fields";
-  } else if (
-    computed === null ||
-    (change !== null &&
-      Math.abs(change - (close - previousClose)) > 0.0001) ||
-    (providedPct !== null && Math.abs(providedPct - computed) > 0.08)
-  ) {
-    status = "invalid";
-    validationError = "change_percent_mismatch";
+  try {
+    const record=priceIntegrity({...input,tradeDate:normalizeTradeDate(input.tradeDate)},expected);
+    const turnoverValue=marketNumber(input.turnoverValue);
+    if(turnoverValue===null||turnoverValue<0)throw Error('PRICE_TURNOVER_INVALID');
+    return {...record,name:String(input.name||input.symbol),turnoverValue,fetchedAt:input.fetchedAt||new Date().toISOString(),status:record.changeUnavailable?'dataUnavailable':'valid',validationError:record.changeUnavailable?'PREVIOUS_OFFICIAL_CLOSE_UNAVAILABLE':null} as CanonicalMarketRecord;
+  } catch(e) {
+    return {...input,symbol:String(input.symbol),name:String(input.name||input.symbol),tradeDate:normalizeTradeDate(input.tradeDate),close:marketNumber(input.close),previousClose:null,previousTradeDate:null,change:null,changePercent:null,changeUnavailable:true,status:'invalid',validationError:e instanceof Error?e.message:'PRICE_INVALID'} as CanonicalMarketRecord;
   }
-  return {
-    symbol: String(input.symbol),
-    name: String(input.name || input.symbol),
-    market: String(input.market || ""),
-    tradeDate,
-    open: marketNumber(input.open),
-    high: marketNumber(input.high),
-    low: marketNumber(input.low),
-    close,
-    previousClose,
-    change:
-      change ??
-      (close !== null && previousClose !== null ? close - previousClose : null),
-    changePercent: computed,
-    volume,
-    turnoverValue,
-    source: String(input.source || ""),
-    fetchedAt: String(input.fetchedAt || new Date().toISOString()),
-    status,
-    validationError,
-  };
 }

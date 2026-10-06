@@ -34,6 +34,7 @@ function build(flow: any) {
           low: row.low,
           close: row.close,
           previousClose: row.previousClose,
+          previousTradeDate: row.previousTradeDate,
           change: row.change,
           changePercent: row.changePct,
           volume: row.volume,
@@ -107,8 +108,8 @@ export async function GET(req: Request) {
     const data = build(flow.data);
     if (data.stocks.length < 100)
       throw Error("INVALID_MARKET_DATA：有效行情筆數不足，保留前次已驗證快照");
-    memory.set(snapshotKey, { at: Date.now(), data });
     await writeSnapshot(snapshotKey, data, data.dataDate);
+    memory.set(snapshotKey, { at: Date.now(), data });
     return Response.json(
       { ...data, cacheStatus: "refreshed" },
       {

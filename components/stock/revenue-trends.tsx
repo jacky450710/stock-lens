@@ -14,7 +14,7 @@ export function revenueDisplayRows(data:any):RevenueRow[]{
   rows.set(month,{month,revenue:finite(row.revenue)&&row.revenue>=0?row.revenue:null,mom:finite(row.mom)?row.mom:null,yoy:finite(row.yoy)?row.yoy:null});
  }
  const sorted=[...rows.values()].sort((a,b)=>a.month.localeCompare(b.month));
- return sorted.map((row,i)=>{const prev=sorted[i-1],prior=rows.get(`${Number(row.month.slice(0,4))-1}-${row.month.slice(5)}`);return {...row,mom:row.mom??(row.revenue!==null&&prev?.revenue!==null&&prev?.revenue>0&&monthIndex(row.month)-monthIndex(prev.month)===1?(row.revenue/prev.revenue-1)*100:null),yoy:row.revenue!==null&&prior?.revenue!==null&&prior?.revenue>0?(row.revenue/prior.revenue-1)*100:row.yoy}});
+ return sorted.map((row,i)=>{const prev=sorted[i-1],prior=rows.get(`${Number(row.month.slice(0,4))-1}-${row.month.slice(5)}`);return {...row,mom:(row.revenue!==null&&prev?.revenue!==null&&prev?.revenue>0&&monthIndex(row.month)-monthIndex(prev.month)===1?(row.revenue/prev.revenue-1)*100:null),yoy:row.revenue!==null&&prior?.revenue!==null&&prior?.revenue>0?(row.revenue/prior.revenue-1)*100:null}});
 }
 export function revenueTrendSummary(rows:RevenueRow[]):string{
  const recent=rows.slice(-3);

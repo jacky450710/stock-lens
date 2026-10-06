@@ -2,6 +2,9 @@ import { marketSourceProxy } from "@/lib/market-source-proxy";
 import { CLASSIFICATION_VERSION } from "@/lib/market-themes";
 import { MARKET_RECORD_VERSION } from "@/lib/canonical-market";
 import { readSnapshot } from "@/lib/server-snapshot";
+import {officialDay,completeOfficialPrices} from '@/lib/official-daily';
+import {latestCompletedDate,sourcePriority} from '@/lib/data-integrity';
+import catalog from '@/lib/data/stocks.json';
 
 type Quote = {
   id: string;
@@ -10,6 +13,10 @@ type Quote = {
   time: string;
   source: string;
   delayed: boolean;
+  canonical?: boolean;
+  tradeDate?: string;
+  previousTradeDate?: string | null;
+  changeUnavailable?: boolean;
 };
 const saved = new Map<string, { at: number; quote: Quote }>();
 const pending = new Map<string, Promise<Quote>>();
@@ -35,6 +42,17 @@ async function read(url: string) {
   return r.json();
 }
 async function obtain(id: string): Promise<Quote> {
+  const market=catalog.stocks.find(s=>s.id===id)?.market||'上市';
+  const start=latestCompletedDate();
+  for(let back=0;back<12;back++){
+    const d=new Date(start+'T00:00:00Z');d.setUTCDate(d.getUTCDate()-back);if([0,6].includes(d.getUTCDay()))continue;
+    try{
+      const rows=await officialDay(market,d.toISOString().slice(0,10)),row=rows.find(r=>r.symbol===id);
+      if(!row)continue;
+      const [r]=await completeOfficialPrices([row],market);
+      if(r)return {id,price:r.close!,previous:r.previousClose,time:`${r.tradeDate}T13:30:00+08:00`,tradeDate:r.tradeDate,previousTradeDate:r.previousTradeDate,source:r.source,delayed:true,canonical:true,changeUnavailable:r.previousClose===null};
+    }catch(e){if(!String(e).includes('NO_VALID_DATA'))break}
+  }
   for (const channel of [`tse_${id}.tw`, `otc_${id}.tw`])
     try {
       const j = await read(
@@ -125,7 +143,7 @@ export async function GET(req: Request) {
       record = snapshot?.data?.stocks?.find(
         (stock: any) => stock.symbol === id && stock.status === "valid",
       );
-    if (record?.close && record?.previousClose && record?.tradeDate)
+        if (record?.close && record?.previousTradeDate && record?.tradeDate)
       return Response.json(
         {
           id,
@@ -134,6 +152,8 @@ export async function GET(req: Request) {
           change: Number(record.change),
           changePercent: Number(record.changePercent),
           tradeDate: record.tradeDate,
+          previousTradeDate: record.previousTradeDate,
+          changeUnavailable: false,
           time: `${record.tradeDate}T13:30:00+08:00`,
           source: record.source || "TWSE＋TPEx 官方日行情",
           delayed: true,
@@ -149,7 +169,7 @@ export async function GET(req: Request) {
   } catch {}
   let hit = saved.get(id),
     failed = false;
-  if (!hit || Date.now() - hit.at > 3000) {
+  if (!hit || Date.now() - hit.at > (hit.quote.canonical?30000:3000)) {
     try {
       let task = pending.get(id);
       if (!task) {
@@ -157,7 +177,7 @@ export async function GET(req: Request) {
         pending.set(id, task);
       }
       const quote = await task;
-      if (!hit || Date.parse(quote.time) >= Date.parse(hit.quote.time)) {
+      if (!hit || (Date.parse(quote.time) >= Date.parse(hit.quote.time) && !(hit.quote.canonical&&sourcePriority(quote.source)<2))) {
         hit = { at: Date.now(), quote };
         saved.set(id, hit);
       }
@@ -174,7 +194,7 @@ export async function GET(req: Request) {
       { status: 503, headers },
     );
   return Response.json(
-    { ...hit.quote, failed, checkedAt: new Date().toISOString() },
+    { ...hit.quote, previous:hit.quote.canonical?hit.quote.previous:null,changeUnavailable:!hit.quote.canonical||hit.quote.previous===null,failed, checkedAt: new Date().toISOString() },
     { headers },
   );
 }

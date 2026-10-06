@@ -1,0 +1,42 @@
+import {parseTwseMiIndex,parseTpexDaily,type ParsedDailyMarket} from './market-daily';
+import {priceIntegrity,validDate} from './data-integrity';
+import {readSnapshot,writeSnapshot} from './server-snapshot';
+const pending=new Map<string,Promise<ParsedDailyMarket[]>>();
+export function parseTpexPriceTable(payload:any,date:string){
+  if(String(payload?.date||'').replaceAll('/','')!==date.replaceAll('-',''))throw Error('TPEX_PRICE_DATE_MISMATCH');
+  const table=payload.tables?.find((t:any)=>t.fields?.some((f:string)=>f==='收盤'||f==='收盤價'));
+  if(!table)throw Error('TPEX_PRICE_SCHEMA_UNVERIFIED');
+  const at=(names:string[])=>table.fields.findIndex((f:string)=>names.includes(f.trim()));
+  const cols={Code:at(['代號','股票代號','證券代號']),Name:at(['名稱','股票名稱','證券名稱']),Close:at(['收盤','收盤價']),Open:at(['開盤','開盤價']),High:at(['最高','最高價']),Low:at(['最低','最低價']),TradingShares:at(['成交股數']),TransactionAmount:at(['成交金額']),Change:at(['漲跌','漲跌價差'])};
+  if(['Code','Close','Open','High','Low','TradingShares'].some(k=>cols[k as keyof typeof cols]<0))throw Error('TPEX_PRICE_FIELDS_UNVERIFIED');
+  return parseTpexDaily(table.data.map((r:any[])=>({...Object.fromEntries(Object.entries(cols).map(([k,i])=>[k,i<0?null:r[i]])),Date:date})));
+}
+export async function officialDay(market:string,date:string):Promise<ParsedDailyMarket[]>{
+  if(!validDate(date))throw Error('PRICE_DATE_INVALID');
+  const otc=market==='上櫃',key=`official-price-day:${otc?'TPEx':'TWSE'}:${date}`;
+  if(pending.has(key))return pending.get(key)!;
+  const task=(async()=>{
+    const hit=await readSnapshot<any>(key);if(hit?.data?.rows?.length&&Date.now()-hit.updatedAt<3600000)return hit.data.rows;
+    const url=otc?`https://www.tpex.org.tw/www/zh-tw/afterTrading/dailyQuotes?date=${date.replaceAll('-','/')}&response=json`:`https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?date=${date.replaceAll('-','')}&type=ALLBUT0999&response=json`;
+    const r=await fetch(url,{headers:{Accept:'application/json','User-Agent':'StockLensV2/2.0'},signal:AbortSignal.timeout(10000)});
+    if(!r.ok)throw Error('OFFICIAL_PRICE_HTTP_'+r.status);
+    const payload=await r.json();const parsed=otc?parseTpexPriceTable(payload,date):parseTwseMiIndex(payload,date);
+    const rows=parsed.flatMap(p=>{try{return [priceIntegrity({...p,previousClose:null,previousTradeDate:null,change:null,changePercent:null},{tradeDate:date})]}catch{return []}});
+    if(!rows.length)throw Error('OFFICIAL_PRICE_NO_VALID_DATA');
+    await writeSnapshot(key,{market:otc?'上櫃':'上市',rows,source:otc?'TPEx':'TWSE',tradeDate:date},date);
+    return rows as ParsedDailyMarket[];
+  })().finally(()=>pending.delete(key));pending.set(key,task);return task;
+}
+/** Match each symbol to its last available official trading session, never a calendar-day guess. */
+export async function completeOfficialPrices(rows:ParsedDailyMarket[],market:string,fetchDay=(date:string)=>officialDay(market,date)){
+  if(!rows.length)return rows;
+  const dates=new Set(rows.map(r=>r.tradeDate));if(dates.size!==1)throw Error('OFFICIAL_PRICE_MIXED_DATES');
+  const date=rows[0].tradeDate,previous=new Map<string,ParsedDailyMarket>();
+  const needed=new Set(rows.filter(r=>r.close!==null).map(r=>r.symbol));
+  for(let back=1;back<=12&&needed.size;back++){
+    const d=new Date(date+'T00:00:00Z');d.setUTCDate(d.getUTCDate()-back);if([0,6].includes(d.getUTCDay()))continue;
+    const requested=d.toISOString().slice(0,10);
+    try{for(const r of await fetchDay(requested)){if(needed.has(r.symbol)&&r.close!==null&&r.close>0&&r.tradeDate===requested){previous.set(r.symbol,r);needed.delete(r.symbol)}}}catch(e){if(/HTTP|SCHEMA|FIELDS|DATE_MISMATCH/.test(String(e)))break}
+  }
+  return rows.flatMap(r=>{try{const p=previous.get(r.symbol);return [priceIntegrity({...r,market,previousClose:p?.close??null,previousTradeDate:p?.tradeDate??null,previousSource:p?.source??null,previousOfficialRecord:p||null,integrityIssues:r.previousClose!==null&&p&&Math.abs(r.previousClose-p.close!)>1e-6?['OFFICIAL_REFERENCE_DIFFERS_FROM_PREVIOUS_CLOSE']:[]},{tradeDate:date})]}catch{return []}}) as ParsedDailyMarket[];
+}

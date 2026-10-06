@@ -100,6 +100,7 @@ test("raw parser, canonical snapshot, heatmap and stock card preserve 2344/7769 
     const canonical = canonicalMarketRecord(
       {
         ...parsed,
+        previousTradeDate:'2026-09-08',
         market: "上市",
         fetchedAt: "2026-09-09T11:30:00.000Z",
       },

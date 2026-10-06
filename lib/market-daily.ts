@@ -4,6 +4,8 @@ export type ParsedDailyMarket = {
   symbol: string;
   name: string;
   tradeDate: string;
+  market: string;
+  previousTradeDate?: string | null;
   open: number | null;
   high: number | null;
   low: number | null;
@@ -33,6 +35,7 @@ function signedChange(signRaw: unknown, changeRaw: unknown) {
   const magnitude = marketNumber(text(changeRaw));
   if (magnitude === null) return null;
   const sign = text(signRaw);
+  if (/X|除權|除息/i.test(sign)) return null;
   if (sign.includes("-") || sign.includes("－") || sign.includes("−"))
     return -Math.abs(magnitude);
   if (sign.includes("+") || sign.includes("＋")) return Math.abs(magnitude);
@@ -78,6 +81,7 @@ export function parseTwseMiIndex(
   )
     return [];
   const tradeDate = normalizeTradeDate(requestedDate);
+  if (payload?.date && normalizeTradeDate(payload.date) !== tradeDate) throw Error('OFFICIAL_PRICE_DATE_MISMATCH');
   return (Array.isArray(table.data) ? table.data : [])
     .map((row: unknown[]) => {
       const close = marketNumber(row[indexes.close]);
@@ -92,6 +96,7 @@ export function parseTwseMiIndex(
         symbol,
         name: indexes.name >= 0 ? text(row[indexes.name]) : symbol,
         tradeDate,
+        market: '上市',
         open: indexes.open >= 0 ? marketNumber(row[indexes.open]) : null,
         high: indexes.high >= 0 ? marketNumber(row[indexes.high]) : null,
         low: indexes.low >= 0 ? marketNumber(row[indexes.low]) : null,
@@ -162,6 +167,7 @@ export function parseTpexDaily(payload: unknown): ParsedDailyMarket[] {
         tradeDate: dailyDate(
           objectValue(raw, ["Date", "TradeDate", "DataDate", "資料日期"]),
         ),
+        market: '上櫃',
         open: marketNumber(objectValue(raw, ["Open", "OpeningPrice", "開盤價"])),
         high: marketNumber(objectValue(raw, ["High", "HighestPrice", "最高價"])),
         low: marketNumber(objectValue(raw, ["Low", "LowestPrice", "最低價"])),
