@@ -35,8 +35,8 @@ try{
   const detail=await mf.dispatchFetch(`http://localhost/api/stock?secondary=1&id=${id}`),d=await detail.json();assert.equal(d.revenue.length,24);assert.equal(d.revenueTrends.threeMonth.length,3);assert.equal(d.revenueTrends.sixMonth.length,6);assert.ok(Math.abs(d.revenue.at(-1).yoy-(123/111-1)*100)<1e-8);assert.ok(Math.abs(d.revenue.at(-1).mom-(123/122-1)*100)<1e-8);
   results.push({symbol:id,inputKind:base.inputKind,status:'pass',adjustedRows:count.n,latestDate:data.latestDataDate,revision:data.adjustmentVersion,oldPriceChanged:id!=='0001',latestCloseUnchanged:true,volumeUnchanged:true,revenueMonths:24});
  }
- await mf.setOptions({...options,bindings:{STOCK_LENS_MODE:'locked'}});const denied=await mf.dispatchFetch('http://localhost/api/stock?history=1&adjusted=1&id=2330');assert.equal(denied.status,401);
  const count=await db.prepare('SELECT COUNT(*) n FROM adjusted_price_history').first();
+ await mf.setOptions({...options,bindings:{STOCK_LENS_MODE:'locked'}});const denied=await mf.dispatchFetch('http://localhost/api/stock?history=1&adjusted=1&id=2330');assert.equal(denied.status,401);
  mkdirSync('/workspace/work',{recursive:true});writeFileSync('/workspace/work/stock-production-chain-results.json',JSON.stringify({runtime:'built production Worker + real local D1 binding',liveProduction:false,results,adjustedRows:count.n},null,2));
  console.log(JSON.stringify({runtime:'built production Worker + real local D1 binding',results,adjustedRows:count.n}));
 }finally{await mf.dispose();await mock.close()}
