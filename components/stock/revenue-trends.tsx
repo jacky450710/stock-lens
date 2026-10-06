@@ -6,10 +6,10 @@ const monthIndex=(month:string)=>Number(month.slice(0,4))*12+Number(month.slice(
 const monthLabel=(month:string)=>month.replace('-','/');
 const amount=(value:number|null)=>value===null?'—':`${(value/1e8).toLocaleString('zh-TW',{minimumFractionDigits:2,maximumFractionDigits:2})} 億`;
 export function revenueDisplayRows(data:any):RevenueRow[]{
- const input=[...(data?.revenueTrends?.sixMonth||[]),...(data?.revenueTrends?.threeMonth||[]),...(data?.revenue||[])];
+ const input=[...(data?.revenueTrends?.sixMonth||[]),...(data?.revenueTrends?.threeMonth||[]),...(data?.revenue||[]),...(data?.revenueHistory||[])];
  const rows=new Map<string,RevenueRow>();
  for(const row of input){
-  const month=row.month||`${row.revenue_year}-${String(row.revenue_month).padStart(2,'0')}`;
+  const month=row.yearMonth||row.month||`${row.revenue_year}-${String(row.revenue_month).padStart(2,'0')}`;
   if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))continue;
   rows.set(month,{month,revenue:finite(row.revenue)&&row.revenue>=0?row.revenue:null,mom:finite(row.mom)?row.mom:null,yoy:finite(row.yoy)?row.yoy:null});
  }
