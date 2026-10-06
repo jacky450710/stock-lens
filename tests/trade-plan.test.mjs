@@ -1,0 +1,12 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {loadTS} from './load-ts.mjs';
+const {rewardRisk,tradePlan,roundPrice}=await loadTS('lib/trade-plan.ts');
+const series=(length=100)=>Array.from({length},(_,i)=>{const close=80+i*.3;return {date:new Date(Date.UTC(2025,0,1+i)).toISOString().slice(0,10),open:close-.2,high:close+.5,low:close-.6,close,volume:100000}});
+const now=new Date('2026-09-05T10:00:00Z');
+test('risk/reward uses independent prices and rejects inverted or zero risk',()=>{assert.equal(rewardRisk(100,95,110).rr,2);assert.equal(rewardRisk(100,95,110).riskPct,5);assert.equal(rewardRisk(100,100,110).valid,false);assert.equal(rewardRisk(100,101,110).valid,false);assert.equal(rewardRisk(100,95,90).valid,false);assert.equal(rewardRisk(NaN,95,110).valid,false);assert.equal(rewardRisk(100,95,null).rr,null)});
+test('price rounding respects different stock and ETF increments',()=>{assert.equal(roundPrice(5416,'up'),5420);assert.equal(roundPrice(5416,'down'),5415);assert.equal(roundPrice(49.99,'up'),50);assert.equal(roundPrice(99.99,'down'),99.9);assert.equal(roundPrice(52.03,'up',true),52.05)});
+test('record-high breakout does not manufacture a target to meet 2R',()=>{const b=series();b.at(-1).close+=3;b.at(-1).high=b.at(-1).close+.2;b.at(-1).volume=400000;const p=tradePlan(b,'2330',now);assert.equal(p.available,true);const s=p.scenarios.find(s=>s.id==='breakout');assert.equal(s.triggered,true);assert.equal(s.target,null);assert.equal(s.rr,null);assert.equal(s.ready,false)});
+test('intraday candle is excluded and cannot trigger a trade',()=>{const b=series();b.push({date:'2026-09-05',open:120,low:119,high:150,close:149,volume:99999999});const p=tradePlan(b,'2330',new Date('2026-09-05T03:00:00Z'));assert.equal(p.excludedProvisional,true);assert.equal(p.date,b.at(-2).date)});
+test('sideways and falling conditions do not become actionable long plans',()=>{for(const b of [series().map(x=>({...x,open:100,close:100,high:101,low:99})),series().map((x,i)=>({...x,open:140-i*.4,close:139.9-i*.4,high:141-i*.4,low:139-i*.4}))]){const p=tradePlan(b,'2330',now);assert.equal(p.trendOK,false);assert.ok(p.scenarios.every(s=>!s.ready))}});
+test('insufficient data and excessive risk block plans',()=>{assert.equal(tradePlan(series(20),'2330',now).available,false);const b=series();b.at(-1).low=10;const p=tradePlan(b,'2330',now);assert.ok(p.scenarios.every(s=>s.riskPct>7&&!s.ready))});

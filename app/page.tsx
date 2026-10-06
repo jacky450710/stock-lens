@@ -1,116 +1,97 @@
 'use client';
+import {V2Fundamentals} from '@/components/stock/v2-fundamentals';
+import {stockSummary} from '@/lib/stock-client-cache';
+import {CHART_RANGES,visibleBarCount} from '@/lib/chart-range';
+import {chartView} from '@/lib/chart-view';
+import type {Timeframe} from '@/lib/timeframes';
+import {useCoreMode} from '@/lib/core-access';
+import {DeductionPanel} from '@/components/stock/deduction-panel';
+import {LivePrice} from '@/components/stock/live-price';
+import {useEffect,useState,useRef,useMemo} from 'react';
+import {Search,Activity,ArrowUpRight,RefreshCw,Info,BarChart3} from 'lucide-react';
+import {Table,TableBody,TableCell,TableHead,TableHeader,TableRow} from '@/components/ui/table';
+import {selectedBarIndex} from '@/lib/chart-selection';
+import {PatternPanel} from '@/components/stock/pattern-panel';
+import {FlowPanel} from '@/components/stock/flow-panel';
+import {FundHealthBeta} from '@/components/stock/fund-health-beta';
+import {TradePlanPanel} from '@/components/stock/trade-plan-panel';
+import {StockSearch} from '@/components/stock/stock-search';
+import {DayTheme} from '@/components/stock/day-theme';
+import {InstallApp} from '@/components/stock/install-app';
+import {Skeleton} from '@/components/ui/skeleton';
+import {MarketHub} from '@/components/stock/market-hub';
+import {AnalysisShare} from '@/components/stock/analysis-share';
+import {ChipDetailRows} from '@/components/stock/chip-detail-rows';
 
-import { useCallback, useEffect, useState } from 'react';
+const fmt=(v:any,d=2)=>typeof v==='number'&&Number.isFinite(v)?v.toLocaleString('zh-TW',{maximumFractionDigits:d,minimumFractionDigits:d}):'—';
+function MemberBanner(){const mode=useCoreMode();return <div className="unlocked-banner"><span>{mode==='unlocked'?'Stock Lens V2 · Unlocked・免登入':mode==='pending'?'確認會員狀態…':mode==='unauthorized'?'Stock Lens V2 · Locked・請登入或開通會員':`Stock Lens V2 · Locked・${mode==='trial'?'免費試用':mode==='admin'?'管理員':'授權會員'}`}</span>{mode!=='unlocked'&&<a href="/account">Email 會員／登入</a>}</div>}
+function Panel({title,tag,children,className=''}:any){return <section className={'panel '+className}><div className="panel-head"><h2>{title}</h2>{tag&&<span>{tag}</span>}</div>{children}</section>}
+function Lines({series,colors=['#b45309','#087f8c'],bars=false}:any){const vals=series.flat().filter((v:any)=>v!==null),lo=Math.min(0,...vals),hi=Math.max(...vals),y=(v:number)=>115-(v-lo)/(hi-lo||1)*100;return <svg className="mini-chart" viewBox="0 0 300 130" role="img" aria-label="指標歷史走勢">{[20,65,115].map(n=><line key={n} x1="0" x2="300" y1={n} y2={n} stroke="#e4eaf3"/>)}{series.map((s:any[],j:number)=>bars?s.map((v,i)=><rect key={i} x={i*300/s.length} y={Math.min(y(v),y(0))} width={Math.max(1,300/s.length-1)} height={Math.max(1,Math.abs(y(v)-y(0)))} fill={v>=0?'#d6364b':'#168348'}/>):<polyline key={j} points={s.map((v,i)=>`${i*300/(s.length-1)},${y(v)}`).join(' ')} fill="none" stroke={colors[j]} strokeWidth="1.8"/>)}</svg>}
+function CandleChart({data,count,hoverIndex,onHover}:any){const b=data.bars.slice(-count),a=data.analysis,offset=data.bars.length-b.length,lo=Math.min(...b.map((v:any)=>v.low))*.97,hi=Math.max(...b.map((v:any)=>v.high))*1.03;const x=(i:number)=>18+i*862/Math.max(1,b.length-1),y=(p:number)=>285-(p-lo)/(hi-lo)*250,maxV=Math.max(...b.map((v:any)=>v.volume));const selected=selectedBarIndex(data.bars.length,count,hoverIndex),hover=hoverIndex===null?null:selected-offset,chosen=data.bars[selected],deductionMarks=(a.deductions?.rows||[]).map((r:any,j:number)=>({r,j,index:data.bars.findIndex((bar:any)=>bar.date===r.dropDate)})).filter((m:any)=>m.index>=offset);return <><div className="ohlc"><span>{chosen.date}</span><span>開 <b>{fmt(chosen.open)}</b></span><span>高 <b>{fmt(chosen.high)}</b></span><span>低 <b>{fmt(chosen.low)}</b></span><span>收 <b>{fmt(chosen.close)}</b></span></div><div className="price-chart-scroll" tabIndex={0} onKeyDown={e=>{if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();onHover(selectedBarIndex(data.bars.length,count,selected+(e.key==='ArrowRight'?1:-1)))}}} aria-label="K 線圖，可左右滑動；鍵盤左右鍵切換日期"><svg viewBox="0 0 960 370" role="img" aria-label={a.modeLabel+" 開高低收 K 線、均線、扣抵箭頭與成交量"} className="candles" onPointerLeave={e=>{if(e.pointerType!=='touch')onHover(null)}} onPointerMove={e=>{if(e.pointerType==='touch')return;const rect=e.currentTarget.getBoundingClientRect(),pos=(e.clientX-rect.left)/rect.width*960;onHover(pos<8||pos>885?null:offset+Math.max(0,Math.min(b.length-1,Math.round((pos-18)/(862/Math.max(1,b.length-1))))))}}><defs>{['#b45309','#2563eb','#087f8c','#7c3aed'].map((color,j)=><marker key={color} id={`deduct-arrow-${j}`} markerWidth="7" markerHeight="7" refX="3.5" refY="3.5" orient="auto"><path d="M0,7 L3.5,0 L7,7 Z" fill={color}/></marker>)}</defs>{Array.from({length:5},(_,i)=>{const p=lo+(hi-lo)*i/4;return <g key={i}><line x1="10" x2="885" y1={y(p)} y2={y(p)} stroke="#e4eaf3"/><text x="898" y={y(p)+5} fill="#8e9da9" fontSize="13">{fmt(p,0)}</text></g>})}{b.map((v:any,i:number)=><g key={v.date} onMouseEnter={()=>onHover(offset+i)} onPointerDown={()=>onHover(offset+i)}><rect x={x(i)-3} y="15" width={Math.max(5,850/b.length)} height="335" fill="transparent"/><line x1={x(i)} x2={x(i)} y1={y(v.high)} y2={y(v.low)} stroke={v.close>=v.open?'#d6364b':'#168348'}/><rect x={x(i)-Math.max(1,850/b.length*.3)} y={Math.min(y(v.close),y(v.open))} width={Math.max(2,850/b.length*.6)} height={Math.max(1,Math.abs(y(v.close)-y(v.open)))} fill={v.close>=v.open?'#d6364b':'#168348'}/><rect x={x(i)-2} y={345-v.volume/maxV*42} width={Math.max(2,850/b.length*.65)} height={v.volume/maxV*42} fill={v.close>=v.open?'#ef676780':'#7bcd9780'}/></g>)}{a.formations?.selected&&a.formations.selected.neck>=lo&&a.formations.selected.neck<=hi&&<g pointerEvents="none"><line x1="12" x2="880" y1={y(a.formations.selected.neck)} y2={y(a.formations.selected.neck)} stroke="#b45309" strokeDasharray="6 5" opacity=".8"/><text x="22" y={Math.max(18,y(a.formations.selected.neck)-8)} fill="#b45309" fontSize="13">{a.formations.selected.type} 頸線 {fmt(a.formations.selected.neck)} · {a.formations.selected.confirmed?'已確認':'候選'}</text>{[...a.formations.selected.points,a.formations.selected.neckIndex].every((i:number)=>i>=offset)&&<polyline points={[a.formations.selected.points[0],a.formations.selected.neckIndex,a.formations.selected.points[1]].map((i:number)=>`${x(i-offset)},${y(i===a.formations.selected.neckIndex?a.formations.selected.neck:a.formations.selected.type==='W'?data.bars[i].low:data.bars[i].high)}`).join(' ')} fill="none" stroke="#b45309" strokeWidth="2" strokeDasharray="4 4"/>}</g>}{deductionMarks.map(({r,j,index}:any)=>{const px=x(index-offset),py=Math.min(315,y(data.bars[index].low)+32+j*10),color=['#b45309','#2563eb','#087f8c','#7c3aed'][j];return <g key={`deduct-${r.period}`} pointerEvents="none"><line x1={px} x2={px} y1={py} y2={Math.min(py-15,y(data.bars[index].low)+5)} stroke={color} strokeWidth="2" markerEnd={`url(#deduct-arrow-${j})`}/><text x={px+5} y={py+3} fill={color} fontSize="11" fontWeight="700">MA{r.period}扣</text></g>})}{['m5','m10','m20','m60'].map((key,j)=><polyline key={key} points={a[key].slice(offset).map((v:number,i:number)=>v===null?'':`${x(i)},${y(v)}`).join(' ')} fill="none" stroke={['#b45309','#2563eb','#087f8c','#7c3aed'][j]} strokeWidth="1.7"/>)}{hover!==null&&<line x1={x(hover)} x2={x(hover)} y1="20" y2="345" stroke="#52647c" strokeDasharray="3 4"/>}<text x="16" y="365" fill="#8996a0" fontSize="13">{b[0].date}</text><text x="755" y="365" fill="#8996a0" fontSize="13">{b.at(-1).date}</text></svg></div><p className="touch-chart-hint">左右滑動 K 線，輕點蠟燭查看當日價格；彩色箭頭為各均線下一根 K 棒的扣抵位置。</p></>}
+export default function Home(){const [input,setInput]=useState('2383'),[sourceData,setData]=useState<any>(null),[busy,setBusy]=useState(false),[refreshingStock,setRefreshingStock]=useState(false),[refreshMessage,setRefreshMessage]=useState(''),[error,setError]=useState(''),[hoverIndex,setHoverIndex]=useState<number|null>(null),[activeView,setActiveView]=useState('today'),[limitState,setLimitState]=useState<'up'|'down'|null>(null);
+ const requestSequence=useRef(0),refreshLock=useRef(false);
+ const [detailOpen,setDetailOpen]=useState(false),[selectedId,setSelectedId]=useState(''),[summary,setSummary]=useState<any>(null);
+ const originScroll=useRef(0);
+ function closeDetail(){setDetailOpen(false);requestAnimationFrame(()=>window.scrollTo({top:originScroll.current,behavior:'instant'}))}
+ useEffect(()=>{const back=()=>closeDetail();window.addEventListener('popstate',back);return()=>window.removeEventListener('popstate',back)},[]);
+ function openStock(id:string){originScroll.current=window.scrollY;setDetailOpen(true);setSelectedId(id);setInput(id);const u=new URL(location.href);u.searchParams.set('stock',id);u.searchParams.set('from',activeView);history.pushState({stockDetail:true},'',u);void load(id);requestAnimationFrame(()=>document.getElementById('stock-analysis-start')?.scrollIntoView({block:'start',behavior:'instant'}))}
+ function returnToMarket(){if(history.state?.stockDetail)history.back();else closeDetail()}
 
-type Flow = {
-  date: string;
-  foreignNet: number | null;
-  trustNet: number | null;
-  dealerNet: number | null;
-  institutionalTotal: number | null;
-  source: string;
-  fetchedAt: string;
-  status: string;
-};
+ const [timeframe,setTimeframe]=useState<Timeframe>('day'),[priceMode,setPriceMode]=useState<'raw'|'adjusted'>('raw'),[historyData,setHistoryData]=useState<any>(null),[historyBusy,setHistoryBusy]=useState(false),[historyError,setHistoryError]=useState('');
+ const [ranges,setRanges]=useState<Record<Timeframe,number>>({day:1,week:1,month:2});
+ const historyRequest=useRef<Promise<any>|null>(null),historyGeneration=useRef(0);
+ useEffect(()=>{historyGeneration.current++;historyRequest.current=null;setHistoryData(sourceData?{raw:sourceData.bars,adjusted:sourceData.adjustedBars,adjustmentVersion:sourceData.adjustmentVersion,adjustmentSource:'D1 raw OHLC + corporate actions'}:null);setHistoryError('');setHistoryBusy(false);setTimeframe('day');setPriceMode('raw');setHoverIndex(null)},[sourceData?.id,sourceData?.priceDataDate,sourceData?.adjustmentVersion]);
+ async function ensureHistory(force=false){
+  if(!sourceData||(!force&&historyData)||historyRequest.current)return;
+  const generation=historyGeneration.current;setHistoryBusy(true);setHistoryError('');
+  const request=fetch('/api/stock?history=1&id='+encodeURIComponent(sourceData.id)+(force?'&refresh=1':''),{cache:'no-store'}).then(async r=>{const j=await r.json();if(!r.ok)throw Error(j.error||'歷史資料取得失敗');if(generation===historyGeneration.current)setHistoryData(j)}).catch(e=>{if(generation===historyGeneration.current)setHistoryError('還原價格資料暫時無法取得，請稍後重試')}).finally(()=>{if(generation===historyGeneration.current){historyRequest.current=null;setHistoryBusy(false)}});historyRequest.current=request;
+ }
+ const [secondary,setSecondary]=useState<any>(null);
+ useEffect(()=>{setSecondary(null);if(!sourceData?.id||!sourceData.secondaryPending)return;let active=true;fetch('/api/stock?id='+encodeURIComponent(sourceData.id)+'&secondary=1').then(r=>{if(!r.ok)throw Error('公司資料暫時無法取得');return r.json()}).then(j=>{if(active)setSecondary(j)}).catch(()=>{if(active)setSecondary({secondaryError:true})});return()=>{active=false}},[sourceData?.id,sourceData?.secondaryPending]);
+ const unit={day:'日',week:'週',month:'月'}[timeframe],modeLabel=(priceMode==='adjusted'&&sourceData?.adjustedBars?'還原':'一般')+unit+' K';
+ const view=useMemo(()=>{if(!sourceData)return null;const effectiveMode=priceMode==='adjusted'&&(historyData?.adjusted||sourceData.adjustedBars)?.length?'adjusted':'raw';const bars=effectiveMode==='adjusted'?(historyData?.adjusted||sourceData.adjustedBars):historyData?.raw||sourceData.bars;if(!bars?.length)return null;return chartView(bars,sourceData.id,timeframe,effectiveMode,historyData?.adjustmentVersion)},[sourceData,historyData,timeframe,priceMode]);
+ const count=visibleBarCount(view?.bars||[],CHART_RANGES[timeframe][ranges[timeframe]].months);
+ const data=sourceData?{...sourceData,...secondary,bars:view?.bars||[],analysis:view?.analysis}:summary;
+ const changeMode=(tf:Timeframe,pm:'raw'|'adjusted')=>{setTimeframe(tf);setPriceMode(pm);setHoverIndex(null);if(tf!=='day'||pm==='adjusted')void ensureHistory()};
+ async function load(id=input,force=false){
+  if(force&&refreshLock.current)return;
+  const sequence=++requestSequence.current;
+  if(force){refreshLock.current=true;setRefreshingStock(true);setRefreshMessage('重新整理中…')}else{setBusy(true);setData(null);setSummary(null);setSelectedId(id)}
+  setError('');setLimitState(null);setHoverIndex(null);
+  void stockSummary(id,force).then(j=>{if(sequence===requestSequence.current)setSummary(j)}).catch(()=>{});
+  const read=async(refresh:boolean)=>{const r=await fetch('/api/stock?id='+encodeURIComponent(id)+(refresh?'&refresh=1':''),{method:'POST',cache:'no-store'});const j=await r.json();if(!r.ok)throw Error(j.error||'資料載入失敗');return j};
+  try{
+   let j=await read(force);if(sequence!==requestSequence.current)return;setData(j);setBusy(false);
+   if(!force&&j.needsRevalidation){setRefreshingStock(true);setRefreshMessage('重新整理中…');j=await read(true);if(sequence!==requestSequence.current)return;setData(j)}
+   if(j.needsDetailRefresh){const r=await fetch('/api/stock?id='+encodeURIComponent(id)+'&detailRefresh=1',{method:'POST',cache:'no-store'});const detail=await r.json();if(r.ok&&sequence===requestSequence.current){j=detail;setData(detail)}}
+   setRefreshMessage('更新完成 '+new Date(j.checkedAt||j.fetchedAt).toLocaleTimeString('zh-TW',{timeZone:'Asia/Taipei',hour12:false}));
+  }catch(e:any){if(sequence===requestSequence.current){setError(e.message||'連線失敗');setRefreshMessage('更新失敗：'+(e.message||'連線失敗'))}}
+  finally{refreshLock.current=false;if(sequence===requestSequence.current){setBusy(false);setRefreshingStock(false)}}
+ }
 
-const fmt = (v: number | null | undefined) => v == null ? '—' : `${Math.round(v).toLocaleString('zh-TW')} 張`;
-
-export default function Home() {
-  const [symbol, setSymbol] = useState('8996');
-  const [market, setMarket] = useState<'TWSE' | 'TPEx'>('TWSE');
-  const [flow, setFlow] = useState<Flow | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [updatedAt, setUpdatedAt] = useState<string>('—');
-  const [message, setMessage] = useState('');
-
-  const refresh = useCallback(async () => {
-    setLoading(true);
-    setMessage('');
-    try {
-      const res = await fetch(`/api/institutional?symbol=${encodeURIComponent(symbol)}&market=${market}&t=${Date.now()}`, { cache: 'no-store' });
-      const json = await res.json();
-      setFlow(json.data ?? null);
-      setMessage(json.message ?? '');
-      setUpdatedAt(new Date().toLocaleString('zh-TW', { hour12: false }));
-    } catch {
-      setFlow(null);
-      setMessage('資料更新失敗，請稍後重新整理');
-    } finally {
-      setLoading(false);
-    }
-  }, [symbol, market]);
-
-  useEffect(() => { void refresh(); }, [refresh]);
-
-  useEffect(() => {
-    let startY = 0;
-    const onStart = (e: TouchEvent) => { if (window.scrollY === 0) startY = e.touches[0].clientY; };
-    const onEnd = (e: TouchEvent) => {
-      const endY = e.changedTouches[0].clientY;
-      if (window.scrollY === 0 && endY - startY > 80) void refresh();
-    };
-    window.addEventListener('touchstart', onStart, { passive: true });
-    window.addEventListener('touchend', onEnd, { passive: true });
-    return () => { window.removeEventListener('touchstart', onStart); window.removeEventListener('touchend', onEnd); };
-  }, [refresh]);
-
-  return (
-    <main className="shell">
-      <header className="hero">
-        <div>
-          <div className="eyebrow">台灣市場 / 個股研究工作台</div>
-          <h1>股析 STOCK LENS <span>By Jacky</span></h1>
-          <p>看見數字背後的趨勢。</p>
-        </div>
-        <button className="refresh" onClick={() => void refresh()} disabled={loading}>{loading ? '更新中…' : '重新整理'}</button>
-      </header>
-
-      <section className="searchCard">
-        <input value={symbol} onChange={(e) => setSymbol(e.target.value.trim())} placeholder="輸入台股股號" />
-        <select value={market} onChange={(e) => setMarket(e.target.value as 'TWSE' | 'TPEx')}>
-          <option value="TWSE">上市 TWSE</option>
-          <option value="TPEx">上櫃 TPEx</option>
-        </select>
-        <button onClick={() => void refresh()}>分析股票</button>
-      </section>
-
-      <section className="focusCard">
-        <div className="sectionTitle"><div><small>MARKET FLOW</small><h2>今日資金焦點</h2></div><span>最後更新 {updatedAt}</span></div>
-        <div className="focusGrid">
-          <div><small>資料狀態</small><strong>{flow?.status === 'ok' ? '最新' : flow?.status === 'stale' ? '最近交易日' : '等待資料'}</strong></div>
-          <div><small>資料來源</small><strong>{flow?.source ?? '—'}</strong></div>
-          <div><small>資料日期</small><strong>{flow?.date || '—'}</strong></div>
-        </div>
-        <p className="hint">手機在頁面頂端往下拉，可強制重新抓取資料，不沿用舊快取。</p>
-      </section>
-
-      <section className="panel">
-        <div className="sectionTitle"><div><small>CHIPS</small><h2>{symbol} 法人籌碼</h2></div></div>
-        <div className="chipGrid">
-          <article><small>外資</small><strong>{fmt(flow?.foreignNet)}</strong></article>
-          <article><small>投信</small><strong>{fmt(flow?.trustNet)}</strong></article>
-          <article><small>自營商</small><strong>{fmt(flow?.dealerNet)}</strong></article>
-          <article><small>三大法人合計</small><strong>{fmt(flow?.institutionalTotal)}</strong></article>
-        </div>
-        {message && <p className="warning">{message}</p>}
-      </section>
-
-      <section className="panel twoCol">
-        <article>
-          <small>MA DEDUCTION</small><h2>均線扣抵值</h2>
-          <p>MA5 / MA10 / MA20 / MA60 將顯示今日扣抵、下一扣抵與均線自然彎曲方向。</p>
-          <div className="placeholder">下一階段接入歷史日 K 後即時計算</div>
-        </article>
-        <article>
-          <small>PATTERN ENGINE</small><h2>動態技術線型</h2>
-          <p>不再固定 M 頭 / W 底，改辨識箱型、趨勢、通道、旗型、三角收斂、缺口與重要波段結構。</p>
-          <div className="placeholder">以有效支撐壓力取代微小 K 棒摩擦區</div>
-        </article>
-      </section>
-
-      <nav className="bottomNav">
-        <button>個股</button><button>今日焦點</button><button className="active">籌碼排行榜</button><button>族群瀑布圖</button>
-      </nav>
-    </main>
-  );
+ const a=data?.analysis,last=data?.bars.at(-1),n=data?.bars.length-1,selected=selectedBarIndex(data?.bars.length||0,count,hoverIndex),k=a?.kd[n],bull=a?.up;
+ return <main><header><a className="brand" href="/"><span className="brand-icon"><Activity size={22}/></span><b>股析<span>STOCK LENS</span><small className="by-jacky">By Jacky</small></b></a><DayTheme/><InstallApp/><div className="top-right">台灣市場 <span className="divider">/</span> 個股研究工作台</div></header><MemberBanner/><div className="toolbar"><div><div className="eyebrow">MARKET INTELLIGENCE</div><h1>看見數字背後的趨勢<span>。</span></h1></div><StockSearch busy={busy} onSearch={openStock}/></div><div className="context"><span>日線分析 <i>・</i> 上市／上櫃</span><div className="quick">快速查詢 {['2383','2330','2317','0050'].map(id=><button key={id} disabled={busy} onClick={()=>openStock(id)}>{id}</button>)}</div></div><MarketHub onRefreshStock={data?()=>load(data.id,true):undefined} data={sourceData} activeTab={activeView} detailOpen={detailOpen} onTabChange={tab=>{setDetailOpen(false);setActiveView(tab)}} onAnalyze={openStock}/>
+ {(detailOpen||activeView==='today')&&<>
+ {detailOpen&&<div id="stock-analysis-start" className="context" style={{scrollMarginTop:16}}><button onClick={returnToMarket}>← 返回{activeView==='ranking'?'籌碼排行榜':activeView==='watch'?'自選':activeView==='today'?'熱力圖':'原頁面'}</button><b>{data?.name||selectedId} 個股分析</b></div>}
+ {sourceData&&<div className="context"><span>最新完成日 K：{sourceData.latestCompletedDailyBarDate||sourceData.bars.at(-1).date} · 最後檢查：{new Date(data.checkedAt||data.fetchedAt).toLocaleString('zh-TW',{timeZone:'Asia/Taipei',hour12:false})}</span><button disabled={refreshingStock||busy} onClick={()=>load(data.id,true)}>{refreshingStock?'重新整理中…':'↻ 強制重新整理'}</button></div>}
+ {refreshMessage&&<p role="status">{refreshMessage}</p>}
+ {error&&<div className="error" role="alert"><Info size={20}/><div><b>目前無法完成分析</b><p>{error}</p></div><button onClick={()=>load(input,true)}>強制重新取得</button></div>}
+ {busy&&<div className="loading" role="status"><RefreshCw className="spin"/><b>正在載入行情…</b><p>最近有效籌碼與報價先顯示，其他資料背景載入。</p></div>}
+ {<><div className="dashboard"><div className="main-column"><div className="quote-grid"><Panel className={limitState==='up'?'limit-up-panel':limitState==='down'?'limit-down-panel':''} title={data?`${data.name}  ${data.id}`:'輸入股號或股名，開始分析'} tag={data?.industry||'台股研究'}><LivePrice key={data?.id||"empty"} id={data?.id||selectedId} fallback={data?.bars.at(-1)} change={sourceData?.analysis?.change} pct={sourceData?.analysis?.pct} onLimitState={setLimitState}/></Panel><Panel title={unit+"線交易資料"} tag="成交量以張計"><div className="trade-grid">{[['開盤',last?.open],['最高',last?.high],['最低',last?.low],['成交量',last?last.volume/1000:null]].map(([l,v])=><div key={l}><span>{l}</span><b>{fmt(v,l==='成交量'?0:2)}</b></div>)}</div><div className="market-note">{data?.source||'尚未取得行情'}<span>紅漲綠跌</span></div></Panel></div>
+ <Panel title="📊 價格與成交量" tag={modeLabel}><div className="chart-tools"><div className="range" aria-label="K 線週期">{([["day","日 K"],["week","週 K"],["month","月 K"]] as const).map(([tf,label])=><button key={tf} aria-pressed={timeframe===tf} className={timeframe===tf?"selected":""} onClick={()=>changeMode(tf,priceMode)}>{label}</button>)}</div><div className="range" aria-label="價格模式">{([["raw","一般"],["adjusted","還原"]] as const).map(([pm,label])=><button key={pm} aria-pressed={priceMode===pm} className={priceMode===pm?"selected":""} onClick={()=>changeMode(timeframe,pm)}>{label}</button>)}</div></div>{priceMode==='adjusted'&&!sourceData?.adjustedBars&&!historyData?.adjusted&&<p role="status">還原 K 正在建立，目前先顯示一般 K</p>}{historyBusy&&<p role="status">{priceMode==='adjusted'?'正在取得還原價格資料…':'正在取得歷史價格資料…'}</p>}{!historyBusy&&(historyError||(priceMode==='adjusted'&&historyData?.adjustmentStatus==='REQUEST_FAILED'))&&<p role="alert">還原價格資料暫時無法取得，請稍後重試 <button onClick={()=>ensureHistory(true)}>重試</button></p>}{!historyBusy&&!historyError&&priceMode==='adjusted'&&historyData?.adjustmentStatus==='DATA_UNAVAILABLE'&&<p role="status">目前無可靠還原價格資料</p>}{historyData?.warnings?.map((warning:string)=><p key={warning} role="status">{warning}</p>)}{view&&<p className="pad">{modeLabel} · 最後交易日 {view.bars.at(-1).date} · 可取得歷史 {view.bars[0].date}～{view.bars.at(-1).date}{priceMode==="adjusted"?" · "+(historyData?.adjustmentSource||'D1 raw OHLC + corporate actions'):""}{timeframe!=="day"?"；末根為截至此交易日的週／月累計，期間結束前仍會更新。":""}{view.bars.length<60?"；MA60／長週期分析資料不足。":""}</p>}<div className="chart-tools"><div className="legend"><span>MA5 <b>{fmt(a?.m5[selected])}</b></span><span>MA10 <b>{fmt(a?.m10[selected])}</b></span><span>MA20 <b>{fmt(a?.m20[selected])}</b></span><span>MA60 <b>{fmt(a?.m60[selected])}</b></span><small className="chart-selected-date">{data?.bars[selected]?.date}</small></div><div className="range">{CHART_RANGES[timeframe].map((range,i)=><button aria-pressed={ranges[timeframe]===i} className={ranges[timeframe]===i?'selected':''} onClick={()=>{setRanges(r=>({...r,[timeframe]:i}));setHoverIndex(null);if(timeframe!=='day')void ensureHistory()}} key={range.label}>{range.label}</button>)}</div></div>{view?<CandleChart data={data} count={count} hoverIndex={hoverIndex} onHover={setHoverIndex}/>:<div className="empty-chart"><BarChart3 size={40}/><p>成功取得行情後顯示 K 線與均線</p></div>}</Panel>
+ {data?.flowAnalysis&&<><FundHealthBeta flow={data.flowAnalysis} records={data.institutionalAnomalies}/><FlowPanel flow={data.flowAnalysis} anomaly={data.institutionalAnomaly}/></>}
+ {view&&<TradePlanPanel key={a?.tradePlan?.cacheKey} plan={a?.tradePlan}/>}
+ <DeductionPanel data={a?.deductions}/><PatternPanel data={view?data:null}/>
+ <div className="three-grid"><Panel title="KD 指標" tag="9, 3, 3"><div className="indicator-values"><span>K <b>{fmt(k?.k)}</b></span><span>D <b>{fmt(k?.d)}</b></span></div>{a&&<Lines series={[a.kd.slice(-60).map((v:any)=>v.k),a.kd.slice(-60).map((v:any)=>v.d)]}/>}<div className="signal">{k?(k.k>80?'高檔區，留意回檔':k.k<20?'低檔區，等待止穩':k.k>k.d?'K 高於 D，動能偏多':'K 低於 D，動能偏弱'):'等待資料'}</div></Panel><Panel title="MACD 指標" tag="12, 26, 9"><div className="indicator-values"><span>DIF <b>{fmt(a?.dif[n])}</b></span><span>DEA <b>{fmt(a?.dea[n])}</b></span></div>{a&&<Lines series={[a.hist.slice(-60)]} bars/>}<div className="signal">{a?(a.hist[n]>0?'柱狀體為正，短期動能偏多':'柱狀體為負，短期動能偏弱'):'等待資料'}</div></Panel><Panel title="成交量分析" tag={"近 60 "+unit}><div className="indicator-values"><span>量比 <b>{fmt(a?.vr)} 倍</b></span></div>{data&&<Lines series={[data.bars.slice(-60).map((v:any)=>v.volume/1000)]} bars/>}<div className="signal">{a?(a.vr>1.5?'相對前 20 根均量放大':a.vr<.7?'量能收斂':'量能接近近期平均'):'等待資料'}</div></Panel></div>
+ <Panel title="✨ 近期訊號" tag="規則判讀"><Table><TableHeader><TableRow><TableHead>指標</TableHead><TableHead>觀察結果</TableHead><TableHead>判讀依據</TableHead></TableRow></TableHeader><TableBody>{[['MA20 位置',a?(bull?'站上 MA20':'MA20 下方'):'—','收盤價與 MA20 比較'],['技術結構',a?.structure?.label||'—','波段高低點／區間／有效 M、W'],['量價關係',a?(a.vr>1.5?'放量觀察':'量能中性或收斂'):'—','本期量／前 20 根均量'],['短線勝率','未提供','尚未進行策略回測，無法估計勝率']].map(row=><TableRow key={row[0]}>{row.map((v,i)=><TableCell key={i}>{v}</TableCell>)}</TableRow>)}</TableBody></Table></Panel>
+ </div><aside><Panel title="🔎 技術分析總覽" tag={modeLabel}><div className="rows">{[['趨勢方向',a?(bull?'短線偏多':'短線偏弱'):'—'],['均線結構',a?(a.aligned?'多頭排列':'未完整多排'):'—'],['KD 指標',k?(k.k>80?'高檔觀察':k.k>k.d?'動能偏多':'動能偏弱'):'—'],['MACD',a?(a.hist[n]>0?'動能偏多':'動能偏弱'):'—'],['量能狀況',a?(a.vr>1.5?'量能放大':'未明顯放量'):'—']].map(([l,v])=><div key={l}><span>{l}</span><b>{v}</b></div>)}</div><div className="score"><span>多方條件符合</span><b>{a?.score??'—'}<small> / 5</small></b></div><div className="footnote">MA20、均線、KD、MACD、量價各 1 分；非勝率</div></Panel>
+ <Panel title="價格觀察" tag={"近 20 "+unit}><div className="rows"><div><span>支撐參考</span><b className="green">{fmt(a?.support)}</b></div><div><span>壓力參考</span><b className="red">{fmt(a?.resistance)}</b></div><div><span>MA20 位置</span><b>{fmt(a?.m20[n])}</b></div></div><p className="pad">{a?(bull?'觀察回測 MA20時能否守穩；突破壓力需搭配量能確認。':'觀察支撐是否守穩；重返 MA20前保守看待反彈。'):'取得行情後產生觀察重點。'}</p></Panel>
+ <Panel title="法人籌碼" tag={data?.flowAnalysis?.latestDate||'未取得'}><button className="chip-refresh" disabled={busy||!data?.id} onClick={()=>load(data.id,true)}>{busy?'重新取得中…':'↻ 重新整理籌碼資料'}</button><div className="rows">{(data?.flowAnalysis?.latestInvestors||[]).map((g:any)=><div key={g.label}><span>{g.label}</span><b className={g.net>0?'red':g.net<0?'green':''}>{g.net===null?'資料未齊':`${g.net>0?'+':''}${fmt(g.net/1000,1)} 張`}</b></div>)}</div>{data?.flowAnalysis&&!data.flowAnalysis.complete&&<div className="chip-waiting">官方資料仍在公布或同步中，可稍後按上方按鈕重新取得；系統不會把缺漏資料顯示成 0。</div>}<ChipDetailRows data={data?.chipDetail}/><div className="footnote">當日買賣超不代表資金淨流入金額。主力分點、集中度、內外盤：未接授權資料。</div></Panel>
+ <Panel title="估值與營收" tag={data?.per?.date||'基本面'}><div className="rows"><div><span>本益比</span><b>{fmt(data?.per?.PER)} 倍</b></div><div><span>股價淨值比</span><b>{fmt(data?.per?.PBR)} 倍</b></div><div><span>殖利率</span><b>{fmt(data?.per?.dividend_yield)} %</b></div><div><span>月營收</span><b>{fmt(data?.revenue?.at(-1)?.revenue/1e8)} 億</b></div></div><div className="footnote">{data?.revenue?.length?`${data.revenue.at(-1).revenue_year}/${data.revenue.at(-1).revenue_month} 營收；各資料更新日期可能不同。`:'尚未取得營收資料。'}</div></Panel>
+ <Panel title="產業營運觀察" tag="營收資料判讀"><p className="pad">{data?.revenue?.at(-1)?.yoy!==undefined?`最近月營收年增 ${fmt(data.revenue.at(-1).yoy)}%、月增 ${fmt(data.revenue.at(-1).mom)}%。${data.revenue.at(-1).yoy>0?'營收較去年同期擴張，仍需檢查毛利率與獲利能否跟上。':'營收較去年同期收縮，留意需求與產品組合變化。'}`:'尚無可比較的同期營收，無法判定產業受惠程度。'}</p>{data?.revenue?.at(-1)?.note&&<div className="footnote">公司申報說明：{data.revenue.at(-1).note}</div>}</Panel><Panel title="公司概況" tag={data?.industry}><p className="pad">{data?.company?.business||(sourceData?.secondaryPending&&!secondary?'公司資料載入中…':'公司營業項目尚未取得。')}</p>{data&&<a className="source-link" href={`https://tw.stock.yahoo.com/quote/${data.id}`} target="_blank" rel="noreferrer">查看個股資料 <ArrowUpRight size={15}/></a>}</Panel><V2Fundamentals data={data}/></aside></div>
+ <div className="conclusion"><Activity size={22}/><div><b>整體結論</b><p>{a?.summary||'輸入股號並取得行情後，將在此彙整技術面觀察。'}</p></div></div><AnalysisShare data={view?data:null}/>
+ <Panel title="📰 產業時事與新聞" tag="近 14 日 · 個股優先"><div className="news-grid">{data?.news?.length?data.news.map((v:any,i:number)=><a key={i} href={v.url} target="_blank" rel="noreferrer"><span>{v.source} · {new Date(v.date).toLocaleDateString('zh-TW',{timeZone:'Asia/Taipei'})} · {v.topic}</span><h3>{v.title}</h3><ArrowUpRight size={17}/></a>):<p className="pad">新聞來源目前未回傳資料，無法判讀當前產業事件。</p>}</div><div className="footnote">來源狀態：{data?.newsStatuses?.join('；')||'未查詢'}。新聞依個股相關度及日期排列，僅彙整標題，未讀取全文；不據此認定營收受惠、主力進出或產業因果。</div></Panel>
+ <details className="method"><summary>資料來源與分析方法</summary><p>行情優先使用 FinMind，失敗時嘗試 Yahoo Finance 日線。公司簡介來自證交所公開資料；法人、估值與月營收優先使用 FinMind，上市股票另以證交所 T86 與 OpenAPI 備援。各欄位保留其資料日期，未取得資料不以零或推測替代。日線可能包含尚未收盤的當日資料，非即時報價；未還原股價可能受除權息影響。</p><p>MA 為簡單移動平均；KD 初值 50，RSV 採 9 日區間；MACD 採 EMA12−EMA26、DEA9，柱狀體為 2×(DIF−DEA)。W／M 會比較多個區間、確認頸線及檢查失效，詳見型態面板的方法說明，不保證後續方向。交易計畫的目標採歷史上方壓力；找不到時不估計風報比。此版不提供未經回測的勝率、主力集中度或內外盤。</p><p><a href="https://finmind.github.io/tutor/TaiwanMarket/Technical/" target="_blank" rel="noreferrer">FinMind 資料說明</a> · <a href="https://openapi.twse.com.tw/" target="_blank" rel="noreferrer">證交所公開資料</a></p>{data?.warnings?.length>0&&<p>本次來源受限（部分欄位已由備援補足）：{data.warnings.join('、')}。</p>}</details></>}
+ </>}
+ <footer><span>股析 STOCK LENS</span><span>{data?`擷取時間 ${new Date(data.fetchedAt).toLocaleString('zh-TW',{timeZone:'Asia/Taipei'})}（台北）`:'以資料來源最新可取得日期為準'} · 研究參考，不保證投資報酬</span></footer></main>
 }

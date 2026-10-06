@@ -1,0 +1,3 @@
+export function anomalyDescription(z:number|null){if(z===null||!Number.isFinite(z))return '資料不足';if(Math.abs(z)<0.5)return '接近近期平均';const degree=Math.abs(z)<1?'略':Math.abs(z)<2?'明顯':'大幅';return `${degree}${z<0?'低':'高'}於近期平均`}
+export function anomalyTooltip(z:number|null){if(z===null||!Number.isFinite(z))return '近期歷史或標準差不足，無法計算 Z 值。';return `Z 值代表目前法人買賣超與近期平均的距離。${z.toFixed(2)} 表示約${z<0?'低':'高'}於平均 ${Math.abs(z).toFixed(2)} 個標準差。母體為同股票、同法人別前 20 個有效觀測值（不含當日）；Z = (current - mean) / std，std 使用母體標準差。`}
+export const scoreTooltip='Score 組成：Z 異常程度 35%、成交量參與率 25%、5 日同方向連續性 20%、加速度 10%、流動性 10%；加權總分再乘流動性確認係數，範圍 0–100。分數代表異常強度，不是上漲機率。';

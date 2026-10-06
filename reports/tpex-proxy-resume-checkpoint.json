@@ -1,0 +1,16 @@
+{
+  "siteVersion": 44,
+  "sourceCommit": "5fd5becc34b137cc068adbc35471224b04dc4c49",
+  "proxyVersion": 3,
+  "proof": {"date":"2026-09-17","httpStatus":200,"writtenRecords":779,"quarantine":0},
+  "storedDays": {"2026-09-18":799,"2026-09-17":779,"2026-09-16":765,"2026-09-15":779,"2026-09-14":782},
+  "blockedDate": "2026-09-13",
+  "officialResponse": {"httpStatus":200,"date":"20260913","stat":"ok","tables":"first table data=[], totalCount=0; second table empty object"},
+  "rootCause": "NO_DATA check requires every table to have an array data field; official empty placeholder table fails that check, then storeTpexDay rejects empty data.",
+  "batchStopped": true,
+  "calendarFinalization": "UNVERIFIED: polling rejected by safety review after failed date; do not assume publication completed",
+  "stockAudit": {"1101":{"days":1,"calendarDays":0},"2308":{"days":34,"calendarDays":0,"missingRecentDates":true},"2330":{"days":35,"calendarDays":0},"6488":{"days":34,"calendarDays":0,"missingRecentDates":true}},
+  "pending": ["Authorize empty official table handling after stop condition", "Complete remaining market dates", "Verify active calendar and stock consumers", "TWSE consumer calendar wiring remains missing"],
+  "build": "PASS",
+  "uiRepair": "NOT_COMPLETE"
+}

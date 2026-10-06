@@ -1,0 +1,2 @@
+import {locked,authenticated} from '@/lib/membership';
+export async function GET(req:Request){if(!locked())return Response.json({mode:'unlocked'},{headers:{'Cache-Control':'no-store'}});try{const m=await authenticated(req);return Response.json({mode:m.role==='admin'&&!m.suspended?'admin':m.mode},{headers:{'Cache-Control':'no-store'}})}catch{return Response.json({mode:'unauthorized'},{headers:{'Cache-Control':'no-store'}})}}

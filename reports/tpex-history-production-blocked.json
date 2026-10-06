@@ -1,0 +1,40 @@
+{
+  "status": "BLOCKED",
+  "publishedVersion": 43,
+  "deployedCommit": "872e57d07203ba820a2f013d232be7e3891cbb6f",
+  "endpoint": "https://www.tpex.org.tw/www/zh-tw/insti/dailyTrade",
+  "params": {
+    "date": "2026/09/17",
+    "type": "Daily",
+    "response": "json"
+  },
+  "local": {
+    "httpStatus": 200,
+    "officialRows": 901,
+    "ordinaryRows": 779,
+    "sqliteProof": "PASS"
+  },
+  "production": {
+    "stockLensHttpStatus": 503,
+    "elapsedSeconds": 29.493324,
+    "upstreamHttpStatus": null,
+    "upstreamResponseBody": null,
+    "response": {
+      "status": "REQUEST_FAILED",
+      "error": "法人異常資料暫時無法取得"
+    },
+    "failedFunction": "requestMarketJSON -> backfillTpexDay",
+    "workerWallTimeMs": 16976,
+    "requestTimeoutMs": 18000,
+    "failureStage": "upstream fetch, before parse/store",
+    "deeperTransportCause": "UNVERIFIED"
+  },
+  "batchStarted": false,
+  "newProductionReadyDates": 0,
+  "catalogUniverse": 890,
+  "complete30D": "NOT_ESTABLISHED",
+  "coverage": "UNVERIFIED",
+  "periods": "UNAVAILABLE",
+  "build": "PASS",
+  "TWSEChanged": false
+}
