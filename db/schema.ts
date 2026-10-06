@@ -32,3 +32,7 @@ export const companyProfiles=sqliteTable('company_profiles',{symbol:text('symbol
 export const emailAccounts=sqliteTable('email_accounts',{id:text('id').primaryKey().references(()=>members.id),email:text('email').notNull(),passwordHash:text('password_hash').notNull(),salt:text('salt').notNull(),verified:integer('verified').notNull().default(0),createdAt:integer('created_at').notNull()},t=>[uniqueIndex('email_accounts_email_unique').on(t.email)]);
 export const emailSessions=sqliteTable('email_sessions',{tokenHash:text('token_hash').primaryKey(),memberId:text('member_id').notNull().references(()=>members.id),expiresAt:integer('expires_at').notNull()});
 export const emailVerifications=sqliteTable('email_verifications',{tokenHash:text('token_hash').primaryKey(),memberId:text('member_id').notNull().references(()=>members.id),expiresAt:integer('expires_at').notNull()});
+
+export const institutionalDailyHistory=sqliteTable('institutional_daily_history',{
+ symbol:text('symbol').notNull(),market:text('market').notNull(),tradeDate:text('trade_date').notNull(),foreign:integer('foreign'),investmentTrust:integer('investment_trust'),dealer:integer('dealer'),totalInstitutional:integer('total_institutional'),source:text('source').notNull(),updatedAt:integer('updated_at').notNull()
+},t=>[primaryKey({columns:[t.symbol,t.market,t.tradeDate]})]);

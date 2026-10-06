@@ -14,19 +14,17 @@ export function analyzeFlow(bars:Bar[],rows:ChipRow[],source:string,now=new Date
  const last=bars.at(-1),prev=bars.at(-2),date=last?.date||'',candidateDates=[...new Set([...canonical.keys(),...rows.filter(r=>r.name==='Foreign_Dealer_Self'||groups.some(g=>g.names.includes(r.name))).map(r=>r.date)])].sort().reverse(),latestDate=candidateDates.find(d=>at(d).some(g=>g.net!==null))||null;
  const displayDate=latestDate,investors=displayDate?at(displayDate):at(date),complete=investors.every(g=>g.net!==null),usedLatest=!!(displayDate&&displayDate!==date);
  const net=complete?investors.reduce((s,g)=>s+g.net!,0):null,pct=last&&prev&&prev.close>0?(last.close/prev.close-1)*100:null;
- // A stock's last five stored rows are not evidence of five consecutive market sessions.
- // Only a source-verified institutional calendar may authorize a rolling total.
- const verifiedDates=[...new Set(verifiedInstitutionalDates||[])].filter(d=>/^\d{4}-\d{2}-\d{2}$/.test(d)&&d<=String(displayDate)).sort();
+ // Windows use observed/verified trading sessions; absent rows remain visible as partial coverage.
+ const verifiedDates=[...new Set(verifiedInstitutionalDates?.length?verifiedInstitutionalDates:candidateDates)].filter(d=>/^\d{4}-\d{2}-\d{2}$/.test(d)&&d<=String(displayDate)).sort();
  const institutionalPeriods=[5,10,20,30].map(period=>{
-  const dates=verifiedDates.slice(-period);
-  const calendarVerified=dates.length===period&&dates.at(-1)===displayDate;
-  const history=calendarVerified?dates.map(date=>({date,groups:groups.map((g,i)=>({label:g.label,net:Number.isFinite(canonical.get(date)?.[['foreign','trust','dealer'][i]])?canonical.get(date)[['foreign','trust','dealer'][i]]:null}))})):[];
-  const investors=groups.map((g,i)=>({label:g.label,net:history.length===period&&history.every(d=>d.groups[i].net!==null)?history.reduce((s,d)=>s+d.groups[i].net!,0):null}));
-  const complete=calendarVerified&&investors.every(g=>g.net!==null);
-  const total=complete?investors.reduce((sum,g)=>sum+g.net!,0):null;
-  return {period,dates:calendarVerified?dates:[],complete,investors,total};
+  const dates=verifiedDates.slice(-period),calendarVerified=!!verifiedInstitutionalDates?.length&&dates.length===period&&dates.at(-1)===displayDate;
+  const history=dates.map(date=>({date,groups:at(date)})).filter(d=>d.groups.every(g=>g.net!==null));
+  const availableDays=history.length;
+  const investors=groups.map((g,i)=>({label:g.label,net:availableDays?history.reduce((sum,d)=>sum+d.groups[i].net!,0):null}));
+  const complete=calendarVerified&&availableDays===period,total=availableDays?investors.reduce((sum,g)=>sum+g.net!,0):null;
+  return {period,dates,complete,calendarVerified,availableDays,expectedDays:period,status:complete?'ready':availableDays?'partial':'unavailable',investors,total};
  });
- const five=institutionalPeriods[0],rollingInvestors=five.investors,rolling=five.total;
+ const five=institutionalPeriods[0],rollingInvestors=five.investors,rolling=five.complete?five.total:null;
  let headline=usedLatest?`法人最新資料日 ${displayDate}`:'同日籌碼尚未齊全',advice=usedLatest?'最新法人資料尚未更新到行情日；先顯示最近有效交易日，不以 0 或「未取得」取代。價格與法人日期不同，暫不做價漲／買超的同日因果判讀。':'等待與行情日期一致的完整法人資料，再判讀價量與籌碼。',tone='neutral';
  const taipei=new Date(now.getTime()+8*3600000),provisional=date===taipei.toISOString().slice(0,10)&&(taipei.getUTCHours()*60+taipei.getUTCMinutes()<870);
  if(!complete&&date<taipei.toISOString().slice(0,10)){headline='歷史籌碼擷取或欄位不完整';advice='此日期已過盤後；目前是資料來源連線或欄位缺漏。請重新查詢，缺漏補齊前不產生籌碼方向建議。'}

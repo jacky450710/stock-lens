@@ -35,19 +35,19 @@ export async function finalizeInstitutionalHistory(market:InstitutionalMarket){
  const ready=states.filter(s=>s.status==='READY').sort((a,b)=>a.tradeDate.localeCompare(b.tradeDate)),latest=ready.at(-1)?.tradeDate;
  if(!latest)throw Error('NO_MARKET_READY_DATES');
  const checked=new Map(states.map(s=>[s.tradeDate,s]));const dates:string[]=[];
- for(let d=latest;dates.length<30;d=new Date(Date.parse(d+'T00:00:00Z')-86400000).toISOString().slice(0,10)){
+ for(let d=latest;dates.length<40;d=new Date(Date.parse(d+'T00:00:00Z')-86400000).toISOString().slice(0,10)){
   const day=checked.get(d);if(!day)break;
   if(day.status==='READY')dates.unshift(d);else if(day.status!=='NO_DATA')break;
  }
  const selected=dates.map(d=>checked.get(d));
- if(dates.length<30)throw Error(`INSTITUTIONAL_CALENDAR_INCOMPLETE:${market}:${dates.length}/30`);
+ if(dates.length<40)throw Error(`INSTITUTIONAL_CALENDAR_INCOMPLETE:${market}:${dates.length}/40`);
  const generation=crypto.randomUUID(),buckets:Array<Record<string,any>>=Array.from({length:20},()=>({}));
  const maps=selected.map(d=>new Map(d.rows.map((r:any)=>[r.id,r])));
  const exceptions:any[]=[];let complete30D=0;
  for(const s of universe){
   const days=selected.flatMap((day,i)=>{const r:any=maps[i].get(s.id);return r?[{date:day.tradeDate,foreign:r.foreign,trust:r.trust,dealer:r.dealer,total:r.total,source:r.source,fetchedAt:day.fetchedAt,status:'VALID'}]:[]});
   const missingDates=dates.filter(d=>!days.some(r=>r.date===d));
-  if(dates.length===30&&!missingDates.length)complete30D++;else exceptions.push({symbol:s.id,name:s.name,availableDays:days.length,missingDates,reason:'官方已保存日期缺此股票；新上市／停牌等原因未核實'});
+  if(dates.slice(-30).every(d=>days.some(r=>r.date===d)))complete30D++;else exceptions.push({symbol:s.id,name:s.name,availableDays:days.length,missingDates,reason:'官方已保存日期缺此股票；新上市／停牌等原因未核實'});
   buckets[Number(s.id)%20][s.id]={days,missingDates};
  }
  for(let i=0;i<buckets.length;i++){
