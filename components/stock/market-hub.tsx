@@ -724,7 +724,7 @@ function AnomalyRanking({kind, direction, onKind, onDirection, onPick}: any) {
     {loading && !snapshot && <div className="rank-empty" role="status">正在讀取法人異常快照…</div>}
     {error && <div className="rank-empty" role="alert">{error} <button disabled={loading} onClick={() => setRetry(value => value + 1)}>重試</button></div>}
     <div className="rank-table anomaly-table">{ranked.map((row: any, index: number) => <button key={`${row.symbol}:${row.institution}:${row.tradeDate}`} onClick={() => onPick(row.symbol)}>
-      <em>{index + 1}</em><span><b>{row.name}</b><small>{row.symbol} · {label}</small>
+      <em>{index + 1}</em><span><b className="rank-company">{row.name}</b><small>{row.symbol} · {label}</small>
         <strong className={direction === 'buy' ? 'red' : 'green'}>{direction === 'buy' ? '🔥' : '⚠'} {label}異常{direction === 'buy' ? '買超' : '賣超'}</strong>
         <small>今日：{signed(row.netBuySell)} 股</small>
         <small title={anomalyTooltip(row.zScore)}>異常程度：{anomalyDescription(row.zScore)} · Z = {signed(row.zScore, 2)} · 參與率 {row.participation?.toFixed(2) ?? '—'}%</small>
