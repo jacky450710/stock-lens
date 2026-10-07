@@ -13,7 +13,7 @@ export async function xlsxRows(bytes:ArrayBuffer):Promise<string[][]>{
   total+=size;if(size>8_000_000||total>16_000_000)throw Error('ETF_XLSX_INFLATION_LIMIT');
   const start=offset+30+v.getUint16(offset+26,true)+v.getUint16(offset+28,true),data=raw.slice(start,start+packed);let output:Uint8Array;
   if(method===0)output=data;else if(method===8){const stream=new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'));const reader=stream.getReader(),chunks:Uint8Array[]=[];let length=0;while(true){const r=await reader.read();if(r.done)break;length+=r.value.length;if(length>size||length>8_000_000){await reader.cancel();throw Error('ETF_XLSX_INFLATION_LIMIT')}chunks.push(r.value)}output=new Uint8Array(length);let pos=0;for(const c of chunks){output.set(c,pos);pos+=c.length}}else throw Error('ETF_XLSX_COMPRESSION_UNSUPPORTED');
-  if(output.length!==size)throw Error('ETF_XLSX_SIZE_MISMATCH');files.set(name,new TextDecoder().decode(output).replace(/<(\/?)[A-Za-z_][A-Za-z0-9_.-]*:/g,'<$1'));
+  if(output.length!==size)throw Error('ETF_XLSX_SIZE_MISMATCH');const charset=output[0]===0xff&&output[1]===0xfe?'utf-16le':output[0]===0xfe&&output[1]===0xff?'utf-16be':'utf-8';files.set(name,new TextDecoder(charset).decode(output).replace(/<(\/?)[A-Za-z_][A-Za-z0-9_.-]*:/g,'<$1'));
  }
  const strings=[...(files.get('xl/sharedStrings.xml')||'').matchAll(/<si\b[^>]*>([\s\S]*?)<\/si>/g)].map(m=>texts(m[1])),rows:string[][]=[];
  for(const [name,xml] of files)if(name.startsWith('xl/worksheets/'))for(const row of xml.matchAll(/<row\b[^>]*>([\s\S]*?)<\/row>/g)){
