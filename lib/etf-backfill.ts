@@ -1,12 +1,8 @@
 import {env} from 'cloudflare:workers';
 import {bootstrapUniverse,readUniverse,refreshUniverse} from './etf-universe';
 import {refreshFund} from './etf-holdings';
-export const ETF_BACKFILL_CONFIG={timezone:'Asia/Taipei',retryMinutes:[18*60,19*60,20*60+30,22*60],batchSize:12,concurrency:3,leaseMs:10*60_000};
-export function nextEtfRetry(now=Date.now()){
- const local=new Date(now+8*3600000),day=local.toISOString().slice(0,10),minute=local.getUTCHours()*60+local.getUTCMinutes();
- const next=ETF_BACKFILL_CONFIG.retryMinutes.find(m=>m>minute),base=Date.parse(day+'T00:00:00+08:00');
- return new Date(base+(next==null?86400000+ETF_BACKFILL_CONFIG.retryMinutes[0]*60000:next*60000)).toISOString();
-}
+import {ETF_BACKFILL_CONFIG,nextEtfRetry} from './etf-retry-policy';
+export {ETF_BACKFILL_CONFIG,nextEtfRetry} from './etf-retry-policy';
 export async function backfillDiagnostics(){
  const db=(env as any).DB as D1Database|undefined;if(!db)throw Error('ETF_JOB_DB_UNAVAILABLE');
  const [sources,queue,job]=await Promise.all([db.prepare('SELECT payload,next_retry FROM etf_source_status ORDER BY etf_code').all<any>(),db.prepare("SELECT etf_code,target_date,attempts,next_retry,last_reason,status FROM etf_retry_queue WHERE status!='complete' ORDER BY next_retry,etf_code").all<any>(),db.prepare("SELECT payload,lease_until FROM etf_backfill_jobs WHERE id='evening'").first<any>()]);
@@ -26,7 +22,7 @@ export async function runEtfBackfill(){
   const pending=(due.results||[]).map((x:any)=>masters.find(f=>f.etfCode===x.etf_code)).filter(Boolean),results:any[]=[];
   let index=0;await Promise.all(Array.from({length:Math.min(ETF_BACKFILL_CONFIG.concurrency,pending.length)},async()=>{while(index<pending.length){const f=pending[index++]!;try{const health=await refreshFund(f,true),complete=health?.currentFetchStatus==='success'&&!!health?.previousCount&&health?.lastSuccessfulDate>=targetDate,finished=new Date().toISOString(),next=complete?null:nextEtfRetry();
    const reason=complete?null:health?.reason||'ETF_PREVIOUS_FULL_REPORT_MISSING';
-   await db.batch([db.prepare("UPDATE etf_retry_queue SET attempts=attempts+1,next_retry=?,last_reason=?,status=?,updated_at=? WHERE etf_code=?").bind(next,reason,complete?'complete':'retry',finished,f.etfCode),db.prepare('UPDATE etf_source_status SET next_retry=? WHERE etf_code=?').bind(next,f.etfCode)]);results.push({etfCode:f.etfCode,currentCount:health?.currentCount??null,previousCount:health?.previousCount??null,currentDate:health?.lastSuccessfulDate||null,status:complete?'complete':'retry',reason,nextRetry:next});
+   await db.batch([db.prepare("UPDATE etf_retry_queue SET next_retry=?,last_reason=?,status=?,updated_at=? WHERE etf_code=?").bind(next,reason,complete?'complete':'retry',finished,f.etfCode),db.prepare('UPDATE etf_source_status SET next_retry=? WHERE etf_code=?').bind(next,f.etfCode)]);results.push({etfCode:f.etfCode,currentCount:health?.currentCount??null,previousCount:health?.previousCount??null,currentDate:health?.lastSuccessfulDate||null,status:complete?'complete':'retry',reason,nextRetry:next});
   }catch(e){const reason=e instanceof Error?e.message:'ETF_JOB_FAILURE',next=nextEtfRetry();await db.prepare("UPDATE etf_retry_queue SET attempts=attempts+1,next_retry=?,last_reason=?,status='retry',updated_at=? WHERE etf_code=?").bind(next,reason,new Date().toISOString(),f.etfCode).run();results.push({etfCode:f.etfCode,status:'retry',reason,nextRetry:next})}}}));
   const remaining=await db.prepare("SELECT COUNT(*) AS n FROM etf_retry_queue WHERE status!='complete' AND next_retry<=?").bind(new Date().toISOString()).first<any>(),queued=await db.prepare("SELECT COUNT(*) AS n FROM etf_retry_queue WHERE status!='complete'").first<any>();
   const output={status:'completed-batch',targetDate,startedAt,completedAt:new Date().toISOString(),processed:results.length,remainingDue:remaining?.n||0,retryQueueCount:queued?.n||0,results};

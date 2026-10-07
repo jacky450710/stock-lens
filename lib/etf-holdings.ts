@@ -1,3 +1,4 @@
+import {nextEtfRetry} from './etf-retry-policy';
 import {ETF_ADAPTER_VERSION,etfSourceMapping,fetchIssuerReports,SourceAttempt} from './etf-issuers';
 import {env} from 'cloudflare:workers';
 import {readSnapshot,writeSnapshot} from './server-snapshot';
@@ -39,9 +40,9 @@ export function parseMoneyDjFull(html:string,fund:EtfMaster,source:string):FullH
  const rows=[];let rawCount=0;
  for(const tr of table.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)){
   const cells=[...tr[1].matchAll(/<td\b[^>]*>([\s\S]*?)<\/td>/gi)].map(m=>plain(m[1]));if(cells.length<3||/個股名稱/.test(cells[0])&&/投資比例/.test(cells[1]))continue;
-  rawCount++;const match=cells[0].match(/^(.+?)\s*[（(]([A-Z0-9]+)\.(?:TW|TWO)[）)]$/i);
-  if(!match){if(/期貨|現金|保證金|其他資產|債券/.test(cells[0]))continue;throw Error('ETF_HOLDING_SYMBOL_UNRESOLVED')}
-  rows.push({id:match[2].toUpperCase(),name:match[1].trim(),weight:number(cells[1]),shares:number(cells[2])});
+  rawCount++;if(/期貨|期權|現金|保證金|其他資產|債券|^(?:新台幣|美元|歐元|日圓|人民幣|港幣)(?:[（(]|$)/.test(cells[0]))continue;const match=cells[0].match(/^(.+?)\s*[（(]([A-Z0-9.\-]+)\.(TW|TWO|US|JP|HK|KS|SS|SZ|LN|L|GR|DE|FP|PA|SW|AS)[）)]$/i);
+  if(!match){if(/期貨|現金|保證金|其他資產|債券/.test(cells[0]))continue;throw Error('ETF_HOLDING_SYMBOL_UNRESOLVED:'+cells[0].slice(0,80))}
+  rows.push({id:match[2].toUpperCase()+(/^(TW|TWO)$/i.test(match[3])?'':'.'+match[3].toUpperCase()),name:match[1].trim(),weight:number(cells[1]),shares:number(cells[2])});
  }
  const pages=Number(text.match(/頁次\s*[:：]?\s*\d+\s*\/\s*(\d+)/)?.[1]);
  if(pages&&(rawCount<=(pages-1)*20||rawCount>pages*20))throw Error('ETF_HOLDING_COUNT_MISMATCH');
@@ -90,11 +91,15 @@ export async function refreshFund(fund:EtfMaster,force=false){const key=fund.etf
   if(!pair.previous)reason='ETF_PREVIOUS_FULL_REPORT_MISSING';else if(pair.current.dataDate<taipeiToday())reason='ETF_TODAY_NOT_PUBLISHED_OR_NOT_FETCHED';
  }catch(e){reason=e instanceof Error?e.message:'ETF_PROVIDER_FAILURE';completeness=/COUNT|WEIGHT|FULL|EVIDENCE|TABLE|HOLDING_INVALID/.test(reason)?'partial':'unavailable';await writeSnapshot('publication-failure:etf:holdings:'+key,{snapshotKey:'etf:holdings:'+key,reason,occurredAt:Date.now(),dataDate:null},null)}
  const trusted=(await readSnapshot<HoldingsPair>('etf:holdings:'+key))?.data;
- const status={etfCode:key,completeness,reason,source:source||trusted?.current.source||null,checkedAt:new Date().toISOString(),adapterVersion:ETF_ADAPTER_VERSION,
+ const caughtUp=completeness==='complete'&&!!trusted?.previous&&trusted.current.dataDate>=taipeiToday(),nextRetry=caughtUp?null:nextEtfRetry();
+ const status={nextRetry,etfCode:key,completeness,reason,source:source||trusted?.current.source||null,checkedAt:new Date().toISOString(),adapterVersion:ETF_ADAPTER_VERSION,
   mapping:etfSourceMapping(fund),attempts,currentFetchStatus:attempts.some(a=>a.status==='success')?'success':'failed',previousFetchStatus:trusted?.previous?'complete':'missing',currentCount:trusted?.current.rows.length??null,expectedCount:trusted?.current.expectedCount??null,previousCount:trusted?.previous?.rows.length??null,lastSuccessfulDate:trusted?.current.dataDate||null,lastSuccessAt:trusted?.current.fetchedAt||null};
  await writeSnapshot('etf:refresh:fund:'+key,status,null);
  const db=(env as any).DB as D1Database|undefined;if(db){await db.prepare('INSERT INTO etf_refresh_status (etf_code,completeness,reason,checked_at,source) VALUES (?,?,?,?,?) ON CONFLICT(etf_code) DO UPDATE SET completeness=excluded.completeness,reason=excluded.reason,checked_at=excluded.checked_at,source=excluded.source WHERE excluded.checked_at>=etf_refresh_status.checked_at').bind(key,completeness,reason,status.checkedAt,status.source).run();
-  await db.prepare('INSERT INTO etf_source_status (etf_code,adapter,mapping,payload,checked_at,last_success_at) VALUES (?,?,?,?,?,?) ON CONFLICT(etf_code) DO UPDATE SET adapter=excluded.adapter,mapping=excluded.mapping,payload=excluded.payload,checked_at=excluded.checked_at,last_success_at=COALESCE(excluded.last_success_at,etf_source_status.last_success_at)').bind(key,status.mapping.adapter,JSON.stringify(status.mapping),JSON.stringify(status),status.checkedAt,status.lastSuccessAt).run();}
+  await db.batch([
+   db.prepare('INSERT INTO etf_source_status (etf_code,adapter,mapping,payload,checked_at,last_success_at,next_retry) VALUES (?,?,?,?,?,?,?) ON CONFLICT(etf_code) DO UPDATE SET adapter=excluded.adapter,mapping=excluded.mapping,payload=excluded.payload,checked_at=excluded.checked_at,last_success_at=COALESCE(excluded.last_success_at,etf_source_status.last_success_at),next_retry=excluded.next_retry').bind(key,status.mapping.adapter,JSON.stringify(status.mapping),JSON.stringify(status),status.checkedAt,status.lastSuccessAt,nextRetry),
+   db.prepare('INSERT INTO etf_retry_queue (etf_code,target_date,attempts,next_retry,last_reason,status,updated_at) VALUES (?,?,1,?,?,?,?) ON CONFLICT(etf_code) DO UPDATE SET target_date=excluded.target_date,attempts=etf_retry_queue.attempts+1,next_retry=excluded.next_retry,last_reason=excluded.last_reason,status=excluded.status,updated_at=excluded.updated_at').bind(key,taipeiToday(),nextRetry,reason,caughtUp?'complete':'retry',status.checkedAt)
+  ]);}
  return status;
  })().finally(()=>inflight.delete(key));inflight.set(key,task);return task}
 export async function readEtf(kind:EtfKind,selected?:string,symbol?:string,period?:string){

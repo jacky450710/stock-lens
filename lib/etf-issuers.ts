@@ -1,6 +1,6 @@
 import {EtfMaster,FullHoldings,Holding,taipeiToday,validateHoldings} from './etf-model';
 import {xlsxRows} from './etf-spreadsheet';
-export const ETF_ADAPTER_VERSION=2;
+export const ETF_ADAPTER_VERSION=3;
 export type SourceAttempt={adapter:string;source:string;stage:'mapping'|'http'|'parse'|'validation'|'published';status:'success'|'failed';httpStatus:number|null;reason:string|null;dataDate:string|null;count:number|null;requestedDate?:string;officialPage?:string;resolvedFundId?:string};
 const p=(s:string)=>s.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi,' ').replace(/<[^>]+>/g,' ').replace(/&nbsp;|&#160;/g,' ').replace(/&amp;/g,'&').replace(/\s+/g,' ').trim();
 const num=(v:unknown)=>v==null||String(v).trim()===''?NaN:Number(String(v).replace(/[,％%\s]/g,''));
@@ -41,8 +41,8 @@ export function normalizeIssuerJson(payload:any,fund:EtfMaster,adapter:string,so
 }
 function tabularReport(tables:string[][][],fund:EtfMaster,adapter:string,source:string,actualDate:string|null){
  if(!actualDate)throw Error('ETF_DISCLOSURE_DATE_UNVERIFIED');
- for(const table of tables){const header=table.findIndex(row=>row.some(x=>/股票代號|證券代號|^代碼$|ISIN|^Code$/i.test(x))&&row.some(x=>/股數|Shares|Quantity/i.test(x))&&row.some(x=>/權重|比重|Weight/i.test(x)));if(header<0)continue;
-  const h=table[header],id=h.findIndex(x=>/股票代號|證券代號|^代碼$|ISIN|^Code$/i.test(x)),name=h.findIndex(x=>/股票名稱|證券名稱|^名稱$|Security Name|Holding|^Name$/i.test(x)),shares=h.findIndex(x=>/股數|Shares|Quantity/i.test(x)),weight=h.findIndex(x=>/權重|比重|Weight/i.test(x));if(name<0)continue;
+ for(const table of tables){const header=table.findIndex(row=>row.some(x=>/股票代號|股票代碼|證券代號|證券代碼|^代號$|^代碼$|ISIN|^Code$/i.test(x))&&row.some(x=>/股數|Shares|Quantity/i.test(x))&&row.some(x=>/權重|比重|投資比例|Weight/i.test(x)));if(header<0)continue;
+  const h=table[header],id=h.findIndex(x=>/股票代號|股票代碼|證券代號|證券代碼|^代號$|^代碼$|ISIN|^Code$/i.test(x)),name=h.findIndex(x=>/股票名稱|證券名稱|^名稱$|Security Name|Holding|^Name$/i.test(x)),shares=h.findIndex(x=>/股數|Shares|Quantity/i.test(x)),weight=h.findIndex(x=>/權重|比重|投資比例|Weight/i.test(x));if(name<0)continue;
   const rows:Holding[]=[];for(const cells of table.slice(header+1)){
    if(!cells[id]?.trim()||/合計|Total|現金|Cash|期貨|Future|債券|Bond/i.test(cells[id]+' '+(cells[name]||'')))continue;
    let symbol=cells[id].trim();if(/^TW[A-Z0-9]{10}$/.test(symbol)&&/^TW000\d{4}/.test(symbol))symbol=symbol.slice(5,9);
@@ -84,10 +84,10 @@ async function resolveId(a:Adapter,f:EtfMaster){
  const key=a.id+':'+f.etfCode;if(discoveries.has(key))return discoveries.get(key)!;
  const task=(async()=>{const r=await fetch(a.listing,{signal:AbortSignal.timeout(10000)});if(!r.ok)throw Error('ETF_MAPPING_HTTP_'+r.status);const html=await r.text();
   if(a.id==='cathay'){const body=JSON.parse(html),list=Array.isArray(body.result)?body.result:body.result?.data||body.data||[];const item=list.find((x:any)=>[x.stockCode,x.etfCode,x.tradeCode].includes(f.etfCode));if(item?.fundCode)return String(item.fundCode);throw Error('ETF_SOURCE_MAPPING_MISSING')}
-  for(const m of html.matchAll(/<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)){if(!p(m[2]).includes(f.etfCode))continue;const u=new URL(m[1],a.listing);const id=a.id==='capital'?u.pathname.match(/\/detail\/(\d+)/)?.[1]:a.id==='ezmoney'?u.searchParams.get('fundCode'):a.id==='allianz'?u.pathname.match(/\/etf-info\/(E\d+)/)?.[1]:a.id==='ctbc'?u.pathname.match(/\/Etf\/(\d+)/i)?.[1]:null;if(id)return id}
+  for(const m of html.matchAll(/<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)){if(!m[0].includes(f.etfCode))continue;const u=new URL(m[1],a.listing);const id=a.id==='capital'?u.pathname.match(/\/detail\/(\d+)/)?.[1]:a.id==='ezmoney'?u.searchParams.get('fundCode'):a.id==='allianz'?u.pathname.match(/\/etf-info\/(E\d+)/)?.[1]:a.id==='ctbc'?u.pathname.match(/\/Etf\/(\d+)/i)?.[1]:a.id==='fhtrust'?(u.pathname.match(/(?:\/ETF\/|\/Fund\/)(ETF\d+)/i)?.[1]||u.searchParams.get('fundId')):null;if(id)return id}
   throw Error('ETF_SOURCE_MAPPING_MISSING');})();discoveries.set(key,task);task.catch(()=>discoveries.delete(key));return task;
 }
-export function etfSourceMapping(f:EtfMaster){const a=issuerAdapters.find(a=>a.issuer.test(f.issuer)),id=a?.ids?.[f.etfCode]||f.etfCode;return {etfCode:f.etfCode,issuer:f.issuer,adapter:a?.id||null,officialPage:a?.ids&&!a.ids[f.etfCode]?a.listing:a?.page(f,id)||null,officialDownload:a?.format==='xlsx'?a.endpoint(f,id):null,embeddedApi:a?.format==='json'?a.endpoint(f,id):null,historicalRoute:a?.history?a.endpoint(f,id,'{date}'):null,previousDisclosureRequired:true,secondary:['https://www.jojoradar.com/'+f.etfCode,'https://www.moneydj.com/ETF/X/Basic/Basic0007B.xdjhtm?etfid='+f.etfCode+'.TW']};}
+export function etfSourceMapping(f:EtfMaster){const a=issuerAdapters.find(a=>a.issuer.test(f.issuer)),id=a?.ids?.[f.etfCode]||f.etfCode,resolved=!!a&&(!a.ids||!!a.ids[f.etfCode]);return {etfCode:f.etfCode,issuer:f.issuer,adapter:a?.id||null,officialPage:a?.ids&&!a.ids[f.etfCode]?a.listing:a?.page(f,id)||null,resolution:resolved?'known':'discovery-required',officialDownload:resolved&&a?.format==='xlsx'?a.endpoint(f,id):null,embeddedApi:resolved&&a?.format==='json'?a.endpoint(f,id):null,historicalRoute:resolved&&a?.history?a.endpoint(f,id,'{date}'):null,previousDisclosureRequired:true,secondary:['https://www.jojoradar.com/'+f.etfCode,'https://www.moneydj.com/ETF/X/Basic/Basic0007B.xdjhtm?etfid='+f.etfCode+'.TW']};}
 export async function fetchIssuerReports(fund:EtfMaster,previousMissing:boolean){
  const adapter=issuerAdapters.find(a=>a.issuer.test(fund.issuer)),attempts:SourceAttempt[]=[],reports:FullHoldings[]=[];
  if(!adapter)return {reports,attempts:[{adapter:'unmapped',source:fund.source,stage:'mapping' as const,status:'failed' as const,httpStatus:null,reason:'ETF_ISSUER_ADAPTER_MISSING',dataDate:null,count:null}]};
