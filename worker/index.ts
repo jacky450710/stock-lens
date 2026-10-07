@@ -1,3 +1,4 @@
+import {etfJobResponse,runEtfBackfill} from '../lib/etf-backfill';
 import {refreshRevenueHistory} from '../lib/revenue-history';
 import {readSnapshot} from '../lib/server-snapshot';
 import {refreshInstitutionalHistory} from '../lib/institutional-history-store';
@@ -34,8 +35,10 @@ interface ExecutionContext {
 // const imageConfig: ImageConfig = { dangerouslyAllowSVG: true };
 
 const worker = {
+  async scheduled(_event:unknown,_env:Env,ctx:ExecutionContext){ctx.waitUntil(runEtfBackfill())},
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
+    if(['/mcp','/internal/etf-backfill'].includes(url.pathname))return etfJobResponse(request);
     if(locked()&&url.pathname.startsWith('/api/')&&!['/api/member','/api/mode','/api/admin/members','/api/stock','/api/diagnostics','/api/stock-news'].includes(url.pathname)){try{const {authenticated}=await import('../lib/membership');const m=await authenticated(request);if(!m.canAnalyze)return Response.json({error:'沒有存取權限'},{status:403,headers:{'Cache-Control':'no-store'}})}catch(e){const {failure}=await import('../lib/membership');return failure(e)}}
     if(locked()&&url.pathname==='/admin'){try{const {requireAdmin}=await import('../lib/membership');await requireAdmin(request)}catch(e){const {failure}=await import('../lib/membership');return failure(e)}}
     let rootReady=!locked();if(locked()&&url.pathname==='/'){try{const {authenticated}=await import('../lib/membership');rootReady=(await authenticated(request)).canAnalyze}catch{rootReady=false}}

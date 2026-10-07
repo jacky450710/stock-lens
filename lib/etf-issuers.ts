@@ -1,0 +1,114 @@
+import {EtfMaster,FullHoldings,Holding,taipeiToday,validateHoldings} from './etf-model';
+import {xlsxRows} from './etf-spreadsheet';
+export const ETF_ADAPTER_VERSION=2;
+export type SourceAttempt={adapter:string;source:string;stage:'mapping'|'http'|'parse'|'validation'|'published';status:'success'|'failed';httpStatus:number|null;reason:string|null;dataDate:string|null;count:number|null;requestedDate?:string;officialPage?:string;resolvedFundId?:string};
+const p=(s:string)=>s.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi,' ').replace(/<[^>]+>/g,' ').replace(/&nbsp;|&#160;/g,' ').replace(/&amp;/g,'&').replace(/\s+/g,' ').trim();
+const num=(v:unknown)=>v==null||String(v).trim()===''?NaN:Number(String(v).replace(/[,％%\s]/g,''));
+export function disclosureDate(v:unknown):string|null{
+ if(typeof v!=='string')return null;const epoch=v.match(/^\/Date\((-?\d+)[^)]*\)\/$/);if(epoch){const n=+epoch[1];return n>0?disclosureDate(new Date(n).toLocaleDateString('sv-SE',{timeZone:'Asia/Taipei'})):null}
+ const m=v.match(/^(\d{3,4})[\/-](\d{1,2})[\/-](\d{1,2})(?:T|\s|$)/);if(!m)return null;const y=+m[1]<1911?+m[1]+1911:+m[1],d=`${y}-${m[2].padStart(2,'0')}-${m[3].padStart(2,'0')}`;
+ return Number.isFinite(Date.parse(d))&&new Date(d).toISOString().slice(0,10)===d&&d<=taipeiToday()?d:null;
+}
+export function holdingSymbol(v:unknown){const s=String(v??'').trim().toUpperCase();if(/^[A-Z0-9][A-Z0-9.\-]{0,19}$/.test(s))return s;const m=s.match(/^([A-Z0-9.\-]+)\s+(US|JP|KS|HK|CH|LN|GR|FP|SW)$/);if(m)return m[1]+'.'+m[2];throw Error('ETF_HOLDING_SYMBOL_UNRESOLVED')}
+function report(fund:EtfMaster,adapter:string,source:string,date:unknown,rows:Holding[]):FullHoldings{
+ const dataDate=disclosureDate(date);if(!dataDate)throw Error('ETF_DISCLOSURE_DATE_UNVERIFIED');
+ const u=new URL(source);if(!['yuanta','fubon','morgan'].includes(adapter))u.searchParams.set('stockLensEtf',fund.etfCode);
+ const fetchedAt=new Date().toISOString(),r:FullHoldings={etfCode:fund.etfCode,dataDate,source:u.toString(),officialSource:u.toString(),scope:'all-equity-holdings',coverageEvidence:'issuer-full-holdings-contract',issuerAdapter:adapter,expectedCount:rows.length,reportedEquityWeight:null,rows:rows.map(x=>({...x,etfCode:fund.etfCode,etfName:fund.etfName,holdingSymbol:x.id,holdingName:x.name,disclosureDate:dataDate,source:u.toString(),fetchedAt,completeness:'complete'})),completeness:'complete',fetchedAt};
+ // Taiwan 50 index funds publish 50 constituents; reject a marketing top-five excerpt.
+ if(fund.etfCode==='0050'&&rows.length!==50)throw Error('ETF_HOLDING_COUNT_MISMATCH');validateHoldings(r);return r;
+}
+export function normalizeIssuerJson(payload:any,fund:EtfMaster,adapter:string,source:string):FullHoldings{
+ if(payload.etfCode&&payload.etfCode!==fund.etfCode)throw Error('ETF_REPORT_IDENTITY_UNVERIFIED');
+ let date:unknown,rows:Holding[]=[];
+ if(adapter==='ezmoney'){
+  const stock=(payload.asset||[]).filter((x:any)=>x.AssetCode==='ST');if(stock.length!==1||!Array.isArray(stock[0].Details))throw Error('ETF_FULL_TABLE_MISSING');
+  date=payload.pcf?.[0]?.TranDate||stock[0].Details[0]?.TranDate;
+  rows=stock[0].Details.map((x:any)=>({id:holdingSymbol(x.DetailCode),name:String(x.DetailName||'').trim(),shares:num(x.Share),weight:num(x.NavRate)}));
+  const actual=disclosureDate(date);if(stock[0].Details.some((x:any)=>x.TranDate&&disclosureDate(x.TranDate)!==actual))throw Error('ETF_REPORT_CROSS_DATE');
+ }else if(adapter==='capital'){
+  const data=payload.data;if(!Array.isArray(data?.stocks))throw Error('ETF_FULL_TABLE_MISSING');date=data.pcf?.date2;
+  rows=data.stocks.map((x:any)=>({id:holdingSymbol(x.stocNo),name:String(x.stocName||'').trim(),shares:num(x.share),weight:num(x.weight)}));
+ }else if(adapter==='nomura'){
+  const data=payload.Entries?.Data,tables=data?.Table||[],stocks=tables.filter((x:any)=>x.TableTitle==='股票');if(stocks.length!==1)throw Error('ETF_FULL_TABLE_MISSING');
+  // SearchDate echoed from a request is NOT proof of the disclosed holdings date.
+  date=data.DisclosureDate||data.DataDate||data.HoldingsDate||payload.Entries?.DisclosureDate;
+  rows=(stocks[0].Rows||[]).map((x:any[])=>({id:holdingSymbol(x[0]),name:String(x[1]||'').trim(),shares:num(x[2]),weight:num(x[3])}));
+ }else if(adapter==='cathay'){
+  const body=payload.result;const items=Array.isArray(body)?body:body?.holdings;date=payload.disclosureDate||body?.disclosureDate||payload.holdingsDate;
+  if(!Array.isArray(items))throw Error('ETF_FULL_TABLE_MISSING');rows=items.map((x:any)=>({id:holdingSymbol(x.stockCode),name:String(x.stockName||'').trim(),shares:num(x.volumn),weight:num(x.weights)}));
+ }else throw Error('ETF_ISSUER_JSON_UNSUPPORTED');
+ return report(fund,adapter,source,date,rows);
+}
+function tabularReport(tables:string[][][],fund:EtfMaster,adapter:string,source:string,actualDate:string|null){
+ if(!actualDate)throw Error('ETF_DISCLOSURE_DATE_UNVERIFIED');
+ for(const table of tables){const header=table.findIndex(row=>row.some(x=>/股票代號|證券代號|^代碼$|ISIN|^Code$/i.test(x))&&row.some(x=>/股數|Shares|Quantity/i.test(x))&&row.some(x=>/權重|比重|Weight/i.test(x)));if(header<0)continue;
+  const h=table[header],id=h.findIndex(x=>/股票代號|證券代號|^代碼$|ISIN|^Code$/i.test(x)),name=h.findIndex(x=>/股票名稱|證券名稱|^名稱$|Security Name|Holding|^Name$/i.test(x)),shares=h.findIndex(x=>/股數|Shares|Quantity/i.test(x)),weight=h.findIndex(x=>/權重|比重|Weight/i.test(x));if(name<0)continue;
+  const rows:Holding[]=[];for(const cells of table.slice(header+1)){
+   if(!cells[id]?.trim()||/合計|Total|現金|Cash|期貨|Future|債券|Bond/i.test(cells[id]+' '+(cells[name]||'')))continue;
+   let symbol=cells[id].trim();if(/^TW[A-Z0-9]{10}$/.test(symbol)&&/^TW000\d{4}/.test(symbol))symbol=symbol.slice(5,9);
+   rows.push({id:holdingSymbol(symbol),name:cells[name]?.trim()||'',shares:num(cells[shares]),weight:num(cells[weight])});
+  }return report(fund,adapter,source,actualDate,rows);
+ }throw Error('ETF_FULL_TABLE_MISSING');
+}
+export function normalizeIssuerHtml(html:string,fund:EtfMaster,adapter:string,source:string){
+ const text=p(html);if(!text.includes(fund.etfCode))throw Error('ETF_REPORT_IDENTITY_UNVERIFIED');
+ if(/展開全部|載入更多|下一頁載入/.test(text))throw Error('ETF_FULL_TABLE_INCOMPLETE');
+ const d=text.match(/(?:資料日期|持股日期|持股基準日)\s*[:：]?\s*(\d{3,4}[\/-]\d{1,2}[\/-]\d{1,2})/)?.[1];
+ const tables=[...html.matchAll(/<table\b[^>]*>([\s\S]*?)<\/table>/gi)].map(t=>[...t[1].matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)].map(row=>[...row[1].matchAll(/<t[dh]\b[^>]*>([\s\S]*?)<\/t[dh]>/gi)].map(c=>p(c[1]))));
+ return tabularReport(tables,fund,adapter,source,disclosureDate(d));
+}
+export async function normalizeIssuerXlsx(bytes:ArrayBuffer,fund:EtfMaster,adapter:string,source:string,filename:string){
+ const rows=await xlsxRows(bytes),text=rows.map(r=>r.join(' ')).join('\n');
+ // PCF Valuation Date is frequently tomorrow; do not turn it into a guessed holdings date.
+ const explicit=text.match(/(?:資料日期|持股日期|持股基準日|Holdings Date)\s*[:：]?\s*(\d{3,4}[\/-]\d{1,2}[\/-]\d{1,2})/)?.[1];
+ const fileDate=adapter==='ab'?filename.match(/(\d{4}-\d{2}-\d{2})-Portfolio-Holding\.xlsx/i)?.[1]:null;
+ return tabularReport([rows],fund,adapter,source,disclosureDate(explicit||fileDate));
+}
+type Adapter={id:string;issuer:RegExp;listing:string;format:'json'|'html'|'xlsx';ids?:Record<string,string>;page:(f:EtfMaster,id:string)=>string;endpoint:(f:EtfMaster,id:string,date?:string)=>string;body?:(id:string,date?:string)=>unknown;history:boolean};
+export const issuerAdapters:Adapter[]=[
+ {id:'yuanta',issuer:/元大/,listing:'https://www.yuantaetfs.com/product/all',format:'html',page:f=>'https://www.yuantaetfs.com/product/detail/'+f.etfCode+'/ratio',endpoint:f=>'https://www.yuantaetfs.com/product/detail/'+f.etfCode+'/ratio',history:false},
+ {id:'ezmoney',issuer:/統一/,listing:'https://www.ezmoney.com.tw/ETF',format:'json',ids:{'00981A':'49YTW','00403A':'63YTW','00988A':'61YTW'},page:(_,id)=>'https://www.ezmoney.com.tw/ETF/Fund/Info?fundCode='+id,endpoint:()=> 'https://www.ezmoney.com.tw/ETF/Transaction/GetPCF',body:(id,date)=>({fundCode:id,date:date?String(+date.slice(0,4)-1911)+'/'+date.slice(5).replace('-','/'):'',specificDate:!!date}),history:true},
+ {id:'capital',issuer:/群益/,listing:'https://www.capitalfund.com.tw/etf/product',format:'json',ids:{'00982A':'399','00992A':'500'},page:(_,id)=>'https://www.capitalfund.com.tw/etf/product/detail/'+id+'/portfolio',endpoint:()=> 'https://www.capitalfund.com.tw/CFWeb/api/etf/buyback',body:id=>({fundId:id}),history:false},
+ {id:'fubon',issuer:/富邦/,listing:'https://websys.fsit.com.tw/FubonETF',format:'html',page:f=>'https://websys.fsit.com.tw/FubonETF/Fund/Assets.aspx?stkId='+f.etfCode,endpoint:f=>'https://websys.fsit.com.tw/FubonETF/Fund/Assets.aspx?stkId='+f.etfCode,history:false},
+ {id:'nomura',issuer:/野村/,listing:'https://www.nomurafunds.com.tw/ETFWEB',format:'json',page:f=>'https://www.nomurafunds.com.tw/ETFWEB/product-description?fundId='+f.etfCode,endpoint:()=> 'https://www.nomurafunds.com.tw/API/ETFAPI/api/Fund/GetFundAssets',body:(id,date)=>({FundID:id,SearchDate:date||taipeiToday()}),history:true},
+ {id:'allianz',issuer:/安聯/,listing:'https://etf.allianzgi.com.tw',format:'html',ids:{'00984A':'E0001','00993A':'E0002'},page:(_,id)=>'https://etf.allianzgi.com.tw/etf-info/'+id+'?tab=4',endpoint:(_,id)=>'https://etf.allianzgi.com.tw/etf-info/'+id+'?tab=4',history:false},
+ {id:'ctbc',issuer:/中信|中國信託/,listing:'https://www.ctbcinvestments.com/Etf',format:'html',ids:{'00995A':'00653201','00406A':'00682450'},page:(_,id)=>'https://www.ctbcinvestments.com/Etf/'+id+'/Combination',endpoint:(_,id)=>'https://www.ctbcinvestments.com/Etf/'+id+'/Combination',history:false},
+ {id:'cathay',issuer:/國泰/,listing:'https://cwapi.cathaysite.com.tw/api/ETF/GetETFList',format:'json',ids:{'00400A':'EA'},page:(_,id)=>'https://www.cathaysite.com.tw/ETF/Detail?fundId='+id,endpoint:(_,id,date)=>'https://cwapi.cathaysite.com.tw/api/ETF/GetETFDetailStockList?FundCode='+id+'&SearchDate='+(date||taipeiToday()),history:true},
+ {id:'fhtrust',issuer:/復華/,listing:'https://www.fhtrust.com.tw/ETF',format:'xlsx',ids:{'00991A':'ETF23'},page:(_,id)=>'https://www.fhtrust.com.tw/ETF/'+id,endpoint:(_,id,date)=>'https://www.fhtrust.com.tw/api/assetsExcel/'+id+'/'+(date||taipeiToday()).replaceAll('-',''),history:true},
+ {id:'morgan',issuer:/摩根/,listing:'https://am.jpmorgan.com/tw/zh/asset-management/twetf/products/',format:'xlsx',ids:{'00401A':'TW00000401A1'},page:(_,id)=>'https://am.jpmorgan.com/tw/zh/asset-management/twetf/products/jpmorgan-taiwan-taiwan-equity-high-income-active-etf-'+id.toLowerCase(),endpoint:(f,id)=>'https://am.jpmorgan.com/content/dam/jpm-am-aem/asiapacific/tw/zh/regulatory/etf-supplement/jpm_apac_tw_etf_pcf_updates_'+f.etfCode+'_'+id+'.xlsx',history:false},
+ {id:'ab',issuer:/聯博/,listing:'https://www.abfunds.com.tw/zh-tw/etfs.html',format:'xlsx',ids:{'00404A':'TW00000404A5'},page:(_,id)=>'https://www.abfunds.com.tw/zh-tw/etfs/pcf.'+id+'.html',endpoint:(_,id)=>'https://webapi.alliancebernstein.com/v2/funds/tw/zh-tw/investor/'+id+'/xls?type=holdings&prec=2',history:false},
+];
+const discoveries=new Map<string,Promise<string>>();
+async function resolveId(a:Adapter,f:EtfMaster){
+ if(a.ids?.[f.etfCode])return a.ids[f.etfCode];if(['yuanta','fubon','nomura'].includes(a.id))return f.etfCode;
+ const key=a.id+':'+f.etfCode;if(discoveries.has(key))return discoveries.get(key)!;
+ const task=(async()=>{const r=await fetch(a.listing,{signal:AbortSignal.timeout(10000)});if(!r.ok)throw Error('ETF_MAPPING_HTTP_'+r.status);const html=await r.text();
+  if(a.id==='cathay'){const body=JSON.parse(html),list=Array.isArray(body.result)?body.result:body.result?.data||body.data||[];const item=list.find((x:any)=>[x.stockCode,x.etfCode,x.tradeCode].includes(f.etfCode));if(item?.fundCode)return String(item.fundCode);throw Error('ETF_SOURCE_MAPPING_MISSING')}
+  for(const m of html.matchAll(/<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)){if(!p(m[2]).includes(f.etfCode))continue;const u=new URL(m[1],a.listing);const id=a.id==='capital'?u.pathname.match(/\/detail\/(\d+)/)?.[1]:a.id==='ezmoney'?u.searchParams.get('fundCode'):a.id==='allianz'?u.pathname.match(/\/etf-info\/(E\d+)/)?.[1]:a.id==='ctbc'?u.pathname.match(/\/Etf\/(\d+)/i)?.[1]:null;if(id)return id}
+  throw Error('ETF_SOURCE_MAPPING_MISSING');})();discoveries.set(key,task);task.catch(()=>discoveries.delete(key));return task;
+}
+export function etfSourceMapping(f:EtfMaster){const a=issuerAdapters.find(a=>a.issuer.test(f.issuer)),id=a?.ids?.[f.etfCode]||f.etfCode;return {etfCode:f.etfCode,issuer:f.issuer,adapter:a?.id||null,officialPage:a?.ids&&!a.ids[f.etfCode]?a.listing:a?.page(f,id)||null,officialDownload:a?.format==='xlsx'?a.endpoint(f,id):null,embeddedApi:a?.format==='json'?a.endpoint(f,id):null,historicalRoute:a?.history?a.endpoint(f,id,'{date}'):null,previousDisclosureRequired:true,secondary:['https://www.jojoradar.com/'+f.etfCode,'https://www.moneydj.com/ETF/X/Basic/Basic0007B.xdjhtm?etfid='+f.etfCode+'.TW']};}
+export async function fetchIssuerReports(fund:EtfMaster,previousMissing:boolean){
+ const adapter=issuerAdapters.find(a=>a.issuer.test(fund.issuer)),attempts:SourceAttempt[]=[],reports:FullHoldings[]=[];
+ if(!adapter)return {reports,attempts:[{adapter:'unmapped',source:fund.source,stage:'mapping' as const,status:'failed' as const,httpStatus:null,reason:'ETF_ISSUER_ADAPTER_MISSING',dataDate:null,count:null}]};
+ let id:string;try{id=await resolveId(adapter,fund)}catch(e){return {reports,attempts:[{adapter:adapter.id,source:adapter.listing,stage:'mapping' as const,status:'failed' as const,httpStatus:null,reason:e instanceof Error?e.message:'ETF_MAPPING_FAILURE',dataDate:null,count:null}]}}
+ async function get(date?:string){const source=adapter!.endpoint(fund,id,date),attempt:SourceAttempt={adapter:adapter!.id,source,stage:'http',status:'failed',httpStatus:null,reason:null,dataDate:null,count:null,requestedDate:date,officialPage:adapter!.page(fund,id),resolvedFundId:id};attempts.push(attempt);try{
+  const response=await fetch(source,{method:adapter!.body?'POST':'GET',...(adapter!.body?{body:JSON.stringify(adapter!.body(id,date))}:{}),headers:{'User-Agent':'Mozilla/5.0 StockLens/2.0','Referer':adapter!.page(fund,id),...(adapter!.body?{'Content-Type':'application/json'}:{})},signal:AbortSignal.timeout(10000)});attempt.httpStatus=response.status;if(!response.ok)throw Error('ETF_SOURCE_HTTP_'+response.status);attempt.stage='parse';
+  let report:FullHoldings;
+  if(adapter!.format==='json')report=normalizeIssuerJson(await response.json(),fund,adapter!.id,source);
+  else if(adapter!.format==='html'){
+   const html=await response.text();try{report=normalizeIssuerHtml(html,fund,adapter!.id,source)}catch(original){
+    // Only holdings/portfolio XLSX links actually published on this official page.
+    const downloads=[...html.matchAll(/<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)].filter(m=>/持股|投資組合|Portfolio|Holdings/i.test(p(m[2]))&&/\.xlsx(?:[?#]|$)/i.test(m[1])).map(m=>new URL(m[1],source)).filter(u=>u.protocol==='https:'&&u.hostname===new URL(source).hostname);
+    if(!downloads.length)throw original;
+    let full:FullHoldings|undefined;for(const download of downloads.slice(0,2)){try{const file=await fetch(download,{headers:{Referer:source},signal:AbortSignal.timeout(10000)});if(!file.ok)throw Error('ETF_DOWNLOAD_HTTP_'+file.status);const parsed=await normalizeIssuerXlsx(await file.arrayBuffer(),fund,adapter!.id,source,file.headers.get('Content-Disposition')||'');parsed.officialSource=download.toString();if(!reports.some(r=>r.dataDate===parsed.dataDate))reports.push(parsed);full=parsed}catch(e){attempts.push({adapter:adapter!.id,source:download.toString(),stage:'parse',status:'failed',httpStatus:null,reason:e instanceof Error?e.message:'ETF_DOWNLOAD_FAILURE',dataDate:null,count:null})}}
+    if(!full)throw original;report=full;
+   }
+  }
+  else report=await normalizeIssuerXlsx(await response.arrayBuffer(),fund,adapter!.id,source,response.headers.get('Content-Disposition')||'');
+  attempt.stage='validation';validateHoldings(report);attempt.status='success';attempt.dataDate=report.dataDate;attempt.count=report.rows.length;if(!reports.some(r=>r.dataDate===report.dataDate))reports.push(report);
+ }catch(e){attempt.reason=e instanceof Error?e.message:'ETF_SOURCE_FAILURE'}}
+ await get();
+ if(previousMissing&&adapter.history&&reports.length){const latest=reports[0].dataDate;for(let days=0;days<=5&&reports.length<2;days++){const d=new Date(Date.parse(latest)-days*86400000).toISOString().slice(0,10);await get(d)}}
+ return {reports,attempts};
+}
