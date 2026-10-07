@@ -83,7 +83,7 @@ export async function refreshFund(fund:EtfMaster,force=false){const key=fund.etf
  if(dbLease){const lease=await dbLease.prepare("INSERT INTO etf_backfill_jobs (id,lease_token,lease_until,payload) VALUES (?,?,?,?) ON CONFLICT(id) DO UPDATE SET lease_token=excluded.lease_token,lease_until=excluded.lease_until WHERE etf_backfill_jobs.lease_until<=? RETURNING lease_token").bind(leaseId,leaseToken,leaseNow+120000,'{}',leaseNow).first<any>();if(lease?.lease_token!==leaseToken)return {...last?.data,etfCode:key,status:'already-running'};}
  try{
  const stored=(await readSnapshot<HoldingsPair>('etf:holdings:'+key))?.data;let old:HoldingsPair|undefined;try{if(stored){validatePair(stored);old=stored}}catch{/* Unverified legacy dates are not trusted analysis input. */}
- if(HOT_ETF_CONFIG.previousOnlyBootstrap&&old?.previous)return last?.data||{etfCode:key,completeness:'complete',reason:null,source:old.current.source,currentCount:old.current.rows.length,previousCount:old.previous.rows.length,lastSuccessfulDate:old.current.dataDate};
+ if(HOT_ETF_CONFIG.previousOnlyBootstrap&&old?.previous&&last?.data.adapterVersion!==ETF_ADAPTER_VERSION){const retained={...(last?.data||{etfCode:key,completeness:'complete',reason:null,source:old.current.source,currentCount:old.current.rows.length,previousCount:old.previous.rows.length,lastSuccessfulDate:old.current.dataDate}),adapterVersion:ETF_ADAPTER_VERSION,upgradeValidatedAt:new Date().toISOString()};await writeSnapshot('etf:refresh:fund:'+key,retained,null);return retained;}
  let completeness='unavailable',reason:string|null=null,source:string|null=null;const attempts:SourceAttempt[]=[];
  try{
   const official=await fetchIssuerReports(fund,!old?.previous,old?.current);attempts.push(...official.attempts);
