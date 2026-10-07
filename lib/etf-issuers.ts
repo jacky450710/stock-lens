@@ -2,7 +2,7 @@ import {decodeNuxtLiterals} from './etf-nuxt-literals';
 import {sourceEvidence,jsonEvidence,htmlEvidence,captureIssuerAssets} from './etf-source-evidence';
 import {EtfMaster,FullHoldings,Holding,taipeiToday,validateHoldings} from './etf-model';
 import {xlsxRows} from './etf-spreadsheet';
-export const ETF_ADAPTER_VERSION=13;
+export const ETF_ADAPTER_VERSION=14;
 export type SourceAttempt={adapter:string;source:string;stage:'mapping'|'http'|'parse'|'validation'|'published';status:'success'|'failed';httpStatus:number|null;reason:string|null;dataDate:string|null;count:number|null;requestedDate?:string;officialPage?:string;resolvedFundId?:string;responseEvidence?:string};
 export async function issuerHtml(response:Response){
  const bytes=await response.arrayBuffer(),prefix=new TextDecoder().decode(bytes.slice(0,4096));
@@ -22,7 +22,7 @@ function report(fund:EtfMaster,adapter:string,source:string,date:unknown,rows:Ho
  const u=new URL(source);if(!['yuanta','fubon','morgan'].includes(adapter))u.searchParams.set('stockLensEtf',fund.etfCode);
  const fetchedAt=new Date().toISOString(),r:FullHoldings={etfCode:fund.etfCode,dataDate,source:u.toString(),officialSource:u.toString(),scope:'all-equity-holdings',coverageEvidence:'issuer-full-holdings-contract',issuerAdapter:adapter,...(adapter==='capital'?{dateEvidence:'pcf-asof-with-verified-stock-disclosure'}:{}),expectedCount:rows.length,reportedEquityWeight:null,rows:rows.map(x=>({...x,etfCode:fund.etfCode,etfName:fund.etfName,holdingSymbol:x.id,holdingName:x.name,disclosureDate:dataDate,source:u.toString(),fetchedAt,completeness:'complete'})),completeness:'complete',fetchedAt};
  // Taiwan 50 index funds publish 50 constituents; reject a marketing top-five excerpt.
- if(fund.etfCode==='0050'&&rows.length!==50)throw Error('ETF_HOLDING_COUNT_MISMATCH');validateHoldings(r);return r;
+ if(['0050','006208'].includes(fund.etfCode)&&rows.length!==50)throw Error('ETF_HOLDING_COUNT_MISMATCH');validateHoldings(r);return r;
 }
 export function normalizeIssuerJson(payload:any,fund:EtfMaster,adapter:string,source:string):FullHoldings{
  if(payload.etfCode&&payload.etfCode!==fund.etfCode)throw Error('ETF_REPORT_IDENTITY_UNVERIFIED');
@@ -60,7 +60,7 @@ function tabularReport(tables:string[][][],fund:EtfMaster,adapter:string,source:
    if(adapter==='cathay'&&cells[id]?.trim()==='ETF代號'&&cells[name]?.trim()==='ETF名稱'&&/股數/.test(cells[shares]||'')&&/權重/.test(cells[weight]||''))break;
    if(!cells[id]?.trim()||/合計|Total|現金|Cash|期貨|Future|債券|Bond/i.test(cells[id]+' '+(cells[name]||'')))continue;
    let symbol=cells[id].trim();if(symbol===h[id]?.trim())continue;if(/^TW[A-Z0-9]{10}$/.test(symbol)&&/^TW000\d{4}/.test(symbol))symbol=symbol.slice(5,9);
-   let parsedSymbol:string;try{parsedSymbol=holdingSymbol(symbol)}catch{throw Error('ETF_HOLDING_SYMBOL_UNRESOLVED:'+JSON.stringify(cells).slice(0,260))}rows.push({id:parsedSymbol,name:cells[name]?.trim()||'',shares:num(cells[shares]),weight:num(cells[weight])});
+   let parsedSymbol:string;try{parsedSymbol=holdingSymbol(symbol)}catch{throw Error('ETF_HOLDING_SYMBOL_UNRESOLVED:'+JSON.stringify(cells).slice(0,260))}const holding={id:parsedSymbol,name:cells[name]?.trim()||'',shares:num(cells[shares]),weight:num(cells[weight])};if(adapter==='cathay'&&(!holding.name||!Number.isSafeInteger(holding.shares)||holding.shares<0||!Number.isFinite(holding.weight)||holding.weight<0||holding.weight>100))throw Error('ETF_HOLDING_INVALID:'+JSON.stringify({row:cells,parsed:holding}).slice(0,400));rows.push(holding);
   }return report(fund,adapter,source,actualDate,rows);
  }throw Error('ETF_FULL_TABLE_MISSING');
 }
@@ -103,7 +103,7 @@ export const issuerAdapters:Adapter[]=[
  {id:'yuanta',issuer:/元大/,listing:'https://www.yuantaetfs.com/product/all',format:'json',page:f=>'https://www.yuantaetfs.com/tradeInfo/pcf/'+f.etfCode,endpoint:(f,_id,date)=>'https://etfapi.yuantaetfs.com/ectranslation/api/bridge?'+new URLSearchParams({APIType:'ETFAPI',CompanyName:'YUANTAFUNDS',PageName:'/tradeInfo/pcf/'+f.etfCode,DeviceId:'null',FuncId:'PCF/Daily',AppName:'ETF',Device:'3',Platform:'ETF',ticker:f.etfCode,ndate:date?.replaceAll('-','')||''}),history:true},
  {id:'ezmoney',issuer:/統一/,listing:'https://www.ezmoney.com.tw/ETF',format:'json',ids:{'00981A':'49YTW','00403A':'63YTW','00988A':'61YTW'},page:(_,id)=>'https://www.ezmoney.com.tw/ETF/Fund/Info?fundCode='+id,endpoint:()=> 'https://www.ezmoney.com.tw/ETF/Transaction/GetPCF',body:(id,date)=>({fundCode:id,date:date?String(+date.slice(0,4)-1911)+'/'+date.slice(5).replace('-','/'):'',specificDate:!!date}),history:true},
  {id:'capital',issuer:/群益/,listing:'https://www.capitalfund.com.tw/etf/product',format:'json',ids:{'00919':'195','00982A':'399','00992A':'500'},page:(_,id)=>'https://www.capitalfund.com.tw/etf/product/detail/'+id+'/portfolio',endpoint:()=> 'https://www.capitalfund.com.tw/CFWeb/api/etf/buyback',body:(id,date)=>({fundId:id,...(date?{date}:{})}),history:true},
- {id:'fubon',issuer:/富邦/,listing:'https://websys.fsit.com.tw/FubonETF',format:'html',page:f=>'https://websys.fsit.com.tw/FubonETF/Fund/Assets.aspx?stkId='+f.etfCode,endpoint:(f,_id,date)=>'https://websys.fsit.com.tw/FubonETF/Fund/Assets.aspx?stkId='+f.etfCode+(date?'&date='+date:''),history:true},
+ {id:'fubon',issuer:/富邦/,listing:'https://websys.fsit.com.tw/FubonETF',format:'html',page:f=>'https://websys.fsit.com.tw/FubonETF/Fund/Assets.aspx?stkId='+f.etfCode,endpoint:(f,_id,date)=>date?'https://websys.fsit.com.tw/FubonETF/Trade/Assets.aspx?'+new URLSearchParams({stkId:f.etfCode,lan:'TW',ddate:date.replaceAll('-','/')}):'https://websys.fsit.com.tw/FubonETF/Fund/Assets.aspx?stkId='+f.etfCode,history:true},
  {id:'nomura',issuer:/野村/,listing:'https://www.nomurafunds.com.tw/ETFWEB',format:'json',page:f=>'https://www.nomurafunds.com.tw/ETFWEB/product-description?fundId='+f.etfCode,endpoint:()=> 'https://www.nomurafunds.com.tw/API/ETFAPI/api/Fund/GetFundAssets',body:(id,date)=>({FundID:id,SearchDate:date||taipeiToday()}),history:true},
  {id:'allianz',issuer:/安聯/,listing:'https://etf.allianzgi.com.tw',format:'html',ids:{'00984A':'E0001','00993A':'E0002'},page:(_,id)=>'https://etf.allianzgi.com.tw/etf-info/'+id+'?tab=4',endpoint:(_,id)=>'https://etf.allianzgi.com.tw/etf-info/'+id+'?tab=4',history:false},
  {id:'ctbc',issuer:/中信|中國信託/,listing:'https://www.ctbcinvestments.com/Etf',format:'html',ids:{'00995A':'00653201','00406A':'00682450'},page:(_,id)=>'https://www.ctbcinvestments.com/Etf/'+id+'/Combination',endpoint:(_,id)=>'https://www.ctbcinvestments.com/Etf/'+id+'/Combination',history:false},
