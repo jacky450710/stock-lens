@@ -2,6 +2,11 @@ import {EtfMaster,FullHoldings,Holding,taipeiToday,validateHoldings} from './etf
 import {xlsxRows} from './etf-spreadsheet';
 export const ETF_ADAPTER_VERSION=3;
 export type SourceAttempt={adapter:string;source:string;stage:'mapping'|'http'|'parse'|'validation'|'published';status:'success'|'failed';httpStatus:number|null;reason:string|null;dataDate:string|null;count:number|null;requestedDate?:string;officialPage?:string;resolvedFundId?:string};
+export async function issuerHtml(response:Response){
+ const bytes=await response.arrayBuffer(),prefix=new TextDecoder().decode(bytes.slice(0,4096));
+ const charset=(response.headers.get('Content-Type')+' '+prefix).match(/charset\s*=\s*["']?([a-z0-9_-]+)/i)?.[1]||'utf-8';
+ return new TextDecoder(charset).decode(bytes);
+}
 const p=(s:string)=>s.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi,' ').replace(/<[^>]+>/g,' ').replace(/&nbsp;|&#160;/g,' ').replace(/&amp;/g,'&').replace(/\s+/g,' ').trim();
 const num=(v:unknown)=>v==null||String(v).trim()===''?NaN:Number(String(v).replace(/[,％%\s]/g,''));
 export function disclosureDate(v:unknown):string|null{
@@ -97,7 +102,7 @@ export async function fetchIssuerReports(fund:EtfMaster,previousMissing:boolean)
   let report:FullHoldings;
   if(adapter!.format==='json')report=normalizeIssuerJson(await response.json(),fund,adapter!.id,source);
   else if(adapter!.format==='html'){
-   const html=await response.text();try{report=normalizeIssuerHtml(html,fund,adapter!.id,source)}catch(original){
+   const html=await issuerHtml(response);try{report=normalizeIssuerHtml(html,fund,adapter!.id,source)}catch(original){
     // Only holdings/portfolio XLSX links actually published on this official page.
     const downloads=[...html.matchAll(/<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)].filter(m=>/持股|投資組合|Portfolio|Holdings/i.test(p(m[2]))&&/\.xlsx(?:[?#]|$)/i.test(m[1])).map(m=>new URL(m[1],source)).filter(u=>u.protocol==='https:'&&u.hostname===new URL(source).hostname);
     if(!downloads.length)throw original;

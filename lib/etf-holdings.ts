@@ -13,7 +13,7 @@ async function providerHtml(response:Response){
  return new TextDecoder(charset).decode(bytes);
 }
 const plain=(s:string)=>s.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>|<button[\s\S]*?<\/button>/gi,' ').replace(/<[^>]+>/g,' ').replace(/&nbsp;|&#160;/g,' ').replace(/&amp;/g,'&').replace(/\s+/g,' ').trim();
-const number=(s:string)=>Number(s.replace(/[,%\s]/g,'').replace(/[−–]/g,'-'));
+const number=(s:string)=>s.trim()?Number(s.replace(/[,%\s]/g,'').replace(/[−–]/g,'-')):NaN;
 const reportDate=(text:string)=>{const m=text.match(/(?:成分股資料基準日|持股資料基準日|資料日期|持股日期)\s*[:：]?\s*(\d{3,4})[\/.年-](\d{1,2})[\/.月-](\d{1,2})/);return m?`${+m[1]<1911?+m[1]+1911:+m[1]}-${m[2].padStart(2,'0')}-${m[3].padStart(2,'0')}`:null};
 // Compatibility parser is not evidence of a complete report and is never published on its own.
 export function parseEtfHoldings(html:string){const text=plain(html),rows:any[]=[],re=/(\d{4,6})\s+([^\d]{1,28}?)\s+([\d,]+)\s+([\d.]+)\s*%?\s+([+−–-]?\s*[\d,]+)/g;let m;while((m=re.exec(text))){if(!rows.some(r=>r.id===m![1]))rows.push({id:m[1],name:m[2].trim(),shares:number(m[3]),weight:number(m[4]),delta:number(m[5])})}return {rows,dataDate:reportDate(text)}}
