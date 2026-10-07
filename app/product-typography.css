@@ -82,3 +82,50 @@ main .daily-ohlc .trade-grid b{font-size:var(--font-daily-value)}
 .dataset-date{font-size:var(--font-meta)!important}
 
 .heatmap-small .heatmap-symbol{font-size:.75rem}
+
+/* Shared iPhone product hierarchy: names / labels / numbers / secondary metadata. */
+:root{--font-daily-label:1rem;--font-daily-value:1.25rem;--font-investor-label:1.125rem;--font-investor-value:1.25rem;--font-company:1.125rem;--font-flow-value:1.5rem;--surface-soft:color-mix(in srgb,#8996a0 7%,transparent);--border-soft:#8996a02e}
+.daily-ohlc .trade-grid{grid-template-columns:repeat(6,minmax(0,1fr));gap:12px;padding:16px}
+.daily-ohlc .daily-cell{grid-column:span 2;display:flex;flex-direction:column;gap:6px;min-width:0;padding:12px 8px;border:1px solid var(--border-soft);border-radius:12px;background:var(--surface-soft)}
+.daily-ohlc .daily-wide{grid-column:span 3}
+main .daily-ohlc .daily-cell>span{font-size:var(--font-daily-label);line-height:1.4}
+main .daily-ohlc .daily-cell>b{font-size:var(--font-daily-value);line-height:1.4;overflow-wrap:anywhere}
+.institutional-period-card .rows>div{gap:8px;align-items:center}
+main .institutional-period-card .rows span{font-size:var(--font-investor-label);line-height:1.5}
+main .institutional-period-card .rows b{font-size:var(--font-investor-value);line-height:1.5}
+main .institutional-period-head h3{font-size:var(--font-title)}
+.flow-metrics,.flow-investors{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.flow-metrics>div,.flow-investor{min-width:0;display:flex;flex-direction:column;gap:8px;padding:14px;border-radius:12px;border:1px solid var(--border-soft);background:var(--surface-soft)}
+main .flow-metrics span,main .flow-investor>span{font-size:var(--font-investor-label);line-height:1.5}
+main .flow-metrics b{font-size:var(--font-flow-value);line-height:1.4;overflow-wrap:anywhere}
+main .flow-investor strong{font-size:var(--font-investor-value);line-height:1.4;overflow-wrap:anywhere}
+main .flow-investor small,main .flow-kicker{font-size:var(--font-meta)}
+.flow-track{height:6px;border-radius:8px;overflow:hidden;background:var(--border-soft)}
+.flow-track i{height:100%;display:block;border-radius:inherit}
+main .strong-stocks button b,main .rank-table .rank-company{font-size:var(--font-company);line-height:1.5;overflow-wrap:anywhere}
+main .rank-table button>span>small,main .strong-stocks button small{font-size:var(--font-meta);line-height:1.6;overflow-wrap:anywhere}
+.rank-table button>span{min-width:0}
+.stock-resonance-badge{display:inline-block!important;width:fit-content;padding:3px 8px;border:1px solid var(--border-soft);border-radius:20px;background:var(--surface-soft)}
+.strong-stocks .leader-funds{font-weight:500;white-space:normal}
+.decision-quality{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:12px}
+main .decision-quality p{margin:0;font-size:var(--font-body);line-height:1.6}
+.decision-quality b{white-space:nowrap}
+.decision-scenarios .scenario{--scenario-color:#b08b23;--scenario-fill:#d5ab3414;border:1px solid var(--scenario-color);border-left-width:3px;background:var(--scenario-fill);border-radius:12px;padding:14px;margin:12px 0}
+.decision-scenarios .scenario-bull{--scenario-color:#15935f;--scenario-fill:#21a46c14}
+.decision-scenarios .scenario-weak{--scenario-color:#c94058;--scenario-fill:#df536b14}
+.decision-scenarios h4{display:flex;gap:8px;align-items:center;color:var(--scenario-color);font-size:var(--font-investor-label)}
+.decision-scenarios h4 span{font-size:var(--font-title)}
+.decision-scenarios small{display:block;margin-top:8px;font-size:var(--font-meta);opacity:.8}
+@media(max-width:760px){
+ .flow-metrics,.flow-investors{grid-template-columns:1fr}
+ .flow-investor{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center}
+ .flow-investor .flow-track{grid-column:1/-1}
+ .flow-investor small{grid-column:1/-1}
+ .institutional-period-card .rows>div{flex-wrap:wrap}
+ .rank-table button{grid-template-columns:24px minmax(0,1fr);gap:8px;align-items:start}
+ .rank-table button>strong,.rank-table button>.combo-values{grid-column:2;justify-self:start}
+}
+
+.institutional-period-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:12px}
+main .decision-scenarios .scenario-observation{font-size:var(--font-meta);margin-top:6px}
+@media(max-width:760px){.rank-table button{display:grid}}

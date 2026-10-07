@@ -1,5 +1,5 @@
 "use client";
-import {topSectorStocks,sectorCandidates} from "@/lib/sector-leaders";
+import {topSectorStocks,sectorCandidates,mergeDatedRows} from "@/lib/sector-leaders";
 import {chineseStockName} from "@/lib/stock-display";
 import { useEffect, useMemo, useState } from "react";
 import {
@@ -317,13 +317,13 @@ export function FundFlowMap({
   const normalized = useMemo(() => {
     const frameDates = [...new Set(frames.map((f) => f.date))].sort();
     if (frameDates.length)
-      return frameDates.map((d) => ({ date: d, rows: d === date ? rows : (days || []).find(day=>day.date===d)?.rows || [] }));
+      return frameDates.map((d) => ({ date: d, rows: mergeDatedRows((days || []).find(day=>day.date===d)?.rows || [],d===date?rows:[],candidateDate===d?candidateRows:[]) }));
     const ordered = [...(days || [])]
       .filter((d) => d.date !== date)
       .sort((a, b) => a.date.localeCompare(b.date));
-    ordered.push({ date, rows });
+    ordered.push({ date, rows:mergeDatedRows((days||[]).find(d=>d.date===date)?.rows||[],rows,candidateDate===date?candidateRows:[]) });
     return ordered.slice(-20);
-  }, [days, frames, rows, date]);
+  }, [days, frames, rows, date,candidateRows,candidateDate]);
   const historyReady =
     new Set(frames.map((f) => f.date)).size >= 10 || normalized.length >= 10;
   const [period, setPeriod] = useState<(typeof periods)[number]>(1),
@@ -581,7 +581,7 @@ export function FundFlowMap({
       };
       return avg(index - 4, index + 1) - avg(index - 9, index - 4);
     };
-    return topSectorStocks(sectorCandidates(selected.name,rows,normalized,current?.date||date,date,period,kind,candidateRows,candidateDate),momentum);
+    return topSectorStocks(sectorCandidates(selected.name,rows,normalized,current?.date||date,date,period,kind,candidateRows,candidateDate,{major:selected.major,theme:selected.theme}),momentum);
   }, [selected, normalized, index, kind,rows,current,date,period,candidateRows,candidateDate]);
   if (!current)
     return (
@@ -943,6 +943,7 @@ export function FundFlowMap({
                 })}
               </div>
               <h3>板塊強勢個股 Top 5</h3>
+              {strongStocks.some(r=>r._sectorScope!=='sector')&&<p className="leader-coverage">細板塊候選不足 5 檔，納入同主題／同產業個股；以下保留每檔實際分類。</p>}
               <div className="strong-stocks">
                 {strongStocks.map((r: any, i) => {
                   const stockSignal = stockResonance(r);
@@ -952,10 +953,10 @@ export function FundFlowMap({
                       <span>
                         <b>{chineseStockName(r.id,r.name)}</b>
                         <small>
-                          {r.id} · {r.segment || r.subSector || r.industry}
+                          {r.id} · {r.segment==='待分類'?`${r.majorIndustry||r.primarySector||r.industry} · 細分類待確認`:r.segment || r.subSector || r.industry}{r._sectorScope==='industry'?' · 同產業':r._sectorScope==='theme'?' · 同主題':''}
                         </small>
                         {(
-                          <small className="stock-resonance">
+                          <small className="stock-resonance stock-resonance-badge">
                             {stockSignal.kind === "none" ? "法人型態待確認" : `${stockSignal.icon} ${stockSignal.label}`}
                             {stockSignal.kind === "collaboration"
                               ? ` L${stockSignal.level}`
@@ -977,6 +978,7 @@ export function FundFlowMap({
                       <strong className={r._periodNet >= 0 ? "red" : "green"}>
                         {r._periodNet >= 0 ? "+" : ""}
                         {Math.round(r._periodNet / 1000).toLocaleString()}張
+                        {Number.isFinite(r.close)&&<small className="leader-funds">法人資金 {money(r._periodNet*r.close/1e8)}</small>}
                       </strong>
                     </button>
                   );

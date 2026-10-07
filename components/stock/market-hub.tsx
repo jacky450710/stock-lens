@@ -14,6 +14,7 @@ import { FundFlowMap } from "./fund-flow-map";
 import { MarketHeatmap } from "./market-heatmap";
 import { accessToken } from "@/lib/supabase-client";
 import { selectAnomalyRanking } from "@/lib/anomaly-ranking";
+import {chineseStockName} from '@/lib/stock-display';
 import { stockSummary } from "@/lib/stock-client-cache";
 
 const fmt = (v: number) => Math.round(v / 1000).toLocaleString("zh-TW");
@@ -616,7 +617,7 @@ function Ranking({
               <button key={r.id} onClick={() => onPick(r.id)}>
                 <em>{i + 1}</em>
                 <span>
-                  <b>{r.name}</b>
+                  <b className="rank-company">{chineseStockName(r.id,r.name)}</b>
                   <small>
                     {r.id} · {r.industry} ·{" "}
                     {r.changePct === null
