@@ -15,8 +15,10 @@ export function decodeNuxtLiterals(script:string):unknown{
   if(n.type==='ObjectExpression'){const out=Object.create(null);for(const p of n.properties){if(p.type!=='Property'||p.kind!=='init'||p.method||p.computed)throw Error('ETF_NUXT_NON_LITERAL');out[key(p.key.name??p.key.value)]=value(p.value)}return out}
   if(n.type==='UnaryExpression'&&['-','+','!','void'].includes(n.operator)){const v=value(n.argument);return n.operator==='-'?-v:n.operator==='+'?+v:n.operator==='!'?!v:undefined}
   if(n.type==='MemberExpression'){const object=value(n.object),k=key(n.computed?value(n.property):n.property.name);if(!object||!Object.hasOwn(object,k))throw Error('ETF_NUXT_UNKNOWN_PROPERTY');return object[k]}
+  if(n.type==='SequenceExpression'){let last;for(const x of n.expressions)last=value(x);return last}
+  if(n.type==='NewExpression'&&n.callee.type==='Identifier'&&n.callee.name==='Date'&&n.arguments.length===1){const v=value(n.arguments[0]);if(typeof v!=='string'&&typeof v!=='number')throw Error('ETF_NUXT_DATE_INVALID');const d=new Date(v);if(!Number.isFinite(d.getTime()))throw Error('ETF_NUXT_DATE_INVALID');return d.toISOString()}
   if(n.type==='AssignmentExpression'&&n.operator==='='&&n.left.type==='MemberExpression'){const object=value(n.left.object),k=key(n.left.computed?value(n.left.property):n.left.property.name);if(!object||typeof object!=='object')throw Error('ETF_NUXT_ASSIGNMENT_INVALID');return object[k]=value(n.right)}
-  throw Error('ETF_NUXT_NON_LITERAL');
+  throw Error('ETF_NUXT_NON_LITERAL:'+n.type+':'+script.slice(n.start,n.end).slice(0,100));
  }
  for(let i=0;i<call.callee.params.length;i++){const p=call.callee.params[i];if(p.type!=='Identifier')throw Error('ETF_NUXT_NON_LITERAL');locals.set(p.name,value(call.arguments[i]))}
  for(const n of call.callee.body.body){if(n.type==='ReturnStatement')return value(n.argument);if(n.type==='ExpressionStatement')value(n.expression);else throw Error('ETF_NUXT_NON_LITERAL')}
