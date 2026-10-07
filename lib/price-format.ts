@@ -6,3 +6,6 @@ export function formatPrice(value:unknown,symbol=''){
  return n.toLocaleString('zh-TW',{minimumFractionDigits:0,maximumFractionDigits:Math.max(gridDecimals,meaningfulSecond?2:Number.isInteger(n)?0:1)});
 }
 export function formatVolume(value:unknown){return typeof value==='number'&&Number.isFinite(value)?value.toLocaleString('zh-TW',{maximumFractionDigits:0,minimumFractionDigits:0}):'—';}
+
+/** Public shared formatter name; existing consumers keep the same precision implementation. */
+export const priceFormatter=formatPrice;
