@@ -55,9 +55,19 @@ export function normalizeFugleReports(payload:any,fund:EtfMaster):FullHoldings[]
  return payload.data.map((d:any)=>{if(!Array.isArray(d.components)||!d.components.length)throw Error('ETF_PROVIDER_COMPONENTS_EMPTY');const report:FullHoldings={etfCode:fund.etfCode,dataDate:d.date,source:`https://api.fugle.tw/marketdata/v1.0/stock/ownership/etf-holdings/${fund.etfCode}`,officialSource:null,scope:'all-equity-holdings',coverageEvidence:'provider-full-components-contract',expectedCount:d.components.length,reportedEquityWeight:null,rows:d.components.map((r:any)=>({id:r.symbol,name:r.name,shares:r.quantity,weight:r.weight})),completeness:'complete',fetchedAt:new Date().toISOString()};validateHoldings(report);return report}).sort((a:FullHoldings,b:FullHoldings)=>a.dataDate.localeCompare(b.dataDate));
 }
 export async function publishEtfReports(fund:EtfMaster,reports:FullHoldings[]){
- if(!reports.length)throw Error('ETF_REPORTS_EMPTY');const key='etf:holdings:'+fund.etfCode,storedOld=(await readSnapshot<HoldingsPair>(key))?.data;let old:HoldingsPair|undefined;try{if(storedOld){validatePair(storedOld);old=storedOld}}catch{/* Quarantine legacy date semantics without deleting historical reports. */}
+ if(!reports.length)throw Error('ETF_REPORTS_EMPTY');const key='etf:holdings:'+fund.etfCode,storedOld=(await readSnapshot<HoldingsPair>(key))?.data;let old:HoldingsPair|undefined,quarantineReason:string|null=null;try{if(storedOld){validatePair(storedOld);old=storedOld}}catch(e){quarantineReason=e instanceof Error?e.message:'ETF_OLD_PAIR_INVALID';}
  if(new Set(reports.map(r=>r.dataDate)).size!==reports.length)throw Error('ETF_DUPLICATE_REPORT_DATE');
  for(const r of reports){validateHoldings(r);if(r.etfCode!==fund.etfCode)throw Error('ETF_IDENTITY_MISMATCH')}
+ if(storedOld&&quarantineReason){
+  const recoveryDb=(env as any).DB as D1Database|undefined;if(!recoveryDb)throw Error('ETF_DB_UNAVAILABLE');
+  const pointer=await readSnapshot<HoldingsPair>(key);if(!pointer)throw Error('ETF_QUARANTINE_READ_FAILED');
+  // Only a rejected legacy pair may lose its invalid date fence. Preserve the
+  // complete original generation in diagnostics before conditional metadata repair.
+  await writeSnapshot('etf:quarantine:'+fund.etfCode+':'+pointer.updatedAt,{key,reason:quarantineReason,original:pointer,quarantinedAt:new Date().toISOString()},null);
+  const repaired=await recoveryDb.prepare('UPDATE data_snapshots SET data_date=NULL WHERE key=? AND payload=? AND data_date IS ?').bind(key,pointer.generation,pointer.dataDate).run();
+  if(repaired.meta.changes!==1)throw Error('ETF_QUARANTINE_CONCURRENT_WRITE');
+ }
+
  const byDate=new Map<string,FullHoldings>();for(const r of [old?.previous,old?.current,...reports])if(r){try{validateHoldings(r);byDate.set(r.dataDate,r)}catch{/* Retain legacy bytes for diagnostics, quarantine unverified report dates. */}}
  const sorted=[...byDate.values()].sort((a,b)=>a.dataDate.localeCompare(b.dataDate)),current=sorted.at(-1)!;
  if(old&&reports.every(r=>r.dataDate<old.current.dataDate)&&old.previous&&sorted.at(-2)!.dataDate<=old.previous.dataDate)throw Error('ETF_SOURCE_DATE_REGRESSION');
