@@ -2,7 +2,7 @@ import {decodeNuxtLiterals} from './etf-nuxt-literals';
 import {sourceEvidence,jsonEvidence,htmlEvidence,captureIssuerAssets} from './etf-source-evidence';
 import {EtfMaster,FullHoldings,Holding,taipeiToday,validateHoldings} from './etf-model';
 import {xlsxRows} from './etf-spreadsheet';
-export const ETF_ADAPTER_VERSION=10;
+export const ETF_ADAPTER_VERSION=11;
 export type SourceAttempt={adapter:string;source:string;stage:'mapping'|'http'|'parse'|'validation'|'published';status:'success'|'failed';httpStatus:number|null;reason:string|null;dataDate:string|null;count:number|null;requestedDate?:string;officialPage?:string;resolvedFundId?:string;responseEvidence?:string};
 export async function issuerHtml(response:Response){
  const bytes=await response.arrayBuffer(),prefix=new TextDecoder().decode(bytes.slice(0,4096));
@@ -94,7 +94,8 @@ export async function normalizeIssuerXlsx(bytes:ArrayBuffer,fund:EtfMaster,adapt
  const explicit=text.match(/(?:資料日期|持股日期|持股基準日|Holdings Date)\s*[:：]?\s*(\d{3,4}[\/-]\d{1,2}[\/-]\d{1,2})/)?.[1];
  const fileDate=adapter==='ab'?filename.match(/(\d{4}-\d{2}-\d{2})-Portfolio-Holding\.xlsx/i)?.[1]:null;
  const issuerDate=['fhtrust','cathay'].includes(adapter)?text.match(/(?:^|\n|\s)(?:日期|資料日期)\s*[:：]\s*(\d{3,4}[\/-]\d{1,2}[\/-]\d{1,2})/)?.[1]:null;
- return tabularReport([rows],fund,adapter,source,disclosureDate(explicit||issuerDate||fileDate));
+ const cathayDate=adapter==='cathay'?text.match(/(?:^|\n)(\d{4}[\/-]\d{1,2}[\/-]\d{1,2})\s*基金持股權重/)?.[1]:null;if(adapter==='cathay'&&!text.includes(fund.etfCode))throw Error('ETF_REPORT_IDENTITY_UNVERIFIED');
+ return tabularReport([rows],fund,adapter,source,disclosureDate(explicit||issuerDate||cathayDate||fileDate));
 }
 type Adapter={id:string;issuer:RegExp;listing:string;format:'json'|'html'|'xlsx';ids?:Record<string,string>;page:(f:EtfMaster,id:string)=>string;endpoint:(f:EtfMaster,id:string,date?:string)=>string;body?:(id:string,date?:string)=>unknown;history:boolean};
 export const issuerAdapters:Adapter[]=[
