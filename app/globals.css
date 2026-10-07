@@ -101,3 +101,13 @@ html[data-theme=dark] .source-ready{background:#193e30;color:#9bdfbc}html[data-t
 .etf-fund-row:disabled{opacity:1;cursor:default}.etf-fund-row[aria-pressed=true]{border-color:#65bda1}.etf-fund-row span,.etf-rank-row span{min-width:0}.etf-fund-row small,.etf-rank-row small{display:block;overflow-wrap:anywhere;font-size:var(--font-secondary,14px);line-height:1.5}
 .etf-toggle{display:flex;align-items:center;gap:10px;min-height:44px;font-size:var(--font-secondary,14px)}.etf-more{min-height:44px;width:100%;margin-top:12px}.etf-changes,.etf-resonance{margin-top:24px}.etf-meta{font-size:var(--font-secondary,14px);overflow-wrap:anywhere}.etf-resonance form>div{display:flex;gap:10px;flex-wrap:wrap}.etf-resonance input{min-width:0;flex:1;min-height:44px;font-size:var(--font-body,16px);padding:8px}.etf-resonance button{min-height:44px}.etf-resonance-row{display:flex;flex-direction:column;gap:4px;padding:12px 0;border-bottom:1px solid var(--border,#d8e5df)}.etf-resonance-row small{font-size:var(--font-secondary,14px)}
 @media(max-width:430px){.etf-universe .etf-rank-row{grid-template-columns:26px minmax(0,1fr)}.etf-universe .etf-rank-row>strong{grid-column:2;font-size:var(--font-body,16px)}}
+
+/* Shared ETF disclosure comparison, including all holdings and fund breadth. */
+.etf-picker{display:grid;gap:8px;margin:16px 0;font-size:var(--font-body,16px)}
+.etf-universe select{width:100%;max-width:100%;min-height:44px;font:inherit;color:inherit;background:var(--surface,#1b2738);border:1px solid #536779;border-radius:8px;padding:10px}
+.etf-aggregate-row{padding:16px 12px;border-bottom:1px solid #536779;min-width:0;overflow-wrap:anywhere}
+.etf-aggregate-row>div{display:flex;align-items:baseline;flex-wrap:wrap;gap:10px}
+.etf-aggregate-row p{font-size:var(--font-body,16px);line-height:1.5;margin:8px 0}
+.etf-universe summary{min-height:44px;padding:10px 0;cursor:pointer;font-size:var(--font-body,16px)}
+.etf-unchanged .etf-rank-row{min-width:0}
+@media(max-width:430px){.etf-changes .etf-rank-row{grid-template-columns:22px minmax(0,1fr)}.etf-changes .etf-rank-row>strong{grid-column:2;font-size:var(--font-body,16px)}.etf-views{flex-wrap:wrap}}
