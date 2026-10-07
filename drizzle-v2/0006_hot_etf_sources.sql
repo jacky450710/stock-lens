@@ -1,0 +1,1 @@
+CREATE TABLE IF NOT EXISTS etf_source_evidence (etf_code TEXT NOT NULL,source TEXT NOT NULL,evidence_key TEXT NOT NULL,content TEXT NOT NULL,fetched_at TEXT NOT NULL,PRIMARY KEY(etf_code,source,evidence_key));
