@@ -1,7 +1,8 @@
+import {decodeNuxtLiterals} from './etf-nuxt-literals';
 import {sourceEvidence,jsonEvidence,htmlEvidence,captureIssuerAssets} from './etf-source-evidence';
 import {EtfMaster,FullHoldings,Holding,taipeiToday,validateHoldings} from './etf-model';
 import {xlsxRows} from './etf-spreadsheet';
-export const ETF_ADAPTER_VERSION=5;
+export const ETF_ADAPTER_VERSION=6;
 export type SourceAttempt={adapter:string;source:string;stage:'mapping'|'http'|'parse'|'validation'|'published';status:'success'|'failed';httpStatus:number|null;reason:string|null;dataDate:string|null;count:number|null;requestedDate?:string;officialPage?:string;resolvedFundId?:string};
 export async function issuerHtml(response:Response){
  const bytes=await response.arrayBuffer(),prefix=new TextDecoder().decode(bytes.slice(0,4096));
@@ -58,18 +59,18 @@ function tabularReport(tables:string[][][],fund:EtfMaster,adapter:string,source:
  }throw Error('ETF_FULL_TABLE_MISSING');
 }
 export function normalizeNuxtHoldings(html:string,fund:EtfMaster,source:string):FullHoldings{
- const encoded=html.match(/<script[^>]*id=["']__NUXT_DATA__["'][^>]*>([\s\S]*?)<\/script>/i)?.[1];if(!encoded)return normalizeIssuerHtml(html,fund,'yuanta',source);
- if(!p(html).includes(fund.etfCode)&&!encoded.includes(JSON.stringify(fund.etfCode)))throw Error('ETF_REPORT_IDENTITY_UNVERIFIED');
- const raw=JSON.parse(encoded),cache=new Map<number,any>();
+ const encoded=html.match(/<script[^>]*id=["']__NUXT_DATA__["'][^>]*>([\s\S]*?)<\/script>/i)?.[1],nuxt2=[...html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/gi)].find(m=>m[1].includes('window.__NUXT__'))?.[1];if(!encoded&&!nuxt2)return normalizeIssuerHtml(html,fund,'yuanta',source);
+ if(!p(html).includes(fund.etfCode)&&!encoded?.includes(JSON.stringify(fund.etfCode))&&!nuxt2?.includes(JSON.stringify(fund.etfCode)))throw Error('ETF_REPORT_IDENTITY_UNVERIFIED');
+ const raw=encoded?JSON.parse(encoded):null,cache=new Map<number,any>();
  function at(index:number,depth=0):any{if(depth>20||index<0||index>=raw.length)return null;if(cache.has(index))return cache.get(index);const v=raw[index];if(v===null||typeof v!=='object')return v;
   if(Array.isArray(v)&&typeof v[0]==='string'&&['Reactive','ShallowReactive','Ref','ShallowRef'].includes(v[0]))return at(v[1],depth+1);
   const out:any=Array.isArray(v)?[]:{};cache.set(index,out);for(const [k,x]of Object.entries(v))out[k]=typeof x==='number'?at(x,depth+1):x;return out}
- const data=Array.isArray(raw)?at(0):raw,seen=new Set<any>(),candidates:{date:string;rows:Holding[]}[]=[];
+ const data=nuxt2?decodeNuxtLiterals(nuxt2):Array.isArray(raw)?at(0):raw,seen=new Set<any>(),candidates:{date:string;rows:Holding[]}[]=[];
  function walk(v:any,depth=0){if(!v||typeof v!=='object'||seen.has(v)||depth>20)return;seen.add(v);
-  const dates=Object.entries(v).filter(([k])=>/^(tradeDate|dataDate|holdingsDate|holdingDate|date|TradeDate)$/i.test(k)).map(([,x])=>disclosureDate(x)).filter(Boolean);
-  for(const [key,value]of Object.entries(v))if(Array.isArray(value)&&/stock|holding|equity/i.test(key)&&value.length){
+  const dates=Object.entries(v).filter(([k])=>/^(tradeDate|dataDate|holdingsDate|holdingDate|date|TradeDate|TRADE_DATE)$/i.test(k)).map(([,x])=>disclosureDate(x)).filter(Boolean);
+  for(const [key,value]of Object.entries(v))if(Array.isArray(value)&&/stock|holding|equity|composition/i.test(key)&&value.length){
    if(new Set(dates).size!==1)continue;
-   const rows=(value as any[]).map(x=>({id:holdingSymbol(x.stockCode??x.stockNo??x.code??x.StockNo??x.symbol??''),name:String(x.stockName??x.name??x.Name??'').trim(),shares:num(x.shares??x.share??x.quantity??x.Share??x.stockQty),weight:num(x.weight??x.ratio??x.Weight??x.stockWeight)}));
+   const rows=(value as any[]).map(x=>({id:holdingSymbol(x.stockCode??x.stockNo??x.code??x.StockNo??x.symbol??x.STK_CD??x.STOCK_CODE??''),name:String(x.stockName??x.name??x.Name??x.STK_NAME??x.STOCK_NAME??'').trim(),shares:num(x.shares??x.share??x.quantity??x.Share??x.stockQty??x.STK_QTY??x.SHARES),weight:num(x.weight??x.ratio??x.Weight??x.stockWeight??x.WEIGHT??x.WEIGHT_PERCENT)}));
    if(new Set(dates).size===1)candidates.push({date:dates[0]!,rows});
   }
   for(const x of Object.values(v))walk(x,depth+1)
@@ -122,7 +123,7 @@ export async function fetchIssuerReports(fund:EtfMaster,previousMissing:boolean,
   let report:FullHoldings;
   if(adapter!.format==='json'){const payload=await response.json();const evidenceUrl=new URL(source);if(date)evidenceUrl.searchParams.set('stockLensRequestDate',date);await sourceEvidence(fund.etfCode,evidenceUrl.toString(),jsonEvidence(payload));report=normalizeIssuerJson(payload,fund,adapter!.id,source);}
   else if(adapter!.format==='html'){
-   const html=await issuerHtml(response);if(adapter!.id==='yuanta')await captureIssuerAssets(fund.etfCode,source,html);await sourceEvidence(fund.etfCode,source,htmlEvidence(html));try{report=adapter!.id==='yuanta'?normalizeNuxtHoldings(html,fund,source):normalizeIssuerHtml(html,fund,adapter!.id,source)}catch(original){
+   const html=await issuerHtml(response);if(adapter!.id==='yuanta'){await captureIssuerAssets(fund.etfCode,source,html);try{const script=[...html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/gi)].find(m=>m[1].includes('window.__NUXT__'))?.[1];if(script)await sourceEvidence(fund.etfCode,source,{hydration:jsonEvidence(decodeNuxtLiterals(script))});}catch(e){await sourceEvidence(fund.etfCode,source,{hydrationError:e instanceof Error?e.message:'invalid'});}}await sourceEvidence(fund.etfCode,source,htmlEvidence(html));try{report=adapter!.id==='yuanta'?normalizeNuxtHoldings(html,fund,source):normalizeIssuerHtml(html,fund,adapter!.id,source)}catch(original){
     // Only holdings/portfolio XLSX links actually published on this official page.
     const downloads=[...html.matchAll(/<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)].filter(m=>/持股|投資組合|Portfolio|Holdings/i.test(p(m[2]))&&/\.xlsx(?:[?#]|$)/i.test(m[1])).map(m=>new URL(m[1],source)).filter(u=>u.protocol==='https:'&&u.hostname===new URL(source).hostname);
     if(!downloads.length)throw original;
@@ -134,7 +135,7 @@ export async function fetchIssuerReports(fund:EtfMaster,previousMissing:boolean,
   attempt.stage='validation';validateHoldings(report);attempt.status='success';attempt.dataDate=report.dataDate;attempt.count=report.rows.length;if(!reports.some(r=>r.dataDate===report.dataDate))reports.push(report);
  }catch(e){attempt.reason=e instanceof Error?e.message:'ETF_SOURCE_FAILURE'}}
  // Known trusted current is reused while the first historical pair is built, not refetched on each click.
- if(retained&&previousMissing&&Date.now()-Date.parse(retained.fetchedAt)<8*3600000){validateHoldings(retained);reports.push(retained)}else await get();
+ if(retained&&previousMissing&&Date.now()-Date.parse(retained.fetchedAt)<8*3600000){validateHoldings(retained);reports.push(retained)}else {await get();if(!reports.length&&adapter.id==='nomura'){let prior=new Date(Date.now()-86400000);while([0,6].includes(prior.getUTCDay()))prior=new Date(prior.getTime()-86400000);await get(prior.toLocaleDateString('sv-SE',{timeZone:'Asia/Taipei'}));}}
  if(previousMissing&&adapter.history&&reports.length){
   const latest=reports[0].dataDate,dates=[latest];let previous=new Date(Date.parse(latest)-86400000);while([0,6].includes(previous.getUTCDay()))previous=new Date(previous.getTime()-86400000);dates.push(previous.toISOString().slice(0,10));
   for(const date of dates){if(reports.some(r=>r.dataDate<latest))break;await get(date);if(attempts.at(-1)?.httpStatus&&attempts.at(-1)!.httpStatus!>=400)break}

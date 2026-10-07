@@ -9,6 +9,6 @@ export function htmlEvidence(html:string){const visible=html.replace(/<script[\s
 const captured=new Set<string>();
 export async function captureIssuerAssets(code:string,page:string,html:string){
  const origin=new URL(page).origin;if(origin!=='https://www.yuantaetfs.com'||captured.has(origin))return;captured.add(origin);
- const urls=[...html.matchAll(/<script[^>]+src=["']([^"']+)/gi)].map(m=>new URL(m[1],page)).filter(u=>u.origin===origin&&u.pathname.startsWith('/_nuxt/')).slice(-3);
- await Promise.all(urls.map(async u=>{try{const r=await fetch(u,{signal:AbortSignal.timeout(8000)});if(!r.ok)return;const js=await r.text();const matches=[...js.matchAll(/.{0,130}(?:api\/|holdings|portfolio|GetStock|StockList|baseURL|ratio|stockRatio|stockList|持股).{0,230}/gi)].map(m=>m[0]).slice(0,65);await sourceEvidence(code,u.toString(),{routes:matches});}catch{/* Diagnostics must not prevent publication. */}}));
+ const urls=[...html.matchAll(/<script[^>]+src=["']([^"']+)/gi)].map(m=>new URL(m[1],page)).filter(u=>u.origin===origin&&u.pathname.startsWith('/_nuxt/')).slice(0,4);
+ await Promise.all(urls.map(async u=>{try{const r=await fetch(u,{signal:AbortSignal.timeout(8000)});if(!r.ok)return;const js=await r.text();const matches=[...js.matchAll(/.{0,130}(?:\$getAPI|api\/|GetStock|StockList|baseURL|stockRatio|stockList).{0,230}/gi)].map(m=>m[0]).slice(0,65);await sourceEvidence(code,u.toString(),{routes:matches});}catch{/* Diagnostics must not prevent publication. */}}));
 }

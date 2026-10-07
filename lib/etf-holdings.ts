@@ -41,7 +41,7 @@ export function parseMoneyDjFull(html:string,fund:EtfMaster,source:string):FullH
  const rows=[];let rawCount=0;
  for(const tr of table.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)){
   const cells=[...tr[1].matchAll(/<td\b[^>]*>([\s\S]*?)<\/td>/gi)].map(m=>plain(m[1]));if(cells.length<3||/個股名稱/.test(cells[0])&&/投資比例/.test(cells[1]))continue;
-  rawCount++;if(/期貨|期權|現金|保證金|其他資產|債券|^(?:新台幣|美元|歐元|日圓|人民幣|港幣)(?:[（(]|$)/.test(cells[0]))continue;const match=cells[0].match(/^(.+?)\s*[（(]([A-Z0-9.\-]+)\.(TW|TWO|US|JP|HK|KS|SS|SZ|LN|L|GR|DE|FP|PA|SW|AS)[）)]$/i);
+  rawCount++;if(/[（(][^）)]*\.(?:TF|TO)[）)]$/.test(cells[0]))continue;if(/期貨|期權|現金|保證金|其他資產|債券|^(?:新台幣|美元|歐元|日圓|人民幣|港幣)(?:[（(]|$)/.test(cells[0]))continue;const match=cells[0].match(/^(.+?)\s*[（(]([A-Z0-9.\-]+)\.(TW|TWO|US|JP|HK|KS|SS|SZ|LN|L|GR|DE|FP|PA|SW|AS)[）)]$/i);
   if(!match){if(/期貨|現金|保證金|其他資產|債券/.test(cells[0]))continue;throw Error('ETF_HOLDING_SYMBOL_UNRESOLVED:'+cells[0].slice(0,80))}
   rows.push({id:match[2].toUpperCase()+(/^(TW|TWO)$/i.test(match[3])?'':'.'+match[3].toUpperCase()),name:match[1].trim(),weight:number(cells[1]),shares:number(cells[2])});
  }

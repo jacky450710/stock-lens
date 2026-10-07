@@ -38,7 +38,7 @@ const worker = {
   async scheduled(_event:unknown,_env:Env,ctx:ExecutionContext){ctx.waitUntil(runEtfBackfill())},
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
-    if(request.method==='GET'&&['/','/api/mode'].includes(url.pathname))ctx.waitUntil(ensureHotEtfBackfill().catch(e=>console.error('hot_etf_backfill_failed',e instanceof Error?e.message:'unknown')));
+    if(request.method==='GET'&&['/','/api/mode','/api/member'].includes(url.pathname))ctx.waitUntil(ensureHotEtfBackfill().catch(e=>console.error('hot_etf_backfill_failed',e instanceof Error?e.message:'unknown')));
 
     if(['/mcp','/internal/etf-backfill'].includes(url.pathname))return etfJobResponse(request);
     if(locked()&&url.pathname.startsWith('/api/')&&!['/api/member','/api/mode','/api/admin/members','/api/stock','/api/diagnostics','/api/stock-news'].includes(url.pathname)){try{const {authenticated}=await import('../lib/membership');const m=await authenticated(request);if(!m.canAnalyze)return Response.json({error:'沒有存取權限'},{status:403,headers:{'Cache-Control':'no-store'}})}catch(e){const {failure}=await import('../lib/membership');return failure(e)}}
