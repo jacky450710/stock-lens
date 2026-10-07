@@ -1,3 +1,4 @@
+import {validateLiveQuote} from './live-market';
 import {INTEGRITY_VERSION,latestCompletedDate,numberOrNull,priceIntegrity,validDate,sourcePriority} from './data-integrity';
 export const PUBLICATION_VERSION='publication-v1';
 export type DatasetKind='rawPrice'|'adjustedPrice'|'institutional'|'valuation'|'revenue'|'news';
@@ -55,9 +56,10 @@ export function validateDataset(kind:DatasetKind,value:any,context:{symbol?:stri
  }catch(e){return result(false,false,0,e instanceof Error?e.message:'VALIDATION_FAILED');}
 }
 export function assertDataset(kind:DatasetKind,value:any,context:Parameters<typeof validateDataset>[2]={}){const validation=validateDataset(kind,value,context);if(!validation.valid)throw Error(validation.reason||'VALIDATION_FAILED');return validation;}
-export function guardedSnapshot(key:string){return /^(stock:\d{4,6}$|market-heatmap:|market-flow:|official-price-day:|v2:detail:|institutional-history:(official-v1|market:|stock:|calendar:)|institutional-anomaly:.*:stock:|revenue:mops:)/.test(key)}
+export function guardedSnapshot(key:string){return /^(live-quote:\d{4,6}$|stock:\d{4,6}$|market-heatmap:|market-flow:|official-price-day:|v2:detail:|institutional-history:(official-v1|market:|stock:|calendar:)|institutional-anomaly:.*:stock:|revenue:mops:)/.test(key)}
 export function assertPublication(key:string,data:any,dataDate:string|null,previous:any){
  if(!guardedSnapshot(key))return;
+ if(key.startsWith('live-quote:')){if(data.id!==key.slice(11))throw Error('LIVE_SYMBOL_MISMATCH');const q=validateLiveQuote(data,previous?.data);if(dataDate!==q.tradeDate||data.change!==q.change||data.changePct!==q.changePct)throw Error('LIVE_CHANGE_NOT_VALIDATED');return;}
  if(previous?.dataDate&&dataDate&&dataDate<previous.dataDate)throw Error('STALE_DATASET_SNAPSHOT_REJECTED');
  if(key.startsWith('v2:detail:')){for(const name of ['rawPrice','adjustedPrice','institutional','valuation','revenue'] as DatasetKind[]){const d=data.datasets?.[name],old=previous?.data?.datasets?.[name];if(d?.value!==null&&d?.value!==undefined){assertDataset(name,d.value,{symbol:key.split(':').at(-1),market:data.market||data.datasets?.rawPrice?.value?.at?.(-1)?.market,raw:data.datasets?.rawPrice?.value});if(old?.value){if(old.dataDate&&d.dataDate&&d.dataDate<old.dataDate)throw Error('TRUSTED_DATASET_DATE_DOWNGRADE');if(name==='valuation')for(const metric of ['pe','pb','yield']){const a=old.value[metric],b=d.value[metric];if(a?.value!=null&&b?.value!=null&&(b.dataDate<a.dataDate||b.dataDate===a.dataDate&&sourcePriority(b.source)<sourcePriority(a.source)))throw Error('TRUSTED_VALUATION_DOWNGRADE');}if(name==='revenue'||name==='institutional'){const rows=name==='revenue'?d.value.rows:d.value.days,prior=name==='revenue'?old.value.rows:old.value.days;if(rows&&prior&&rows.length<Math.min(prior.length,name==='revenue'?24:40))throw Error('TRUSTED_HISTORY_DOWNGRADE');}}}}return;}
  if(key.startsWith('market-flow:')){const rows=(data.rows||[]).filter((r:any)=>[r.foreign,r.trust,r.dealer].some(Number.isFinite)).map((r:any)=>({...r,date:r.market==='上櫃'?data.tpexDate||data.institutionalDate:data.institutionalDate}));if(rows.length)assertDataset('institutional',rows);return;}

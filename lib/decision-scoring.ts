@@ -1,3 +1,4 @@
+import {formatPrice} from './price-format';
 import {analyze} from './analysis';
 import {validateDataset,type DatasetKind,type Validation} from './publication-gate';
 import {revenueSeries} from './revenue-series';
@@ -21,7 +22,7 @@ const signal=(label:string,value:number,score:number,weight:number,formula:strin
 export function cdpLevels(bar:any){if(!bar||![bar.high,bar.low,bar.close].every(finite))return null;const cdp=(bar.high+bar.low+2*bar.close)/4,range=bar.high-bar.low;return {AH:cdp+range,NH:2*cdp-bar.low,CDP:cdp,NL:2*cdp-bar.high,AL:cdp-range};}
 export function observationScenarios(bars:any[],institutional:any[]=[]){
  if(!bars.length)return ['多方','震盪','轉弱'].map((name,i)=>({key:['bull','range','weak'][i],name,condition:'等待有效行情資料，再觀察價位與量能。'}));
- const a=analyze(bars,'observation'),last=bars.at(-1),cdp=cdpLevels(last)!,ma=a.m20.at(-1),price=(n:number)=>n.toLocaleString('zh-TW',{maximumFractionDigits:2});
+ const a=analyze(bars,'observation'),last=bars.at(-1),cdp=cdpLevels(last)!,ma=a.m20.at(-1),price=(n:number)=>formatPrice(n);
  const above=[cdp.NH,a.resistance,cdp.AH].filter(n=>n>last.close).sort((x,y)=>x-y),below=[cdp.NL,a.support,...(finite(ma)?[ma]:[]),cdp.AL].filter(n=>n<last.close).sort((x,y)=>y-x);
  const entry=above[0]??cdp.NH,next=above.find(n=>n>entry)??cdp.AH,support=below[0]??cdp.NL,lower=below.find(n=>n<support)??cdp.AL;
  const volume=bars.length>=21?'，且成交量高於前 20 日平均':'，並觀察量能變化';
