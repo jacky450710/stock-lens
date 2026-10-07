@@ -1,7 +1,7 @@
-import {sourceEvidence,jsonEvidence,htmlEvidence} from './etf-source-evidence';
+import {sourceEvidence,jsonEvidence,htmlEvidence,captureIssuerAssets} from './etf-source-evidence';
 import {EtfMaster,FullHoldings,Holding,taipeiToday,validateHoldings} from './etf-model';
 import {xlsxRows} from './etf-spreadsheet';
-export const ETF_ADAPTER_VERSION=4;
+export const ETF_ADAPTER_VERSION=5;
 export type SourceAttempt={adapter:string;source:string;stage:'mapping'|'http'|'parse'|'validation'|'published';status:'success'|'failed';httpStatus:number|null;reason:string|null;dataDate:string|null;count:number|null;requestedDate?:string;officialPage?:string;resolvedFundId?:string};
 export async function issuerHtml(response:Response){
  const bytes=await response.arrayBuffer(),prefix=new TextDecoder().decode(bytes.slice(0,4096));
@@ -19,7 +19,7 @@ export function holdingSymbol(v:unknown){const s=String(v??'').trim().toUpperCas
 function report(fund:EtfMaster,adapter:string,source:string,date:unknown,rows:Holding[]):FullHoldings{
  const dataDate=disclosureDate(date);if(!dataDate)throw Error('ETF_DISCLOSURE_DATE_UNVERIFIED');
  const u=new URL(source);if(!['yuanta','fubon','morgan'].includes(adapter))u.searchParams.set('stockLensEtf',fund.etfCode);
- const fetchedAt=new Date().toISOString(),r:FullHoldings={etfCode:fund.etfCode,dataDate,source:u.toString(),officialSource:u.toString(),scope:'all-equity-holdings',coverageEvidence:'issuer-full-holdings-contract',issuerAdapter:adapter,expectedCount:rows.length,reportedEquityWeight:null,rows:rows.map(x=>({...x,etfCode:fund.etfCode,etfName:fund.etfName,holdingSymbol:x.id,holdingName:x.name,disclosureDate:dataDate,source:u.toString(),fetchedAt,completeness:'complete'})),completeness:'complete',fetchedAt};
+ const fetchedAt=new Date().toISOString(),r:FullHoldings={etfCode:fund.etfCode,dataDate,source:u.toString(),officialSource:u.toString(),scope:'all-equity-holdings',coverageEvidence:'issuer-full-holdings-contract',issuerAdapter:adapter,...(adapter==='capital'?{dateEvidence:'stock-row-date1'}:{}),expectedCount:rows.length,reportedEquityWeight:null,rows:rows.map(x=>({...x,etfCode:fund.etfCode,etfName:fund.etfName,holdingSymbol:x.id,holdingName:x.name,disclosureDate:dataDate,source:u.toString(),fetchedAt,completeness:'complete'})),completeness:'complete',fetchedAt};
  // Taiwan 50 index funds publish 50 constituents; reject a marketing top-five excerpt.
  if(fund.etfCode==='0050'&&rows.length!==50)throw Error('ETF_HOLDING_COUNT_MISMATCH');validateHoldings(r);return r;
 }
@@ -32,7 +32,8 @@ export function normalizeIssuerJson(payload:any,fund:EtfMaster,adapter:string,so
   rows=stock[0].Details.map((x:any)=>({id:holdingSymbol(x.DetailCode),name:String(x.DetailName||'').trim(),shares:num(x.Share),weight:num(x.NavRate)}));
   const actual=disclosureDate(date);if(stock[0].Details.some((x:any)=>x.TranDate&&disclosureDate(x.TranDate)!==actual))throw Error('ETF_REPORT_CROSS_DATE');
  }else if(adapter==='capital'){
-  const data=payload.data;if(!Array.isArray(data?.stocks))throw Error('ETF_FULL_TABLE_MISSING');date=data.pcf?.date2;
+  const data=payload.data;if(!Array.isArray(data?.stocks))throw Error('ETF_FULL_TABLE_MISSING');date=data.stocks[0]?.date1;
+  const actual=disclosureDate(date);if(!actual||data.stocks.some((x:any)=>disclosureDate(x.date1)!==actual))throw Error('ETF_REPORT_CROSS_DATE');
   rows=data.stocks.map((x:any)=>({id:holdingSymbol(x.stocNo),name:String(x.stocName||'').trim(),shares:num(x.share),weight:num(x.weight)}));
  }else if(adapter==='nomura'){
   const data=payload.Entries?.Data,tables=data?.Table||[],stocks=tables.filter((x:any)=>x.TableTitle==='股票');if(stocks.length!==1)throw Error('ETF_FULL_TABLE_MISSING');
@@ -43,7 +44,7 @@ export function normalizeIssuerJson(payload:any,fund:EtfMaster,adapter:string,so
   const body=payload.result;const items=Array.isArray(body)?body:body?.holdings;date=payload.disclosureDate||body?.disclosureDate||payload.holdingsDate;
   if(!Array.isArray(items))throw Error('ETF_FULL_TABLE_MISSING');rows=items.map((x:any)=>({id:holdingSymbol(x.stockCode),name:String(x.stockName||'').trim(),shares:num(x.volumn),weight:num(x.weights)}));
  }else throw Error('ETF_ISSUER_JSON_UNSUPPORTED');
- return report(fund,adapter,source,date,rows);
+ const result=report(fund,adapter,source,date,rows);if(adapter==='capital')result.dateEvidence='stock-row-date1';return result;
 }
 function tabularReport(tables:string[][][],fund:EtfMaster,adapter:string,source:string,actualDate:string|null){
  if(!actualDate)throw Error('ETF_DISCLOSURE_DATE_UNVERIFIED');
@@ -119,9 +120,9 @@ export async function fetchIssuerReports(fund:EtfMaster,previousMissing:boolean,
  async function get(date?:string){const source=adapter!.endpoint(fund,id,date),attempt:SourceAttempt={adapter:adapter!.id,source,stage:'http',status:'failed',httpStatus:null,reason:null,dataDate:null,count:null,requestedDate:date,officialPage:adapter!.page(fund,id),resolvedFundId:id};attempts.push(attempt);try{
   const response=await fetch(source,{method:adapter!.body?'POST':'GET',...(adapter!.body?{body:JSON.stringify(adapter!.body(id,date))}:{}),headers:{'User-Agent':'Mozilla/5.0 StockLens/2.0','Referer':adapter!.page(fund,id),...(adapter!.body?{'Content-Type':'application/json'}:{})},signal:AbortSignal.timeout(10000)});attempt.httpStatus=response.status;if(!response.ok)throw Error('ETF_SOURCE_HTTP_'+response.status);attempt.stage='parse';
   let report:FullHoldings;
-  if(adapter!.format==='json'){const payload=await response.json();await sourceEvidence(fund.etfCode,source,jsonEvidence(payload));report=normalizeIssuerJson(payload,fund,adapter!.id,source);}
+  if(adapter!.format==='json'){const payload=await response.json();const evidenceUrl=new URL(source);if(date)evidenceUrl.searchParams.set('stockLensRequestDate',date);await sourceEvidence(fund.etfCode,evidenceUrl.toString(),jsonEvidence(payload));report=normalizeIssuerJson(payload,fund,adapter!.id,source);}
   else if(adapter!.format==='html'){
-   const html=await issuerHtml(response);await sourceEvidence(fund.etfCode,source,htmlEvidence(html));try{report=adapter!.id==='yuanta'?normalizeNuxtHoldings(html,fund,source):normalizeIssuerHtml(html,fund,adapter!.id,source)}catch(original){
+   const html=await issuerHtml(response);if(adapter!.id==='yuanta')await captureIssuerAssets(fund.etfCode,source,html);await sourceEvidence(fund.etfCode,source,htmlEvidence(html));try{report=adapter!.id==='yuanta'?normalizeNuxtHoldings(html,fund,source):normalizeIssuerHtml(html,fund,adapter!.id,source)}catch(original){
     // Only holdings/portfolio XLSX links actually published on this official page.
     const downloads=[...html.matchAll(/<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)].filter(m=>/持股|投資組合|Portfolio|Holdings/i.test(p(m[2]))&&/\.xlsx(?:[?#]|$)/i.test(m[1])).map(m=>new URL(m[1],source)).filter(u=>u.protocol==='https:'&&u.hostname===new URL(source).hostname);
     if(!downloads.length)throw original;

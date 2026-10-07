@@ -58,7 +58,7 @@ export async function publishEtfReports(fund:EtfMaster,reports:FullHoldings[]){
  if(!reports.length)throw Error('ETF_REPORTS_EMPTY');const key='etf:holdings:'+fund.etfCode,old=(await readSnapshot<HoldingsPair>(key))?.data;
  if(new Set(reports.map(r=>r.dataDate)).size!==reports.length)throw Error('ETF_DUPLICATE_REPORT_DATE');
  for(const r of reports){validateHoldings(r);if(r.etfCode!==fund.etfCode)throw Error('ETF_IDENTITY_MISMATCH')}
- const byDate=new Map<string,FullHoldings>();for(const r of [old?.previous,old?.current,...reports])if(r)byDate.set(r.dataDate,r);
+ const byDate=new Map<string,FullHoldings>();for(const r of [old?.previous,old?.current,...reports])if(r){try{validateHoldings(r);byDate.set(r.dataDate,r)}catch{/* Retain legacy bytes for diagnostics, quarantine unverified report dates. */}}
  const sorted=[...byDate.values()].sort((a,b)=>a.dataDate.localeCompare(b.dataDate)),current=sorted.at(-1)!;
  if(old&&reports.every(r=>r.dataDate<old.current.dataDate)&&old.previous&&sorted.at(-2)!.dataDate<=old.previous.dataDate)throw Error('ETF_SOURCE_DATE_REGRESSION');
  const pair:HoldingsPair={etfCode:fund.etfCode,current,previous:sorted.at(-2)||null};validatePair(pair,old);await writeSnapshot(key,pair,current.dataDate);
@@ -69,7 +69,10 @@ export async function publishEtfReports(fund:EtfMaster,reports:FullHoldings[]){
 const inflight=new Map<string,Promise<any>>();
 export async function refreshFund(fund:EtfMaster,force=false){const key=fund.etfCode;if(inflight.has(key))return inflight.get(key);const task=(async()=>{
  const last=await readSnapshot<any>('etf:refresh:fund:'+key);if(!force&&last?.data.adapterVersion===ETF_ADAPTER_VERSION&&Date.now()-last.updatedAt<3600000)return last.data;
- const old=(await readSnapshot<HoldingsPair>('etf:holdings:'+key))?.data;
+ const dbLease=(env as any).DB as D1Database|undefined,leaseToken=crypto.randomUUID(),leaseId='fund:'+key,leaseNow=Date.now();
+ if(dbLease){const lease=await dbLease.prepare("INSERT INTO etf_backfill_jobs (id,lease_token,lease_until,payload) VALUES (?,?,?,?) ON CONFLICT(id) DO UPDATE SET lease_token=excluded.lease_token,lease_until=excluded.lease_until WHERE etf_backfill_jobs.lease_until<=? RETURNING lease_token").bind(leaseId,leaseToken,leaseNow+120000,'{}',leaseNow).first<any>();if(lease?.lease_token!==leaseToken)return {...last?.data,etfCode:key,status:'already-running'};}
+ try{
+ const stored=(await readSnapshot<HoldingsPair>('etf:holdings:'+key))?.data;let old:HoldingsPair|undefined;try{if(stored){validatePair(stored);old=stored}}catch{/* Unverified legacy dates are not trusted analysis input. */}
  let completeness='unavailable',reason:string|null=null,source:string|null=null;const attempts:SourceAttempt[]=[];
  try{
   const official=await fetchIssuerReports(fund,!old?.previous,old?.current);attempts.push(...official.attempts);
@@ -103,6 +106,7 @@ export async function refreshFund(fund:EtfMaster,force=false){const key=fund.etf
   ]);}
  if(db&&(reason||completeness!=='complete'))await db.prepare('DELETE FROM production_etf_universe WHERE etf_code=?').bind(key).run();
  return status;
+ }finally{if(dbLease)await dbLease.prepare('UPDATE etf_backfill_jobs SET lease_until=0 WHERE id=? AND lease_token=?').bind(leaseId,leaseToken).run()}
  })().finally(()=>inflight.delete(key));inflight.set(key,task);return task}
 export async function readEtf(kind:EtfKind,selected?:string,symbol?:string,period?:string){
  const masters=(await readUniverse()).filter(f=>isHotEtf(f.etfCode));if(!masters.length)return null;
