@@ -1,8 +1,15 @@
 import {env} from 'cloudflare:workers';
 import {readSnapshot,writeSnapshot} from './server-snapshot';
 import {bootstrapUniverse,etfJson,readUniverse,refreshUniverse} from './etf-universe';
+import {aggregateEtfPairs} from './etf-resonance';
+import type {ActionCoverage} from './etf-model';
 import {EtfKind,EtfMaster,FullHoldings,HoldingsPair,holdingChanges,stockResonance,taipeiToday,validateHoldings,validatePair} from './etf-model';
 export type {EtfKind} from './etf-model';
+async function providerHtml(response:Response){
+ const bytes=await response.arrayBuffer(),prefix=new TextDecoder().decode(bytes.slice(0,4096));
+ const charset=(response.headers.get('Content-Type')+' '+prefix).match(/charset\s*=\s*["']?([a-z0-9_-]+)/i)?.[1]||'utf-8';
+ return new TextDecoder(charset).decode(bytes);
+}
 const plain=(s:string)=>s.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>|<button[\s\S]*?<\/button>/gi,' ').replace(/<[^>]+>/g,' ').replace(/&nbsp;|&#160;/g,' ').replace(/&amp;/g,'&').replace(/\s+/g,' ').trim();
 const number=(s:string)=>Number(s.replace(/[,%\s]/g,'').replace(/[−–]/g,'-'));
 const reportDate=(text:string)=>{const m=text.match(/(?:成分股資料基準日|持股資料基準日|資料日期|持股日期)\s*[:：]?\s*(\d{3,4})[\/.年-](\d{1,2})[\/.月-](\d{1,2})/);return m?`${+m[1]<1911?+m[1]+1911:+m[1]}-${m[2].padStart(2,'0')}-${m[3].padStart(2,'0')}`:null};
@@ -21,6 +28,25 @@ export function parseFullHoldingsHtml(html:string,fund:EtfMaster,source:string):
  const rows=[];for(const tr of table.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)){const cells=[...tr[1].matchAll(/<td\b[^>]*>([\s\S]*?)<\/td>/gi)].map(m=>plain(m[1]));if(cells.length<4||!/^\d{4,6}$/.test(cells[0]))continue;rows.push({id:cells[0],name:cells[1].replace(new RegExp('\\s*'+cells[0]+'$'),'').trim(),shares:number(cells[2]),weight:number(cells[3])})}
  const report:FullHoldings={etfCode:fund.etfCode,dataDate,source,officialSource,scope:'all-equity-holdings',coverageEvidence:'declared-full-report-count',expectedCount,reportedEquityWeight,rows,completeness:expectedCount?'complete':'partial',fetchedAt:new Date().toISOString()};validateHoldings(report);return report;
 }
+// MoneyDJ's explicitly labelled all-holdings page contains its full table in the
+// initial document. Do not use Basic0007 (top holdings), pagination fragments or PCF deltas.
+export function parseMoneyDjFull(html:string,fund:EtfMaster,source:string):FullHoldings{
+ const text=plain(html);if(!text.includes(fund.etfCode+'.TW')||!text.includes('全部持股'))throw Error('ETF_FULL_TABLE_CONTRACT_INVALID');
+ const dataDate=reportDate(text);if(!dataDate)throw Error('ETF_REPORT_DATE_MISSING');
+ const tables=[...html.matchAll(/<table\b(?=[^>]*class=["'][^"']*\bdatalist\b)[^>]*>([\s\S]*?)<\/table>/gi)].map(m=>m[1]);
+ const table=tables.find(t=>/投資比例/.test(plain(t))&&/持有股數/.test(plain(t)));if(!table)throw Error('ETF_FULL_TABLE_MISSING');
+ const rows=[];let rawCount=0;
+ for(const tr of table.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)){
+  const cells=[...tr[1].matchAll(/<td\b[^>]*>([\s\S]*?)<\/td>/gi)].map(m=>plain(m[1]));if(cells.length<3||/個股名稱/.test(cells[0])&&/投資比例/.test(cells[1]))continue;
+  rawCount++;const match=cells[0].match(/^(.+?)\s*[（(]([A-Z0-9]+)\.(?:TW|TWO)[）)]$/i);
+  if(!match){if(/期貨|現金|保證金|其他資產|債券/.test(cells[0]))continue;throw Error('ETF_HOLDING_SYMBOL_UNRESOLVED')}
+  rows.push({id:match[2].toUpperCase(),name:match[1].trim(),weight:number(cells[1]),shares:number(cells[2])});
+ }
+ const pages=Number(text.match(/頁次\s*[:：]?\s*\d+\s*\/\s*(\d+)/)?.[1]);
+ if(pages&&(rawCount<=(pages-1)*20||rawCount>pages*20))throw Error('ETF_HOLDING_COUNT_MISMATCH');
+ if(/載入更多|下一頁載入/.test(plain(table)))throw Error('ETF_FULL_TABLE_INCOMPLETE');
+ const report:FullHoldings={etfCode:fund.etfCode,dataDate,source,officialSource:null,scope:'all-equity-holdings',coverageEvidence:'publisher-full-table-contract',expectedCount:rows.length,reportedEquityWeight:null,rows,completeness:'complete',fetchedAt:new Date().toISOString()};validateHoldings(report);return report;
+}
 export function normalizeFugleReports(payload:any,fund:EtfMaster):FullHoldings[]{
  if(payload.symbol!==fund.etfCode||!Array.isArray(payload.data))throw Error('ETF_PROVIDER_IDENTITY_INVALID');
  return payload.data.map((d:any)=>{if(!Array.isArray(d.components)||!d.components.length)throw Error('ETF_PROVIDER_COMPONENTS_EMPTY');const report:FullHoldings={etfCode:fund.etfCode,dataDate:d.date,source:`https://api.fugle.tw/marketdata/v1.0/stock/ownership/etf-holdings/${fund.etfCode}`,officialSource:null,scope:'all-equity-holdings',coverageEvidence:'provider-full-components-contract',expectedCount:d.components.length,reportedEquityWeight:null,rows:d.components.map((r:any)=>({id:r.symbol,name:r.name,shares:r.quantity,weight:r.weight})),completeness:'complete',fetchedAt:new Date().toISOString()};validateHoldings(report);return report}).sort((a:FullHoldings,b:FullHoldings)=>a.dataDate.localeCompare(b.dataDate));
@@ -31,7 +57,7 @@ export async function publishEtfReports(fund:EtfMaster,reports:FullHoldings[]){
  for(const r of reports){validateHoldings(r);if(r.etfCode!==fund.etfCode)throw Error('ETF_IDENTITY_MISMATCH')}
  const byDate=new Map<string,FullHoldings>();for(const r of [old?.previous,old?.current,...reports])if(r)byDate.set(r.dataDate,r);
  const sorted=[...byDate.values()].sort((a,b)=>a.dataDate.localeCompare(b.dataDate)),current=sorted.at(-1)!;
- if(reports.some(r=>r.dataDate<current.dataDate)&&reports.every(r=>r.dataDate<current.dataDate))throw Error('ETF_SOURCE_DATE_REGRESSION');
+ if(old&&reports.every(r=>r.dataDate<old.current.dataDate)&&old.previous&&sorted.at(-2)!.dataDate<=old.previous.dataDate)throw Error('ETF_SOURCE_DATE_REGRESSION');
  const pair:HoldingsPair={etfCode:fund.etfCode,current,previous:sorted.at(-2)||null};validatePair(pair,old);await writeSnapshot(key,pair,current.dataDate);
  // Mirror only after the atomic publication gate accepts it. Trusted snapshot remains the read authority.
  const db=(env as any).DB as D1Database|undefined;if(db)await db.batch(sorted.slice(-2).map(report=>db.prepare('INSERT INTO etf_holdings_reports (etf_code,data_date,source,completeness,payload,fetched_at) VALUES (?,?,?,?,?,?) ON CONFLICT(etf_code,data_date) DO UPDATE SET source=excluded.source,payload=excluded.payload,fetched_at=excluded.fetched_at WHERE excluded.fetched_at>=etf_holdings_reports.fetched_at').bind(fund.etfCode,report.dataDate,report.source,'complete',JSON.stringify(report),report.fetchedAt)));
@@ -46,30 +72,52 @@ async function refreshFund(fund:EtfMaster,force=false){const key=fund.etfCode;if
   // Documented all-components + date-range endpoint is optional; never use its provided deltas as previous holdings.
   const apiKey=(env as any).FUGLE_API_KEY;
   if(apiKey){const to=taipeiToday(),from=new Date(Date.now()-30*86400000).toISOString().slice(0,10);try{reports=normalizeFugleReports(await etfJson(`https://api.fugle.tw/marketdata/v1.0/stock/ownership/etf-holdings/${key}?from=${from}&to=${to}&sort=asc`,{'X-API-KEY':apiKey}),fund)}catch{/* Try public full-report source next. */}}
-  if(!reports.length){const r=await fetch(source,{signal:AbortSignal.timeout(12000),headers:{'User-Agent':'Mozilla/5.0 StockLens/2.0'},cache:'no-store'});if(!r.ok)throw Error('ETF_SOURCE_HTTP_'+r.status);reports=[parseFullHoldingsHtml(await r.text(),fund,source)]}
+  if(!reports.length){
+   const urls=[source,`https://www.moneydj.com/ETF/X/Basic/Basic0007B.xdjhtm?etfid=${key}.TW`];
+   const results=await Promise.allSettled(urls.map(async(u,i)=>{const r=await fetch(u,{signal:AbortSignal.timeout(12000),headers:{'User-Agent':'Mozilla/5.0 StockLens/2.0'},cache:'no-store'});if(!r.ok)throw Error('ETF_SOURCE_HTTP_'+r.status);return i?parseMoneyDjFull(await providerHtml(r),fund,u):parseFullHoldingsHtml(await providerHtml(r),fund,u)}));
+   // Different publishers may disclose distinct valid dates. Keep both actual full
+   // reports; never reconstruct yesterday from a provider's change column.
+   const byDate=new Map<string,FullHoldings>();for(const result of results)if(result.status==='fulfilled'&&!byDate.has(result.value.dataDate))byDate.set(result.value.dataDate,result.value);
+   reports=[...byDate.values()];if(!reports.length)throw Error(results.map(x=>x.status==='rejected'?String(x.reason?.message||x.reason):'').filter(Boolean).join('; '));source=reports.at(-1)!.source;
+  }else source=reports.at(-1)!.source;
   await publishEtfReports(fund,reports);completeness='complete';
  }catch(e){reason=e instanceof Error?e.message:'ETF_PROVIDER_FAILURE';completeness=/COUNT|WEIGHT|FULL|EVIDENCE|TABLE|HOLDING_INVALID/.test(reason)?'partial':'unavailable';await writeSnapshot('publication-failure:etf:holdings:'+key,{snapshotKey:'etf:holdings:'+key,reason,occurredAt:Date.now(),dataDate:null},null)}
  const status={etfCode:key,completeness,reason,source,checkedAt:new Date().toISOString()};await writeSnapshot('etf:refresh:fund:'+key,status,null);
  const db=(env as any).DB as D1Database|undefined;if(db)await db.prepare('INSERT INTO etf_refresh_status (etf_code,completeness,reason,checked_at,source) VALUES (?,?,?,?,?) ON CONFLICT(etf_code) DO UPDATE SET completeness=excluded.completeness,reason=excluded.reason,checked_at=excluded.checked_at,source=excluded.source WHERE excluded.checked_at>=etf_refresh_status.checked_at').bind(key,completeness,reason,status.checkedAt,source).run();
  })().finally(()=>inflight.delete(key));inflight.set(key,task);return task}
-export async function readEtf(kind:EtfKind,selected?:string,symbol?:string){
+export async function readEtf(kind:EtfKind,selected?:string,symbol?:string,period?:string){
  const masters=await readUniverse();if(!masters.length)return null;
  const db=(env as any).DB as D1Database|undefined;
  const [reportRows,healthRows]=db?await Promise.all([db.prepare('SELECT etf_code,payload FROM (SELECT etf_code,payload,ROW_NUMBER() OVER(PARTITION BY etf_code ORDER BY data_date DESC) AS sequence FROM etf_holdings_reports) WHERE sequence<=2').all<any>(),db.prepare('SELECT etf_code,completeness,reason,checked_at FROM etf_refresh_status').all<any>()]):[{results:[]},{results:[]}];
  const reports=new Map<string,FullHoldings[]>();for(const row of reportRows.results||[]){try{const parsed=JSON.parse(row.payload),list=reports.get(row.etf_code)||[];validateHoldings(parsed);list.push(parsed);reports.set(row.etf_code,list)}catch{/* Corrupt mirrors cannot enter a ranking. */}}
  const healthMap=new Map((healthRows.results||[]).map((r:any)=>[r.etf_code,r]));
  const all=masters.map(fund=>{const rows=(reports.get(fund.etfCode)||[]).sort((a,b)=>b.dataDate.localeCompare(a.dataDate)),health:any=healthMap.get(fund.etfCode),candidate:HoldingsPair|null=rows.length?{etfCode:fund.etfCode,current:rows[0],previous:rows[1]||null}:null;let pair:HoldingsPair|null=null;try{if(candidate){validatePair(candidate);pair=candidate}}catch{/* Unvalidated pairs are excluded. */}const stale=!!pair&&(health?.reason||Date.now()-Date.parse(pair.current.fetchedAt)>48*3600000);return {fund,pair,stale:!!stale,completeness:pair?'complete':health?.completeness||'unavailable',reason:health?.reason||null}});
- const eligible=all.filter(x=>x.pair?.previous),chosen=eligible.find(x=>x.fund.etfCode===selected&&x.fund.kind===kind),funds=all.filter(x=>x.fund.kind===kind).map(x=>({...x.fund,completeness:x.completeness,dataDate:x.pair?.current.dataDate||null,previousDate:x.pair?.previous?.dataDate||null,canRank:!!x.pair?.previous,stale:x.stale})).sort((a,b)=>Number(b.canRank)-Number(a.canRank)||a.etfCode.localeCompare(b.etfCode));
+ const eligible=all.filter(x=>x.pair?.previous),chosen=all.find(x=>x.fund.etfCode===selected),funds=all.map(x=>({...x.fund,completeness:x.completeness,dataDate:x.pair?.current.dataDate||null,previousDate:x.pair?.previous?.dataDate||null,canRank:!!x.pair?.previous,stale:x.stale,source:x.pair?.current.source||null,currentCount:x.pair?.current.rows.length||0,previousCount:x.pair?.previous?.rows.length||0})).sort((a,b)=>Number(b.canRank)-Number(a.canRank)||a.etfCode.localeCompare(b.etfCode));
+ // Reuse verified corporate-event snapshots without touching the market data core.
+ const ids=[...new Set(eligible.flatMap(x=>[...x.pair!.current.rows,...x.pair!.previous!.rows].map(r=>r.id)))],actions:Record<string,ActionCoverage>={};
+ if(db&&ids.length){
+  for(let i=0;i<ids.length;i+=80){
+   const keys=ids.slice(i,i+80).map(id=>'corporate-actions:'+id);
+   const result=await db.prepare(`SELECT key FROM data_snapshots WHERE key IN (${keys.map(()=>'?').join(',')})`).bind(...keys).all<any>();
+   for(const row of result.results||[]){
+    const id=row.key.slice('corporate-actions:'.length),snapshot=(await readSnapshot<any>(row.key))?.data;
+    if(snapshot?.symbol!==id)continue;
+    actions[id]={start:snapshot.coverageStart,end:snapshot.coverageEnd,verified:true,actions:(snapshot.actions||[]).map((a:any)=>({date:a.date,kind:a.kind,source:a.source,revision:a.revision,shareMultiplier:a.kind==='split_reverse_split_par_value'&&Number.isFinite(a.factor)&&a.factor>0?1/a.factor:undefined}))};
+   }
+  }
+ }
+ const entries=eligible.map(x=>({fund:x.fund,pair:x.pair!,stale:x.stale,actions})),aggregation=aggregateEtfPairs(entries,period);
  const coverage={total:masters.length,active:masters.filter(x=>x.kind==='active').length,passive:masters.filter(x=>x.kind==='passive').length,activeComplete:all.filter(x=>x.fund.kind==='active'&&x.pair).length,passiveComplete:all.filter(x=>x.fund.kind==='passive'&&x.pair).length,activeComparable:eligible.filter(x=>x.fund.kind==='active').length,passiveComparable:eligible.filter(x=>x.fund.kind==='passive').length,markets:[...new Set(masters.map(x=>x.listedMarket))]};
  const marketStatus=await Promise.all(['TWSE','TPEx'].map(async market=>({market,snapshot:(await readSnapshot<any>('etf:universe:'+market))?.data?.fetchedAt||null,error:(await readSnapshot<any>('etf:refresh:universe:'+market))?.data?.reason||null})));
- return {kind,funds,coverage,marketStatus,selected:chosen?{fund:chosen.fund,dataDate:chosen.pair!.current.dataDate,previousDate:chosen.pair!.previous!.dataDate,stale:chosen.stale,source:chosen.pair!.current.source,rows:holdingChanges(chosen.pair!)}:null,resonance:symbol?stockResonance(symbol,eligible.map(x=>({fund:x.fund,pair:x.pair!,stale:x.stale}))):null,method:'完整股票持股前後兩份揭露比較；股數變化可能包含申購買回、配股與分割，不代表逐筆成交。'};
+ return {kind,funds:funds.filter(x=>x.kind===kind),allFunds:funds,coverage,marketStatus,aggregation,selected:chosen?{fund:chosen.fund,completeness:chosen.completeness,dataDate:chosen.pair?.current.dataDate||null,previousDate:chosen.pair?.previous?.dataDate||null,stale:chosen.stale,source:chosen.pair?.current.source||null,currentCount:chosen.pair?.current.rows.length||0,previousCount:chosen.pair?.previous?.rows.length||0,expectedCount:chosen.pair?.current.expectedCount||null,currentHoldings:chosen.pair?.current.rows||[],previousHoldings:chosen.pair?.previous?.rows||[],rows:chosen.pair?holdingChanges(chosen.pair,actions):[]}:null,resonance:symbol?stockResonance(symbol,entries):null,method:'ETF 持股股數變化方向，不代表實際成交；未確認公司行動時僅顯示股數增減，已知但無法校正的事件不列入共同方向。'};
+
 }
 const refreshPending=new Map<EtfKind,Promise<any>>();
-export function refreshEtf(kind:EtfKind,force=false,selected?:string,symbol?:string):Promise<any>{if(refreshPending.has(kind))return refreshPending.get(kind)!.then(()=>readEtf(kind,selected,symbol));
+export function refreshEtf(kind:EtfKind,force=false,selected?:string,symbol?:string):Promise<any>{if(refreshPending.has(kind))return refreshPending.get(kind)!.then(async()=>{if(selected){const f=(await readUniverse()).find(x=>x.etfCode===selected);if(f)await refreshFund(f,force)}return readEtf(kind,selected,symbol)});
  const task=(async()=>{await bootstrapUniverse();await refreshUniverse(false);const universe=await readUniverse(),masters=universe.filter(f=>f.kind===kind),db=(env as any).DB as D1Database|undefined;
  if(db)for(let i=0;i<universe.length;i+=20)await db.batch(universe.slice(i,i+20).map(f=>db.prepare('INSERT INTO etf_master (etf_code,etf_name,issuer,kind,listed_market,category,benchmark,strategy,status,source,fetched_at) VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(etf_code) DO UPDATE SET etf_name=excluded.etf_name,issuer=excluded.issuer,kind=excluded.kind,listed_market=excluded.listed_market,category=excluded.category,benchmark=excluded.benchmark,strategy=excluded.strategy,status=excluded.status,source=excluded.source,fetched_at=excluded.fetched_at WHERE excluded.fetched_at>=etf_master.fetched_at').bind(f.etfCode,f.etfName,f.issuer,f.kind,f.listedMarket,f.category,f.benchmark,f.strategy,f.status,f.source,f.fetchedAt)));
  // Persisted round-robin, not a whitelist: every listed ETF is visited across bounded refresh batches.
- const cursor=(await readSnapshot<any>('etf:refresh:cursor:'+kind))?.data?.offset||0,batch=Array.from({length:Math.min(8,masters.length)},(_,i)=>masters[(cursor+i)%masters.length]);if(selected){const f=masters.find(x=>x.etfCode===selected);if(f&&!batch.some(x=>x.etfCode===selected))batch.push(f)}
+ const cursor=(await readSnapshot<any>('etf:refresh:cursor:'+kind))?.data?.offset||0,batch=Array.from({length:Math.min(8,masters.length)},(_,i)=>masters[(cursor+i)%masters.length]);if(selected){const f=universe.find(x=>x.etfCode===selected);if(f&&!batch.some(x=>x.etfCode===selected))batch.push(f)}
  await Promise.all(batch.map(f=>refreshFund(f,force)));await writeSnapshot('etf:refresh:cursor:'+kind,{offset:masters.length?(cursor+8)%masters.length:0,checkedAt:new Date().toISOString()},null);return readEtf(kind,selected,symbol);
  })().finally(()=>refreshPending.delete(kind));refreshPending.set(kind,task);return task;
 }
