@@ -2,7 +2,7 @@ import {decodeNuxtLiterals} from './etf-nuxt-literals';
 import {sourceEvidence,jsonEvidence,htmlEvidence,captureIssuerAssets} from './etf-source-evidence';
 import {EtfMaster,FullHoldings,Holding,taipeiToday,validateHoldings} from './etf-model';
 import {xlsxRows} from './etf-spreadsheet';
-export const ETF_ADAPTER_VERSION=12;
+export const ETF_ADAPTER_VERSION=13;
 export type SourceAttempt={adapter:string;source:string;stage:'mapping'|'http'|'parse'|'validation'|'published';status:'success'|'failed';httpStatus:number|null;reason:string|null;dataDate:string|null;count:number|null;requestedDate?:string;officialPage?:string;resolvedFundId?:string;responseEvidence?:string};
 export async function issuerHtml(response:Response){
  const bytes=await response.arrayBuffer(),prefix=new TextDecoder().decode(bytes.slice(0,4096));
@@ -57,6 +57,7 @@ function tabularReport(tables:string[][][],fund:EtfMaster,adapter:string,source:
  for(const table of tables){const header=table.findIndex(row=>row.some(x=>/股票代號|股票代碼|證券代號|證券代碼|^代號$|^代碼$|ISIN|^Code$/i.test(x))&&row.some(x=>/股數|Shares|Quantity/i.test(x))&&row.some(x=>/權重|比重|投資比例|Weight/i.test(x)));if(header<0)continue;
   const h=table[header],id=h.findIndex(x=>/股票代號|股票代碼|證券代號|證券代碼|^代號$|^代碼$|ISIN|^Code$/i.test(x)),name=h.findIndex(x=>/股票名稱|證券名稱|^名稱$|Security Name|Holding|^Name$/i.test(x)),shares=h.findIndex(x=>/股數|Shares|Quantity/i.test(x)),weight=h.findIndex(x=>/權重|比重|投資比例|Weight/i.test(x));if(name<0)continue;
   const rows:Holding[]=[];for(const cells of table.slice(header+1)){
+   if(adapter==='cathay'&&cells[id]?.trim()==='ETF代號'&&cells[name]?.trim()==='ETF名稱'&&/股數/.test(cells[shares]||'')&&/權重/.test(cells[weight]||''))break;
    if(!cells[id]?.trim()||/合計|Total|現金|Cash|期貨|Future|債券|Bond/i.test(cells[id]+' '+(cells[name]||'')))continue;
    let symbol=cells[id].trim();if(symbol===h[id]?.trim())continue;if(/^TW[A-Z0-9]{10}$/.test(symbol)&&/^TW000\d{4}/.test(symbol))symbol=symbol.slice(5,9);
    let parsedSymbol:string;try{parsedSymbol=holdingSymbol(symbol)}catch{throw Error('ETF_HOLDING_SYMBOL_UNRESOLVED:'+JSON.stringify(cells).slice(0,260))}rows.push({id:parsedSymbol,name:cells[name]?.trim()||'',shares:num(cells[shares]),weight:num(cells[weight])});
