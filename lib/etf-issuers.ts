@@ -2,8 +2,8 @@ import {decodeNuxtLiterals} from './etf-nuxt-literals';
 import {sourceEvidence,jsonEvidence,htmlEvidence,captureIssuerAssets} from './etf-source-evidence';
 import {EtfMaster,FullHoldings,Holding,taipeiToday,validateHoldings} from './etf-model';
 import {xlsxRows} from './etf-spreadsheet';
-export const ETF_ADAPTER_VERSION=9;
-export type SourceAttempt={adapter:string;source:string;stage:'mapping'|'http'|'parse'|'validation'|'published';status:'success'|'failed';httpStatus:number|null;reason:string|null;dataDate:string|null;count:number|null;requestedDate?:string;officialPage?:string;resolvedFundId?:string};
+export const ETF_ADAPTER_VERSION=10;
+export type SourceAttempt={adapter:string;source:string;stage:'mapping'|'http'|'parse'|'validation'|'published';status:'success'|'failed';httpStatus:number|null;reason:string|null;dataDate:string|null;count:number|null;requestedDate?:string;officialPage?:string;resolvedFundId?:string;responseEvidence?:string};
 export async function issuerHtml(response:Response){
  const bytes=await response.arrayBuffer(),prefix=new TextDecoder().decode(bytes.slice(0,4096));
  const charset=(response.headers.get('Content-Type')+' '+prefix).match(/charset\s*=\s*["']?([a-z0-9_-]+)/i)?.[1]||'utf-8';
@@ -139,7 +139,7 @@ export async function fetchIssuerReports(fund:EtfMaster,previousMissing:boolean,
     if(!full)throw original;report=full;
    }
   }
-  else {const bytes=await response.arrayBuffer();await sourceEvidence(fund.etfCode,source,{contentType:response.headers.get('content-type'),filePrefix:new TextDecoder().decode(bytes.slice(0,32)),spreadsheet:(await xlsxRows(bytes)).slice(0,16)});report=await normalizeIssuerXlsx(bytes,fund,adapter!.id,source,response.headers.get('Content-Disposition')||'');}
+  else {const bytes=await response.arrayBuffer();const sheet=await xlsxRows(bytes);attempt.responseEvidence=JSON.stringify(sheet.slice(0,5)).slice(0,500);await sourceEvidence(fund.etfCode,source,{contentType:response.headers.get('content-type'),filePrefix:new TextDecoder().decode(bytes.slice(0,32)),spreadsheet:(await xlsxRows(bytes)).slice(0,16)});report=await normalizeIssuerXlsx(bytes,fund,adapter!.id,source,response.headers.get('Content-Disposition')||'');}
   attempt.stage='validation';validateHoldings(report);if(previousMissing&&retained&&date&&report.dataDate>=retained.dataDate)throw Error('ETF_HISTORICAL_DATE_NOT_EARLIER');attempt.status='success';attempt.dataDate=report.dataDate;attempt.count=report.rows.length;if(!reports.some(r=>r.dataDate===report.dataDate))reports.push(report);
  }catch(e){attempt.reason=e instanceof Error?e.message:'ETF_SOURCE_FAILURE'}}
  // Known trusted current is reused while the first historical pair is built, not refetched on each click.
