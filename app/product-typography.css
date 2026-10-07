@@ -71,3 +71,14 @@ main input,main select{max-width:100%;min-width:0}
 .candles text{font-size:var(--font-meta)}
 
 main .decision-date{font-size:var(--font-meta);margin:6px 0 0;opacity:.8}
+
+:root{--font-daily-value:1.375rem;--font-stock-code:.75rem}
+main .daily-ohlc .trade-grid b{font-size:var(--font-daily-value)}
+.daily-ohlc .trade-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+.heatmap-stock .heatmap-symbol{font-size:var(--font-stock-code);font-weight:500}
+.radar-bull .radar-value{fill:#21a46c33;stroke:#15935f}.radar-bull .radar-dot{fill:#15935f}
+.radar-neutral .radar-value{fill:#d5ab3433;stroke:#b08b23}.radar-neutral .radar-dot{fill:#b08b23}
+.radar-weak .radar-value{fill:#df536b33;stroke:#c94058}.radar-weak .radar-dot{fill:#c94058}
+.dataset-date{font-size:var(--font-meta)!important}
+
+.heatmap-small .heatmap-symbol{font-size:.75rem}

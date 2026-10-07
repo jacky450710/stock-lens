@@ -1,5 +1,5 @@
 "use client";
-import {topSectorStocks} from "@/lib/sector-leaders";
+import {topSectorStocks,sectorCandidates} from "@/lib/sector-leaders";
 import {chineseStockName} from "@/lib/stock-display";
 import { useEffect, useMemo, useState } from "react";
 import {
@@ -299,6 +299,8 @@ export function FundFlowMap({
   source,
   fetchedAt,
   historyLoading = false,
+  candidateRows = [],
+  candidateDate = null,
   onPick,
 }: {
   days: Day[];
@@ -308,6 +310,8 @@ export function FundFlowMap({
   source: string;
   fetchedAt: string;
   historyLoading?: boolean;
+  candidateRows?: FlowRow[];
+  candidateDate?: string|null;
   onPick: (id: string) => void;
 }) {
   const normalized = useMemo(() => {
@@ -577,8 +581,8 @@ export function FundFlowMap({
       };
       return avg(index - 4, index + 1) - avg(index - 9, index - 4);
     };
-    return topSectorStocks(selected.rows,momentum);
-  }, [selected, normalized, index, kind]);
+    return topSectorStocks(sectorCandidates(selected.name,rows,normalized,current?.date||date,date,period,kind,candidateRows,candidateDate),momentum);
+  }, [selected, normalized, index, kind,rows,current,date,period,candidateRows,candidateDate]);
   if (!current)
     return (
       <div className="hub-empty">

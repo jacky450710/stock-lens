@@ -1,19 +1,9 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
+import {formatPrice,quoteTick} from '@/lib/price-format';
+import {quotePollDelay} from '@/lib/live-market';
 type LimitState = "up" | "down" | null;
-function tick(price: number) {
-  return price < 10
-    ? 0.01
-    : price < 50
-      ? 0.05
-      : price < 100
-        ? 0.1
-        : price < 500
-          ? 0.5
-          : price < 1000
-            ? 1
-            : 5;
-}
+const tick=quoteTick;
 function limitPrice(previous: number, direction: "up" | "down") {
   const raw = previous * (direction === "up" ? 1.1 : 0.9),
     step = tick(raw);
@@ -35,43 +25,30 @@ function detectLimit(
   if (Math.abs(price - limitPrice(previous, "down")) < tolerance) return "down";
   return null;
 }
-function taipeiPollDelay() {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Taipei",
-    weekday: "short",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  }).formatToParts(new Date());
-  const value = (type: string) =>
-    parts.find((p) => p.type === type)?.value || "";
-  const minutes = Number(value("hour")) * 60 + Number(value("minute"));
-  return !["Sat", "Sun"].includes(value("weekday")) &&
-    minutes >= 535 &&
-    minutes <= 820
-    ? 5000
-    : 30000;
-}
+const taipeiPollDelay=quotePollDelay;
 export function LivePrice({
   id,
   fallback,
   onLimitState,
+  onQuote,
 }: {
   id: string;
   fallback: any;
   change?: number;
   pct?: number;
+  onQuote?: (quote:any)=>void;
   onLimitState?: (state: LimitState) => void;
 }) {
-  const [quote, setQuote] = useState<any>(null),
+  const [receivedQuote, setQuote] = useState<any>(null),
     [error, setError] = useState("");
   useEffect(() => {
     let stopped = false,
       timer: ReturnType<typeof setTimeout>,
       controller: AbortController | null = null;
     setQuote(null);
+    onQuote?.(null);
     setError("");
-    async function update() {
+    async function update(refresh=false) {
       if (stopped) return;
       if (document.hidden) {
         timer = setTimeout(update, 30000);
@@ -79,7 +56,7 @@ export function LivePrice({
       }
       controller = new AbortController();
       try {
-        const r = await fetch(`/api/quote?id=${encodeURIComponent(id)}`, {
+        const r = await fetch(`/api/quote?id=${encodeURIComponent(id)}${refresh?"&refresh=1":""}`, {
             cache: "no-store",
             signal: controller.signal,
           }),
@@ -87,13 +64,14 @@ export function LivePrice({
         if (!r.ok) throw Error(q.error);
         if (!stopped) {
           setQuote(q);
+          onQuote?.(q);
           setError(q.failed ? "報價連線中斷，保留最後成交價" : "");
         }
       } catch (e: any) {
         if (!stopped && e.name !== "AbortError")
           setError("報價暫時無法更新，將自動重試");
       }
-      if (!stopped) timer = setTimeout(update, taipeiPollDelay());
+      if (!stopped) timer = setTimeout(()=>update(true), !refresh ? 0 : taipeiPollDelay());
     }
     if (id) update();
     return () => {
@@ -101,7 +79,8 @@ export function LivePrice({
       clearTimeout(timer);
       controller?.abort();
     };
-  }, [id]);
+  }, [id,onQuote]);
+  const quote=receivedQuote&&(!fallback?.date||receivedQuote.tradeDate>fallback.date||receivedQuote.canonical&&receivedQuote.tradeDate===fallback.date)?receivedQuote:null;
   const price = quote?.price ?? fallback?.close,
     diff = quote
       ? quote.previous
@@ -113,13 +92,7 @@ export function LivePrice({
         ? (diff / quote.previous) * 100
         : null
       : fallback?.previousTradeDate ? fallback.changePercent : null;
-  const format = (n: any) =>
-    typeof n === "number" && Number.isFinite(n)
-      ? n.toLocaleString("zh-TW", {
-          minimumFractionDigits: 2,
-          maximumFractionDigits: 2,
-        })
-      : "—";
+  const format=(n:any)=>formatPrice(n,id),percentFormat=(n:any)=>typeof n==='number'?n.toLocaleString('zh-TW',{maximumFractionDigits:2}):'—';
   const limit = useMemo(
     () => detectLimit(price, quote?.previous ?? null),
     [price, quote?.previous],
@@ -137,7 +110,7 @@ export function LivePrice({
       ? "Yahoo 延遲備援（可能約 20 分鐘）"
       : quote?.failed
         ? "官方行情暫時中斷，保留最後成交"
-        : "證交所盤中行情";
+        : quote?.source==='TPEx MIS'?"上櫃盤中行情":"上市盤中行情";
   return (
     <>
       <div className="live-price-row">
@@ -157,7 +130,7 @@ export function LivePrice({
         )}
       </div>
       <div className={"change " + (diff === null ? "" : diff >= 0 ? "red" : "green")}>
-        {diff===null?'漲跌資料暫無資料':`${format(diff)} (${format(percent)}%)`}
+        {diff===null?'漲跌資料暫無資料':`${format(diff)} (${percentFormat(percent)}%)`}
       </div>
       <div className="quote-date">
         {quote
@@ -170,7 +143,7 @@ export function LivePrice({
         <p className="quote-date quote-status" role="status">
           {error ||
             (quote
-              ? `${status}${checked ? ` · 最近檢查 ${checked}` : ""} · ${taipeiPollDelay() === 5000 ? "盤中每 5 秒" : "非盤中每 30 秒"}`
+              ? `${status}${checked ? ` · 最近檢查 ${checked}` : ""} · ${taipeiPollDelay() === 10000 ? "盤中每 10 秒" : "非盤中每 30 秒"}`
               : "正在連接報價來源…")}
         </p>
       )}

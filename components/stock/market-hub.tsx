@@ -407,6 +407,8 @@ export function MarketHub({
             days={starFlow.replay || []}
             frames={starFlow.sectorFrames || []}
             rows={starFlow.rows}
+            candidateRows={flow?.rows||[]}
+            candidateDate={flow?.institutionalDate||flow?.date||null}
             date={starFlow.date}
             source={starFlow.source}
             fetchedAt={starFlow.fetchedAt}
