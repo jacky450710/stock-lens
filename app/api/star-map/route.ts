@@ -15,7 +15,7 @@ export async function GET(req: Request) {
       headers: { 'Server-Timing': `snapshot;dur=${readMs.toFixed(1)}`, 'Cache-Control': 'public, max-age=30, stale-while-revalidate=300' },
     });
     // One-time migration from the existing complete history snapshot. Never publish a partial frame.
-    const history = await readSnapshot<any>(`market-flow:history:${CLASSIFICATION_VERSION}:${MARKET_RECORD_VERSION}:freshness-v2:anomaly-v1`)
+    const history = await readSnapshot<any>(`market-flow:history:${CLASSIFICATION_VERSION}:${MARKET_RECORD_VERSION}:freshness-v2:anomaly-v1:leaders-v2`)
       || await readClassifiedFlow('history');
     const complete = await writeStarMap(history?.data);
     if (!complete) return Response.json({ error: '完整星圖快照尚未產生' }, { status: 503 });

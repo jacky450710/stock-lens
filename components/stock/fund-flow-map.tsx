@@ -1,4 +1,6 @@
 "use client";
+import {topSectorStocks} from "@/lib/sector-leaders";
+import {chineseStockName} from "@/lib/stock-display";
 import { useEffect, useMemo, useState } from "react";
 import {
   ChevronLeft,
@@ -311,7 +313,7 @@ export function FundFlowMap({
   const normalized = useMemo(() => {
     const frameDates = [...new Set(frames.map((f) => f.date))].sort();
     if (frameDates.length)
-      return frameDates.map((d) => ({ date: d, rows: d === date ? rows : [] }));
+      return frameDates.map((d) => ({ date: d, rows: d === date ? rows : (days || []).find(day=>day.date===d)?.rows || [] }));
     const ordered = [...(days || [])]
       .filter((d) => d.date !== date)
       .sort((a, b) => a.date.localeCompare(b.date));
@@ -575,15 +577,7 @@ export function FundFlowMap({
       };
       return avg(index - 4, index + 1) - avg(index - 9, index - 4);
     };
-    const score = (r: any) =>
-      Math.sign(r._periodNet || 0) *
-        Math.log1p(Math.abs((r._periodNet || 0) * price(r))) +
-      Math.sign(momentum(r.id)) * Math.log1p(Math.abs(momentum(r.id))) * 0.8 +
-      Math.log1p(Number(r.volume) || 0) * 0.08 +
-      (Number(r.changePct) || 0) * 0.18;
-    return [...selected.rows]
-      .sort((a: any, b: any) => score(b) - score(a))
-      .slice(0, 8);
+    return topSectorStocks(selected.rows,momentum);
   }, [selected, normalized, index, kind]);
   if (!current)
     return (
@@ -944,7 +938,7 @@ export function FundFlowMap({
                   );
                 })}
               </div>
-              <h3>板塊強勢個股</h3>
+              <h3>板塊強勢個股 Top 5</h3>
               <div className="strong-stocks">
                 {strongStocks.map((r: any, i) => {
                   const stockSignal = stockResonance(r);
@@ -952,13 +946,13 @@ export function FundFlowMap({
                     <button key={r.id} onClick={() => onPick(r.id)}>
                       <em>{i + 1}</em>
                       <span>
-                        <b>{r.name}</b>
+                        <b>{chineseStockName(r.id,r.name)}</b>
                         <small>
-                          {r.id} · {r.business || r.industry}
+                          {r.id} · {r.segment || r.subSector || r.industry}
                         </small>
-                        {stockSignal.kind !== "none" && (
+                        {(
                           <small className="stock-resonance">
-                            {stockSignal.icon} {stockSignal.label}
+                            {stockSignal.kind === "none" ? "法人型態待確認" : `${stockSignal.icon} ${stockSignal.label}`}
                             {stockSignal.kind === "collaboration"
                               ? ` L${stockSignal.level}`
                               : ""}
