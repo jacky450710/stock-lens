@@ -1,3 +1,4 @@
+import {validateBeforeWrite,markDatasetPublished} from './dataset-publication';
 import {env} from 'cloudflare:workers';
 import {readSnapshot,writeSnapshot} from './server-snapshot';
 import {ANOMALY_VERSION} from './institutional-anomaly';
@@ -32,8 +33,10 @@ export async function readInstitutionalHistory(symbol:string,market:string){
  }catch{return {days:[],dates:[],historyDays:0,market:m,source:null,tradeDate:null};}
 }
 export async function persistInstitutionalHistory(symbol:string,market:string,days:any[],dates:string[],source:string){
+ if(days.length)await validateBeforeWrite('institutional',symbol,days);
  const m=institutionalMarket(market),existing=await readInstitutionalHistory(symbol,m),rows=mergeInstitutionalDays(existing.days.filter(d=>days.some(n=>n.date===d.date)),days),updatedAt=Date.now();
  for(let i=0;i<rows.length;i+=25)await db().batch(rows.slice(i,i+25).map(d=>db().prepare('INSERT INTO institutional_daily_history (symbol,market,trade_date,"foreign",investment_trust,dealer,total_institutional,source,updated_at) VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(symbol,market,trade_date) DO UPDATE SET "foreign"=COALESCE(excluded."foreign",institutional_daily_history."foreign"),investment_trust=COALESCE(excluded.investment_trust,institutional_daily_history.investment_trust),dealer=COALESCE(excluded.dealer,institutional_daily_history.dealer),total_institutional=COALESCE(excluded.total_institutional,institutional_daily_history.total_institutional),source=excluded.source,updated_at=excluded.updated_at').bind(symbol,m,d.date,d.foreign,d.trust,d.dealer,d.total,d.source||source,updatedAt)));
+ if(rows.length)await markDatasetPublished('institutional',symbol);
  const old=await readSnapshot<any>(`institutional-calendar:${m}:${symbol}`);
  const calendar=[...new Set<string>([...(old?.data?.dates||[]),...dates,...rows.map(d=>d.date)])].filter(validDate).sort().slice(-120);
  await writeSnapshot(`institutional-calendar:${m}:${symbol}`,{market:m,symbol,dates:calendar,unit:'shares',source,updatedAt},calendar.at(-1)||null);

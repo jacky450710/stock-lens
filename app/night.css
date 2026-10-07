@@ -1,4 +1,4 @@
-.theme-clock{font-size:13px;color:#52647c;margin-left:auto;margin-right:18px;white-space:nowrap}.theme-clock small{display:block;font-size:10px;margin-top:3px}
+.theme-clock{font-size:var(--font-meta);color:#52647c;margin-left:auto;margin-right:18px;white-space:nowrap}.theme-clock small{display:block;font-size:var(--font-meta);margin-top:3px}
 html[data-theme=dark]{color-scheme:dark;--background:#101722;--foreground:#e3eaf5;--card:#182231;--card-foreground:#e3eaf5;--popover:#182231;--popover-foreground:#e3eaf5;--primary:#a59aff;--primary-foreground:#141a25;--secondary:#243249;--secondary-foreground:#e3eaf5;--muted:#243249;--muted-foreground:#a9b8cd;--accent:#2d3a54;--accent-foreground:#fff;--border:#344158;--input:#40506a;--ring:#a59aff}
 html[data-theme=dark] body{background:radial-gradient(ellipse at top left,#1c2740,transparent 50%),#101722;color:#e3eaf5}
 html[data-theme=dark] :is(header,.panel,.panel-head,.footnote,.signal,.rows>div,.risk-strip,.scenario-details,.plan-intro,.book-method,.formation-card details,.formation-method,.news-grid>a,.method,.loading){border-color:#344158}
@@ -34,6 +34,6 @@ html[data-theme=dark] svg [stroke="#087f8c"]{stroke:#70d0d7}
 html[data-theme=dark] svg [stroke="#7c3aed"]{stroke:#c6a1ff}
 html[data-theme=dark] svg [fill="#b45309"]{fill:#f3c171}
 html[data-theme=dark] svg [fill="#334155"]{fill:#c7d4e5}
-@media(max-width:760px){.theme-clock{font-size:11px;margin:0 5px 0 auto}.theme-clock small{display:none}.app-controls{margin-left:5px}.install-trigger{font-size:12px;gap:4px}.brand{gap:6px}.brand-icon{width:32px;height:32px}.brand b{font-size:19px}}
+@media(max-width:760px){.theme-clock{font-size:var(--font-meta);margin:0 5px 0 auto}.theme-clock small{display:none}.app-controls{margin-left:5px}.install-trigger{font-size:var(--font-meta);gap:4px}.brand{gap:6px}.brand-icon{width:32px;height:32px}.brand b{font-size:var(--font-body)}}
 .legend span:nth-child(2){color:#2563eb}.legend span:nth-child(3){color:#087f8c}.legend span:nth-child(4){color:#7c3aed}
 html[data-theme=dark] .legend span:nth-child(2){color:#81b0ff}html[data-theme=dark] .legend span:nth-child(3){color:#70d0d7}html[data-theme=dark] .legend span:nth-child(4){color:#c6a1ff}html[data-theme=dark] svg [stroke="#2563eb"]{stroke:#81b0ff}

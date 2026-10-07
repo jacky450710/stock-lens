@@ -67,12 +67,12 @@ export function MarketHub({
           localStorage.getItem("stock-lens-market-flow-v35-anomaly-v2") || "null",
         ),
         history = JSON.parse(
-          localStorage.getItem("stock-lens-market-history-v35-anomaly-v2") || "null",
+          localStorage.getItem("stock-lens-market-history-v36-leaders-v2") || "null",
         ),
         savedHeatmap = JSON.parse(
           localStorage.getItem("stock-lens-market-heatmap-v34-classification-v3") || "null",
         ),
-        savedStar = JSON.parse(localStorage.getItem("stock-lens-star-map-complete-v1") || "null");
+        savedStar = JSON.parse(localStorage.getItem("stock-lens-star-map-complete-v2") || "null");
       if (savedStar?.historyComplete && savedStar?.rows?.length && savedStar?.sectorFrames?.length >= 10)
         setStarFlow(savedStar);
       if (savedHeatmap?.stocks?.length) setHeatmap(savedHeatmap);
@@ -187,7 +187,7 @@ export function MarketHub({
       const j = await request('/api/star-map');
       if (!j.historyComplete || !j.rows?.length || !j.sectorFrames?.length) return;
       setStarFlow(j);
-      try { localStorage.setItem('stock-lens-star-map-complete-v1', JSON.stringify(j)); } catch {}
+      try { localStorage.setItem('stock-lens-star-map-complete-v2', JSON.stringify(j)); } catch {}
     } catch {
       // Keep the last complete star map until the history snapshot is ready.
     }
@@ -213,7 +213,7 @@ export function MarketHub({
       if (j.historyComplete) void loadStarMap();
       try {
         localStorage.setItem(
-          "stock-lens-market-history-v35-anomaly-v2",
+          "stock-lens-market-history-v36-leaders-v2",
           JSON.stringify(j),
         );
       } catch {}
@@ -231,7 +231,7 @@ export function MarketHub({
             flowRef.current = merged;
             try {
               localStorage.setItem(
-              "stock-lens-market-history-v35-anomaly-v2",
+              "stock-lens-market-history-v36-leaders-v2",
                 JSON.stringify(fresh),
               );
             } catch {}

@@ -1,4 +1,5 @@
 import {env} from 'cloudflare:workers';
+import {assertPublication,guardedSnapshot} from './publication-gate';
 import {assertSnapshotIntegrity} from './data-integrity';
 
 type StoredSnapshot={payload:string;data_date:string|null;updated_at:number};
@@ -28,7 +29,9 @@ export async function readSnapshot<T>(key:string):Promise<{data:T;dataDate:strin
 }
 export async function writeSnapshot(key:string,data:unknown,dataDate:string|null){
  const binding=db();if(!binding)throw Error('SNAPSHOT_DB_UNAVAILABLE');
- assertSnapshotIntegrity(key,data,dataDate,await readSnapshot(key));
+ const health=()=>{if(/^stock:\d{4,6}$/.test(key))return {kind:'rawPrice',scope:key.slice(6)};if(/^(market-heatmap:|market-flow:|official-price-day:)/.test(key))return {kind:'rawPrice',scope:'market'};if(key.startsWith('institutional-'))return {kind:'institutional',scope:(data as any)?.symbol||(/:stock:\d{4,6}$/.test(key)?key.split(':').at(-1):'market')};if(key.startsWith('revenue:mops:'))return {kind:'revenue',scope:'market'};return null;};
+  const validate=async(previous:any)=>{try{assertSnapshotIntegrity(key,data,dataDate,previous);assertPublication(key,data,dataDate,previous);}catch(e){if(guardedSnapshot(key)){const failure={snapshotKey:key,reason:e instanceof Error?e.message:'VALIDATION_FAILED',occurredAt:Date.now(),dataDate};await writeSnapshot('publication-failure:'+key,failure,null);const h=health();if(h)await writeSnapshot(`validation-failure:${h.kind}:${h.scope}`,failure,null);}throw e;}};
+  await validate(await readSnapshot(key));
  const payload=JSON.stringify(data);
  if(typeof payload!=='string')throw Error('SNAPSHOT_SERIALIZATION_FAILED');
  const chunks:string[]=[];
@@ -39,11 +42,11 @@ export async function writeSnapshot(key:string,data:unknown,dataDate:string|null
   const verified=await binding.prepare('SELECT COUNT(*) AS count FROM data_snapshot_chunks WHERE key=?').bind(chunkKey).first<{count:number}>();
   if(Number(verified?.count)!==chunks.length)throw Error('SNAPSHOT_WRITE_COUNT_MISMATCH');
   // Only a fully staged, verified generation becomes active. Failed writes keep the old pointer.
-  const priceKey=/^(stock:\d{4,6}$|market-heatmap:|market-flow:|official-price-day:)/.test(key);
+  const priceKey=guardedSnapshot(key);
   let activated=false;
   for(let attempt=0;attempt<3&&!activated;attempt++){
    const current=priceKey?await readSnapshot(key):null;
-   if(priceKey)assertSnapshotIntegrity(key,data,dataDate,current);
+   if(priceKey)await validate(current);
    const result=await binding.prepare('INSERT INTO data_snapshots (key,payload,data_date,updated_at) VALUES (?,?,?,?) ON CONFLICT(key) DO UPDATE SET payload=excluded.payload,data_date=excluded.data_date,updated_at=excluded.updated_at WHERE excluded.updated_at >= data_snapshots.updated_at'+(priceKey?' AND data_snapshots.payload=? AND (data_snapshots.data_date IS NULL OR excluded.data_date>=data_snapshots.data_date)':'')).bind(key,`@chunks:${chunkKey}:${chunks.length}`,dataDate,updatedAt,...(priceKey?[current?.generation||'']:[])).run();
    activated=result.meta?.changes!==0;
   }
@@ -53,5 +56,7 @@ export async function writeSnapshot(key:string,data:unknown,dataDate:string|null
  // Retain recent generations so an in-flight reader of the previous pointer can finish.
  try{await binding.prepare('DELETE FROM data_snapshot_chunks WHERE key >= ? AND key < ? AND key != ?').bind(`${key}:`,`${key}:${updatedAt-300_000}`,chunkKey).run()}
  catch(e){console.error('Snapshot cleanup deferred',key,e instanceof Error?e.message:String(e))}
- return {writtenChunks:chunks.length,generatedAt:new Date(updatedAt).toISOString()};
+ const h=health();if(h){const healthKey=`validation-failure:${h.kind}:${h.scope}`,failed=await readSnapshot<any>(healthKey);if(failed?.data?.snapshotKey===key&&!failed.data.resolvedAt)await writeSnapshot(healthKey,{...failed.data,resolvedAt:updatedAt},null);}
+  if(guardedSnapshot(key)){const failed=await readSnapshot<any>('publication-failure:'+key);if(failed?.data&&!failed.data.resolvedAt)await writeSnapshot('publication-failure:'+key,{...failed.data,resolvedAt:updatedAt},null);}
+  return {writtenChunks:chunks.length,generatedAt:new Date(updatedAt).toISOString()};
 }

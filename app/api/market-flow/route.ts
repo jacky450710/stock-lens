@@ -155,7 +155,7 @@ export async function GET(req: Request) {
       force = params.get("refresh") === "1",
       background = params.get("background") === "1",
       mode = params.get("mode") === "history" ? "history" : "summary",
-      snapshotKey = `market-flow:${mode}:${CLASSIFICATION_VERSION}:${MARKET_RECORD_VERSION}:freshness-v2:anomaly-v1`;
+      snapshotKey = `market-flow:${mode}:${CLASSIFICATION_VERSION}:${MARKET_RECORD_VERSION}:freshness-v2:anomaly-v1:leaders-v2`;
     const hit = cache.get(snapshotKey);
     if (!force && !background && hit && Date.now() - hit.at < 300_000)
       return Response.json(
@@ -168,7 +168,7 @@ export async function GET(req: Request) {
       );
     if (!force && !background) {
       const stored = await readClassifiedFlow(mode);
-      if (stored?.data?.rows?.length) {
+      if (stored?.data?.rows?.length && (mode!=="history" || stored.data.leadersVersion===2)) {
         cache.set(snapshotKey, { at: stored.updatedAt, data: stored.data });
         return Response.json(
           {
@@ -404,14 +404,15 @@ export async function GET(req: Request) {
         .sort()
         .at(-1) || null;
     const data = {
-      replay: mode === "history" ? replay.slice(-1) : replay,
+      replay,
+      leadersVersion:2,
       sectorFrames,
       date: marketDate,
       marketDate,
       institutionalDate: latestInstitutional.date,
       checkedAt: new Date().toISOString(),
       tpexDate,
-      rows: mode === "history" ? leaders.slice(0, 1) : leaders,
+      rows: leaders,
       count: rows.length,
       twseCount: twRows.length,
       tpexCount: tpexRows.length,

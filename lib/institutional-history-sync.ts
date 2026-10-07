@@ -76,7 +76,7 @@ export function refreshAnomalyUniverse(force=false,batchSize=8):Promise<any>{
    const [chips,prices]=start<=r.date?await Promise.all([history('TaiwanStockInstitutionalInvestorsBuySell',r.id,start,r.date),history('TaiwanStockPrice',r.id,start,r.date)]):[[],[]];
    const data=mergeHistory(base,chips,prices,r),snapshot=await stockAnomalySnapshot(data);
    if(snapshot.tradeDate!==r.date||snapshot.canonicalDays.length<21)throw Error('有效法人歷史尚不足 21 個交易日');
-   await writeSnapshot(`institutional-history:stock:${r.id}`,data,r.date);
+   await writeSnapshot(`institutional-history:stock:${r.id}`,{...data,canonicalDays:snapshot.canonicalDays},r.date);
    old.completed[r.id]=r.date;delete old.errors[r.id];return r.id;
   })));
   results.forEach((r,i)=>{if(r.status==='rejected')old.errors[selected[i].id]={at:Date.now(),reason:r.reason instanceof Error?r.reason.message:'歷史補齊失敗'}});

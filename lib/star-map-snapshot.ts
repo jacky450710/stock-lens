@@ -1,6 +1,6 @@
 import { readSnapshot, writeSnapshot } from './server-snapshot';
 
-const key = 'star-map:complete:v1';
+const key = 'star-map:complete:v2';
 
 export function completeStarMap(history: any) {
   const frames = history?.sectorFrames || [];
@@ -11,7 +11,7 @@ export function completeStarMap(history: any) {
   return {
     date: latest.date,
     rows: latest.rows,
-    replay: [latest],
+    replay: history.replay,
     sectorFrames: frames.map((frame: any) => ({
       date: frame.date,
       kind: frame.kind,

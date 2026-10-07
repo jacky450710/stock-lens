@@ -3,6 +3,7 @@ import "./globals.css";
 import "./night.css";
 import "./membership.css";
 import "./trial-embed.css";
+import "./product-typography.css";
 
 export const viewport: Viewport = {width: 'device-width', initialScale: 1, viewportFit: 'cover', themeColor: '#f4f7fc'};
 
