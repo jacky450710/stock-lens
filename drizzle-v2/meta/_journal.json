@@ -29,6 +29,13 @@
       "when": 1791384967986,
       "tag": "0004_etf_backfill",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1791389876182,
+      "tag": "0005_production_etf_universe",
+      "breakpoints": true
     }
   ]
 }
