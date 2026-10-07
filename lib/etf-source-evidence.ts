@@ -1,0 +1,8 @@
+import {env} from 'cloudflare:workers';
+export async function sourceEvidence(code:string,source:string,items:Record<string,unknown>){
+ const db=(env as any).DB as D1Database|undefined;if(!db)return;
+ const records=Object.entries(items).flatMap(([key,value])=>{const text=typeof value==='string'?value:JSON.stringify(value);return Array.from({length:Math.min(16,Math.ceil(text.length/1200))},(_,i)=>({key:key+':'+String(i).padStart(2,'0'),text:text.slice(i*1200,(i+1)*1200)}))});
+ await db.batch(records.map(r=>db.prepare('INSERT INTO etf_source_evidence (etf_code,source,evidence_key,content,fetched_at) VALUES (?,?,?,?,?) ON CONFLICT(etf_code,source,evidence_key) DO UPDATE SET content=excluded.content,fetched_at=excluded.fetched_at').bind(code,source,r.key,r.text,new Date().toISOString())));
+}
+export function jsonEvidence(payload:any){const found:Record<string,unknown>={};function visit(v:any,path:string,depth:number){if(depth>4||v==null)return;if(Array.isArray(v)){found[path+'.length']=v.length;if(v.length)visit(v[0],path+'[0]',depth+1)}else if(typeof v==='object'){found[path+'.keys']=Object.keys(v);for(const [k,x]of Object.entries(v))visit(x,path+'.'+k,depth+1)}else if(/date|time|日期|fund|code|name|share|weight|stock|qty|quantity|tran/i.test(path))found[path]=v}visit(payload,'response',0);return found}
+export function htmlEvidence(html:string){return {scripts:[...html.matchAll(/<script[^>]+src=["']([^"']+)/gi)].map(m=>m[1]),forms:[...html.matchAll(/<input[^>]+>/gi)].map(m=>m[0]).slice(0,20),dates:[...html.matchAll(/.{0,60}(?:日期|Date|date|2026[\/-]).{0,100}/g)].map(m=>m[0]).slice(0,20),embedded:[...html.matchAll(/<script[^>]*(?:id=["']__NUXT_DATA__["']|type=["']application\/json["'])[^>]*>([\s\S]*?)<\/script>/gi)].map(m=>m[1])}}

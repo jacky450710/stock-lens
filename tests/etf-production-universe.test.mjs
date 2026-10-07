@@ -17,7 +17,8 @@ await test('pending current publication excluded from daily pool',()=>assert.equ
 await test('older failure cannot suppress newer verified publication',()=>{const p=pair('0050');p.current.fetchedAt=new Date(Date.parse(now)+2000).toISOString();assert.ok(g.productionEtfGate(fund('0050'),p,failed).pass)});
 await test('unresolved corporate action excludes uncomputable pair',()=>assert.equal(g.productionEtfGate(fund('0050'),pair('0050'),undefined,{'2330':{verified:true,start:ago(2),end:today,actions:[{date:today,kind:'rights_issue',source:'test',revision:'test'}]}}).pass,false));
 await test('all unchanged verified holdings still qualify',()=>{const p=pair('0050');p.current.rows=p.previous.rows;assert.ok(g.productionEtfGate(fund('0050'),p).pass)});
-await test('popular priority includes ten requested codes but is not a whitelist',()=>{assert.equal(g.ETF_PRIORITY_CODES.length,10);assert.equal(g.etfPriority('0050'),0);assert.equal(g.etfPriority('00982A'),9);assert.equal(g.etfPriority('TEST'),10)});
+await test('hot target list contains exactly ten requested codes',()=>{assert.equal(g.ETF_PRIORITY_CODES.length,10);assert.equal(g.etfPriority('0050'),0);assert.equal(g.etfPriority('00982A'),9);assert.equal(g.etfPriority('TEST'),10);assert.equal(g.productionEtfGate(fund('00403A'),pair('00403A')).reason,'OUTSIDE_HOT_ETF_TARGETS')});
+await test('previous disclosure more than ten days old excluded',()=>{const p=pair('0050');p.previous.dataDate=ago(11);assert.equal(g.productionEtfGate(fund('0050'),p).reason,'PREVIOUS_DISCLOSURE_TOO_OLD')});
 const masters=[fund('0050'),fund('0056'),fund('00981A','active'),fund('00982A','active'),fund('00878'),fund('00919')];
 await s.writeSnapshot('etf:universe:TWSE',{market:'TWSE',rows:masters,source:'test official universe',fetchedAt:now},today);
 for(const f of masters.slice(0,4)){const p=pair(f.etfCode);await h.publishEtfReports(f,[p.current,p.previous])}

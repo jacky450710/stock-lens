@@ -1,4 +1,4 @@
-import {productionEtfGate,etfPriority} from './etf-production-universe';
+import {productionEtfGate,etfPriority,isHotEtf} from './etf-production-universe';
 import {nextEtfRetry} from './etf-retry-policy';
 import {ETF_ADAPTER_VERSION,etfSourceMapping,fetchIssuerReports,SourceAttempt} from './etf-issuers';
 import {env} from 'cloudflare:workers';
@@ -72,7 +72,7 @@ export async function refreshFund(fund:EtfMaster,force=false){const key=fund.etf
  const old=(await readSnapshot<HoldingsPair>('etf:holdings:'+key))?.data;
  let completeness='unavailable',reason:string|null=null,source:string|null=null;const attempts:SourceAttempt[]=[];
  try{
-  const official=await fetchIssuerReports(fund,!old?.previous);attempts.push(...official.attempts);
+  const official=await fetchIssuerReports(fund,!old?.previous,old?.current);attempts.push(...official.attempts);
   const byDate=new Map<string,FullHoldings>();for(const r of official.reports)byDate.set(r.dataDate,r);
   // A verified secondary full report may fill a missing date, never replace official same-day holdings.
   if(byDate.size<2&&!old?.previous){
@@ -80,16 +80,16 @@ export async function refreshFund(fund:EtfMaster,force=false){const key=fund.etf
    if(apiKey){const to=taipeiToday(),from=new Date(Date.now()-30*86400000).toISOString().slice(0,10),u=`https://api.fugle.tw/marketdata/v1.0/stock/ownership/etf-holdings/${key}?from=${from}&to=${to}&sort=asc`;
     try{for(const r of normalizeFugleReports(await etfJson(u,{'X-API-KEY':apiKey}),fund))if(!byDate.has(r.dataDate))byDate.set(r.dataDate,r)}catch(e){attempts.push({adapter:'fugle',source:u,stage:'parse',status:'failed',httpStatus:null,reason:e instanceof Error?e.message:'ETF_SOURCE_FAILURE',dataDate:null,count:null})}}
   }
-  if(!byDate.size||!old?.previous&&byDate.size<2){
-   const urls=[`https://www.jojoradar.com/${key}`,`https://www.moneydj.com/ETF/X/Basic/Basic0007B.xdjhtm?etfid=${key}.TW`];
-   await Promise.all(urls.map(async(u,i)=>{const attempt:SourceAttempt={adapter:i?'moneydj':'jojo',source:u,stage:'http',status:'failed',httpStatus:null,reason:null,dataDate:null,count:null};attempts.push(attempt);try{const r=await fetch(u,{signal:AbortSignal.timeout(12000),headers:{'User-Agent':'Mozilla/5.0 StockLens/2.0'},cache:'no-store'});attempt.httpStatus=r.status;if(!r.ok)throw Error('ETF_SOURCE_HTTP_'+r.status);attempt.stage='parse';const parsed=i?parseMoneyDjFull(await providerHtml(r),fund,u):parseFullHoldingsHtml(await providerHtml(r),fund,u);attempt.stage='validation';validateHoldings(parsed);attempt.status='success';attempt.count=parsed.rows.length;attempt.dataDate=parsed.dataDate;if(!byDate.has(parsed.dataDate))byDate.set(parsed.dataDate,parsed)}catch(e){attempt.reason=e instanceof Error?e.message:'ETF_SOURCE_FAILURE'}}));
+  if(!byDate.size||!old?.current&&!old?.previous&&byDate.size<2){
+   const urls=[`https://www.moneydj.com/ETF/X/Basic/Basic0007B.xdjhtm?etfid=${key}.TW`];
+   await Promise.all(urls.map(async(u,i)=>{const attempt:SourceAttempt={adapter:'moneydj',source:u,stage:'http',status:'failed',httpStatus:null,reason:null,dataDate:null,count:null};attempts.push(attempt);try{const r=await fetch(u,{signal:AbortSignal.timeout(12000),headers:{'User-Agent':'Mozilla/5.0 StockLens/2.0'},cache:'no-store'});attempt.httpStatus=r.status;if(!r.ok)throw Error('ETF_SOURCE_HTTP_'+r.status);attempt.stage='parse';const parsed=parseMoneyDjFull(await providerHtml(r),fund,u);attempt.stage='validation';validateHoldings(parsed);attempt.status='success';attempt.count=parsed.rows.length;attempt.dataDate=parsed.dataDate;if(!byDate.has(parsed.dataDate))byDate.set(parsed.dataDate,parsed)}catch(e){attempt.reason=e instanceof Error?e.message:'ETF_SOURCE_FAILURE'}}));
   }
   // Even if an official issuer fails tonight, retained complete reports remain the authority.
   if(!byDate.size)throw Error(attempts.map(a=>a.reason).filter(Boolean).join('; ')||'ETF_PROVIDER_FAILURE');
   // Do not downgrade an official report on the same date to a secondary publisher.
   for(const retained of [old?.current,old?.previous])if(retained?.officialSource&&byDate.get(retained.dataDate)&&!byDate.get(retained.dataDate)!.officialSource)byDate.set(retained.dataDate,retained);
   const pair=await publishEtfReports(fund,[...byDate.values()]);completeness='complete';source=pair.current.source;
-  if(![...byDate.values()].some(r=>r.dataDate===pair.current.dataDate))reason='ETF_CURRENT_FETCH_FAILED';else if(!pair.previous)reason='ETF_PREVIOUS_FULL_REPORT_MISSING';else if(pair.current.dataDate<taipeiToday())reason='ETF_TODAY_NOT_PUBLISHED_OR_NOT_FETCHED';
+  if(![...byDate.values()].some(r=>r.dataDate===pair.current.dataDate))reason='ETF_CURRENT_FETCH_FAILED';else if(!pair.previous)reason='ETF_PREVIOUS_FULL_REPORT_MISSING';
  }catch(e){reason=e instanceof Error?e.message:'ETF_PROVIDER_FAILURE';completeness=/COUNT|WEIGHT|FULL|EVIDENCE|TABLE|HOLDING_INVALID/.test(reason)?'partial':'unavailable';await writeSnapshot('publication-failure:etf:holdings:'+key,{snapshotKey:'etf:holdings:'+key,reason,occurredAt:Date.now(),dataDate:null},null)}
  const trusted=(await readSnapshot<HoldingsPair>('etf:holdings:'+key))?.data;
  const caughtUp=completeness==='complete'&&!!trusted?.previous&&trusted.current.dataDate>=taipeiToday(),nextRetry=caughtUp?null:nextEtfRetry();
@@ -105,7 +105,7 @@ export async function refreshFund(fund:EtfMaster,force=false){const key=fund.etf
  return status;
  })().finally(()=>inflight.delete(key));inflight.set(key,task);return task}
 export async function readEtf(kind:EtfKind,selected?:string,symbol?:string,period?:string){
- const masters=await readUniverse();if(!masters.length)return null;
+ const masters=(await readUniverse()).filter(f=>isHotEtf(f.etfCode));if(!masters.length)return null;
  const db=(env as any).DB as D1Database|undefined;
  const [reportRows,healthRows]=db?await Promise.all([db.prepare('SELECT etf_code,payload FROM (SELECT etf_code,payload,ROW_NUMBER() OVER(PARTITION BY etf_code ORDER BY data_date DESC) AS sequence FROM etf_holdings_reports) WHERE sequence<=2').all<any>(),db.prepare('SELECT etf_code,completeness,reason,checked_at FROM etf_refresh_status').all<any>()]):[{results:[]},{results:[]}];
  const reports=new Map<string,FullHoldings[]>();for(const row of reportRows.results||[]){try{const parsed=JSON.parse(row.payload),list=reports.get(row.etf_code)||[];validateHoldings(parsed);list.push(parsed);reports.set(row.etf_code,list)}catch{/* Corrupt mirrors cannot enter a ranking. */}}
@@ -152,7 +152,7 @@ export async function readEtf(kind:EtfKind,selected?:string,symbol?:string,perio
 }
 const refreshPending=new Map<EtfKind,Promise<any>>();
 export function refreshEtf(kind:EtfKind,force=false,selected?:string,symbol?:string):Promise<any>{if(refreshPending.has(kind))return refreshPending.get(kind)!.then(async()=>{if(selected){const f=(await readUniverse()).find(x=>x.etfCode===selected);if(f)await refreshFund(f,force)}return readEtf(kind,selected,symbol)});
- const task=(async()=>{await bootstrapUniverse();await refreshUniverse(false);const universe=await readUniverse(),masters=universe.filter(f=>f.kind===kind),db=(env as any).DB as D1Database|undefined;
+ const task=(async()=>{await bootstrapUniverse();const universe=(await readUniverse()).filter(f=>isHotEtf(f.etfCode)),masters=universe.filter(f=>f.kind===kind),db=(env as any).DB as D1Database|undefined;
  if(db)for(let i=0;i<universe.length;i+=20)await db.batch(universe.slice(i,i+20).map(f=>db.prepare('INSERT INTO etf_master (etf_code,etf_name,issuer,kind,listed_market,category,benchmark,strategy,status,source,fetched_at) VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(etf_code) DO UPDATE SET etf_name=excluded.etf_name,issuer=excluded.issuer,kind=excluded.kind,listed_market=excluded.listed_market,category=excluded.category,benchmark=excluded.benchmark,strategy=excluded.strategy,status=excluded.status,source=excluded.source,fetched_at=excluded.fetched_at WHERE excluded.fetched_at>=etf_master.fetched_at').bind(f.etfCode,f.etfName,f.issuer,f.kind,f.listedMarket,f.category,f.benchmark,f.strategy,f.status,f.source,f.fetchedAt)));
  // Persisted round-robin, not a whitelist: every listed ETF is visited across bounded refresh batches.
  const cursor=(await readSnapshot<any>('etf:refresh:cursor:'+kind))?.data?.offset||0,preferred=masters.filter(f=>etfPriority(f.etfCode)<10).sort((a,b)=>etfPriority(a.etfCode)-etfPriority(b.etfCode)),batch=[...preferred,...Array.from({length:Math.min(8,masters.length)},(_,i)=>masters[(cursor+i)%masters.length])].filter((f,i,list)=>list.findIndex(x=>x.etfCode===f.etfCode)===i);if(selected){const f=universe.find(x=>x.etfCode===selected);if(f&&!batch.some(x=>x.etfCode===selected))batch.push(f)}
