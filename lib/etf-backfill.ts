@@ -18,13 +18,14 @@ export async function runEtfBackfill(force=false,previousOnly=false){
  const lease=await db.prepare("INSERT INTO etf_backfill_jobs (id,lease_token,lease_until,payload) VALUES ('evening',?,?,?) ON CONFLICT(id) DO UPDATE SET lease_token=excluded.lease_token,lease_until=excluded.lease_until WHERE etf_backfill_jobs.lease_until<=? RETURNING lease_token").bind(token,now+ETF_BACKFILL_CONFIG.leaseMs,'{}',now).first<any>();
  if(lease?.lease_token!==token)return {status:'already-running',processed:0};
  try{
-  const versionId='adapter-version:'+ETF_ADAPTER_VERSION;const initialized=await db.prepare('INSERT OR IGNORE INTO etf_backfill_jobs (id,lease_token,lease_until,payload) VALUES (?,?,0,?)').bind(versionId,'','{}').run();if(initialized.meta.changes){force=true;previousOnly=ETF_ADAPTER_VERSION===9;await db.prepare(`UPDATE etf_retry_queue SET next_retry=?,attempts=0,status='pending' WHERE etf_code IN (${ETF_PRIORITY_CODES.map(()=>'?').join(',')})`).bind(new Date().toISOString(),...ETF_PRIORITY_CODES).run();}
+  const versionId='adapter-version:'+ETF_ADAPTER_VERSION;const initialized=await db.prepare('INSERT OR IGNORE INTO etf_backfill_jobs (id,lease_token,lease_until,payload) VALUES (?,?,0,?)').bind(versionId,'','{}').run();if(initialized.meta.changes){force=true;previousOnly=HOT_ETF_CONFIG.previousOnlyBootstrap;await db.prepare(`UPDATE etf_retry_queue SET next_retry=?,attempts=0,status='pending' WHERE etf_code IN (${ETF_PRIORITY_CODES.map(()=>'?').join(',')}) AND NOT EXISTS(SELECT 1 FROM production_etf_universe p WHERE p.etf_code=etf_retry_queue.etf_code AND p.pair_status='complete')`).bind(new Date().toISOString(),...ETF_PRIORITY_CODES).run();}
   await bootstrapUniverse();const masters=(await readUniverse()).filter(f=>isHotEtf(f.etfCode)),targetDate=new Date(now).toLocaleDateString('sv-SE',{timeZone:ETF_BACKFILL_CONFIG.timezone}),startedAt=new Date(now).toISOString();
   for(let i=0;i<masters.length;i+=20)await db.batch(masters.slice(i,i+20).flatMap(f=>[
    db.prepare('INSERT INTO etf_master (etf_code,etf_name,issuer,kind,listed_market,category,benchmark,strategy,status,source,fetched_at) VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(etf_code) DO UPDATE SET etf_name=excluded.etf_name,issuer=excluded.issuer,kind=excluded.kind,status=excluded.status,source=excluded.source,fetched_at=excluded.fetched_at').bind(f.etfCode,f.etfName,f.issuer,f.kind,f.listedMarket,f.category,f.benchmark,f.strategy,f.status,f.source,f.fetchedAt),
    db.prepare("INSERT INTO etf_retry_queue (etf_code,target_date,attempts,next_retry,last_reason,status,updated_at) VALUES (?,?,0,?,NULL,'pending',?) ON CONFLICT(etf_code) DO UPDATE SET target_date=excluded.target_date,attempts=0,next_retry=excluded.next_retry,status='pending',updated_at=excluded.updated_at WHERE etf_retry_queue.target_date<excluded.target_date").bind(f.etfCode,targetDate,startedAt,startedAt)
   ]));
-  const due=await db.prepare(`SELECT q.etf_code FROM etf_retry_queue q JOIN etf_master m USING(etf_code) WHERE q.etf_code IN (${ETF_PRIORITY_CODES.map(()=>'?').join(',')}) AND (?=0 OR NOT EXISTS(SELECT 1 FROM production_etf_universe p WHERE p.etf_code=q.etf_code AND p.pair_status='complete')) AND (? OR (q.status!='complete' AND q.next_retry<=?)) ORDER BY q.attempts,CASE WHEN ? THEN CASE q.etf_code WHEN '0050' THEN 0 WHEN '0056' THEN 1 WHEN '00713' THEN 2 WHEN '00929' THEN 3 ELSE 4 END ELSE 4 END,CASE q.etf_code WHEN '00982A' THEN 0 WHEN '00919' THEN 1 ELSE 2 END,CASE WHEN m.kind='active' THEN 0 ELSE 1 END,q.etf_code LIMIT ?`).bind(...ETF_PRIORITY_CODES,previousOnly?1:0,force?1:0,startedAt,previousOnly?1:0,previousOnly?4:HOT_ETF_CONFIG.bootstrapBatchSize).all<any>();
+  if(previousOnly)await db.prepare("UPDATE etf_retry_queue SET status='complete',next_retry=NULL,last_reason=NULL WHERE EXISTS(SELECT 1 FROM production_etf_universe p WHERE p.etf_code=etf_retry_queue.etf_code AND p.pair_status='complete')").run();
+  const due=await db.prepare(`SELECT q.etf_code FROM etf_retry_queue q JOIN etf_master m USING(etf_code) WHERE q.etf_code IN (${ETF_PRIORITY_CODES.map(()=>'?').join(',')}) AND (?=0 OR NOT EXISTS(SELECT 1 FROM production_etf_universe p WHERE p.etf_code=q.etf_code AND p.pair_status='complete')) AND (? OR (q.status!='complete' AND q.next_retry<=?)) ORDER BY q.attempts,CASE WHEN ? THEN CASE q.etf_code WHEN '0050' THEN 0 WHEN '0056' THEN 1 WHEN '00713' THEN 2 WHEN '00929' THEN 3 ELSE 4 END ELSE 4 END,CASE q.etf_code WHEN '00982A' THEN 0 WHEN '00919' THEN 1 ELSE 2 END,CASE WHEN m.kind='active' THEN 0 ELSE 1 END,q.etf_code LIMIT ?`).bind(...ETF_PRIORITY_CODES,previousOnly?1:0,force?1:0,startedAt,previousOnly?1:0,previousOnly?HOT_ETF_CONFIG.previousBootstrapBatchSize:HOT_ETF_CONFIG.bootstrapBatchSize).all<any>();
   const pending=(due.results||[]).map((x:any)=>masters.find(f=>f.etfCode===x.etf_code)).filter(Boolean),results:any[]=[];
   let index=0;await Promise.all(Array.from({length:Math.min(ETF_BACKFILL_CONFIG.concurrency,pending.length)},async()=>{while(index<pending.length){const f=pending[index++]!;try{const health=await refreshFund(f,true);if(health?.status==='already-running'){results.push({etfCode:f.etfCode,status:'already-running'});continue}const complete=health?.completeness==='complete'&&!health?.reason&&!!health?.previousCount,finished=new Date().toISOString(),next=complete?null:nextEtfRetry();
    const reason=complete?null:health?.reason||'ETF_PREVIOUS_FULL_REPORT_MISSING';
@@ -42,7 +43,7 @@ export async function ensureHotEtfBackfill(){
  const previous=await db.prepare("SELECT payload FROM etf_backfill_jobs WHERE id='evening'").first<any>();
  let last=0;try{last=Date.parse(JSON.parse(previous?.payload||'{}').completedAt||'')}catch{}
  if(Number.isFinite(last)&&Date.now()-last<HOT_ETF_CONFIG.bootstrapCooldownMs)return;
- return runEtfBackfill(false,ETF_ADAPTER_VERSION===9);
+ return runEtfBackfill(false,HOT_ETF_CONFIG.previousOnlyBootstrap);
 }
 export async function etfJobResponse(request:Request){
  // These shared-public-market writers rely on the verified owner-private Sites dispatch boundary.
@@ -56,7 +57,7 @@ export async function etfJobResponse(request:Request){
  let body:any;try{body=await request.json()}catch{return Response.json({error:'INVALID_JSON'},{status:400})}
  if(new URL(request.url).pathname!=='/mcp'){
   if(!['backfill','diagnostics'].includes(body.action))return Response.json({error:'UNKNOWN_ACTION'},{status:400});
-  return Response.json(body.action==='diagnostics'?await backfillDiagnostics():await runEtfBackfill(false,ETF_ADAPTER_VERSION===9),{headers:{'Cache-Control':'no-store'}});
+  return Response.json(body.action==='diagnostics'?await backfillDiagnostics():await runEtfBackfill(false,HOT_ETF_CONFIG.previousOnlyBootstrap),{headers:{'Cache-Control':'no-store'}});
  }
  if(body.method==='notifications/initialized')return new Response(null,{status:202});
  const respond=(result:any)=>Response.json({jsonrpc:'2.0',id:body.id??null,result},{headers:{'Cache-Control':'no-store'}});
@@ -64,7 +65,7 @@ export async function etfJobResponse(request:Request){
  if(body.method==='tools/list')return respond({tools:[{name:'etf_backfill',description:'Refresh a bounded batch of the shared ETF universe into the owner-private Site D1. Repeat until remainingDue is zero. Does not access member data.',inputSchema:{type:'object',properties:{},additionalProperties:false}},{name:'etf_diagnostics',description:'Read per-ETF source stages, trusted current/previous counts and retry queue.',inputSchema:{type:'object',properties:{},additionalProperties:false}}]});
  if(body.method==='tools/call'){
   const name=body.params?.name;if(!['etf_backfill','etf_diagnostics'].includes(name))return Response.json({jsonrpc:'2.0',id:body.id,error:{code:-32602,message:'UNKNOWN_TOOL'}},{status:400});
-  try{return respond({content:[{type:'text',text:JSON.stringify(name==='etf_backfill'?await runEtfBackfill(false,ETF_ADAPTER_VERSION===9):await backfillDiagnostics())}]})}catch(e){return respond({isError:true,content:[{type:'text',text:e instanceof Error?e.message:'ETF_JOB_FAILURE'}]})}
+  try{return respond({content:[{type:'text',text:JSON.stringify(name==='etf_backfill'?await runEtfBackfill(false,HOT_ETF_CONFIG.previousOnlyBootstrap):await backfillDiagnostics())}]})}catch(e){return respond({isError:true,content:[{type:'text',text:e instanceof Error?e.message:'ETF_JOB_FAILURE'}]})}
  }
  return Response.json({jsonrpc:'2.0',id:body.id,error:{code:-32601,message:'METHOD_NOT_FOUND'}},{status:400});
 }
