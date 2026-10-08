@@ -1,6 +1,7 @@
 /* Midnight Mint V2: preview-only palette. All new component colours come from these tokens. */
 html[data-premium-preview], .premium-preview {
  --mm-midnight:#0B1729;--mm-card:#142B46;--mm-mint:#53E7BD;--mm-blue:#59B8FF;--mm-amber:#F5B85B;--mm-coral:#FF667B;--mm-text:#F4F8FF;--mm-secondary:#AFC0D5;
+ --mm-card-gradient:linear-gradient(145deg,var(--mm-card),color-mix(in srgb,var(--mm-card) 87%,var(--mm-midnight)));--mm-card-shadow:0 8px 22px var(--mm-shadow),inset 0 1px 0 var(--mm-blue-soft);
  --mm-gray:#8195AE;--mm-deep:color-mix(in srgb,var(--mm-midnight) 78%,black);--mm-raised:color-mix(in srgb,var(--mm-card) 84%,var(--mm-blue));--mm-border:color-mix(in srgb,var(--mm-blue) 23%,var(--mm-card));--mm-line:color-mix(in srgb,var(--mm-blue) 20%,var(--mm-midnight));
  --mm-mint-soft:color-mix(in srgb,var(--mm-mint) 12%,transparent);--mm-blue-soft:color-mix(in srgb,var(--mm-blue) 11%,transparent);--mm-amber-soft:color-mix(in srgb,var(--mm-amber) 12%,transparent);--mm-coral-soft:color-mix(in srgb,var(--mm-coral) 12%,transparent);
  --mm-muted:color-mix(in srgb,var(--mm-secondary) 74%,var(--mm-card));--mm-glow:color-mix(in srgb,var(--mm-mint) 14%,transparent);--mm-shadow:color-mix(in srgb,black 28%,transparent);

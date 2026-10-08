@@ -1,0 +1,41 @@
+html[data-premium-preview] body{background:var(--mm-midnight);color:var(--mm-text)}
+.premium-production{max-width:1100px;padding-bottom:120px}
+.premium-production>header{min-height:80px;background:transparent;border-color:var(--mm-border);gap:12px;flex-wrap:wrap}
+.premium-production .brand,.premium-production h1,.premium-production h2,.premium-production h3{color:var(--mm-text)}
+.premium-production .brand-icon{background:var(--mm-mint-soft);color:var(--mm-mint)}
+.premium-production .brand span,.premium-production .eyebrow{color:var(--mm-mint)}
+.premium-production .toolbar h1{font-size:28px;line-height:1.4}
+.premium-production .toolbar,.premium-production .context{min-width:0;flex-wrap:wrap;gap:12px}
+.premium-production input,.premium-production select{color:var(--mm-text);background:var(--mm-card);border-color:var(--mm-border);min-width:0}
+.premium-production .panel,.premium-production .market-hub,.premium-production .unlocked-banner{background:var(--mm-card-gradient);border:1px solid var(--mm-border);border-radius:var(--mm-radius);color:var(--mm-text);box-shadow:var(--mm-card-shadow);min-width:0}
+.premium-production .panel-head{border-color:var(--mm-border);flex-wrap:wrap;gap:8px}
+.premium-production .panel-head h2{font-size:var(--font-title)}
+.premium-production .panel-head>span,.premium-production .dataset-date,.premium-production .pad,.premium-production .footnote{color:var(--mm-secondary)}
+.premium-production .panel-head>span{font-size:14px}
+.premium-production .panel,.premium-production .premium-card{margin-bottom:18px;overflow:hidden}
+.premium-production .stock-detail-tabs{position:sticky;top:0;z-index:25;display:flex;overflow-x:auto;gap:4px;padding:5px;border:1px solid var(--mm-border);border-radius:18px;background:var(--mm-midnight);backdrop-filter:blur(16px);margin:18px 0}
+.premium-production .stock-detail-tabs button{flex:1;min-width:62px;min-height:44px;font-size:16px;border-radius:13px;color:var(--mm-secondary);white-space:nowrap;padding:10px 8px}
+.premium-production .stock-detail-tabs button[aria-selected=true]{background:var(--mm-mint);color:var(--mm-midnight);font-weight:750;box-shadow:0 0 18px var(--mm-mint-soft)}
+.premium-production .stock-tab-panel[hidden]{display:none}
+.premium-live-feed{display:none}
+.premium-production .market-bottom-nav{background:var(--mm-midnight);border-color:var(--mm-border)}
+.premium-production .red,.premium-production .positive{color:var(--mm-coral)}
+.premium-production .green,.premium-production .negative{color:var(--mm-mint)}
+.premium-production .premium-quote-price{font-variant-numeric:tabular-nums}
+.premium-production .premium-quote-price>strong{font-size:40px}
+.premium-production .premium-quote-stats b{font-size:18px;overflow-wrap:normal}
+.premium-production .premium-stock-heading h1{font-size:30px}
+.premium-production .midnight-pe-median{color:var(--mm-secondary);font-size:15px}
+.premium-production .car-far-wheel{opacity:.85}
+.premium-production button{min-height:44px}
+.premium-production .stock-secondary{border:1px solid var(--mm-border);border-radius:16px;padding:14px;background:var(--mm-card);margin-bottom:18px}
+.premium-production .stock-secondary summary{font-size:16px;cursor:pointer}
+.premium-production .stock-disclaimer{padding-bottom:28px;color:var(--mm-secondary)}
+@media(max-width:600px){.premium-production{padding-left:14px;padding-right:14px}.premium-production .top-right{display:none}.premium-production .toolbar{display:grid;grid-template-columns:minmax(0,1fr)}.premium-production .quote-grid,.premium-production .three-grid{grid-template-columns:minmax(0,1fr)}.premium-production .panel-head{padding:17px}.premium-production .unlocked-banner{font-size:14px;padding:12px;display:flex;flex-wrap:wrap;gap:8px}.premium-production .premium-quote-price{flex-wrap:wrap}.premium-production .premium-change{font-size:16px}.premium-production .context>span{overflow-wrap:anywhere}.premium-production .stock-tab-panel{min-width:0}.premium-production .premium-step-flow{width:100%;min-width:0}}
+
+.premium-production .mobile-dock{background:var(--mm-midnight);border:1px solid var(--mm-border);box-shadow:0 -8px 24px var(--mm-shadow)}
+.premium-production .premium-step-flow{margin-left:0;margin-right:0}
+
+.premium-production .stock-tab-panel{min-height:calc(100svh - 80px)}
+
+.premium-production .premium-f1,.premium-production .premium-seven,.premium-production .revenue-visual,.premium-production .premium-quote{scroll-margin-top:74px}

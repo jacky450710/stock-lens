@@ -1,8 +1,35 @@
-# Stock Lens Premium — Product Showcase
+# Stock Lens Premium — Midnight Mint (independent Site)
 
-獨立分支：`feature/stock-lens-premium-preview`。
-V1 比較基底：`7e0484006fd4fb30e742d2a5a2c8686767d9e857`。
-正式 UI 基底：`c079e2c62deceb361f2010e137196e5469f68434`。
+Branch: `feature/stock-lens-premium-preview`.
+Site: `appgprj_6ac7d3e5dd448191a733e606cae4b7b2`.
+
+## Deployed app
+
+The normal `app/page.tsx` entry renders the complete `StockHome`, not the local fixture shell.
+All market views, searches, bottom navigation, raw/adjusted price modes, five tabs,
+institutional/ETF evidence, indicators, decision modules, revenue, valuation and news remain available.
+Premium components receive the existing `resolveStockData` result. No scoring, CDP,
+peer statistics, institutional formulas, publication gate or provider has changed.
+The red race illustration is original artwork, with two far and two near wheels and no team marks.
+
+## Data isolation
+
+Premium uses its own platform-provisioned `DB` and `STOCK_LENS_MODE=unlocked`.
+No original Site identifiers are deployment targets. No original D1 schema, settings,
+member data, sessions or credentials are copied or changed.
+The previous trusted export route writes an audit into its source DB, so it is deliberately
+not called. Public provider refresh and existing validation run against Premium's DB only.
+Missing or unavailable sources remain explicit states. A successful build is not proof that
+all provider snapshots have already backfilled. No fixture is imported by the deployed app.
+
+## Focused verification
+
+- `node preview/midnight-visual.test.mjs`: 10 rendering/mapping/absence checks.
+- `node preview/premium-deployment.test.mjs`: 5 destination/integration/data/artwork checks.
+- `node preview/capture-premium-site.mjs`: actual Chromium, 390/430, exact production component.
+  API fixture interception is local visual QA only; it is not a hosted data source.
+  Screenshots and report are outside the branch, under `/workspace/work/premium-deploy/screenshots`.
+- `npm run build`: Cloudflare-compatible Premium Worker and client bundle.
 
 ## 本地展示
 
@@ -14,7 +41,7 @@ npm run preview:premium
 
 開啟 `http://127.0.0.1:8910/preview/`。這是可操作的 React/Vite App，
 使用純前端 preview entry，沒有 Cloudflare plugin、D1 binding 或 API 呼叫。
-本輪僅修改 `preview/`，正式 entry、資料來源、評分、CDP、同業統計與會員權限未修改。
+這個本地 fixture shell 供 UI 比較；正式 Premium entry 使用完整 StockHome 與真實 API。
 
 ## 吸睛版視覺與功能
 

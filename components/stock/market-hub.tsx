@@ -340,6 +340,7 @@ export function MarketHub({
     setWatch(next);
     localStorage.setItem("stock-lens-watch", JSON.stringify(next));
   }
+  useEffect(()=>{const handler=(event:Event)=>{if((event as CustomEvent).detail?.id===data?.id)toggle()};window.addEventListener('stock-lens-watch-toggle',handler);return()=>window.removeEventListener('stock-lens-watch-toggle',handler)},[data?.id,watch]);
   const rows = flow?.rows || [];
   return (
     <>
@@ -436,7 +437,7 @@ export function MarketHub({
                   : "回到上方搜尋股號或股名。"}
               </p>
               {data && (
-                <button onClick={toggle}>
+                <button data-stock-watch-button onClick={toggle}>
                   {watch.includes(data.id) ? "★ 移除自選" : "☆ 加入自選"}
                 </button>
               )}

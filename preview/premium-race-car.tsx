@@ -9,6 +9,7 @@ export function PremiumRaceCar({x,y,width=188,height=64}:{x:number;y:number;widt
    <linearGradient id={id+'-metal'} x1="0" y1="0" x2="1" y2="1"><stop className="car-metal-light"/><stop offset=".5" className="car-metal"/><stop offset="1" className="car-metal-shadow"/></linearGradient>
    <radialGradient id={id+'-tyre'}><stop className="car-tyre-inner"/><stop offset=".7" className="car-tyre-dark"/><stop offset="1" className="car-tyre-rim"/></radialGradient>
   </defs>
+  {[92,261].map(cx=><g key={'far-'+cx} className="car-far-wheel" data-wheel="far"><ellipse cx={cx} cy="56" rx="17" ry="19" fill={`url(#${id}-tyre)`}/><ellipse cx={cx} cy="56" rx="10" ry="12" fill={`url(#${id}-metal)`}/><ellipse cx={cx} cy="56" rx="5" ry="6" className="car-hub"/></g>)}
   <ellipse className="car-ground-shadow" cx="165" cy="94" rx="137" ry="8"/>
   <path className="car-carbon" d="M20 71 79 61 228 65 297 82 307 88 97 90 30 86Z"/>
   <path className="car-paint-stroke" d="M29 32 27 19 67 22 73 34 69 56 40 62Z" fill={`url(#${id}-body)`}/>
@@ -24,7 +25,7 @@ export function PremiumRaceCar({x,y,width=188,height=64}:{x:number;y:number;widt
   <path className="car-carbon" d="m112 68 18-6 53 8-15 8-44-3Z"/>
   <path className="car-brand-stripe" d="m116 54 40 2 21 10-37-5Z"/>
   <path d="m184 70 52 7m-145-2 27 0" className="car-suspension"/>
-  {[76,247].map(cx=><g key={cx}>
+  {[76,247].map(cx=><g key={cx} data-wheel="near">
    <circle cx={cx} cy="78" r="23" fill={`url(#${id}-tyre)`}/>
    <circle cx={cx} cy="78" r="18" className="car-sidewall"/>
    <circle cx={cx} cy="78" r="12" fill={`url(#${id}-metal)`}/>

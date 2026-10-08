@@ -4,14 +4,17 @@ import "./night.css";
 import "./membership.css";
 import "./trial-embed.css";
 import "./product-typography.css";
+import "../preview/midnight-tokens.css";
+import "../preview/premium.css";
+import "../preview/premium-production.css";
 
-export const viewport: Viewport = {width: 'device-width', initialScale: 1, viewportFit: 'cover', themeColor: '#f4f7fc'};
+export const viewport: Viewport = {width: 'device-width', initialScale: 1, viewportFit: 'cover', themeColor: '#0B1729'};
 
 export const metadata: Metadata = {
-  title: "股析 Stock Lens V2",
+  title: "Stock Lens Premium — Midnight Mint",
   description: "台股技術、估值、營收與法人籌碼分析工具。",
   appleWebApp: {capable: true, title: "股析", statusBarStyle: "default"},
-  applicationName: "股析 Stock Lens V2",
+  applicationName: "Stock Lens Premium",
   other: {
     "codex-preview": "development",
   },
@@ -28,8 +31,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="zh-Hant" suppressHydrationWarning>
-      <head><script dangerouslySetInnerHTML={{__html:"(()=>{let h=(new Date().getUTCHours()+8)%24;document.documentElement.dataset.theme=h>=6&&h<18?\'light\':\'dark\'})()"}}/><link rel="manifest" href="/manifest.webmanifest" crossOrigin="use-credentials" /></head>
+    <html lang="zh-Hant" data-premium-preview="" data-theme="dark" suppressHydrationWarning>
+      <head><link rel="manifest" href="/manifest.webmanifest" crossOrigin="use-credentials" /></head>
       <body className="antialiased">{children}</body>
     </html>
   );
