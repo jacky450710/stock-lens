@@ -43,7 +43,12 @@ const worker = {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
     if(url.pathname===TRUSTED_SYNC_PATH)return trustedSnapshotResponse(request);
-    if(request.method==='GET'&&['/','/api/mode','/api/member'].includes(url.pathname))ctx.waitUntil(env.MARKET_SYNC_UPSTREAM?backfillMarketSnapshots().then(r=>r?.status==='running'?null:runConsistencyAudit(r?.status==='complete')):Promise.allSettled([backfillMarketSnapshots(),runConsistencyAudit()]));
+    if(request.method==='GET'&&['/','/api/mode','/api/member'].includes(url.pathname)){
+      const started=Date.now();
+      // Replication and a whole-universe audit must not share one request's 30-second background budget.
+      // A following cache hit runs the audit independently; scheduled events may run both sequentially.
+      ctx.waitUntil(env.MARKET_SYNC_UPSTREAM?backfillMarketSnapshots().then(r=>r?.status==='running'||r?.updatedAt>=started?null:runConsistencyAudit()):Promise.allSettled([backfillMarketSnapshots(),runConsistencyAudit()]));
+    }
     if(request.method==='GET'&&['/','/api/mode','/api/member'].includes(url.pathname))ctx.waitUntil(ensureHotEtfBackfill().catch(e=>console.error('hot_etf_backfill_failed',e instanceof Error?e.message:'unknown')));
 
     if(['/mcp','/internal/etf-backfill'].includes(url.pathname))return etfJobResponse(request);

@@ -10,7 +10,9 @@ try{
  const secret='synthetic-test-only-shared-secret-not-a-production-credential';
  globalThis.__v2env={DB:source,MARKET_SYNC_KEY:secret};
  const src=await loadRuntime('lib/trusted-market-snapshot.ts',true),srcCache=await loadRuntime('lib/server-snapshot.ts',true),{latestCompletedDate}=await loadRuntime('lib/data-integrity.ts',true);
+ const {parseTpexPriceTable}=await loadRuntime('lib/official-daily.ts',true);
  const date=latestCompletedDate(),d=new Date(date+'T00:00:00Z');do{d.setUTCDate(d.getUTCDate()-1)}while([0,6].includes(d.getUTCDay()));const previous=d.toISOString().slice(0,10);
+ for(const label of ['成交金額','成交金額(元)','成交金額（元）']){const parsed=parseTpexPriceTable({date:date.replaceAll('-','/'),tables:[{fields:['代號','名稱','收盤','開盤','最高','最低','成交股數',label,'漲跌'],data:[['6488','explicit synthetic header fixture',101,100,102,99,'100,000','10,100,000',1]]}]},date);assert.equal(parsed[0].turnoverValue,10100000);count++;}
  const stocks=['上市','上櫃'].flatMap(m=>src.trustedUniverse.filter(s=>s.market===m&&!s.id.startsWith('0')).slice(0,5));
  const rows=stocks.map(s=>src.validateTrustedRow({symbol:s.id,market:s.market,name:s.name,tradeDate:date,previousTradeDate:previous,open:100,high:102,low:99,close:101,previousClose:100,change:1,changePct:1,volume:100000,turnover:10100000,source:s.market==='上市'?'TWSE synthetic official-format fixture':'TPEx synthetic official-format fixture',validatedAt:new Date().toISOString(),completeness:'complete',stale:false}));
  const heatmap='market-heatmap:2026-09-13-v3:daily-integrity-v5:freshness-v2';
