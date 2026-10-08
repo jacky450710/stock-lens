@@ -32,7 +32,7 @@ export function PremiumStockPreview(){
     <section className="premium-card premium-overview-summary"><div className="premium-card-heading"><h2>Stock Lens 決策摘要</h2><Compass size={19}/></div><div className="premium-summary-metrics"><div><span>綜合評分</span><b>{view.total??'—'}<small> / 100</small></b></div><div><span>資料完整度</span><b>{view.dataCompleteness}%</b></div></div><p>{view.summary}</p><details className="premium-details"><summary>查看評分依據 <ChevronDown size={17}/></summary><ul>{view.dimensions.filter(d=>d.score!==null).map(d=><li key={d.key}>{d.label} {d.score} · {d.reasons[0]}</li>)}</ul></details></section>
    </div>
    <div role="tabpanel" id="premium-panel-chips" aria-labelledby="premium-tab-chips" hidden={tab!=='chips'}>
-    <div className="premium-section-intro"><span className="premium-section-icon"><Wallet size={20}/></span><div><h2>資金的方向，看得更清楚</h2><p>每日法人買賣超 · 張</p></div></div>
+    <div className="premium-section-intro"><span className="premium-section-icon"><Wallet size={20}/></span><div><h2>資金的方向，看得更清楚</h2><p>每日法人買賣超 · 張 · 合成預覽</p></div></div>
     <InstitutionalChart data={data}/>
     <details className="premium-card premium-details"><summary>法人歷史明細 <ChevronDown size={17}/></summary><p>每根柱狀圖代表一個有效交易日，輕點圖表查看當日外資、投信與自營商。</p></details>
    </div>
@@ -40,7 +40,7 @@ export function PremiumStockPreview(){
     <section className="premium-card"><div className="premium-card-heading"><h2>技術觀察</h2><Activity size={19}/></div><div className="premium-technical-evidence">{view.dimensions.filter(d=>['trend','momentum'].includes(d.key)).map(d=><details key={d.key} className="premium-details"><summary>{d.label} {d.score??'—'} / 100<ChevronDown size={17}/></summary><ul>{d.reasons.map(r=><li key={r}>{r}</li>)}</ul></details>)}</div><p className="premium-inline-note">本階段聚焦五項視覺元件，沿用既有技術計算。</p></section>
    </div>
    <div role="tabpanel" id="premium-panel-decision" aria-labelledby="premium-tab-decision" hidden={tab!=='decision'}>
-    <div className="premium-section-intro"><span className="premium-section-icon"><Flag size={20}/></span><div><h2>沿著價位，觀察下一關</h2><p>條件式觀察，不是價格預測</p></div></div>
+    <div className="premium-section-intro"><span className="premium-section-icon"><Flag size={20}/></span><div><h2>沿著價位，觀察下一關</h2><p>條件式觀察 · 合成預覽，非價格預測</p></div></div>
     <section className="panel premium-f1"><div className="panel-head"><h2>F1 闖 CDP</h2><span className="premium-inline-badge">五價位關卡</span></div><F1CdpChart data={data}/></section>
     <section className="premium-card premium-scenarios"><div className="premium-card-heading"><h2>接下來觀察</h2><Compass size={19}/></div>{view.scenarios.map(s=><details key={s.key} className={'premium-details scenario-'+s.key}><summary><span><i/>{s.name}</span><ChevronDown size={17}/></summary><p>{s.condition}</p></details>)}</section>
    </div>

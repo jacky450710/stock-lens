@@ -53,3 +53,6 @@ html[data-theme=dark] .premium-preview .panel .panel-head{padding:15px 16px;bord
 .premium-tabs-anchor{height:0}
 .premium-scenarios .scenario-weak i{background:#ff8a9c}
 .premium-flow-caption{width:86px;white-space:nowrap;bottom:28px;left:8px}
+/* Keep fixture disclosure visible even when the page is scrolled to a chart. */
+.premium-preview .revenue-visual .panel-head>span:before,
+.premium-preview .peer-pe-visual .panel-head>span:before{content:'合成預覽 · '}

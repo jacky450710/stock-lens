@@ -7,7 +7,7 @@ export function PremiumSevenSteps({data}:{data:any}){
  const [selected,setSelected]=useState<string|null>(null);
  const active=view.nodes.find(n=>n.key===selected);
  return <section className="premium-card premium-seven" aria-labelledby="premium-seven-title">
-  <div className="premium-card-heading"><h2 id="premium-seven-title">七大面向評估</h2><span className="premium-overline">狀態全景</span></div>
+  <div className="premium-card-heading"><h2 id="premium-seven-title">七大面向評估</h2><span className="premium-overline">合成預覽</span></div>
   <div className="premium-seven-summary"><span>整體評分</span><strong>{view.label}</strong><span className="premium-tap-hint">點節點看依據 <ChevronDown size={14}/></span></div>
   <div className="premium-step-flow">
    <svg className="premium-step-connectors" viewBox="0 0 400 180" preserveAspectRatio="none" aria-hidden="true"><path d="M50 22 H350 Q381 22 381 69 Q381 116 350 116 H150"/><path d="m118 18 5 4-5 4m100-8 5 4-5 4m100-8 5 4-5 4m-37 86-5 4 5 4m-100-8-5 4 5 4"/></svg>
