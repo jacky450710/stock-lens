@@ -17,5 +17,6 @@ try{
  assert.ok(report, 'compiled Locked Worker completes the signed replication job');assert.equal(report.status,'complete');assert.equal(report.insertedSnapshotCount,10);assert.equal(report.valueMismatchCount,0);assert.equal(sourceCalls,1);count++;
  const dbRows=await target.prepare('SELECT * FROM trusted_market_snapshots').all();assert.equal(dbRows.results.length,10);assert.ok(dbRows.results.every(r=>r.previous_close===100&&r.change===1&&r.close===101&&r.volume===100000));count++;
  await downstream.dispatchFetch('https://locked.local/api/mode');await new Promise(r=>setTimeout(r,300));assert.equal(sourceCalls,1);count++;
+ let audit;for(let i=0;i<50;i++){const row=await target.prepare("SELECT status,payload FROM stock_consistency_audits WHERE id='overview-consistency-v14'").first();if(row?.status==='complete'){audit=JSON.parse(row.payload);break}await new Promise(r=>setTimeout(r,100));}assert.equal(audit?.scannedCount,2143);assert.equal(audit?.mismatchCountAfter,0);count++;
  console.log(JSON.stringify({count,productionRuntime:false,scope:'compiled Unlocked and Locked production Workers with distinct actual local D1 bindings, private signed request and independent readback; synthetic fixtures only'}));
 }finally{await downstream.dispose();await upstream.dispose()}
