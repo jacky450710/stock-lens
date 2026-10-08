@@ -7,7 +7,7 @@ import {assertPublication} from './publication-gate';
 import {assertSnapshotIntegrity} from './data-integrity';
 import {readSnapshot,snapshotKeys} from './server-snapshot';
 
-export const TRUSTED_SYNC_VERSION='trusted-market-sync-v9';
+export const TRUSTED_SYNC_VERSION='trusted-market-sync-v10';
 export const TRUSTED_SYNC_PATH='/internal/trusted-market-snapshot';
 export const trustedUniverse=catalog.stocks.filter(s=>/^\d{4,6}$/.test(s.id)&&['上市','上櫃'].includes(s.market));
 const symbols=new Map(trustedUniverse.map(s=>[s.id,s]));
@@ -31,13 +31,19 @@ export function validateTrustedRow(input:any,now=new Date(),publication=true){
  if(publication){assertSnapshotIntegrity(key,{market:stock.market,rows:[result]},row.tradeDate,null);assertPublication(key,{market:stock.market,rows:[result]},row.tradeDate,null);Object.freeze(result);gatedRows.add(result);}
  return result;
 }
+export function publishedTime(row:any){return Date.parse(row.originPublishedAt||row.validatedAt||'');}
+export function isNewerOfficialRecord(previous:any,next:any){
+ return !!previous&&previous.symbol===next.symbol&&previous.market===next.market&&previous.tradeDate===next.tradeDate&&String(next.originSnapshotKey||'').startsWith('official-price-day:')&&sourcePriority(next.source)>=sourcePriority(previous.source)&&publishedTime(next)>publishedTime(previous);
+}
+const storedValues=['open','high','low','close','previousClose','previousTradeDate','change','changePct','volume','turnover'];
+function sameRecord(a:any,b:any){return storedValues.every(k=>a[k]===b[k]);}
 export function preferredRow(previous:any,next:any){
  if(!previous||next.tradeDate>previous.tradeDate)return true;
  if(next.tradeDate!==previous.tradeDate)return false;
  const priority=sourcePriority(next.source)-sourcePriority(previous.source);if(priority)return priority>0;
  // Use the same canonical source as readMarketSnapshot. A derived heatmap/flow summary
  // can contain a different volume scope even when its price/date and official provider match.
- return String(next.originSnapshotKey||'').startsWith('official-price-day:')&&!String(previous.originSnapshotKey||'').startsWith('official-price-day:');
+ return String(next.originSnapshotKey||'').startsWith('official-price-day:')&&(!String(previous.originSnapshotKey||'').startsWith('official-price-day:')||publishedTime(next)>publishedTime(previous));
 }
 export async function readReplicatedMarketRows(symbol?:string,market?:string){
  const db=(env as any).DB as D1Database|undefined;if(!db)return [];
@@ -64,13 +70,13 @@ export function resolveStoredPrevious(input:any,history:any[],now=new Date()){
  return {...resolved,referenceRecovered:true,referenceValidatedAt:reference.validatedAt};
 }
 export const trustedMarketTable='CREATE TABLE IF NOT EXISTS trusted_market_snapshot_records (symbol TEXT NOT NULL,market TEXT NOT NULL,trade_date TEXT NOT NULL,open REAL NOT NULL,high REAL NOT NULL,low REAL NOT NULL,close REAL NOT NULL,previous_close REAL,previous_trade_date TEXT,change REAL,change_pct REAL,volume REAL NOT NULL,turnover REAL,source TEXT NOT NULL,validated_at TEXT NOT NULL,completeness TEXT NOT NULL,stale INTEGER NOT NULL,payload TEXT NOT NULL,PRIMARY KEY(symbol,market,trade_date))';
-/** Validate the whole batch before the first write. Existing dated trusted rows are immutable. */
+/** Validate the whole batch first. Equal/newer records are immutable; only newer official revisions replace older records. The legacy table remains untouched. */
 export async function persistTrustedMarketRows(rows:any[]){
  const db=(env as any).DB as D1Database|undefined;if(!db)throw Error('SYNC_DB_MISSING');
  const validated=rows.map(r=>gatedRows.has(r)&&Object.isFrozen(r)&&(!(r.tradeDate<latestCompletedDate())||r.stale===true)?r:validateTrustedRow(r)),seen=new Set<string>();for(const r of validated){const key=r.symbol+':'+r.market+':'+r.tradeDate;if(seen.has(key))throw Error('SYNC_DUPLICATE_RECORD');seen.add(key);}
  await db.prepare(trustedMarketTable).run();
- const existing=await db.prepare('SELECT symbol,market,trade_date FROM trusted_market_snapshot_records').all<any>(),present=new Set((existing.results||[]).map(r=>r.symbol+':'+r.market+':'+r.trade_date)),missing=validated.filter(r=>!present.has(r.symbol+':'+r.market+':'+r.tradeDate));
- const sql="INSERT INTO trusted_market_snapshot_records (symbol,market,trade_date,open,high,low,close,previous_close,previous_trade_date,change,change_pct,volume,turnover,source,validated_at,completeness,stale,payload) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(symbol,market,trade_date) DO NOTHING";
+ const existing=await db.prepare('SELECT symbol,market,trade_date,payload FROM trusted_market_snapshot_records').all<any>(),present=new Map((existing.results||[]).map(r=>[r.symbol+':'+r.market+':'+r.trade_date,JSON.parse(r.payload)])),missing=validated.filter(r=>{const old=present.get(r.symbol+':'+r.market+':'+r.tradeDate);return !old||!sameRecord(old,r)&&isNewerOfficialRecord(old,r);});
+ const sql="INSERT INTO trusted_market_snapshot_records (symbol,market,trade_date,open,high,low,close,previous_close,previous_trade_date,change,change_pct,volume,turnover,source,validated_at,completeness,stale,payload) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(symbol,market,trade_date) DO UPDATE SET open=excluded.open,high=excluded.high,low=excluded.low,close=excluded.close,previous_close=excluded.previous_close,previous_trade_date=excluded.previous_trade_date,change=excluded.change,change_pct=excluded.change_pct,volume=excluded.volume,turnover=excluded.turnover,source=excluded.source,validated_at=excluded.validated_at,completeness=excluded.completeness,stale=excluded.stale,payload=excluded.payload WHERE COALESCE(json_extract(excluded.payload,'$.originPublishedAt'),excluded.validated_at)>COALESCE(json_extract(trusted_market_snapshot_records.payload,'$.originPublishedAt'),trusted_market_snapshot_records.validated_at)";
  let inserted=0;
  // Each batch has disjoint immutable keys; validate the entire input before launching any batch.
  // Four concurrent requests remove serial network latency without changing the conflict policy.
@@ -129,7 +135,12 @@ export async function trustedSnapshotResponse(request:Request){
  if(request.method!=='GET'||!secret||!/^\d+$/.test(stamp)||Math.abs(Date.now()-Number(stamp))>60000||!/^[-a-zA-Z0-9]{16,80}$/.test(nonce)||!same(signature,await mac(secret,stamp+':'+nonce+':'+TRUSTED_SYNC_PATH)))return Response.json({error:'Forbidden'},{status:403,headers:{'Cache-Control':'no-store'}});
  const started=Date.now();console.info('trusted_export_stage',JSON.stringify({stage:'collect',started}));const collected=await collectTrustedMarketRows();console.info('trusted_export_stage',JSON.stringify({stage:'validated',rows:collected.rows.length,elapsed:Date.now()-started}));// Records were read from already published D1 generations and revalidated above.
  // Export never rewrites the source database; only the destination coverage difference needs writes.
- console.info('trusted_export_stage',JSON.stringify({stage:'response',rows:collected.rows.length,elapsed:Date.now()-started}));const body=JSON.stringify({version:TRUSTED_SYNC_VERSION,generatedAt:new Date().toISOString(),effectiveDate:latestCompletedDate(),universeCount:trustedUniverse.length,...collected});
+ console.info('trusted_export_stage',JSON.stringify({stage:'response',rows:collected.rows.length,elapsed:Date.now()-started}));const binding=(env as any).DB as D1Database,ids=new Set(collected.rows.map(r=>r.symbol)),missing=trustedUniverse.filter(s=>!ids.has(s.id));
+ // Bounded production D1 audit evidence, separate from the unchanged source price records.
+ await binding.prepare('CREATE TABLE IF NOT EXISTS market_snapshot_export_audits (id TEXT PRIMARY KEY,payload TEXT NOT NULL,updated_at INTEGER NOT NULL)').run();
+ const audit={version:TRUSTED_SYNC_VERSION,effectiveDate:latestCompletedDate(),universeCount:trustedUniverse.length,scannedCount:trustedUniverse.length,presentCount:ids.size,missingCount:missing.length,twseMissing:missing.filter(s=>s.market==='上市').length,tpexMissing:missing.filter(s=>s.market==='上櫃').length,previousReferenceCount:collected.previousRows.length,publicationGate:'official-price-day',rejectedReasons:collected.excluded,generatedAt:new Date().toISOString()};
+ await binding.prepare('INSERT INTO market_snapshot_export_audits (id,payload,updated_at) VALUES (?,?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload,updated_at=excluded.updated_at').bind(TRUSTED_SYNC_VERSION,JSON.stringify(audit),Date.now()).run();
+ const body=JSON.stringify({version:TRUSTED_SYNC_VERSION,generatedAt:new Date().toISOString(),effectiveDate:latestCompletedDate(),universeCount:trustedUniverse.length,...collected});
  return new Response(body,{headers:{'Content-Type':'application/json','Cache-Control':'no-store','X-Stock-Lens-Sync-Signature':await mac(secret,nonce+':'+body)}});
 }
 export async function verifySyncBody(secret:string,nonce:string,body:string,signature:string){if(!same(signature,await mac(secret,nonce+':'+body)))throw Error('SYNC_RESPONSE_SIGNATURE_INVALID');}
