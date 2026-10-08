@@ -8,7 +8,7 @@ import {snapshotKeys,readSnapshot} from './server-snapshot';
 import {readEtf} from './etf-holdings';
 import {createDecisionEtfResolver} from './decision-etf';
 import {summarizeConsistency} from './stock-consistency';
-export const CONSISTENCY_AUDIT_VERSION='overview-consistency-v10';
+export const CONSISTENCY_AUDIT_VERSION='overview-consistency-v11';
 export const analysisUniverse=catalog.stocks.filter(s=>/^\d{4,6}$/.test(s.id)&&['上市','上櫃'].includes(s.market));
 const schema="CREATE TABLE IF NOT EXISTS stock_consistency_audits (id TEXT PRIMARY KEY,status TEXT NOT NULL,payload TEXT NOT NULL,updated_at INTEGER NOT NULL)";
 
