@@ -35,11 +35,11 @@ export function syncTrustedMarketSnapshots(force=false){
    const [packet,before]=await Promise.all([fetchSource(),collectTrustedMarketRows(false)]),sourceRows:any[]=[],seen=new Set<string>();
    // Validate the entire signed batch before writing anything.
    for(const r of packet.rows){const row=validateTrustedRow(r),key=row.symbol+':'+row.market+':'+row.tradeDate;if(seen.has(key))throw Error('SYNC_DUPLICATE_RECORD');seen.add(key);sourceRows.push(row);}
-   const existing=new Map(before.rows.map(r=>[r.symbol,r])),missingBefore=new Set(trustedUniverse.filter(s=>!existing.has(s.id)).map(s=>s.id)),newRows=sourceRows.filter(r=>{const old=existing.get(r.symbol);if(!old)return true;if(old.tradeDate>r.tradeDate)return false;if(old.tradeDate<r.tradeDate)return true;try{validateTrustedRow(old);return false;}catch{return true;}});
+   const existing=new Map(before.rows.map(r=>[r.symbol,r])),missingBefore=new Set(trustedUniverse.filter(s=>!existing.has(s.id)).map(s=>s.id)),newRows=sourceRows.filter(r=>{const old=existing.get(r.symbol);if(!old)return true;if(old.tradeDate>r.tradeDate)return false;if(old.tradeDate<r.tradeDate)return true;try{validateTrustedRow(old,new Date(),false);return false;}catch{return true;}});
    const inserted=await persistTrustedMarketRows(newRows);
    // Independent D1 readback, followed by merge with the pre-existing trusted records.
    const replicas=await readReplicatedMarketRows(),merged=new Map(existing);
-   for(const r of replicas){const old=merged.get(r.symbol);let oldComplete=false;try{if(old){validateTrustedRow(old);oldComplete=true;}}catch{}if(preferredRow(old,r)||old&&old.tradeDate===r.tradeDate&&!oldComplete)merged.set(r.symbol,r);}
+   for(const r of replicas){const old=merged.get(r.symbol);let oldComplete=false;try{if(old){validateTrustedRow(old,new Date(),false);oldComplete=true;}}catch{}if(preferredRow(old,r)||old&&old.tradeDate===r.tradeDate&&!oldComplete)merged.set(r.symbol,r);}
    const comparisons=sourceRows.flatMap(source=>{const target=merged.get(source.symbol);return target?.tradeDate===source.tradeDate?[{symbol:source.symbol,market:source.market,source,target,mismatch:mismatch(source,target),backfilled:missingBefore.has(source.symbol)}]:[];});
    const sampleSymbols=[...new Set([...comparisons.filter(c=>c.market==='上市').slice(0,5),...comparisons.filter(c=>c.market==='上櫃').slice(0,5),...comparisons.filter(c=>c.backfilled).slice(0,5)].map(c=>c.symbol))],samples=comparisons.filter(c=>sampleSymbols.includes(c.symbol));
    const priorSamples=await db.prepare('SELECT symbol,payload FROM market_replication_samples').all<any>(),wasMissing=new Set((priorSamples.results||[]).filter(r=>JSON.parse(r.payload).backfilled).map(r=>r.symbol));
