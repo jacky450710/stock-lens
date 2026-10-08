@@ -22,14 +22,18 @@ export function backfillMarketSnapshots(force=false){
   const lease=await db.prepare("INSERT INTO market_snapshot_jobs (id,lease_until,payload) VALUES (?,?,'{}') ON CONFLICT(id) DO UPDATE SET lease_until=excluded.lease_until WHERE market_snapshot_jobs.lease_until<?").bind(MARKET_BACKFILL_VERSION,Date.now()+60000,Date.now()).run();
   if(!lease.meta.changes)return {status:'running',markets:[]};
   const results=await Promise.all((['上市','上櫃'] as const).map(async market=>{
-   const source=market==='上市'?'TWSE':'TPEx';let date=requestedDate,current:any[]=[],previous:any[]=[],previousDate:string|null=null;
+   const source=market==='上市'?'TWSE':'TPEx';let sourceAttempt:any=null,date=requestedDate,current:any[]=[],previous:any[]=[],previousDate:string|null=null;
    try{
     // TPEx's historical web endpoint may time out while its official daily OpenAPI is available.
     // Accept only a matching completed session; never relabel current data as a historical day.
     if(market==='上櫃')try{
-     const response=await fetch('https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes',{headers:{Accept:'application/json'},signal:AbortSignal.timeout(8000)});
-     if(response.ok)current=parseTpexDaily(await response.json()).filter(r=>r.tradeDate===date).flatMap(r=>{try{return [priceIntegrity({...r,market,source,previousClose:null,previousTradeDate:null,change:null,changePercent:null,changePct:null},{market,tradeDate:date})]}catch{return []}});
-    }catch{/* One verified official alternate; historical adapter remains the fallback. */}
+     const response=await fetch('https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes',{headers:{Accept:'application/json','User-Agent':'Mozilla/5.0 StockLensV2/2.0'},signal:AbortSignal.timeout(8000)});
+     sourceAttempt={source:'TPEx OpenAPI',httpStatus:response.status};
+     if(response.ok){const parsed=parseTpexDaily(await response.json()),valid=parsed.flatMap(r=>{try{return [priceIntegrity({...r,market,source,previousClose:null,previousTradeDate:null,change:null,changePercent:null,changePct:null},{market})]}catch{return []}});
+      const effective=valid.map(r=>r.tradeDate).sort().at(-1);sourceAttempt={...sourceAttempt,parsedCount:parsed.length,validCount:valid.length,effectiveDate:effective||null};
+      if(effective){date=effective;current=valid.filter(r=>r.tradeDate===effective)}
+     }
+    }catch(e){sourceAttempt={source:'TPEx OpenAPI',error:e instanceof Error?e.message:'FETCH_FAILED'};}
     // Holidays have no record; never relabel a prior trading session as today.
     for(let attempt=0;!current.length&&attempt<3;attempt++){try{current=await officialDay(market,date);break}catch(e){if(!/NO_VALID_DATA/.test(String(e))||attempt===2)throw e;date=priorSession(date)}}
     let candidate=priorSession(date);
@@ -39,8 +43,8 @@ export function backfillMarketSnapshots(force=false){
     await writeSnapshot(`official-price-day:${source}:${date}`,{market,source,tradeDate:date,previousTradeDate:previousDate,rows},date);
     const stored=await readSnapshot<any>(`official-price-day:${source}:${date}`);
     if(stored?.data?.rows?.length!==rows.length)throw Error('MARKET_COVERAGE_READBACK_MISMATCH');
-    return {market,source,status:'ready',date,previousDate,count:rows.length,withPreviousCount:rows.filter(r=>!r.changeUnavailable).length,error:null};
-   }catch(e){return {market,source,status:'retained',date,count:0,error:e instanceof Error?e.message:'MARKET_BACKFILL_FAILED'}}
+    return {market,source,status:'ready',date,previousDate,count:rows.length,withPreviousCount:rows.filter(r=>!r.changeUnavailable).length,stale:date<requestedDate,sourceAttempt,error:null};
+   }catch(e){return {market,source,status:'retained',date,count:0,sourceAttempt,error:e instanceof Error?e.message:'MARKET_BACKFILL_FAILED'}}
   }));
   const report={version:MARKET_BACKFILL_VERSION,requestedDate,status:results.every(r=>r.status==='ready')?'complete':'partial',markets:results,updatedAt:Date.now(),rootCause:'Market-wide initialization was dependent on logged-in page/API traffic; now the same official batch initializer runs independently in each DB.'};
   await writeSnapshot(MARKET_BACKFILL_VERSION,report,requestedDate);await db.prepare('UPDATE market_snapshot_jobs SET lease_until=0,payload=? WHERE id=?').bind(JSON.stringify(report),MARKET_BACKFILL_VERSION).run();console.info('market_coverage_complete',JSON.stringify({status:report.status,markets:results}));return report;

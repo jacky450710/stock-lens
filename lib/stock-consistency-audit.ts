@@ -1,3 +1,5 @@
+import {CLASSIFICATION_VERSION} from './market-themes';
+import {MARKET_RECORD_VERSION} from './canonical-market';
 import {latestCompletedDate} from './data-integrity';
 import {env} from 'cloudflare:workers';
 import catalog from './data/stocks.json';
@@ -5,7 +7,7 @@ import {snapshotKeys,readSnapshot} from './server-snapshot';
 import {readEtf} from './etf-holdings';
 import {decisionEtfFromHoldings} from './decision-etf';
 import {summarizeConsistency} from './stock-consistency';
-export const CONSISTENCY_AUDIT_VERSION='overview-consistency-v3';
+export const CONSISTENCY_AUDIT_VERSION='overview-consistency-v4';
 export const analysisUniverse=catalog.stocks.filter(s=>/^\d{4,6}$/.test(s.id)&&['上市','上櫃'].includes(s.market));
 const schema="CREATE TABLE IF NOT EXISTS stock_consistency_audits (id TEXT PRIMARY KEY,status TEXT NOT NULL,payload TEXT NOT NULL,updated_at INTEGER NOT NULL)";
 
@@ -22,7 +24,7 @@ export async function runConsistencyAudit(force=false){
   const keys=await snapshotKeys('stock:',5000),supported=new Set(analysisUniverse.map(s=>s.id)),cache=new Map<string,any>();
   const stockKeys=keys.filter(key=>supported.has(key.slice(6)));
   for(let i=0;i<stockKeys.length;i+=4){await Promise.all(stockKeys.slice(i,i+4).map(async key=>{const symbol=key.slice(6),[base,detail,news,quote]=await Promise.all([readSnapshot<any>(key),readSnapshot<any>('v2:detail:'+symbol),readSnapshot<any>('stock-news:'+symbol),readSnapshot<any>('live-quote:'+symbol)]);if(base?.data)cache.set(symbol,{...base.data,etfDecisionFlow:etfFor(symbol,base.data.bars?.at(-1)?.date||null),datasets:{...(detail?.data?.datasets||base.data.datasets),rawPrice:{...(detail?.data?.datasets?.rawPrice||base.data.datasets?.rawPrice),value:base.data.bars}},newsSnapshot:news?.data||base.data.newsSnapshot,auditQuote:quote?.data});}));}
-  const marketKeys=(await snapshotKeys('market-heatmap:',20)),officialKeys=await snapshotKeys('official-price-day:',100);
+  const marketKeys=[`market-heatmap:${CLASSIFICATION_VERSION}:${MARKET_RECORD_VERSION}:freshness-v2`],allOfficial=await snapshotKeys('official-price-day:',500),officialKeys=['TWSE','TPEx'].flatMap(market=>allOfficial.filter(key=>key.startsWith('official-price-day:'+market+':')).sort().reverse().slice(0,2));
   const marketRows=new Map<string,any>();
   for(const key of [...marketKeys,...officialKeys]){const snap=await readSnapshot<any>(key);for(const row of snap?.data?.stocks||snap?.data?.rows||[]){const symbol=String(row.symbol||row.id),prior=marketRows.get(symbol);if(supported.has(symbol)&&row.close!=null&&(!prior||(row.date||row.tradeDate)>(prior.date||prior.tradeDate)||key.startsWith('official-price-day:')&&(row.date||row.tradeDate)===(prior.date||prior.tradeDate)))marketRows.set(symbol,row);}}
   const inputs=analysisUniverse.map(s=>cache.get(s.id)||{...s,bars:marketRows.has(s.id)?[marketRows.get(s.id)]:[],auditSnapshotMissing:true});
