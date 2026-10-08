@@ -7,7 +7,7 @@ import {assertPublication} from './publication-gate';
 import {assertSnapshotIntegrity} from './data-integrity';
 import {readSnapshot,snapshotKeys} from './server-snapshot';
 
-export const TRUSTED_SYNC_VERSION='trusted-market-sync-v7';
+export const TRUSTED_SYNC_VERSION='trusted-market-sync-v8';
 export const TRUSTED_SYNC_PATH='/internal/trusted-market-snapshot';
 export const trustedUniverse=catalog.stocks.filter(s=>/^\d{4,6}$/.test(s.id)&&['上市','上櫃'].includes(s.market));
 const symbols=new Map(trustedUniverse.map(s=>[s.id,s]));
@@ -64,7 +64,10 @@ export async function persistTrustedMarketRows(rows:any[]){
  await db.prepare(trustedMarketTable).run();
  const existing=await db.prepare('SELECT symbol,market,trade_date FROM trusted_market_snapshot_records').all<any>(),present=new Set((existing.results||[]).map(r=>r.symbol+':'+r.market+':'+r.trade_date)),missing=validated.filter(r=>!present.has(r.symbol+':'+r.market+':'+r.tradeDate));
  const sql="INSERT INTO trusted_market_snapshot_records (symbol,market,trade_date,open,high,low,close,previous_close,previous_trade_date,change,change_pct,volume,turnover,source,validated_at,completeness,stale,payload) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(symbol,market,trade_date) DO NOTHING";
- let inserted=0;for(let start=0;start<missing.length;start+=40){const results=await db.batch(missing.slice(start,start+40).map(r=>db.prepare(sql).bind(r.symbol,r.market,r.tradeDate,r.open,r.high,r.low,r.close,r.previousClose,r.previousTradeDate,r.change,r.changePct,r.volume,r.turnover,r.source,r.validatedAt,r.completeness,r.stale?1:0,JSON.stringify(r))));inserted+=results.reduce((n,r)=>n+Number(r.meta?.changes||0),0);}return inserted;
+ let inserted=0;
+ // Each batch has disjoint immutable keys; validate the entire input before launching any batch.
+ // Four concurrent requests remove serial network latency without changing the conflict policy.
+ for(let start=0;start<missing.length;start+=160){const result=await Promise.all(Array.from({length:Math.min(4,Math.ceil((missing.length-start)/40))},(_,i)=>db.batch(missing.slice(start+i*40,start+(i+1)*40).map(r=>db.prepare(sql).bind(r.symbol,r.market,r.tradeDate,r.open,r.high,r.low,r.close,r.previousClose,r.previousTradeDate,r.change,r.changePct,r.volume,r.turnover,r.source,r.validatedAt,r.completeness,r.stale?1:0,JSON.stringify(r))))));inserted+=result.flat().reduce((n,r)=>n+Number(r.meta?.changes||0),0);}return inserted;
 }
 export function previousCachedKey(source:string,date:string,keys:string[]){return keys.filter(k=>k.startsWith('official-price-day:'+source+':')&&k.split(':').at(-1)!<date).sort().reverse()[0]||null;}
 /** Read trusted cache only: no provider traffic or member records. */
@@ -117,7 +120,9 @@ function same(a:string,b:string){let difference=a.length^b.length;for(let i=0;i<
 export async function trustedSnapshotResponse(request:Request){
  const secret=(env as any).MARKET_SYNC_KEY,stamp=request.headers.get('X-Stock-Lens-Sync-Time')||'',nonce=request.headers.get('X-Stock-Lens-Sync-Nonce')||'',signature=request.headers.get('X-Stock-Lens-Sync-Signature')||'';
  if(request.method!=='GET'||!secret||!/^\d+$/.test(stamp)||Math.abs(Date.now()-Number(stamp))>60000||!/^[-a-zA-Z0-9]{16,80}$/.test(nonce)||!same(signature,await mac(secret,stamp+':'+nonce+':'+TRUSTED_SYNC_PATH)))return Response.json({error:'Forbidden'},{status:403,headers:{'Cache-Control':'no-store'}});
- const started=Date.now();console.info('trusted_export_stage',JSON.stringify({stage:'collect',started}));const collected=await collectTrustedMarketRows();console.info('trusted_export_stage',JSON.stringify({stage:'persist',rows:collected.rows.length,elapsed:Date.now()-started}));const byKey=new Map([...collected.previousRows,...collected.rows].map(r=>[r.symbol+':'+r.market+':'+r.tradeDate,r]));await persistTrustedMarketRows([...byKey.values()]);console.info('trusted_export_stage',JSON.stringify({stage:'response',rows:collected.rows.length,elapsed:Date.now()-started}));const body=JSON.stringify({version:TRUSTED_SYNC_VERSION,generatedAt:new Date().toISOString(),effectiveDate:latestCompletedDate(),universeCount:trustedUniverse.length,...collected});
+ const started=Date.now();console.info('trusted_export_stage',JSON.stringify({stage:'collect',started}));const collected=await collectTrustedMarketRows();console.info('trusted_export_stage',JSON.stringify({stage:'validated',rows:collected.rows.length,elapsed:Date.now()-started}));// Records were read from already published D1 generations and revalidated above.
+ // Export never rewrites the source database; only the destination coverage difference needs writes.
+ console.info('trusted_export_stage',JSON.stringify({stage:'response',rows:collected.rows.length,elapsed:Date.now()-started}));const body=JSON.stringify({version:TRUSTED_SYNC_VERSION,generatedAt:new Date().toISOString(),effectiveDate:latestCompletedDate(),universeCount:trustedUniverse.length,...collected});
  return new Response(body,{headers:{'Content-Type':'application/json','Cache-Control':'no-store','X-Stock-Lens-Sync-Signature':await mac(secret,nonce+':'+body)}});
 }
 export async function verifySyncBody(secret:string,nonce:string,body:string,signature:string){if(!same(signature,await mac(secret,nonce+':'+body)))throw Error('SYNC_RESPONSE_SIGNATURE_INVALID');}
