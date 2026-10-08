@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';
+import {loadRuntime} from './v2-runtime.mjs';
+globalThis.__v2env={};
+const {createDecisionEtfResolver,decisionEtfFromHoldings}=await loadRuntime('lib/decision-etf.ts');
+const report=(code,date,shares)=>({etfCode:code,dataDate:date,source:'https://api.fugle.tw/marketdata/v1.0/stock/ownership/etf-holdings/'+code,scope:'all-equity-holdings',coverageEvidence:'provider-full-components-contract',expectedCount:2,reportedEquityWeight:50,rows:[{id:'2330',name:'台積電',shares,weight:30},{id:'1303',name:'南亞',shares:2000,weight:20}],completeness:'complete',fetchedAt:new Date().toISOString()});
+const codes=['0050','00981A'],data={coverage:{total:2},allFunds:codes.map(etfCode=>({etfCode,source:report(etfCode,'2026-10-07',1).source})),decisionPairs:codes.map((code,i)=>({fund:{etfCode:code,etfName:'明確合成測試 ETF',kind:i?'active':'passive'},pair:{etfCode:code,current:report(code,'2026-10-07',1200),previous:report(code,'2026-10-06',1000)},actions:{'2330':{start:'2026-10-06',end:'2026-10-07',verified:true,actions:[]}}}))};
+const resolve=createDecisionEtfResolver(data);
+for(const symbol of ['2330','1303','9999'])for(const date of ['2026-10-07','2026-10-08'])assert.deepEqual(resolve(symbol,date),decisionEtfFromHoldings(data,symbol,date));
+assert.equal(createDecisionEtfResolver(null)('2330',null),null);
+const started=performance.now();for(let i=0;i<2143;i++)resolve(String(1000+i),'2026-10-07');assert.ok(performance.now()-started<5000);
+console.log(JSON.stringify({count:8,scope:'indexed audit ETF evidence equals existing verified per-stock resolver; full-universe lookups'}));

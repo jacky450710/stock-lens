@@ -5,9 +5,9 @@ import {env} from 'cloudflare:workers';
 import catalog from './data/stocks.json';
 import {snapshotKeys,readSnapshot} from './server-snapshot';
 import {readEtf} from './etf-holdings';
-import {decisionEtfFromHoldings} from './decision-etf';
+import {createDecisionEtfResolver} from './decision-etf';
 import {summarizeConsistency} from './stock-consistency';
-export const CONSISTENCY_AUDIT_VERSION='overview-consistency-v5';
+export const CONSISTENCY_AUDIT_VERSION='overview-consistency-v6';
 export const analysisUniverse=catalog.stocks.filter(s=>/^\d{4,6}$/.test(s.id)&&['上市','上櫃'].includes(s.market));
 const schema="CREATE TABLE IF NOT EXISTS stock_consistency_audits (id TEXT PRIMARY KEY,status TEXT NOT NULL,payload TEXT NOT NULL,updated_at INTEGER NOT NULL)";
 
@@ -21,7 +21,7 @@ export async function runConsistencyAudit(force=false){
  if(!claim.meta.changes)return null;
  try{
   const etfSnapshot=await readEtf('passive',undefined,undefined,undefined,true);
-  const etfFor=(symbol:string,date:string|null)=>decisionEtfFromHoldings(etfSnapshot,symbol,date);
+  const etfFor=createDecisionEtfResolver(etfSnapshot);
   const keys=await snapshotKeys('stock:',5000),supported=new Set(analysisUniverse.map(s=>s.id)),cache=new Map<string,any>();
   const stockKeys=keys.filter(key=>supported.has(key.slice(6)));
   for(let i=0;i<stockKeys.length;i+=4){await Promise.all(stockKeys.slice(i,i+4).map(async key=>{const symbol=key.slice(6),[base,detail,news,quote]=await Promise.all([readSnapshot<any>(key),readSnapshot<any>('v2:detail:'+symbol),readSnapshot<any>('stock-news:'+symbol),readSnapshot<any>('live-quote:'+symbol)]);if(base?.data)cache.set(symbol,{...base.data,etfDecisionFlow:etfFor(symbol,base.data.bars?.at(-1)?.date||null),datasets:{...(detail?.data?.datasets||base.data.datasets),rawPrice:{...(detail?.data?.datasets?.rawPrice||base.data.datasets?.rawPrice),value:base.data.bars}},newsSnapshot:news?.data||base.data.newsSnapshot,auditQuote:quote?.data});}));}
