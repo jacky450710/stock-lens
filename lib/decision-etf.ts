@@ -1,10 +1,28 @@
 import {readEtf} from './etf-holdings';
-import {stockResonance} from './etf-model';
+import {stockResonance,holdingChanges} from './etf-model';
 import {ETF_PRIORITY_CODES} from './etf-production-universe';
 
 /** Read existing verified D1 holdings only. No provider fetch/backfill on stock click. */
 export async function readDecisionEtf(symbol:string,marketDate:string|null){
  return decisionEtfFromHoldings(await readEtf('passive',undefined,symbol),symbol,marketDate);
+}
+/** One verified diff per ETF for a full-universe audit, rather than per stock.
+ * Uses the same holdings validator/corporate-action adjustment as stockResonance.
+ */
+export function createDecisionEtfResolver(data:any){
+ const bySymbol=new Map<string,any[]>();
+ for(const {fund,pair,stale,actions} of data?.decisionPairs||[]){
+  if(!pair.previous)continue;
+  for(const row of holdingChanges(pair,actions)){
+   const list=bySymbol.get(row.id)||[];
+   list.push({...row,etfCode:fund.etfCode,etfName:fund.etfName,kind:fund.kind,currentDate:pair.current.dataDate,previousDate:pair.previous.dataDate,stale:!!stale,divergent:row.sharesDelta*row.weightDelta<0});
+   bySymbol.set(row.id,list);
+  }
+ }
+ return (symbol:string,marketDate:string|null)=>{
+  const funds=bySymbol.get(symbol)||[],period=funds.map(f=>f.previousDate+' → '+f.currentDate).sort((a,b)=>b.slice(-10).localeCompare(a.slice(-10))||b.localeCompare(a))[0]||null;
+  return decisionEtfFromHoldings({...data,resonance:{symbol,period,funds}},symbol,marketDate);
+ };
 }
 export function decisionEtfFromHoldings(data:any,symbol:string,marketDate:string|null){
  const r=data?.resonance?.symbol===symbol?data.resonance:stockResonance(symbol,data?.decisionPairs||[]);
