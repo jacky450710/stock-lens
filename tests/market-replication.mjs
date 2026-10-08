@@ -20,6 +20,7 @@ try{
  assert.equal(src.previousCachedKey('TPEx','2026-09-29',['official-price-day:TPEx:2026-09-29']),null);count++;
  const missingReference={...rows[0],previousClose:null,previousTradeDate:null,change:null,changePct:null,changePercent:null,changeUnavailable:true,status:'dataUnavailable',validationError:'PREVIOUS_OFFICIAL_CLOSE_UNAVAILABLE'};
  const datedReference={...rows[0],tradeDate:previous,close:100};
+ const readOnly=src.validateTrustedRow(rows[0],new Date(),false);readOnly.changePct=999;await assert.rejects(src.persistTrustedMarketRows([readOnly]),/VALUE_NOT_VALIDATED/);count++;
  const restored=src.validateTrustedRow(src.resolveStoredPrevious(missingReference,[datedReference]));assert.equal(restored.previousTradeDate,previous);assert.equal(restored.previousClose,100);assert.equal(restored.change,1);assert.equal(restored.volume,rows[0].volume);count++;
  assert.throws(()=>src.validateTrustedRow(src.resolveStoredPrevious(missingReference,[{...datedReference,tradeDate:date}])),/SOURCE_NOT_COMPLETE/);count++;
  assert.throws(()=>src.validateTrustedRow(src.resolveStoredPrevious({...missingReference,completeness:'partial'},[datedReference])),/SOURCE_NOT_COMPLETE/);count++;
