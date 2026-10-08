@@ -1,0 +1,45 @@
+import {officialDay} from './official-daily';
+import {latestCompletedDate,priceIntegrity} from './data-integrity';
+import {readSnapshot,writeSnapshot} from './server-snapshot';
+
+export const MARKET_BACKFILL_VERSION='official-market-coverage-v1';
+let pending:Promise<any>|null=null;
+const priorSession=(date:string)=>{const d=new Date(date+'T00:00:00Z');do{d.setUTCDate(d.getUTCDate()-1)}while([0,6].includes(d.getUTCDay()));return d.toISOString().slice(0,10)};
+/** Same bounded official market-wide initialization in each bound production DB.
+ * No member reads, credits, copied peer data, or per-stock provider requests.
+ * Publication uses the normal integrity/consistency gate and retains trusted data on failure.
+ */
+export function backfillMarketSnapshots(force=false){
+ if(pending)return pending;
+ pending=(async()=>{
+  const requestedDate=latestCompletedDate(),prior=(await readSnapshot<any>(MARKET_BACKFILL_VERSION))?.data;
+  if(!force&&prior?.requestedDate===requestedDate&&Date.now()-prior.updatedAt<(prior.status==='complete'?3600000:60000))return prior;
+  const results=await Promise.all((['上市','上櫃'] as const).map(async market=>{
+   const source=market==='上市'?'TWSE':'TPEx';let date=requestedDate,current:any[]=[],previous:any[]=[],previousDate:string|null=null;
+   try{
+    // Holidays have no record; never relabel a prior trading session as today.
+    for(let attempt=0;attempt<3;attempt++){try{current=await officialDay(market,date);break}catch(e){if(!/NO_VALID_DATA/.test(String(e))||attempt===2)throw e;date=priorSession(date)}}
+    let candidate=priorSession(date);
+    for(let attempt=0;attempt<3;attempt++){try{previous=await officialDay(market,candidate);previousDate=candidate;break}catch(e){if(!/NO_VALID_DATA/.test(String(e)))break;candidate=priorSession(candidate)}}
+    const before=new Map(previous.map(r=>[r.symbol,r]));
+    const rows=current.map(r=>{const p=before.get(r.symbol);return priceIntegrity({...r,market,source,previousClose:p?.close??null,previousTradeDate:p?.tradeDate??null},{tradeDate:date,market})});
+    await writeSnapshot(`official-price-day:${source}:${date}`,{market,source,tradeDate:date,previousTradeDate:previousDate,rows},date);
+    const stored=await readSnapshot<any>(`official-price-day:${source}:${date}`);
+    if(stored?.data?.rows?.length!==rows.length)throw Error('MARKET_COVERAGE_READBACK_MISMATCH');
+    return {market,source,status:'ready',date,previousDate,count:rows.length,withPreviousCount:rows.filter(r=>!r.changeUnavailable).length,error:null};
+   }catch(e){return {market,source,status:'retained',date,count:0,error:e instanceof Error?e.message:'MARKET_BACKFILL_FAILED'}}
+  }));
+  const report={version:MARKET_BACKFILL_VERSION,requestedDate,status:results.every(r=>r.status==='ready')?'complete':'partial',markets:results,updatedAt:Date.now(),rootCause:'Market-wide initialization was dependent on logged-in page/API traffic; now the same official batch initializer runs independently in each DB.'};
+  await writeSnapshot(MARKET_BACKFILL_VERSION,report,requestedDate);return report;
+ })().finally(()=>{pending=null});return pending;
+}
+
+/** Quote-only fallback for the public summary; never claims full K history or spends trial quota. */
+export async function readMarketSnapshot(symbol:string,market:string){
+ const source=market==='上櫃'?'TPEx':'TWSE',report=(await readSnapshot<any>(MARKET_BACKFILL_VERSION))?.data;
+ const date=report?.markets?.find((r:any)=>r.source===source)?.date||latestCompletedDate();
+ const current=(await readSnapshot<any>(`official-price-day:${source}:${date}`))?.data?.rows?.find((r:any)=>r.symbol===symbol);
+ if(!current)return null;
+ const previous=current.previousTradeDate?(await readSnapshot<any>(`official-price-day:${source}:${current.previousTradeDate}`))?.data?.rows?.find((r:any)=>r.symbol===symbol):null;
+ return {bars:[previous,current].filter(Boolean),priceDataDate:current.tradeDate,source,rawPricePartial:true};
+}

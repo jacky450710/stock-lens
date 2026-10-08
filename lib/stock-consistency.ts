@@ -1,3 +1,4 @@
+import {decisionEngine} from './decision-engine';
 import {resolveStockData} from './stock-resolved';
 import {decisionOverview} from './decision-scoring';
 import {validateDataset,type DatasetKind} from './dataset-validation';
@@ -7,8 +8,14 @@ export function stockConsistency(input:any,overview?:{completeness:{key:string;s
  const resolved=resolveStockData(input,input?.auditQuote?{quote:input.auditQuote}:{}),view=overview||decisionOverview(resolved),reasons:string[]=[];
  const present=Object.entries(resolved.resolvedDatasets).filter(([,v]:any)=>v.present).map(([k])=>k);
  for(const key of present){if(view.completeness.find(c=>c.key===key)?.status==='missing')reasons.push(key+'_PRESENT_BUT_COMPLETENESS_MISSING');}
+ const state=decisionEngine(resolved),energy=state.bullBearEnergy;
+ for(const c of energy.completeness){const p=c.key==='etf'?resolved.resolvedEtfData:resolved.resolvedDatasets[c.key];if(p?.present&&c.status==='missing')reasons.push(c.key+'_PARTIAL_TREATED_AS_UNAVAILABLE');}
+ if(resolved.resolvedEtfData.present&&resolved.resolvedEtfData.value.funds.some((f:any)=>f.sharesDelta!==0)&&!state.capitalFlowNarrative.narratives.some(n=>n.evidence.some(e=>e.dataset==='etf')))reasons.push('ETF_PRESENT_BUT_NARRATIVE_IGNORED');
+ const availableInstitution=state.capitalFlowNarrative.periods.find(p=>p.sums&&p.sums.total!==0);
+ if(availableInstitution&&!state.capitalFlowNarrative.narratives.some(n=>n.evidence.some(e=>e.dataset==='institutional')))reasons.push('INSTITUTIONAL_PRESENT_BUT_NARRATIVE_IGNORED');
+ if(availableInstitution?.ratio!==null&&availableInstitution?.sums&&!energy.factors.some(f=>f.key==='institutional'))reasons.push('PARTIAL_INSTITUTIONAL_ENERGY_IGNORED');
  if(present.length>=3&&view.completeness.filter(c=>c.status!=='missing').length<2)reasons.push('OVERVIEW_CONTRADICTION');
- return {symbol:resolved.id,present,reasons,pass:reasons.length===0};
+ return {symbol:resolved.id,present,reasons,pass:reasons.length===0,decision:{energyScore:energy.score,dataCompleteness:energy.dataCompleteness,narrative:state.capitalFlowNarrative.summary,institutionalDate:state.capitalFlowNarrative.institutionalDate,etfDate:state.capitalFlowNarrative.etfDate,availableRiskCount:state.visibleRisks.length,statuses:energy.completeness.map(c=>({key:c.key,status:c.status}))}};
 }
 export function assertOverviewConsistency(input:any){const check=stockConsistency(input,input.decisionOverview);if(!check.pass)throw Error('OVERVIEW_CONSISTENCY_FAILED:'+check.reasons.join(','));return check;}
 
@@ -20,7 +27,11 @@ export function legacyCompleteness(input:any){
  return {completeness};
 }
 export function summarizeConsistency(inputs:any[],universeCount=inputs.length){
- const before:any[]=[],after:any[]=[],counts:Record<string,number>={},beforeCounts:Record<string,number>={};let withData=0;
- for(const input of inputs){const b=stockConsistency(input,legacyCompleteness(input)),a=stockConsistency(input);if(a.present.length)withData++;for(const reason of b.reasons)beforeCounts[reason]=(beforeCounts[reason]||0)+1;for(const reason of a.reasons)counts[reason]=(counts[reason]||0)+1;if(b.reasons.length)before.push(b);if(a.reasons.length)after.push(a);}
- return {universeCount,scannedCount:inputs.length,withDataCount:withData,withoutDataCount:inputs.length-withData,mismatchCountBefore:before.length,mismatchCountAfter:after.length,mismatchRate:inputs.length?after.length/inputs.length:0,topMismatchReasonsBefore:beforeCounts,topMismatchReasonsAfter:counts,sampleSymbolsBefore:before.slice(0,20).map(s=>s.symbol),sampleSymbolsAfter:after.slice(0,20).map(s=>s.symbol),scope:'read-only trusted D1 snapshots; missing stock snapshots are counted separately, not fetched or treated as verified'};
+ const before:any[]=[],after:any[]=[],counts:Record<string,number>={},beforeCounts:Record<string,number>={};const controls:any[]=[];let withData=0;
+ for(const input of inputs){const b=stockConsistency(input,legacyCompleteness(input)),a=stockConsistency(input);
+  const rd=resolveStockData(input),legacy=legacyCompleteness(input),inst=rd.resolvedInstitutionalData;
+  if(rd.resolvedQuoteData.present&&legacy.completeness.find(c=>c.key==='rawPrice')?.status==='missing')b.reasons.push('LEGACY_PRICE_ENGINE_GATE');
+  if(inst.present&&inst.value.days.length<10)b.reasons.push('LEGACY_PARTIAL_INSTITUTIONAL_IGNORED');
+  if(rd.resolvedEtfData.present&&(!rd.bars.length||rd.resolvedEtfData.value.funds.some((f:any)=>f.currentDate>rd.bars.at(-1)?.date||f.adjustmentStatus==='unverified')))b.reasons.push('LEGACY_ETF_GATE_IGNORED');if(['1303','2308','2330','2303','2313','6139','4958','6488'].includes(a.symbol))controls.push({symbol:a.symbol,pass:a.pass,present:a.present,...a.decision});if(a.present.length)withData++;for(const reason of b.reasons)beforeCounts[reason]=(beforeCounts[reason]||0)+1;for(const reason of a.reasons)counts[reason]=(counts[reason]||0)+1;if(b.reasons.length)before.push(b);if(a.reasons.length)after.push(a);}
+ return {controlSamples:controls,universeCount,scannedCount:inputs.length,withDataCount:withData,withoutDataCount:inputs.length-withData,mismatchCountBefore:before.length,mismatchCountAfter:after.length,mismatchRate:inputs.length?after.length/inputs.length:0,topMismatchReasonsBefore:beforeCounts,topMismatchReasonsAfter:counts,sampleSymbolsBefore:before.slice(0,20).map(s=>s.symbol),sampleSymbolsAfter:after.slice(0,20).map(s=>s.symbol),scope:'read-only trusted D1 snapshots; missing stock snapshots are counted separately, not fetched or treated as verified'};
 }

@@ -1,3 +1,4 @@
+import {backfillMarketSnapshots} from '../lib/market-snapshot-backfill';
 import {runConsistencyAudit} from '../lib/stock-consistency-audit';
 import {etfJobResponse,runEtfBackfill,ensureHotEtfBackfill} from '../lib/etf-backfill';
 import {refreshRevenueHistory} from '../lib/revenue-history';
@@ -36,10 +37,10 @@ interface ExecutionContext {
 // const imageConfig: ImageConfig = { dangerouslyAllowSVG: true };
 
 const worker = {
-  async scheduled(_event:unknown,_env:Env,ctx:ExecutionContext){ctx.waitUntil(runEtfBackfill())},
+  async scheduled(_event:unknown,_env:Env,ctx:ExecutionContext){ctx.waitUntil(Promise.allSettled([runEtfBackfill(),backfillMarketSnapshots().then(()=>runConsistencyAudit(true))]))},
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
-    if(request.method==='GET'&&['/','/api/mode'].includes(url.pathname))ctx.waitUntil(runConsistencyAudit().catch(e=>console.error('consistency_audit_failed',e instanceof Error?e.message:'unknown')));
+    if(request.method==='GET'&&['/','/api/mode'].includes(url.pathname))ctx.waitUntil(backfillMarketSnapshots().then(()=>runConsistencyAudit()).catch(e=>console.error('consistency_audit_failed',e instanceof Error?e.message:'unknown')));
     if(request.method==='GET'&&['/','/api/mode','/api/member'].includes(url.pathname))ctx.waitUntil(ensureHotEtfBackfill().catch(e=>console.error('hot_etf_backfill_failed',e instanceof Error?e.message:'unknown')));
 
     if(['/mcp','/internal/etf-backfill'].includes(url.pathname))return etfJobResponse(request);

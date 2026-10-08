@@ -1,0 +1,17 @@
+import assert from 'node:assert/strict';import {Miniflare} from 'miniflare';import {readdirSync,readFileSync} from 'node:fs';import {loadRuntime} from './v2-runtime.mjs';import {loadTS} from './load-ts.mjs';
+const mf=new Miniflare({modules:true,script:'export default {fetch(){return new Response("test")}}',d1Databases:{DB:'bulk-coverage-test'},compatibilityDate:'2026-05-15'});let count=0;
+const {latestCompletedDate}=await loadTS('lib/data-integrity.ts'),date=latestCompletedDate(),prior=new Date(date+'T00:00:00Z');do{prior.setUTCDate(prior.getUTCDate()-1)}while([0,6].includes(prior.getUTCDay()));const previous=prior.toISOString().slice(0,10),realFetch=globalThis.fetch;
+try{const db=await mf.getD1Database('DB');for(const file of readdirSync('drizzle-v2').filter(n=>n.endsWith('.sql')).sort())for(const sql of readFileSync('drizzle-v2/'+file,'utf8').split(';').map(s=>s.trim()).filter(Boolean))await db.prepare(sql).run();globalThis.__v2env={DB:db};let tpexFailure=false;const calls=[];
+ globalThis.fetch=async url=>{const u=new URL(url);calls.push(u.href);const day=u.searchParams.get('date').replaceAll('/','-'),d=day.includes('-')?day:day.slice(0,4)+'-'+day.slice(4,6)+'-'+day.slice(6,8),close=d===date?101:100;
+ if(u.hostname.includes('tpex')){if(tpexFailure)return new Response('source unavailable',{status:503});return Response.json({date:d.replaceAll('-','/'),tables:[{fields:['代號','名稱','收盤','開盤','最高','最低','成交股數','成交金額','漲跌'],data:[['6488','環球晶',String(close),'100','102','99','100000','10000000','1']]}]})}
+ return Response.json({stat:'OK',date:d.replaceAll('-',''),tables:[{fields:['證券代號','證券名稱','成交股數','成交金額','開盤價','最高價','最低價','收盤價','漲跌(+/-)','漲跌價差'],data:[['2330','台積電','100000','10000000','100','102','99',String(close),'+','1']]}]});
+ };
+ const {backfillMarketSnapshots,readMarketSnapshot}=await loadRuntime('lib/market-snapshot-backfill.ts'),{readSnapshot}=await loadRuntime('lib/server-snapshot.ts');const r=await backfillMarketSnapshots(true);assert.equal(r.status,'complete');assert.deepEqual(r.markets.map(m=>m.count),[1,1]);count++;
+ for(const [source,id]of [['TWSE','2330'],['TPEx','6488']]){const stored=await readSnapshot('official-price-day:'+source+':'+date);assert.equal(stored.data.rows[0].symbol,id);assert.equal(stored.data.rows[0].previousTradeDate,previous);assert.equal(stored.data.rows[0].change,1);assert.equal(stored.data.rows[0].changePct,1);count++;}
+ assert.equal((await readMarketSnapshot('2330','上市')).bars.length,2);assert.equal(await readMarketSnapshot('9999','上市'),null);count+=2;
+ const before=calls.length;await backfillMarketSnapshots();assert.equal(calls.length,before);count++;
+ // Expire only the test's official cached generation, then simulate an independent market failure.
+ const trusted=await readSnapshot('official-price-day:TPEx:'+date);await db.prepare('UPDATE data_snapshots SET updated_at=0 WHERE key LIKE ?').bind('official-price-day:TPEx:%').run();tpexFailure=true;const fallback=await backfillMarketSnapshots(true);assert.equal(fallback.markets.find(m=>m.source==='TPEx').status,'retained');assert.equal((await readSnapshot('official-price-day:TPEx:'+date)).generation,trusted.generation);count++;
+ assert.equal(fallback.markets.find(m=>m.source==='TWSE').status,'ready');count++;
+ console.log(JSON.stringify({count,productionRuntime:false,runtime:'actual local D1; explicit synthetic official-format providers',calls:calls.length}));
+}finally{globalThis.fetch=realFetch;await mf.dispose()}

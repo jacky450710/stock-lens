@@ -37,7 +37,7 @@ export function decisionOverview(data:any,newsOverride?:any){
  const ds=data.datasets,rd=data.resolvedDatasets,values:any=Object.fromEntries(Object.entries(rd).map(([key,d]:any)=>[key,d.value]));
  const validations:Record<string,Validation>=Object.fromEntries(Object.entries(rd).map(([key,d]:any)=>[key,d.validation]));
  validations.rawPrice=ds.rawPrice.validation;
- const bars=validations.rawPrice.valid&&!validations.rawPrice.publicationFailed?data.bars:[];
+ const bars=validations.rawPrice.valid?data.bars:[];
  const completeness=completenessLabels.map(({key,label,weight})=>({key,label,weight,ratio:rd[key].ratio,status:rd[key].status,validation:rd[key].validation}));
  const confidence=Math.round(completeness.reduce((n,c)=>n+c.weight*c.ratio,0));
  const a=bars.length?analyze(bars,String(data.id)):null,last=bars.at(-1),close=last?.close;
