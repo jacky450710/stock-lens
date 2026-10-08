@@ -1,3 +1,4 @@
+import {syncTrustedMarketSnapshots,replicatedMarketSnapshot} from './market-snapshot-replication';
 import {parseTpexPublishedCsv} from './tpex-published-csv';
 import {parseTpexDaily} from './market-daily';
 import {env} from 'cloudflare:workers';
@@ -13,6 +14,7 @@ const priorSession=(date:string)=>{const d=new Date(date+'T00:00:00Z');do{d.setU
  * Publication uses the normal integrity/consistency gate and retains trusted data on failure.
  */
 export function backfillMarketSnapshots(force=false){
+ if((env as any).MARKET_SYNC_UPSTREAM)return syncTrustedMarketSnapshots(force);
  if(pending)return pending;
  pending=(async()=>{
   const requestedDate=latestCompletedDate(),prior=(await readSnapshot<any>(MARKET_BACKFILL_VERSION))?.data;
@@ -63,10 +65,12 @@ export function backfillMarketSnapshots(force=false){
 
 /** Quote-only fallback for the public summary; never claims full K history or spends trial quota. */
 export async function readMarketSnapshot(symbol:string,market:string){
+ const replica=await replicatedMarketSnapshot(symbol,market);
  const source=market==='上櫃'?'TPEx':'TWSE',report=(await readSnapshot<any>(MARKET_BACKFILL_VERSION))?.data;
  const date=report?.markets?.find((r:any)=>r.source===source)?.date||latestCompletedDate();
  const current=(await readSnapshot<any>(`official-price-day:${source}:${date}`))?.data?.rows?.find((r:any)=>r.symbol===symbol);
- if(!current)return null;
+ if(!current)return replica;
+ if(replica&&(replica.priceDataDate>current.tradeDate||replica.priceDataDate===current.tradeDate&&(current.previousClose==null||!current.previousTradeDate)))return replica;
  const previous=current.previousTradeDate?(await readSnapshot<any>(`official-price-day:${source}:${current.previousTradeDate}`))?.data?.rows?.find((r:any)=>r.symbol===symbol):null;
  return {bars:[previous,current].filter(Boolean),priceDataDate:current.tradeDate,source,rawPricePartial:true};
 }

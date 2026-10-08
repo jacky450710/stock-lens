@@ -1,3 +1,4 @@
+import {TRUSTED_SYNC_PATH,trustedSnapshotResponse} from '../lib/trusted-market-snapshot';
 import {backfillMarketSnapshots} from '../lib/market-snapshot-backfill';
 import {runConsistencyAudit} from '../lib/stock-consistency-audit';
 import {etfJobResponse,runEtfBackfill,ensureHotEtfBackfill} from '../lib/etf-backfill';
@@ -16,6 +17,7 @@ import handler from "vinext/server/app-router-entry";
 interface Env {
   ASSETS: Fetcher;
   DB: D1Database;
+  MARKET_SYNC_UPSTREAM?: string;
   IMAGES: {
     input(stream: ReadableStream): {
       transform(options: Record<string, unknown>): {
@@ -37,10 +39,11 @@ interface ExecutionContext {
 // const imageConfig: ImageConfig = { dangerouslyAllowSVG: true };
 
 const worker = {
-  async scheduled(_event:unknown,_env:Env,ctx:ExecutionContext){ctx.waitUntil(Promise.allSettled([runEtfBackfill(),backfillMarketSnapshots(),runConsistencyAudit(true)]))},
+  async scheduled(_event:unknown,_env:Env,ctx:ExecutionContext){ctx.waitUntil(Promise.allSettled([runEtfBackfill(),_env.MARKET_SYNC_UPSTREAM?backfillMarketSnapshots().then(()=>runConsistencyAudit(true)):Promise.allSettled([backfillMarketSnapshots(),runConsistencyAudit(true)])]))},
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
-    if(request.method==='GET'&&['/','/api/mode','/api/member'].includes(url.pathname))ctx.waitUntil(Promise.allSettled([backfillMarketSnapshots(),runConsistencyAudit()]));
+    if(url.pathname===TRUSTED_SYNC_PATH)return trustedSnapshotResponse(request);
+    if(request.method==='GET'&&['/','/api/mode','/api/member'].includes(url.pathname))ctx.waitUntil(env.MARKET_SYNC_UPSTREAM?backfillMarketSnapshots().then(r=>r?.status==='running'?null:runConsistencyAudit(r?.status==='complete')):Promise.allSettled([backfillMarketSnapshots(),runConsistencyAudit()]));
     if(request.method==='GET'&&['/','/api/mode','/api/member'].includes(url.pathname))ctx.waitUntil(ensureHotEtfBackfill().catch(e=>console.error('hot_etf_backfill_failed',e instanceof Error?e.message:'unknown')));
 
     if(['/mcp','/internal/etf-backfill'].includes(url.pathname))return etfJobResponse(request);
