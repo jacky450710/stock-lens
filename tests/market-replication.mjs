@@ -16,6 +16,15 @@ try{
  const heatmap='market-heatmap:2026-09-13-v3:daily-integrity-v5:freshness-v2';
  await srcCache.writeSnapshot(heatmap,{stocks:rows,dataDate:date},date);
  assert.equal((await src.collectTrustedMarketRows()).rows.length,10);count++;
+ const missingReference={...rows[0],previousClose:null,previousTradeDate:null,change:null,changePct:null,changePercent:null,changeUnavailable:true,status:'dataUnavailable',validationError:'PREVIOUS_OFFICIAL_CLOSE_UNAVAILABLE'};
+ const datedReference={...rows[0],tradeDate:previous,close:100};
+ const restored=src.validateTrustedRow(src.resolveStoredPrevious(missingReference,[datedReference]));assert.equal(restored.previousTradeDate,previous);assert.equal(restored.previousClose,100);assert.equal(restored.change,1);assert.equal(restored.volume,rows[0].volume);count++;
+ assert.throws(()=>src.validateTrustedRow(src.resolveStoredPrevious(missingReference,[{...datedReference,tradeDate:date}])),/SOURCE_NOT_COMPLETE/);count++;
+ assert.throws(()=>src.validateTrustedRow(src.resolveStoredPrevious({...missingReference,completeness:'partial'},[datedReference])),/SOURCE_NOT_COMPLETE/);count++;
+ assert.throws(()=>src.resolveStoredPrevious({...rows[0],previousClose:99},[datedReference]),/PREVIOUS_CLOSE_MISMATCH/);count++;
+ assert.equal(await src.persistTrustedMarketRows([restored]),1);assert.equal(await src.persistTrustedMarketRows([restored]),0);count++;
+ await assert.rejects(src.persistTrustedMarketRows([{...restored,symbol:rows[1].symbol,changePct:999}]),/VALUE_NOT_VALIDATED/);assert.equal((await source.prepare('SELECT COUNT(*) AS n FROM trusted_market_snapshots').first()).n,1);count++;
+
  assert.equal((await src.trustedSnapshotResponse(new Request('https://source.example'+src.TRUSTED_SYNC_PATH))).status,403);count++;
  globalThis.__v2env={DB:target,MARKET_SYNC_KEY:secret,MARKET_SYNC_UPSTREAM:'https://fixture.chatgpt.site',MARKET_SYNC_DISPATCH_TOKEN:'synthetic-dispatch-token'};
  const client=await loadRuntime('lib/market-snapshot-replication.ts',true),targetCache=await loadRuntime('lib/server-snapshot.ts',true),targetModel=await loadRuntime('lib/trusted-market-snapshot.ts',true);

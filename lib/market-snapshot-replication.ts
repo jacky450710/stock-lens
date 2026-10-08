@@ -1,11 +1,11 @@
 import {env} from 'cloudflare:workers';
 import {readSnapshot,writeSnapshot} from './server-snapshot';
 import {latestCompletedDate} from './data-integrity';
-import {collectTrustedMarketRows,readReplicatedMarketRows,validateTrustedRow,preferredRow,trustedUniverse,TRUSTED_SYNC_VERSION,TRUSTED_SYNC_PATH,syncSignature,verifySyncBody} from './trusted-market-snapshot';
+import {collectTrustedMarketRows,readReplicatedMarketRows,validateTrustedRow,preferredRow,trustedUniverse,TRUSTED_SYNC_VERSION,TRUSTED_SYNC_PATH,syncSignature,verifySyncBody,persistTrustedMarketRows,trustedMarketTable} from './trusted-market-snapshot';
 
 let pending:Promise<any>|null=null;
 const schema=[
- 'CREATE TABLE IF NOT EXISTS trusted_market_snapshots (symbol TEXT NOT NULL,market TEXT NOT NULL,trade_date TEXT NOT NULL,open REAL NOT NULL,high REAL NOT NULL,low REAL NOT NULL,close REAL NOT NULL,previous_close REAL NOT NULL,previous_trade_date TEXT NOT NULL,change REAL NOT NULL,change_pct REAL NOT NULL,volume REAL NOT NULL,turnover REAL NOT NULL,source TEXT NOT NULL,validated_at TEXT NOT NULL,completeness TEXT NOT NULL,stale INTEGER NOT NULL,payload TEXT NOT NULL,PRIMARY KEY(symbol,market,trade_date))',
+ trustedMarketTable,
  'CREATE TABLE IF NOT EXISTS market_replication_jobs (id TEXT PRIMARY KEY,lease_until INTEGER NOT NULL,payload TEXT NOT NULL)',
  'CREATE TABLE IF NOT EXISTS market_replication_samples (symbol TEXT PRIMARY KEY,payload TEXT NOT NULL)'
 ];
@@ -36,9 +36,7 @@ export function syncTrustedMarketSnapshots(force=false){
    // Validate the entire signed batch before writing anything.
    for(const r of packet.rows){const row=validateTrustedRow(r),key=row.symbol+':'+row.market+':'+row.tradeDate;if(seen.has(key))throw Error('SYNC_DUPLICATE_RECORD');seen.add(key);sourceRows.push(row);}
    const existing=new Map(before.rows.map(r=>[r.symbol,r])),missingBefore=new Set(trustedUniverse.filter(s=>!existing.has(s.id)).map(s=>s.id)),newRows=sourceRows.filter(r=>{const old=existing.get(r.symbol);if(!old)return true;if(old.tradeDate>r.tradeDate)return false;if(old.tradeDate<r.tradeDate)return true;try{validateTrustedRow(old);return false;}catch{return true;}});
-   const sql="INSERT INTO trusted_market_snapshots (symbol,market,trade_date,open,high,low,close,previous_close,previous_trade_date,change,change_pct,volume,turnover,source,validated_at,completeness,stale,payload) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(symbol,market,trade_date) DO NOTHING";
-   let inserted=0;
-   for(let start=0;start<newRows.length;start+=40){const results=await db.batch(newRows.slice(start,start+40).map(r=>db.prepare(sql).bind(r.symbol,r.market,r.tradeDate,r.open,r.high,r.low,r.close,r.previousClose,r.previousTradeDate,r.change,r.changePct,r.volume,r.turnover,r.source,r.validatedAt,r.completeness,r.stale?1:0,JSON.stringify(r))));inserted+=results.reduce((n,r)=>n+Number(r.meta?.changes||0),0);}
+   const inserted=await persistTrustedMarketRows(newRows);
    // Independent D1 readback, followed by merge with the pre-existing trusted records.
    const replicas=await readReplicatedMarketRows(),merged=new Map(existing);
    for(const r of replicas){const old=merged.get(r.symbol);let oldComplete=false;try{if(old){validateTrustedRow(old);oldComplete=true;}}catch{}if(preferredRow(old,r)||old&&old.tradeDate===r.tradeDate&&!oldComplete)merged.set(r.symbol,r);}
