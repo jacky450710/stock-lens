@@ -1,0 +1,7 @@
+'use client';
+export const STOCK_DETAIL_TABS=[{id:'overview',label:'總覽'},{id:'chips',label:'籌碼'},{id:'technical',label:'技術'},{id:'decision',label:'決策'},{id:'fundamentals',label:'基本面'}] as const;
+export type StockDetailTab=typeof STOCK_DETAIL_TABS[number]['id'];
+export function stockTabFromSearch(search:string):StockDetailTab{const tab=new URLSearchParams(search).get('detailTab');return STOCK_DETAIL_TABS.find(t=>t.id===tab)?.id||'overview';}
+export function StockDetailTabs({value,onChange}:{value:StockDetailTab;onChange:(tab:StockDetailTab)=>void}){
+ return <div className="stock-detail-tabs" role="tablist" aria-label="個股分析分類">{STOCK_DETAIL_TABS.map((tab,i)=><button key={tab.id} id={'stock-tab-'+tab.id} type="button" role="tab" aria-selected={value===tab.id} aria-controls={'stock-panel-'+tab.id} tabIndex={value===tab.id?0:-1} onClick={()=>onChange(tab.id)} onKeyDown={e=>{let index:number;if(e.key==='ArrowRight')index=(i+1)%STOCK_DETAIL_TABS.length;else if(e.key==='ArrowLeft')index=(i+STOCK_DETAIL_TABS.length-1)%STOCK_DETAIL_TABS.length;else if(e.key==='Home')index=0;else if(e.key==='End')index=STOCK_DETAIL_TABS.length-1;else return;e.preventDefault();const next=STOCK_DETAIL_TABS[index];onChange(next.id);document.getElementById('stock-tab-'+next.id)?.focus();document.getElementById('stock-tab-'+next.id)?.scrollIntoView({block:'nearest',inline:'nearest'})}}>{tab.label}</button>)}</div>;
+}
