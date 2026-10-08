@@ -29,6 +29,10 @@ export async function runConsistencyAudit(force=false){
   for(const input of inputs){if(!input.etfDecisionFlow)input.etfDecisionFlow=etfFor(input.id,input.bars?.at(-1)?.date||null);}
   const initialization=(await readSnapshot<any>('official-market-coverage-v1'))?.data||null;
   const report={coverageScope:'trusted OHLC snapshot availability; full historical stock snapshots counted separately',marketInitialization:initialization,version:CONSISTENCY_AUDIT_VERSION,...summarizeConsistency(inputs,analysisUniverse.length),stockSnapshotCount:cache.size,marketQuoteCount:marketRows.size,missingStockSnapshotCount:analysisUniverse.length-cache.size,generatedAt:new Date().toISOString()};
+  const {controlSamples,...summary}=report;
+  await db.prepare("INSERT INTO stock_consistency_audits (id,status,payload,updated_at) VALUES (?,'complete',?,?) ON CONFLICT(id) DO UPDATE SET status=excluded.status,payload=excluded.payload,updated_at=excluded.updated_at").bind(CONSISTENCY_AUDIT_VERSION+':summary',JSON.stringify(summary),Date.now()).run();
+  for(const control of controlSamples)await db.prepare("INSERT INTO stock_consistency_audits (id,status,payload,updated_at) VALUES (?,'complete',?,?) ON CONFLICT(id) DO UPDATE SET status=excluded.status,payload=excluded.payload,updated_at=excluded.updated_at").bind(CONSISTENCY_AUDIT_VERSION+':'+control.symbol,JSON.stringify(control),Date.now()).run();
+  console.info('stock_consistency_complete',JSON.stringify({scanned:report.scannedCount,missing:report.withoutDataCount,mismatch:report.mismatchCountAfter}));
   await db.prepare("UPDATE stock_consistency_audits SET status='complete',payload=?,updated_at=? WHERE id=?").bind(JSON.stringify(report),Date.now(),CONSISTENCY_AUDIT_VERSION).run();return report;
  }catch(e){await db.prepare("UPDATE stock_consistency_audits SET status='failed',payload=?,updated_at=? WHERE id=?").bind(JSON.stringify({reason:e instanceof Error?e.message:'AUDIT_FAILED'}),Date.now(),CONSISTENCY_AUDIT_VERSION).run();throw e;}
 }
