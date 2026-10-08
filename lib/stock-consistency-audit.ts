@@ -1,3 +1,4 @@
+import {readReplicatedMarketRows} from './trusted-market-snapshot';
 import {CLASSIFICATION_VERSION} from './market-themes';
 import {MARKET_RECORD_VERSION} from './canonical-market';
 import {latestCompletedDate} from './data-integrity';
@@ -7,7 +8,7 @@ import {snapshotKeys,readSnapshot} from './server-snapshot';
 import {readEtf} from './etf-holdings';
 import {createDecisionEtfResolver} from './decision-etf';
 import {summarizeConsistency} from './stock-consistency';
-export const CONSISTENCY_AUDIT_VERSION='overview-consistency-v7';
+export const CONSISTENCY_AUDIT_VERSION='overview-consistency-v8';
 export const analysisUniverse=catalog.stocks.filter(s=>/^\d{4,6}$/.test(s.id)&&['上市','上櫃'].includes(s.market));
 const schema="CREATE TABLE IF NOT EXISTS stock_consistency_audits (id TEXT PRIMARY KEY,status TEXT NOT NULL,payload TEXT NOT NULL,updated_at INTEGER NOT NULL)";
 
@@ -28,10 +29,12 @@ export async function runConsistencyAudit(force=false){
   const marketKeys=[`market-heatmap:${CLASSIFICATION_VERSION}:${MARKET_RECORD_VERSION}:freshness-v2`],allOfficial=await snapshotKeys('official-price-day:',500),officialKeys=['TWSE','TPEx'].flatMap(market=>allOfficial.filter(key=>key.startsWith('official-price-day:'+market+':')).sort().reverse().slice(0,2));
   const marketRows=new Map<string,any>();
   for(const key of [...marketKeys,...officialKeys]){const snap=await readSnapshot<any>(key);for(const row of snap?.data?.stocks||snap?.data?.rows||[]){const symbol=String(row.symbol||row.id),prior=marketRows.get(symbol);if(supported.has(symbol)&&row.close!=null&&(!prior||(row.date||row.tradeDate)>(prior.date||prior.tradeDate)||key.startsWith('official-price-day:')&&(row.date||row.tradeDate)===(prior.date||prior.tradeDate)))marketRows.set(symbol,row);}}
+  for(const row of await readReplicatedMarketRows()){const prior=marketRows.get(row.symbol);if(!prior||row.tradeDate>(prior.tradeDate||prior.date)||row.tradeDate===(prior.tradeDate||prior.date)&&(prior.previousClose==null||!prior.previousTradeDate))marketRows.set(row.symbol,row);}
   const inputs=analysisUniverse.map(s=>cache.get(s.id)||{...s,bars:marketRows.has(s.id)?[marketRows.get(s.id)]:[],auditSnapshotMissing:true});
   for(const input of inputs){if(!input.etfDecisionFlow)input.etfDecisionFlow=etfFor(input.id,input.bars?.at(-1)?.date||null);}
   const initialization=(await readSnapshot<any>('official-market-coverage-v1'))?.data||null;
-  const report={coverageScope:'trusted OHLC snapshot availability; full historical stock snapshots counted separately',marketInitialization:initialization,version:CONSISTENCY_AUDIT_VERSION,...summarizeConsistency(inputs,analysisUniverse.length),stockSnapshotCount:cache.size,marketQuoteCount:marketRows.size,missingStockSnapshotCount:analysisUniverse.length-cache.size,generatedAt:new Date().toISOString()};
+  const missingByMarket={上市:0,上櫃:0};for(const s of analysisUniverse){if(!cache.has(s.id)&&!marketRows.has(s.id))missingByMarket[s.market as '上市'|'上櫃']++;}
+  const report={missingByMarket,coverageScope:'trusted OHLC snapshot availability; full historical stock snapshots counted separately',marketInitialization:initialization,version:CONSISTENCY_AUDIT_VERSION,...summarizeConsistency(inputs,analysisUniverse.length),stockSnapshotCount:cache.size,marketQuoteCount:marketRows.size,missingStockSnapshotCount:analysisUniverse.length-cache.size,generatedAt:new Date().toISOString()};
   const {controlSamples,...summary}=report;
   const statements=[db.prepare("INSERT INTO stock_consistency_audits (id,status,payload,updated_at) VALUES (?,'complete',?,?) ON CONFLICT(id) DO UPDATE SET status=excluded.status,payload=excluded.payload,updated_at=excluded.updated_at").bind(CONSISTENCY_AUDIT_VERSION+':summary',JSON.stringify(summary),Date.now()),...controlSamples.map(control=>db.prepare("INSERT INTO stock_consistency_audits (id,status,payload,updated_at) VALUES (?,'complete',?,?) ON CONFLICT(id) DO UPDATE SET status=excluded.status,payload=excluded.payload,updated_at=excluded.updated_at").bind(CONSISTENCY_AUDIT_VERSION+':'+control.symbol,JSON.stringify(control),Date.now())),db.prepare("UPDATE stock_consistency_audits SET status='complete',payload=?,updated_at=? WHERE id=?").bind(JSON.stringify(report),Date.now(),CONSISTENCY_AUDIT_VERSION)];
   await db.batch(statements);
