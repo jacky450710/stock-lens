@@ -68,9 +68,9 @@ export async function readMarketSnapshot(symbol:string,market:string){
  const replica=await replicatedMarketSnapshot(symbol,market);
  const source=market==='上櫃'?'TPEx':'TWSE',report=(await readSnapshot<any>(MARKET_BACKFILL_VERSION))?.data;
  const date=report?.markets?.find((r:any)=>r.source===source)?.date||latestCompletedDate();
- const current=(await readSnapshot<any>(`official-price-day:${source}:${date}`))?.data?.rows?.find((r:any)=>r.symbol===symbol);
+ const currentSnapshot=await readSnapshot<any>(`official-price-day:${source}:${date}`),current=currentSnapshot?.data?.rows?.find((r:any)=>r.symbol===symbol);
  if(!current)return replica;
- if(replica&&(replica.priceDataDate>current.tradeDate||replica.priceDataDate===current.tradeDate&&(current.previousClose==null||!current.previousTradeDate)))return replica;
+ if(replica&&(replica.priceDataDate>current.tradeDate||replica.priceDataDate===current.tradeDate&&(current.previousClose==null||!current.previousTradeDate||replica.publishedAt>(currentSnapshot?.updatedAt||0))))return replica;
  const previous=current.previousTradeDate?(await readSnapshot<any>(`official-price-day:${source}:${current.previousTradeDate}`))?.data?.rows?.find((r:any)=>r.symbol===symbol):null;
  return {bars:[previous,current].filter(Boolean),priceDataDate:current.tradeDate,source,rawPricePartial:true};
 }
