@@ -5,7 +5,7 @@ import {snapshotKeys,readSnapshot} from './server-snapshot';
 import {readEtf} from './etf-holdings';
 import {decisionEtfFromHoldings} from './decision-etf';
 import {summarizeConsistency} from './stock-consistency';
-export const CONSISTENCY_AUDIT_VERSION='overview-consistency-v2';
+export const CONSISTENCY_AUDIT_VERSION='overview-consistency-v3';
 export const analysisUniverse=catalog.stocks.filter(s=>/^\d{4,6}$/.test(s.id)&&['上市','上櫃'].includes(s.market));
 const schema="CREATE TABLE IF NOT EXISTS stock_consistency_audits (id TEXT PRIMARY KEY,status TEXT NOT NULL,payload TEXT NOT NULL,updated_at INTEGER NOT NULL)";
 
@@ -30,9 +30,8 @@ export async function runConsistencyAudit(force=false){
   const initialization=(await readSnapshot<any>('official-market-coverage-v1'))?.data||null;
   const report={coverageScope:'trusted OHLC snapshot availability; full historical stock snapshots counted separately',marketInitialization:initialization,version:CONSISTENCY_AUDIT_VERSION,...summarizeConsistency(inputs,analysisUniverse.length),stockSnapshotCount:cache.size,marketQuoteCount:marketRows.size,missingStockSnapshotCount:analysisUniverse.length-cache.size,generatedAt:new Date().toISOString()};
   const {controlSamples,...summary}=report;
-  await db.prepare("INSERT INTO stock_consistency_audits (id,status,payload,updated_at) VALUES (?,'complete',?,?) ON CONFLICT(id) DO UPDATE SET status=excluded.status,payload=excluded.payload,updated_at=excluded.updated_at").bind(CONSISTENCY_AUDIT_VERSION+':summary',JSON.stringify(summary),Date.now()).run();
-  for(const control of controlSamples)await db.prepare("INSERT INTO stock_consistency_audits (id,status,payload,updated_at) VALUES (?,'complete',?,?) ON CONFLICT(id) DO UPDATE SET status=excluded.status,payload=excluded.payload,updated_at=excluded.updated_at").bind(CONSISTENCY_AUDIT_VERSION+':'+control.symbol,JSON.stringify(control),Date.now()).run();
-  console.info('stock_consistency_complete',JSON.stringify({scanned:report.scannedCount,missing:report.withoutDataCount,mismatch:report.mismatchCountAfter}));
-  await db.prepare("UPDATE stock_consistency_audits SET status='complete',payload=?,updated_at=? WHERE id=?").bind(JSON.stringify(report),Date.now(),CONSISTENCY_AUDIT_VERSION).run();return report;
+  const statements=[db.prepare("INSERT INTO stock_consistency_audits (id,status,payload,updated_at) VALUES (?,'complete',?,?) ON CONFLICT(id) DO UPDATE SET status=excluded.status,payload=excluded.payload,updated_at=excluded.updated_at").bind(CONSISTENCY_AUDIT_VERSION+':summary',JSON.stringify(summary),Date.now()),...controlSamples.map(control=>db.prepare("INSERT INTO stock_consistency_audits (id,status,payload,updated_at) VALUES (?,'complete',?,?) ON CONFLICT(id) DO UPDATE SET status=excluded.status,payload=excluded.payload,updated_at=excluded.updated_at").bind(CONSISTENCY_AUDIT_VERSION+':'+control.symbol,JSON.stringify(control),Date.now())),db.prepare("UPDATE stock_consistency_audits SET status='complete',payload=?,updated_at=? WHERE id=?").bind(JSON.stringify(report),Date.now(),CONSISTENCY_AUDIT_VERSION)];
+  await db.batch(statements);
+  console.info('stock_consistency_complete',JSON.stringify({scanned:report.scannedCount,missing:report.withoutDataCount,mismatch:report.mismatchCountAfter}));return report;
  }catch(e){await db.prepare("UPDATE stock_consistency_audits SET status='failed',payload=?,updated_at=? WHERE id=?").bind(JSON.stringify({reason:e instanceof Error?e.message:'AUDIT_FAILED'}),Date.now(),CONSISTENCY_AUDIT_VERSION).run();throw e;}
 }
