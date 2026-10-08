@@ -1,3 +1,4 @@
+import {resolveStockData} from './stock-resolved';
 import {decisionOverview} from './decision-scoring';
 import {analyze} from './analysis';
 import {revenueSeries} from './revenue-series';
@@ -18,6 +19,7 @@ const energyState=(n:number|null)=>{const [strong,bull,neutral,bear]=DECISION_EN
 
 /** Pure, deterministic rules. The original comprehensive score remains unchanged. */
 export function decisionEngine(data:any,overview=decisionOverview(data)){
+ data=resolveStockData(data);
  const cfg=DECISION_ENGINE_CONFIG,validations=overview.diagnostics.validations,ds=data?.datasets||{};
  const trusted=(key:string)=>validations[key]?.valid===true&&!validations[key]?.publicationFailed&&ds[key]?.validation?.valid!==false;
  const bars:any[]=trusted('rawPrice')?(data?.bars||[]):[],last=bars.at(-1),technical=bars.length?analyze(bars,String(data?.id||'')):null;
