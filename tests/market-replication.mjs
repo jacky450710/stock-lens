@@ -16,6 +16,8 @@ try{
  const heatmap='market-heatmap:2026-09-13-v3:daily-integrity-v5:freshness-v2';
  await srcCache.writeSnapshot(heatmap,{stocks:rows,dataDate:date},date);
  assert.equal((await src.collectTrustedMarketRows()).rows.length,10);count++;
+ assert.equal(src.previousCachedKey('TPEx','2026-10-01',['official-price-day:TPEx:2026-10-06','official-price-day:TPEx:2026-10-05','official-price-day:TPEx:2026-09-29','official-price-day:TWSE:2026-09-30']),'official-price-day:TPEx:2026-09-29');count++;
+ assert.equal(src.previousCachedKey('TPEx','2026-09-29',['official-price-day:TPEx:2026-09-29']),null);count++;
  const missingReference={...rows[0],previousClose:null,previousTradeDate:null,change:null,changePct:null,changePercent:null,changeUnavailable:true,status:'dataUnavailable',validationError:'PREVIOUS_OFFICIAL_CLOSE_UNAVAILABLE'};
  const datedReference={...rows[0],tradeDate:previous,close:100};
  const restored=src.validateTrustedRow(src.resolveStoredPrevious(missingReference,[datedReference]));assert.equal(restored.previousTradeDate,previous);assert.equal(restored.previousClose,100);assert.equal(restored.change,1);assert.equal(restored.volume,rows[0].volume);count++;
