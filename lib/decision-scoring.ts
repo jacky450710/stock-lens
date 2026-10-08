@@ -1,6 +1,7 @@
 import {formatPrice} from './price-format';
 import {analyze} from './analysis';
-import {validateDataset,type DatasetKind,type Validation} from './publication-gate';
+import type {DatasetKind,Validation} from './dataset-validation';
+import {resolveStockData} from './stock-resolved';
 import {revenueSeries} from './revenue-series';
 
 export const SCORE_VERSION='decision-v1';
@@ -32,12 +33,12 @@ export function observationScenarios(bars:any[],institutional:any[]=[]){
 export function weightedTotal(dimensions:Pick<Dimension,'key'|'score'>[]){const available=dimensions.filter(d=>finite(d.score)),weight=available.reduce((n,d)=>n+SCORE_WEIGHTS[d.key],0);return available.length>=3&&weight?Math.round(available.reduce((n,d)=>n+(d.key==='risk'?100-d.score!:d.score!)*SCORE_WEIGHTS[d.key],0)/weight):null;}
 const completenessLabels:{key:DatasetKind|'history';label:string;weight:number}[]=[{key:'rawPrice',label:'行情資料',weight:20},{key:'history',label:'K 線歷史',weight:15},{key:'adjustedPrice',label:'還原 K',weight:15},{key:'institutional',label:'法人資料',weight:15},{key:'revenue',label:'營收資料',weight:15},{key:'valuation',label:'估值資料',weight:10},{key:'news',label:'新聞資料',weight:10}];
 export function decisionOverview(data:any,newsOverride?:any){
- const ds=data?.datasets||{},raw=data?.bars||[],context={symbol:String(data?.id||''),market:data?.market,raw};
- const values:any={rawPrice:ds.rawPrice?.value??raw,adjustedPrice:ds.adjustedPrice?.value??(data?.adjustedBars?{adjusted:data.adjustedBars,revision:data.adjustmentVersion}:null),institutional:ds.institutional?.value??{days:data?.institutionalHistory||[]},revenue:{rows:data?.revenueHistory||ds.revenue?.value?.rows||[]},valuation:data?.valuation||ds.valuation?.value,news:newsOverride||data?.newsSnapshot||ds.news?.value};
- const validations:Record<string,Validation>={};for(const key of ['rawPrice','adjustedPrice','institutional','revenue','valuation','news'] as DatasetKind[]){const actual=validateDataset(key,values[key],context),stored=key==='news'&&newsOverride?undefined:ds[key]?.validation;validations[key]=stored?.valid===false?{...actual,...stored,valid:false,complete:false,ratio:0}:actual;if(stored?.publicationFailed||(key==='news'&&newsOverride?newsOverride.stale||newsOverride.refreshFailed:ds[key]?.stale||ds[key]?.errorReason)){validations[key]={...validations[key],complete:false,ratio:Math.min(.75,validations[key].ratio),publicationFailed:!!stored?.publicationFailed};}}
- const bars=validations.rawPrice.valid?raw:[],historyRatio=validations.rawPrice.valid?Math.min(1,bars.length/60):0;
- validations.history={...validations.rawPrice,complete:historyRatio===1&&validations.rawPrice.complete,ratio:validations.rawPrice.publicationFailed?Math.min(.5,historyRatio):historyRatio};
- const completeness=completenessLabels.map(({key,label,weight})=>{const v=validations[key],ratio=v.valid?v.ratio:0;return {key,label,weight,ratio,status:v.complete?'complete':ratio>0?'partial':'missing',validation:v};});
+ data=resolveStockData(data,newsOverride?{news:newsOverride}:{});
+ const ds=data.datasets,rd=data.resolvedDatasets,values:any=Object.fromEntries(Object.entries(rd).map(([key,d]:any)=>[key,d.value]));
+ const validations:Record<string,Validation>=Object.fromEntries(Object.entries(rd).map(([key,d]:any)=>[key,d.validation]));
+ validations.rawPrice=ds.rawPrice.validation;
+ const bars=validations.rawPrice.valid&&!validations.rawPrice.publicationFailed?data.bars:[];
+ const completeness=completenessLabels.map(({key,label,weight})=>({key,label,weight,ratio:rd[key].ratio,status:rd[key].status,validation:rd[key].validation}));
  const confidence=Math.round(completeness.reduce((n,c)=>n+c.weight*c.ratio,0));
  const a=bars.length?analyze(bars,String(data.id)):null,last=bars.at(-1),close=last?.close;
  const trend:Signal[]=[],momentum:Signal[]=[],chip:Signal[]=[],fund:Signal[]=[],risk:Signal[]=[];

@@ -29,11 +29,13 @@ const taipeiPollDelay=quotePollDelay;
 export function LivePrice({
   id,
   fallback,
+  resolvedQuote,
   onLimitState,
   onQuote,
 }: {
   id: string;
   fallback: any;
+  resolvedQuote?: any;
   change?: number;
   pct?: number;
   onQuote?: (quote:any)=>void;
@@ -80,7 +82,7 @@ export function LivePrice({
       controller?.abort();
     };
   }, [id,onQuote]);
-  const quote=receivedQuote&&(!fallback?.date||receivedQuote.tradeDate>fallback.date||receivedQuote.canonical&&receivedQuote.tradeDate===fallback.date)?receivedQuote:null;
+  const quote=resolvedQuote??null;
   const price = quote?.price ?? fallback?.close,
     diff = quote
       ? quote.previous
