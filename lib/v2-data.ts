@@ -1,3 +1,4 @@
+import {readDecisionEtf} from './decision-etf';
 import {validateBeforeWrite,markDatasetPublished} from './dataset-publication';
 import {validateDataset,type DatasetKind} from './publication-gate';
 import {revenueSeries,revenueTrends,readRevenueHistory,refreshRevenueHistory,revenueNeedsRefresh} from './revenue-history';
@@ -78,7 +79,7 @@ export async function refreshDetail(base:any){const id=base.id,key=`v2:detail:${
  const data={datasets:ds,market:base.market,updatedAt:Date.now()};await writeSnapshot(key,data,latest);return data;
  })().finally(()=>inflight.delete(id));inflight.set(id,task);return task}
 export async function detailSnapshot(base:any){
- const [saved,fresh,news,storedAdjusted,storedRevenue]=await Promise.all([readSnapshot<any>(`v2:detail:${base.id}`),attachReadyInstitutional(base).catch(()=>base),readStockNews(base.id),readAdjusted(base.id).catch(()=>[]),readRevenueHistory(base.id).catch(()=>({rows:[],source:null,updatedAt:0}))]);
+ const [saved,fresh,news,storedAdjusted,storedRevenue,etfDecisionFlow]=await Promise.all([readSnapshot<any>(`v2:detail:${base.id}`),attachReadyInstitutional(base).catch(()=>base),readStockNews(base.id),readAdjusted(base.id).catch(()=>[]),readRevenueHistory(base.id).catch(()=>({rows:[],source:null,updatedAt:0})),readDecisionEtf(String(base.id),base.bars?.at(-1)?.date||null).catch(()=>null)]);
  const ds:any={...Object.fromEntries(['rawPrice','adjustedPrice','technical','institutional','valuation','revenue','companyProfile'].map(k=>[k,dataset(null,null,null,'SNAPSHOT_NOT_READY')])),...saved?.data?.datasets};
  const latest=base.bars?.at(-1)?.date||null,v=ds.valuation?.value,p=ds.companyProfile?.value;
  const previousFlow=ds.institutional?.value?.flowAnalysis,flow=(fresh.flowAnalysis?.candidateDates?.length||0)>=(previousFlow?.candidateDates?.length||0)?fresh.flowAnalysis:previousFlow;
@@ -102,6 +103,7 @@ export async function detailSnapshot(base:any){
  const marketFailures=await Promise.all(kinds.map(kind=>readSnapshot<any>(`validation-failure:${kind}:market`)));
  const snapshotFailures=await Promise.all([readSnapshot<any>(`publication-failure:stock:${base.id}`),readSnapshot<any>(`publication-failure:v2:detail:${base.id}`)]);
  kinds.forEach((kind,i)=>{const d=response.datasets[kind],failure=failures[i]?.data,snapshotFailure=snapshotFailures[kind==='rawPrice'?0:1]?.data,marketFailure=marketFailures[i]?.data,publicationFailed=!!marketFailure&&!marketFailure.resolvedAt||!!failure&&!failure.resolvedAt||!!snapshotFailure&&!snapshotFailure.resolvedAt;const validation=validateDataset(kind,d.value,{symbol:String(base.id),market:base.market,raw});d.validation={...validation,complete:validation.complete&&!publicationFailed,ratio:publicationFailed?Math.min(.5,validation.ratio):validation.ratio,publicationFailed};});
+ response.etfDecisionFlow=etfDecisionFlow;
  return response;
 }
 export async function persistedHistory(id:string,build=false){const base=(await readSnapshot<any>(`stock:${id}`))?.data;if(!base?.bars?.length)throw Error('RAW_PRICE_UNAVAILABLE');let d=await detailSnapshot(base);if(build&&!d.adjustedBars){await refreshAdjusted(base);d=await detailSnapshot(base)}return {symbol:id,raw:base.bars,adjusted:d.adjustedBars,adjustmentStatus:d.adjustedBars?'VALIDATED':'BUILDING',adjustmentSource:'D1 raw OHLC + corporate actions',adjustmentVersion:d.adjustmentVersion,latestDataDate:base.bars.at(-1)?.date,warnings:d.adjustedBars?[]:['還原 K 正在建立，目前先顯示一般 K']}}
