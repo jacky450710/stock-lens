@@ -1,0 +1,77 @@
+{
+  "base": "http://127.0.0.1:8910/preview/",
+  "source": "explicit local synthetic fixture, not current production market data",
+  "checks": [
+    "390 seven circular nodes read left-to-right in both rows",
+    "390 overview no horizontal overflow, bounded labels, sticky tabs and bottom clearance",
+    "390 chips no horizontal overflow, bounded labels, sticky tabs and bottom clearance",
+    "390 technical no horizontal overflow, bounded labels, sticky tabs and bottom clearance",
+    "390 decision no horizontal overflow, bounded labels, sticky tabs and bottom clearance",
+    "390 fundamentals no horizontal overflow, bounded labels, sticky tabs and bottom clearance",
+    "390 institutional node exposes two resolved metrics and collapsed full evidence",
+    "390 seven-step collapses evidence",
+    "390 all seven nodes switch compact evidence and close independently",
+    "390 all institutional periods retain grouped daily bars",
+    "390 positive/negative institutional bars and tap tooltip",
+    "390 all revenue periods retain real available monthly rows",
+    "390 existing revenue/peer-PE mapping without guaranteed fair-value claims",
+    "390 existing five CDP prices and true numeric track/marker positions",
+    "430 seven circular nodes read left-to-right in both rows",
+    "430 overview no horizontal overflow, bounded labels, sticky tabs and bottom clearance",
+    "430 chips no horizontal overflow, bounded labels, sticky tabs and bottom clearance",
+    "430 technical no horizontal overflow, bounded labels, sticky tabs and bottom clearance",
+    "430 decision no horizontal overflow, bounded labels, sticky tabs and bottom clearance",
+    "430 fundamentals no horizontal overflow, bounded labels, sticky tabs and bottom clearance",
+    "430 institutional node exposes two resolved metrics and collapsed full evidence",
+    "430 seven-step collapses evidence",
+    "430 all seven nodes switch compact evidence and close independently",
+    "430 all institutional periods retain grouped daily bars",
+    "430 positive/negative institutional bars and tap tooltip",
+    "430 all revenue periods retain real available monthly rows",
+    "430 existing revenue/peer-PE mapping without guaranteed fair-value claims",
+    "430 existing five CDP prices and true numeric track/marker positions",
+    "side-by-side browser composition uses unchanged V1 and newly captured V2 PNGs",
+    "no API calls or browser exceptions"
+  ],
+  "screenshots": [
+    {
+      "name": "midnight-mint-v2-overview-390.png",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "name": "midnight-mint-v2-seven-steps.png",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "name": "midnight-mint-v2-capital-flow.png",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "name": "midnight-mint-v2-fundamentals.png",
+      "width": 390,
+      "height": 1100
+    },
+    {
+      "name": "midnight-mint-v2-f1-cdp.png",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "name": "midnight-mint-v2-overview-430.png",
+      "width": 430,
+      "height": 844
+    },
+    {
+      "name": "midnight-mint-v2-comparison.png",
+      "width": 844,
+      "height": 932
+    }
+  ],
+  "apiRequests": [],
+  "browserErrors": [],
+  "productionD1Access": false,
+  "siteDeployments": false
+}

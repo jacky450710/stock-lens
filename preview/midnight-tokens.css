@@ -1,0 +1,11 @@
+/* Midnight Mint V2: preview-only palette. All new component colours come from these tokens. */
+html[data-premium-preview], .premium-preview {
+ --mm-midnight:#0B1729;--mm-card:#142B46;--mm-mint:#53E7BD;--mm-blue:#59B8FF;--mm-amber:#F5B85B;--mm-coral:#FF667B;--mm-text:#F4F8FF;--mm-secondary:#AFC0D5;
+ --mm-gray:#8195AE;--mm-deep:color-mix(in srgb,var(--mm-midnight) 78%,black);--mm-raised:color-mix(in srgb,var(--mm-card) 84%,var(--mm-blue));--mm-border:color-mix(in srgb,var(--mm-blue) 23%,var(--mm-card));--mm-line:color-mix(in srgb,var(--mm-blue) 20%,var(--mm-midnight));
+ --mm-mint-soft:color-mix(in srgb,var(--mm-mint) 12%,transparent);--mm-blue-soft:color-mix(in srgb,var(--mm-blue) 11%,transparent);--mm-amber-soft:color-mix(in srgb,var(--mm-amber) 12%,transparent);--mm-coral-soft:color-mix(in srgb,var(--mm-coral) 12%,transparent);
+ --mm-muted:color-mix(in srgb,var(--mm-secondary) 74%,var(--mm-card));--mm-glow:color-mix(in srgb,var(--mm-mint) 14%,transparent);--mm-shadow:color-mix(in srgb,black 28%,transparent);
+ --mm-buy:var(--mm-coral);--mm-sell:var(--mm-mint);--mm-trust-buy:color-mix(in srgb,var(--mm-coral) 73%,white);--mm-dealer-buy:color-mix(in srgb,var(--mm-coral) 45%,white);--mm-trust-sell:color-mix(in srgb,var(--mm-mint) 73%,white);--mm-dealer-sell:color-mix(in srgb,var(--mm-mint) 45%,white);
+ --background:var(--mm-midnight);--foreground:var(--mm-text);--card:var(--mm-card);--card-foreground:var(--mm-text);--primary:var(--mm-mint);--primary-foreground:var(--mm-midnight);--muted:var(--mm-card);--muted-foreground:var(--mm-secondary);--border:var(--mm-border);
+ --visual-foreign:var(--mm-buy);--visual-trust:var(--mm-trust-buy);--visual-dealer:var(--mm-dealer-buy);--visual-pass:var(--mm-mint);--visual-watch:var(--mm-amber);--visual-fail:var(--mm-coral);--visual-grid:var(--mm-line);--visual-label:14px;--visual-value:24px;
+ --font-body:16px;--font-meta:14px;--font-title:21px;--font-value:26px;--font-page:28px;--mm-price:38px;--mm-radius:22px;--mm-touch:44px;
+}
