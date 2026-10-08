@@ -19,7 +19,11 @@ async function component(file){
 const {MidnightF1}=await component('midnight-f1');
 const {MidnightPeerPe}=await component('midnight-pe');
 const {PremiumSevenSteps}=await component('premium-seven-steps');
+const {PremiumInstitutionalChart}=await component('premium-institutional');
+const {PremiumTechnical}=await component('premium-technical');
+const {PremiumStockPreview}=await component('premium-stock-preview');
 const {f1CdpView,sevenAspectView}=await loadTS('lib/stock-visual-data.ts');
+const {resolveStockData}=await loadTS('lib/stock-resolved.ts');
 const fixture=JSON.parse(readFileSync('preview/fixture.json','utf8'));
 const render=(Component,props)=>renderToStaticMarkup(React.createElement(Component,props));
 
@@ -61,7 +65,7 @@ test('asymmetric CDP prices use real nonuniform track positions and the existing
  assert.ok(view);
  const gaps=view.checkpoints.slice(1).map((p,i)=>p.position-view.checkpoints[i].position);
  assert.ok(new Set(gaps.map(n=>n.toFixed(4))).size>1,'fixture must have unequal price gaps');
- const width=Number(html.match(/viewBox="0 0 ([\d.]+) 94"/)[1]);
+ const width=Number(html.match(/viewBox="0 0 ([\d.]+) 140"/)[1]);
  for(const p of view.checkpoints){
   const group=html.match(new RegExp('data-checkpoint="'+p.key+'"[^>]*>\\s*<circle cx="([\\d.]+)"'));
   assert.ok(group,p.key);
@@ -76,4 +80,32 @@ test('missing price history does not produce a fake F1 course',()=>{
  const html=render(MidnightF1,{data:{id:'2330',name:'台積電',bars:[],datasets:{}}});
  assert.ok(html.includes('資料不足'));
  assert.ok(!html.includes('midnight-racetrack'));
+});
+
+test('institutional preview defaults to ten days and preserves per-day, per-actor values',()=>{
+ const html=render(PremiumInstitutionalChart,{data:fixture.data});
+ assert.equal((html.match(/data-series=/g)||[]).length,30);
+ assert.match(html,/aria-pressed="true"[^>]*>10日/);
+ assert.match(html,/10 日累計/);
+ assert.ok(html.includes('外資')&&html.includes('投信')&&html.includes('自營商'));
+});
+
+test('technical preview uses the existing chart view with price modes and timeframe controls',()=>{
+ const html=render(PremiumTechnical,{data:resolveStockData(fixture.data)});
+ for(const text of ['日 K','週 K','月 K','一般','還原','KD 動能','MACD','支撐與壓力'])assert.ok(html.includes(text),text);
+ assert.ok((html.match(/data-candle-date=/g)||[]).length>0);
+ assert.ok(!html.includes('NaN'));
+});
+
+test('missing technical history renders a status rather than invented candles',()=>{
+ const html=render(PremiumTechnical,{data:resolveStockData({id:'2330',name:'台積電',bars:[],datasets:{}})});
+ assert.ok(html.includes('目前僅有部分資料'));
+ assert.ok(!html.includes('data-candle-date'));
+});
+
+test('integrated preview retains the existing decision, ETF, revenue and technical modules',()=>{
+ const html=render(PremiumStockPreview,{});
+ for(const text of ['總覽','籌碼','技術','決策','基本面','ETF 個股動向與共振','Stock Lens 決策總覽','七步選好股','月營收','MACD'])assert.ok(html.includes(text),text);
+ assert.ok(html.includes('本地合成預覽資料'));
+ assert.ok(html.includes('premium-race-car'));
 });
