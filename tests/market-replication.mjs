@@ -36,6 +36,11 @@ try{
  await srcCache.writeSnapshot('official-price-day:TPEx:'+previous,{market:'上櫃',rows:[priorOfficial]},previous);
  await srcCache.writeSnapshot('official-price-day:TPEx:'+date,{market:'上櫃',rows:[official]},date);
  const published=await src.collectTrustedMarketRows();assert.equal(published.rows.length,11);assert.equal(published.previousRows.length,1);assert.equal(published.rows.find(r=>r.symbol===extra.id).turnover,null);count++;
+ await srcCache.writeSnapshot('official-price-day:TWSE:'+date,{market:'上市',rows:[rows[0]]},date);
+ await srcCache.writeSnapshot(heatmap,{stocks:rows.map((r,i)=>i?r:{...r,volume:150000}),dataDate:date},date);
+ const canonical=(await src.collectTrustedMarketRows()).rows.find(r=>r.symbol===rows[0].symbol);assert.equal(canonical.volume,100000);assert.ok(canonical.originSnapshotKey.startsWith('official-price-day:'));count++;
+ assert.equal(src.preferredRow({...rows[0],originSnapshotKey:'market-heatmap:published'},{...rows[0],originSnapshotKey:'official-price-day:TWSE:'+date}),true);count++;
+ assert.equal(src.preferredRow({...rows[0],originSnapshotKey:'official-price-day:TWSE:'+date},{...rows[0],originSnapshotKey:'market-heatmap:published'}),false);count++;
  assert.equal((await src.trustedSnapshotResponse(new Request('https://source.example'+src.TRUSTED_SYNC_PATH))).status,403);count++;
  globalThis.__v2env={DB:target,MARKET_SYNC_KEY:secret,MARKET_SYNC_UPSTREAM:'https://fixture.chatgpt.site',MARKET_SYNC_DISPATCH_TOKEN:'synthetic-dispatch-token'};
  const client=await loadRuntime('lib/market-snapshot-replication.ts',true),targetCache=await loadRuntime('lib/server-snapshot.ts',true),targetModel=await loadRuntime('lib/trusted-market-snapshot.ts',true);

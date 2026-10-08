@@ -7,7 +7,7 @@ import {assertPublication} from './publication-gate';
 import {assertSnapshotIntegrity} from './data-integrity';
 import {readSnapshot,snapshotKeys} from './server-snapshot';
 
-export const TRUSTED_SYNC_VERSION='trusted-market-sync-v8';
+export const TRUSTED_SYNC_VERSION='trusted-market-sync-v9';
 export const TRUSTED_SYNC_PATH='/internal/trusted-market-snapshot';
 export const trustedUniverse=catalog.stocks.filter(s=>/^\d{4,6}$/.test(s.id)&&['上市','上櫃'].includes(s.market));
 const symbols=new Map(trustedUniverse.map(s=>[s.id,s]));
@@ -31,7 +31,14 @@ export function validateTrustedRow(input:any,now=new Date(),publication=true){
  if(publication){assertSnapshotIntegrity(key,{market:stock.market,rows:[result]},row.tradeDate,null);assertPublication(key,{market:stock.market,rows:[result]},row.tradeDate,null);Object.freeze(result);gatedRows.add(result);}
  return result;
 }
-export function preferredRow(previous:any,next:any){return !previous||next.tradeDate>previous.tradeDate||next.tradeDate===previous.tradeDate&&sourcePriority(next.source)>sourcePriority(previous.source);}
+export function preferredRow(previous:any,next:any){
+ if(!previous||next.tradeDate>previous.tradeDate)return true;
+ if(next.tradeDate!==previous.tradeDate)return false;
+ const priority=sourcePriority(next.source)-sourcePriority(previous.source);if(priority)return priority>0;
+ // Use the same canonical source as readMarketSnapshot. A derived heatmap/flow summary
+ // can contain a different volume scope even when its price/date and official provider match.
+ return String(next.originSnapshotKey||'').startsWith('official-price-day:')&&!String(previous.originSnapshotKey||'').startsWith('official-price-day:');
+}
 export async function readReplicatedMarketRows(symbol?:string,market?:string){
  const db=(env as any).DB as D1Database|undefined;if(!db)return [];
  const rows=new Map<string,any>();
