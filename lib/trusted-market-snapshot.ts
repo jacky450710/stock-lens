@@ -7,7 +7,7 @@ import {assertPublication} from './publication-gate';
 import {assertSnapshotIntegrity} from './data-integrity';
 import {readSnapshot,snapshotKeys} from './server-snapshot';
 
-export const TRUSTED_SYNC_VERSION='trusted-market-sync-v4';
+export const TRUSTED_SYNC_VERSION='trusted-market-sync-v5';
 export const TRUSTED_SYNC_PATH='/internal/trusted-market-snapshot';
 export const trustedUniverse=catalog.stocks.filter(s=>/^\d{4,6}$/.test(s.id)&&['上市','上櫃'].includes(s.market));
 const symbols=new Map(trustedUniverse.map(s=>[s.id,s]));
@@ -60,17 +60,22 @@ export async function persistTrustedMarketRows(rows:any[]){
  const sql="INSERT INTO trusted_market_snapshots (symbol,market,trade_date,open,high,low,close,previous_close,previous_trade_date,change,change_pct,volume,turnover,source,validated_at,completeness,stale,payload) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(symbol,market,trade_date) DO NOTHING";
  let inserted=0;for(let start=0;start<missing.length;start+=40){const results=await db.batch(missing.slice(start,start+40).map(r=>db.prepare(sql).bind(r.symbol,r.market,r.tradeDate,r.open,r.high,r.low,r.close,r.previousClose,r.previousTradeDate,r.change,r.changePct,r.volume,r.turnover,r.source,r.validatedAt,r.completeness,r.stale?1:0,JSON.stringify(r))));inserted+=results.reduce((n,r)=>n+Number(r.meta?.changes||0),0);}return inserted;
 }
+export function previousCachedKey(source:string,date:string,keys:string[]){return keys.filter(k=>k.startsWith('official-price-day:'+source+':')&&k.split(':').at(-1)!<date).sort().reverse()[0]||null;}
 /** Read trusted cache only: no provider traffic or member records. */
 export async function collectTrustedMarketRows(requireComplete=true){
  const rows=new Map<string,any>(),excluded:Record<string,number>={},allOfficial=await snapshotKeys('official-price-day:',500);
- const keys=[`market-heatmap:${CLASSIFICATION_VERSION}:${MARKET_RECORD_VERSION}:freshness-v2`,...['TWSE','TPEx'].flatMap(m=>allOfficial.filter(k=>k.startsWith('official-price-day:'+m+':')).sort().reverse().slice(0,2))];
+ const heatmapKey=`market-heatmap:${CLASSIFICATION_VERSION}:${MARKET_RECORD_VERSION}:freshness-v2`;
  const inputs:any[]=[],history:any[]=[];
  const capture=(r:any,updatedAt:number,fallbackMarket?:string)=>{
   const symbol=String(r.symbol||r.id||''),stock=symbols.get(symbol);if(!stock)return;
   const base={...r,symbol,market:r.market||fallbackMarket||stock.market,changePct:r.changePct??r.changePercent,turnoverValue:r.turnoverValue??r.turnover,validatedAt:new Date(updatedAt).toISOString(),stale:(r.tradeDate||r.date)<latestCompletedDate()};inputs.push(base);
   try{if(base.status==='invalid'||base.validation?.valid===false||base.status==='dataUnavailable'&&base.validationError!=='PREVIOUS_OFFICIAL_CLOSE_UNAVAILABLE')return;history.push(priceIntegrity(base,{symbol,market:stock.market}));}catch{}
  };
- for(const key of keys){const s=await readSnapshot<any>(key);for(const r of s?.data?.stocks||s?.data?.rows||[])capture(r,s!.updatedAt,s?.data?.market);}
+ const heatmap=await readSnapshot<any>(heatmapKey);for(const r of heatmap?.data?.stocks||[])capture(r,heatmap!.updatedAt);
+ // Each market/symbol can carry an older effective date. Select its actual prior cached disclosure, not the globally latest two dates.
+ const needed=new Map<string,Set<string>>();for(const r of history){const source=r.market==='上櫃'?'TPEx':'TWSE',dates=needed.get(source)||new Set<string>();dates.add(r.tradeDate);needed.set(source,dates);}
+ const keys=new Set<string>();for(const source of ['TWSE','TPEx']){const available=allOfficial.filter(k=>k.startsWith('official-price-day:'+source+':')).sort().reverse();for(const k of available.slice(0,2))keys.add(k);for(const date of needed.get(source)||[]){const prior=previousCachedKey(source,date,available);if(prior)keys.add(prior);}}
+ for(const key of keys){const snap=await readSnapshot<any>(key);for(const r of snap?.data?.rows||[])capture(r,snap!.updatedAt,snap?.data?.market);}
  // Market-wide OHLC already covers these symbols; do not deserialize full multi-year stock histories for quote replication.
  const covered=new Set(history.map(r=>r.symbol));
  const stockKeys=(await snapshotKeys('stock:',5000)).filter(k=>symbols.has(k.slice(6))&&!covered.has(k.slice(6)));
@@ -79,7 +84,7 @@ export async function collectTrustedMarketRows(requireComplete=true){
  for(const base of inputs)try{
   const candidate=requireComplete?validateTrustedRow(resolveStoredPrevious(base,dated.get(base.symbol)||[])):priceIntegrity(base,{symbol:base.symbol,market:base.market});
   if(preferredRow(rows.get(base.symbol),candidate))rows.set(base.symbol,candidate);
- }catch(e){const reason=e instanceof Error?e.message:'SYNC_SOURCE_INVALID';excluded[reason]=(excluded[reason]||0)+1;}
+ }catch(e){const reason=e instanceof Error?e.message:'SYNC_SOURCE_INVALID';if(!excluded[reason])console.info('trusted_export_rejection',JSON.stringify({reason,symbol:base.symbol,market:base.market,tradeDate:base.tradeDate||base.date,source:base.source,status:base.status,validationError:base.validationError,turnover:base.turnoverValue,referenceDates:(dated.get(base.symbol)||[]).map(r=>r.tradeDate)}));excluded[reason]=(excluded[reason]||0)+1;}
  for(const r of await readReplicatedMarketRows())if(preferredRow(rows.get(r.symbol),r))rows.set(r.symbol,r);
  return {rows:[...rows.values()],excluded};
 }
