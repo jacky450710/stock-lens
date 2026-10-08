@@ -7,7 +7,7 @@ import {assertPublication} from './publication-gate';
 import {assertSnapshotIntegrity} from './data-integrity';
 import {readSnapshot,snapshotKeys} from './server-snapshot';
 
-export const TRUSTED_SYNC_VERSION='trusted-market-sync-v3';
+export const TRUSTED_SYNC_VERSION='trusted-market-sync-v4';
 export const TRUSTED_SYNC_PATH='/internal/trusted-market-snapshot';
 export const trustedUniverse=catalog.stocks.filter(s=>/^\d{4,6}$/.test(s.id)&&['上市','上櫃'].includes(s.market));
 const symbols=new Map(trustedUniverse.map(s=>[s.id,s]));
@@ -71,7 +71,9 @@ export async function collectTrustedMarketRows(requireComplete=true){
   try{if(base.status==='invalid'||base.validation?.valid===false||base.status==='dataUnavailable'&&base.validationError!=='PREVIOUS_OFFICIAL_CLOSE_UNAVAILABLE')return;history.push(priceIntegrity(base,{symbol,market:stock.market}));}catch{}
  };
  for(const key of keys){const s=await readSnapshot<any>(key);for(const r of s?.data?.stocks||s?.data?.rows||[])capture(r,s!.updatedAt,s?.data?.market);}
- const stockKeys=(await snapshotKeys('stock:',5000)).filter(k=>symbols.has(k.slice(6)));
+ // Market-wide OHLC already covers these symbols; do not deserialize full multi-year stock histories for quote replication.
+ const covered=new Set(history.map(r=>r.symbol));
+ const stockKeys=(await snapshotKeys('stock:',5000)).filter(k=>symbols.has(k.slice(6))&&!covered.has(k.slice(6)));
  for(let start=0;start<stockKeys.length;start+=8)await Promise.all(stockKeys.slice(start,start+8).map(async key=>{const s=await readSnapshot<any>(key);for(const r of s?.data?.bars?.slice(-2)||[])capture({...r,symbol:key.slice(6),source:r.source||s!.data.source},s!.updatedAt,s?.data?.market);}));
  const dated=new Map<string,any[]>();for(const r of history){const list=dated.get(r.symbol)||[];list.push(r);dated.set(r.symbol,list);}
  for(const base of inputs)try{
@@ -88,7 +90,7 @@ function same(a:string,b:string){let difference=a.length^b.length;for(let i=0;i<
 export async function trustedSnapshotResponse(request:Request){
  const secret=(env as any).MARKET_SYNC_KEY,stamp=request.headers.get('X-Stock-Lens-Sync-Time')||'',nonce=request.headers.get('X-Stock-Lens-Sync-Nonce')||'',signature=request.headers.get('X-Stock-Lens-Sync-Signature')||'';
  if(request.method!=='GET'||!secret||!/^\d+$/.test(stamp)||Math.abs(Date.now()-Number(stamp))>60000||!/^[-a-zA-Z0-9]{16,80}$/.test(nonce)||!same(signature,await mac(secret,stamp+':'+nonce+':'+TRUSTED_SYNC_PATH)))return Response.json({error:'Forbidden'},{status:403,headers:{'Cache-Control':'no-store'}});
- const collected=await collectTrustedMarketRows();await persistTrustedMarketRows(collected.rows);const body=JSON.stringify({version:TRUSTED_SYNC_VERSION,generatedAt:new Date().toISOString(),effectiveDate:latestCompletedDate(),universeCount:trustedUniverse.length,...collected});
+ const started=Date.now();console.info('trusted_export_stage',JSON.stringify({stage:'collect',started}));const collected=await collectTrustedMarketRows();console.info('trusted_export_stage',JSON.stringify({stage:'persist',rows:collected.rows.length,elapsed:Date.now()-started}));await persistTrustedMarketRows(collected.rows);console.info('trusted_export_stage',JSON.stringify({stage:'response',rows:collected.rows.length,elapsed:Date.now()-started}));const body=JSON.stringify({version:TRUSTED_SYNC_VERSION,generatedAt:new Date().toISOString(),effectiveDate:latestCompletedDate(),universeCount:trustedUniverse.length,...collected});
  return new Response(body,{headers:{'Content-Type':'application/json','Cache-Control':'no-store','X-Stock-Lens-Sync-Signature':await mac(secret,nonce+':'+body)}});
 }
 export async function verifySyncBody(secret:string,nonce:string,body:string,signature:string){if(!same(signature,await mac(secret,nonce+':'+body)))throw Error('SYNC_RESPONSE_SIGNATURE_INVALID');}
