@@ -7,7 +7,7 @@ import {assertPublication} from './publication-gate';
 import {assertSnapshotIntegrity} from './data-integrity';
 import {readSnapshot,snapshotKeys} from './server-snapshot';
 
-export const TRUSTED_SYNC_VERSION='trusted-market-sync-v2';
+export const TRUSTED_SYNC_VERSION='trusted-market-sync-v3';
 export const TRUSTED_SYNC_PATH='/internal/trusted-market-snapshot';
 export const trustedUniverse=catalog.stocks.filter(s=>/^\d{4,6}$/.test(s.id)&&['上市','上櫃'].includes(s.market));
 const symbols=new Map(trustedUniverse.map(s=>[s.id,s]));
@@ -24,7 +24,7 @@ export function validateTrustedRow(input:any,now=new Date()){
  for(const k of ['change','changePct'])if(typeof input[k]!=='number'||Math.abs(input[k]-row[k])>1e-6)throw Error('SYNC_VALUE_NOT_VALIDATED');
  const stale=row.tradeDate<latestCompletedDate(now);
  if(stale&&input.stale!==true)throw Error('SYNC_STALE_MARKER_MISSING');
- const result={...row,id:symbol,name:input.name||stock.name,turnoverValue:turnover,turnover,validatedAt:input.validatedAt,completeness:'complete',stale};
+ const result={...Object.fromEntries(['symbol','market','tradeDate','date','open','high','low','close','previousClose','previousTradeDate','change','changePercent','changePct','volume','source','integrityVersion','changeUnavailable'].map(k=>[k,row[k]])),id:symbol,name:input.name||stock.name,turnoverValue:turnover,turnover,validatedAt:input.validatedAt,completeness:'complete',stale,...(input.referenceRecovered?{referenceRecovered:true,previousSource:input.previousSource,referenceValidatedAt:input.referenceValidatedAt}:{})};
  const key='official-price-day:'+stock.market+':'+row.tradeDate;
  assertSnapshotIntegrity(key,{market:stock.market,rows:[result]},row.tradeDate,null);
  assertPublication(key,{market:stock.market,rows:[result]},row.tradeDate,null);
@@ -56,8 +56,9 @@ export async function persistTrustedMarketRows(rows:any[]){
  const db=(env as any).DB as D1Database|undefined;if(!db)throw Error('SYNC_DB_MISSING');
  const validated=rows.map(r=>validateTrustedRow(r)),seen=new Set<string>();for(const r of validated){const key=r.symbol+':'+r.market+':'+r.tradeDate;if(seen.has(key))throw Error('SYNC_DUPLICATE_RECORD');seen.add(key);}
  await db.prepare(trustedMarketTable).run();
+ const existing=await db.prepare('SELECT symbol,market,trade_date FROM trusted_market_snapshots').all<any>(),present=new Set((existing.results||[]).map(r=>r.symbol+':'+r.market+':'+r.trade_date)),missing=validated.filter(r=>!present.has(r.symbol+':'+r.market+':'+r.tradeDate));
  const sql="INSERT INTO trusted_market_snapshots (symbol,market,trade_date,open,high,low,close,previous_close,previous_trade_date,change,change_pct,volume,turnover,source,validated_at,completeness,stale,payload) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(symbol,market,trade_date) DO NOTHING";
- let inserted=0;for(let start=0;start<validated.length;start+=40){const results=await db.batch(validated.slice(start,start+40).map(r=>db.prepare(sql).bind(r.symbol,r.market,r.tradeDate,r.open,r.high,r.low,r.close,r.previousClose,r.previousTradeDate,r.change,r.changePct,r.volume,r.turnover,r.source,r.validatedAt,r.completeness,r.stale?1:0,JSON.stringify(r))));inserted+=results.reduce((n,r)=>n+Number(r.meta?.changes||0),0);}return inserted;
+ let inserted=0;for(let start=0;start<missing.length;start+=40){const results=await db.batch(missing.slice(start,start+40).map(r=>db.prepare(sql).bind(r.symbol,r.market,r.tradeDate,r.open,r.high,r.low,r.close,r.previousClose,r.previousTradeDate,r.change,r.changePct,r.volume,r.turnover,r.source,r.validatedAt,r.completeness,r.stale?1:0,JSON.stringify(r))));inserted+=results.reduce((n,r)=>n+Number(r.meta?.changes||0),0);}return inserted;
 }
 /** Read trusted cache only: no provider traffic or member records. */
 export async function collectTrustedMarketRows(requireComplete=true){

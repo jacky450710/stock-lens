@@ -17,7 +17,7 @@ async function fetchSource(){
  if(upstream.protocol!=='https:'||!upstream.hostname.endsWith('.chatgpt.site')||upstream.username||upstream.password||!secret||!vars.MARKET_SYNC_DISPATCH_TOKEN)throw Error('SYNC_CONFIGURATION_INVALID');
  upstream.pathname=TRUSTED_SYNC_PATH;upstream.search='';upstream.hash='';
  const stamp=String(Date.now()),nonce=crypto.randomUUID(),headers=new Headers({'Accept':'application/json','OAI-Sites-Authorization':'Bearer '+vars.MARKET_SYNC_DISPATCH_TOKEN,'X-Stock-Lens-Sync-Time':stamp,'X-Stock-Lens-Sync-Nonce':nonce,'X-Stock-Lens-Sync-Signature':await syncSignature(secret,stamp+':'+nonce+':'+TRUSTED_SYNC_PATH)});
- const response=await fetch(upstream,{headers,redirect:'manual',signal:AbortSignal.timeout(12000)});
+ const response=await fetch(upstream,{headers,redirect:'manual',signal:AbortSignal.timeout(25000)});
  if(!response.ok)throw Error('SYNC_UPSTREAM_HTTP_'+response.status);
  const body=await response.text();if(body.length>5_000_000)throw Error('SYNC_RESPONSE_TOO_LARGE');await verifySyncBody(secret,nonce,body,response.headers.get('X-Stock-Lens-Sync-Signature')||'');
  const payload=JSON.parse(body);if(payload.version!==TRUSTED_SYNC_VERSION||payload.effectiveDate!==latestCompletedDate()||!Number.isFinite(Date.parse(payload.generatedAt))||Math.abs(Date.now()-Date.parse(payload.generatedAt))>60000||!Array.isArray(payload.rows))throw Error('SYNC_ENVELOPE_INVALID');
