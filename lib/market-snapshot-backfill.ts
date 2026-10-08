@@ -1,3 +1,4 @@
+import {parseTpexPublishedCsv} from './tpex-published-csv';
 import {parseTpexDaily} from './market-daily';
 import {env} from 'cloudflare:workers';
 import {officialDay} from './official-daily';
@@ -34,6 +35,15 @@ export function backfillMarketSnapshots(force=false){
       if(effective){date=effective;current=valid.filter(r=>r.tradeDate===effective)}
      }
     }catch(e){sourceAttempt={source:'TPEx OpenAPI',error:e instanceof Error?e.message:'FETCH_FAILED'};}
+    if(market==='上櫃'&&!current.length)try{
+     const response=await fetch('https://www.tpex.org.tw/web/stock/aftertrading/otc_quotes_no1430/stk_wn1430_result.php?l=zh-tw&o=data&se=EW',{headers:{Accept:'text/csv','User-Agent':'Mozilla/5.0'},signal:AbortSignal.timeout(5000)});
+     const alternate:any={source:'TPEx government dataset 11371 CSV',httpStatus:response.status};
+     if(response.ok){const bytes=await response.arrayBuffer(),utf8=new TextDecoder().decode(bytes),text=utf8.includes('�')?new TextDecoder('big5').decode(bytes):utf8;
+      const parsed=parseTpexPublishedCsv(text),valid=parsed.flatMap(r=>{try{return [priceIntegrity({...r,market,source,previousClose:null,previousTradeDate:null,change:null,changePercent:null,changePct:null},{market})]}catch{return []}}),effective=valid.map(r=>r.tradeDate).sort().at(-1);
+      Object.assign(alternate,{parsedCount:parsed.length,validCount:valid.length,effectiveDate:effective||null});if(effective){date=effective;current=valid.filter(r=>r.tradeDate===effective)}
+     }
+     sourceAttempt={...sourceAttempt,alternate};
+    }catch(e){sourceAttempt={...sourceAttempt,alternate:{source:'TPEx government dataset 11371 CSV',error:e instanceof Error?e.message:'FETCH_FAILED'}};}
     // Holidays have no record; never relabel a prior trading session as today.
     for(let attempt=0;!current.length&&attempt<3;attempt++){try{current=await officialDay(market,date);break}catch(e){if(!/NO_VALID_DATA/.test(String(e))||attempt===2)throw e;date=priorSession(date)}}
     let candidate=priorSession(date);

@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';
+import {loadTS} from './load-ts.mjs';
+const {parseTpexPublishedCsv}=await loadTS('lib/tpex-published-csv.ts');
+const header='資料日期,代號,名稱,收盤,漲跌,開盤,最高,最低,成交股數,成交金額';
+const row='115/10/06,6488,環球晶,101,1,100,102,99,"100,000","10,000,000"';
+const result=parseTpexPublishedCsv('\uFEFF'+header+'\r\n'+row+'\r\n');
+assert.equal(result.length,1);assert.equal(result[0].symbol,'6488');assert.equal(result[0].tradeDate,'2026-10-06');assert.equal(result[0].volume,100000);
+assert.equal(parseTpexPublishedCsv(header+'\n'+row+'\n合計,,,,,,,,,')[0].close,101);
+assert.throws(()=>parseTpexPublishedCsv('代號,收盤\n6488,101'),/FIELDS_UNVERIFIED/);
+assert.throws(()=>parseTpexPublishedCsv(header+'\n"broken'),/UNTERMINATED_QUOTE/);
+console.log(JSON.stringify({count:4,runtime:'explicit synthetic CSV records; source dates preserved'}));

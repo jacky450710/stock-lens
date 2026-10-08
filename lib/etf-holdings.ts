@@ -133,11 +133,14 @@ export async function readEtf(kind:EtfKind,selected?:string,symbol?:string,perio
   for(let i=0;i<ids.length;i+=80){
    const keys=ids.slice(i,i+80).map(id=>'corporate-actions:'+id);
    const result=await db.prepare(`SELECT key FROM data_snapshots WHERE key IN (${keys.map(()=>'?').join(',')})`).bind(...keys).all<any>();
-   for(const row of result.results||[]){
+   const rows=result.results||[];
+   // The read-only decision audit must not serialize one D1 request per holding.
+   // Same trusted snapshots and normalization; bound concurrency to eight reads.
+   for(let offset=0;offset<rows.length;offset+=includeDecisionPairs?8:1){await Promise.all(rows.slice(offset,offset+(includeDecisionPairs?8:1)).map(async row=>{
     const id=row.key.slice('corporate-actions:'.length),snapshot=(await readSnapshot<any>(row.key))?.data;
-    if(snapshot?.symbol!==id)continue;
+    if(snapshot?.symbol!==id)return;
     actions[id]={start:snapshot.coverageStart,end:snapshot.coverageEnd,verified:true,actions:(snapshot.actions||[]).map((a:any)=>({date:a.date,kind:a.kind,source:a.source,revision:a.revision,shareMultiplier:a.kind==='split_reverse_split_par_value'&&Number.isFinite(a.factor)&&a.factor>0?1/a.factor:undefined}))};
-   }
+   }));}
   }
  }
  const assessed=all.map(x=>({...x,gate:productionEtfGate(x.fund,x.pair,healthMap.get(x.fund.etfCode) as any,actions)}));

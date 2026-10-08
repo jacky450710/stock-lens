@@ -7,15 +7,16 @@ import {snapshotKeys,readSnapshot} from './server-snapshot';
 import {readEtf} from './etf-holdings';
 import {decisionEtfFromHoldings} from './decision-etf';
 import {summarizeConsistency} from './stock-consistency';
-export const CONSISTENCY_AUDIT_VERSION='overview-consistency-v4';
+export const CONSISTENCY_AUDIT_VERSION='overview-consistency-v5';
 export const analysisUniverse=catalog.stocks.filter(s=>/^\d{4,6}$/.test(s.id)&&['上市','上櫃'].includes(s.market));
 const schema="CREATE TABLE IF NOT EXISTS stock_consistency_audits (id TEXT PRIMARY KEY,status TEXT NOT NULL,payload TEXT NOT NULL,updated_at INTEGER NOT NULL)";
 
 /** Background, bounded D1 reads only. Never spends trial credits or queries providers. */
 export async function runConsistencyAudit(force=false){
  const db=(env as any).DB as D1Database|undefined;if(!db)return null;await db.prepare(schema).run();
+ const initializationBefore=(await readSnapshot<any>('official-market-coverage-v1'))?.data||null;
  const prior=await db.prepare('SELECT status,payload,updated_at FROM stock_consistency_audits WHERE id=?').bind(CONSISTENCY_AUDIT_VERSION).first<any>();
- if(!force&&prior?.status==='complete'&&Date.now()-prior.updated_at<86400000&&JSON.parse(prior.payload).marketInitialization?.requestedDate===latestCompletedDate())return JSON.parse(prior.payload);
+ if(!force&&prior?.status==='complete'&&Date.now()-prior.updated_at<86400000&&JSON.parse(prior.payload).marketInitialization?.requestedDate===latestCompletedDate()&&JSON.parse(prior.payload).marketInitialization?.updatedAt===initializationBefore?.updatedAt)return JSON.parse(prior.payload);
  const claim=await db.prepare("INSERT INTO stock_consistency_audits (id,status,payload,updated_at) VALUES (?,'running','{}',?) ON CONFLICT(id) DO UPDATE SET status='running',updated_at=excluded.updated_at WHERE stock_consistency_audits.status!='running' OR stock_consistency_audits.updated_at<?").bind(CONSISTENCY_AUDIT_VERSION,Date.now(),Date.now()-300000).run();
  if(!claim.meta.changes)return null;
  try{
