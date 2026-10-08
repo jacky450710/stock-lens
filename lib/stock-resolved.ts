@@ -1,3 +1,4 @@
+import {analyze} from './analysis';
 import {numberOrNull,priceIntegrity,validDate,latestCompletedDate} from './data-integrity';
 import {validateDataset,type Validation,type DatasetKind} from './dataset-validation';
 import {validateLiveQuote} from './live-market';
@@ -39,7 +40,7 @@ export function resolveStockData(input:any,overrides:{history?:any;news?:any;quo
  }).filter(Boolean);
  const failed=(key:string)=>!!ds[key]?.validation?.publicationFailed;
  const quality=(key:string,value:any,present:boolean,validation:Validation,date:string|null,extra:string[]=[],targetRatio?:number):ResolvedDataset=>{
-  const stored=ds[key],rejected=stored?.validation?.valid===false,stale=!!(stored?.stale||stored?.fallbackUsed||stored?.errorReason),publicationFailed=failed(key);
+  const stored=ds[key],rejected=stored?.validation?.valid===false&&!/MISSING|EMPTY|UNAVAILABLE|REQUEST_FAILED/.test(stored?.validation?.reason||''),stale=!!(stored?.stale||stored?.fallbackUsed||stored?.errorReason),publicationFailed=failed(key);
   const complete=present&&validation.valid&&validation.complete&&!stale&&!publicationFailed&&!rejected&&!extra.length;
   // Availability and integrity are separate: a trusted fallback is not "missing".
   const ratio=present&&!rejected&&validation.valid?(complete?1:Math.min(.75,Math.max(.05,targetRatio??validation.ratio))):0;
@@ -61,7 +62,15 @@ export function resolveStockData(input:any,overrides:{history?:any;news?:any;quo
  const resolvedAdjustedData=quality('adjustedPrice',adjustedValue,!!adjustedBars?.length,adjustedValidation,adjustedBars?.at(-1)?.date||null);
  const instCandidates=[ds.institutional?.value?.days,ds.institutional?.value?.canonicalDays,data.institutionalHistory].filter(Array.isArray);
  const days=instCandidates.map(rows=>rows.map((r:any)=>({...r,date:r.date||r.tradeDate,foreign:numberOrNull(r.foreign),trust:numberOrNull(r.trust??r.investmentTrust),dealer:numberOrNull(r.dealer),total:numberOrNull(r.total??r.totalInstitutional)}))).sort((a,b)=>b.length-a.length)[0]||[];
- const institutionalValue={...ds.institutional?.value,days},flow=data.flowAnalysis||institutionalValue.flowAnalysis;
+ const flow=data.flowAnalysis||ds.institutional?.value?.flowAnalysis;
+ // Rendered legacy FlowPanel is a dated, share-unit source too. Never invent missing groups.
+ if(!days.length&&validDate(flow?.displayDate)&&flow.displayDate<=latestCompletedDate()){
+  const net=(label:string)=>numberOrNull(flow.investors?.find((r:any)=>r.label===label)?.net);
+  const row={date:flow.displayDate,symbol:id,foreign:net('外資'),trust:net('投信'),dealer:net('自營商'),total:numberOrNull(flow.net)};
+  if(row.total===null&&[row.foreign,row.trust,row.dealer].every(finite))row.total=row.foreign!+row.trust!+row.dealer!;
+  if(validateDataset('institutional',{days:[row]},context).valid)days.push(row);
+ }
+ const institutionalValue={...ds.institutional?.value,days};
  const instPresent=days.some((r:any)=>[r.foreign,r.trust,r.dealer].some(finite))||flow?.investors?.some((r:any)=>finite(r.net))||flow?.institutionalPeriods?.some((p:any)=>p.investors?.some((r:any)=>finite(r.net)));
  const institutionalValidation=validateDataset('institutional',institutionalValue,context),instDate=days.at(-1)?.date||flow?.displayDate||ds.institutional?.dataDate||null;
  const resolvedInstitutionalData=quality('institutional',institutionalValue,!!instPresent,institutionalValidation,instDate);
@@ -71,7 +80,10 @@ export function resolveStockData(input:any,overrides:{history?:any;news?:any;quo
  for(const [key,oldKey]of [['pe','PER'],['pb','PBR'],['yield','dividend_yield']]){const metric=data.valuation?.[key]?.value!=null?data.valuation[key]:ds.valuation?.value?.[key]?.value!=null?ds.valuation.value[key]:null,n=numberOrNull(metric?.value??legacy?.[oldKey]);valuation[key]=n!==null&&n>=0&& (key==='yield'?n<=100:n>0)?{...metric,value:n,source:metric?.source||ds.valuation?.source||null,dataDate:metric?.dataDate||data.valuationDate||legacy?.date||null}:{...metric,value:null};}
  const resolvedValuationData=quality('valuation',valuation,Object.values(valuation).some((v:any)=>finite(v.value)),validateDataset('valuation',valuation,context),Object.values(valuation).map((v:any)=>v.dataDate).filter(Boolean).sort().at(-1)||null);
  const news=overrides.news||data.newsSnapshot||ds.news?.value||{news:list(data.news)},resolvedNewsData=quality('news',news,list(news.news).length>0||news.sources?.some((s:any)=>s.status==='ready'),validateDataset('news',news,context),news.news?.[0]?.publishedAt?.slice(0,10)||null);
+ const etf=data.etfDecisionFlow,etfPresent=etf?.symbol===id&&etf?.validation?.valid===true&&Array.isArray(etf.funds)&&etf.funds.some((f:any)=>f.comparable===true&&finite(f.sharesDelta)&&finite(f.weightDelta)&&validDate(f.currentDate)&&validDate(f.previousDate)&&f.previousDate<f.currentDate&&f.currentDate<=latestCompletedDate());
+ const resolvedEtfData={value:etf||null,present:!!etfPresent,status:etfPresent?(etf.validation.complete&&!etf.stale&&etf.funds.every((f:any)=>['verified-no-share-action','adjusted'].includes(f.adjustmentStatus))?'complete':'partial'):'missing',ratio:etfPresent?Math.min(etf.stale?.5:1,etf.funds.every((f:any)=>['verified-no-share-action','adjusted'].includes(f.adjustmentStatus))?1:.5,etf.validation.ratio??.5):0,dataDate:etf?.currentDate||null};
+ const resolvedTechnicalData=bars.length?analyze(bars,id):null;
  const resolvedDatasets={rawPrice:resolvedQuoteData,history,adjustedPrice:resolvedAdjustedData,institutional:resolvedInstitutionalData,revenue:resolvedRevenueData,valuation:resolvedValuationData,news:resolvedNewsData};
- for(const [key,resolved]of Object.entries(resolvedDatasets)){if(key==='history')continue;ds[key]={...ds[key],value:key==='rawPrice'?bars:resolved.value,validation:key==='rawPrice'?{...rawValidation,valid:rawValidation.valid&&ds.rawPrice?.validation?.valid!==false,publicationFailed:failed('rawPrice')}:resolved.validation,dataDate:resolved.dataDate};}
- return {...data,resolvedVersion:RESOLVED_VERSION,resolvedDatasets,resolvedQuoteData,resolvedPriceSeries:history,resolvedInstitutionalData,resolvedRevenueData,resolvedValuationData,resolvedNewsData,datasets:ds,bars,adjustedBars,adjustmentVersion:adjustedValue?.revision,quote,daily,valuation,revenueHistory:revenue,revenue,newsSnapshot:news,institutionalHistory:days,flowAnalysis:days.length&&institutionalValidation.valid?analyzeFlow(bars,[],resolvedInstitutionalData.source||'',new Date(),days,institutionalValue.calendarDates):flow};
+ for(const [key,resolved]of Object.entries(resolvedDatasets)){if(key==='history')continue;ds[key]={...ds[key],value:key==='rawPrice'?bars:resolved.value,validation:key==='rawPrice'?{...rawValidation,valid:history.validation.valid,publicationFailed:failed('rawPrice')}:resolved.validation,dataDate:resolved.dataDate};}
+ return {...data,resolvedVersion:RESOLVED_VERSION,resolvedDatasets,resolvedQuoteData,resolvedPriceSeries:history,resolvedInstitutionalData,resolvedRevenueData,resolvedValuationData,resolvedNewsData,resolvedEtfData,resolvedTechnicalData,resolvedSupportResistance:resolvedTechnicalData?{support:resolvedTechnicalData.support,resistance:resolvedTechnicalData.resistance}:null,datasets:ds,bars,adjustedBars,adjustmentVersion:adjustedValue?.revision,quote,daily,dailyPrice:daily,priceHistory:bars,adjustedPriceHistory:adjustedBars,valuation,revenueHistory:revenue,revenue,newsSnapshot:news,institutionalHistory:days,flowAnalysis:days.length&&institutionalValidation.valid?analyzeFlow(bars,[],resolvedInstitutionalData.source||'',new Date(),days,institutionalValue.calendarDates):flow};
 }
