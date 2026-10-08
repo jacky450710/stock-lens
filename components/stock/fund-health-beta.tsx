@@ -26,9 +26,8 @@ export function FundHealthBeta({flow,records=[]}:{flow:FlowAnalysis;records?:any
 
 export function InstitutionalPeriods({flow}:{flow:FlowAnalysis}){return (<section className="panel" aria-label="法人買賣超">
   <div className="panel-head"><h2>法人買賣超</h2><span>單位：張</span></div>
-  <div className="institutional-period-grid">{[5,10,20,30].map(n=>{const period=flow.institutionalPeriods?.find(p=>p.period===n),count=period?.availableDays||0;return <section className="institutional-period-card" key={n} data-status={period?.status||'unavailable'}>
+  <div className="institutional-period-grid">{[1,5,10,20,30].map(n=>{const period=n===1?{period:1,availableDays:flow.latestInvestors.some(g=>g.net!==null)?1:0,complete:flow.latestInvestors.every(g=>g.net!==null),status:flow.latestInvestors.every(g=>g.net!==null)?'complete':'partial',investors:flow.latestInvestors,total:flow.net,dates:[flow.displayDate]}:flow.institutionalPeriods?.find(p=>p.period===n),count=period?.availableDays||0;return <section className="institutional-period-card" key={n} data-status={period?.status||'unavailable'}>
    <div className="institutional-period-head"><h3>{n}日</h3><span className={period?.complete?'source-badge source-ready':'source-badge source-stale'}>{period?.complete?'完整':count?`已取得 ${count} / ${n} 個交易日`:'暫無資料'}</span></div>
    {count?<><div className="rows">{[...period!.investors,{label:'三大法人',net:period!.total}].map(g=><div key={g.label}><span>{g.label}</span><b className={g.net!==null&&g.net>0?'red':g.net!==null&&g.net<0?'green':''}>{signed(g.net)}</b></div>)}</div><p className="footnote">{period!.dates[0]} ～ {period!.dates.at(-1)}{!period?.complete?' · 依已取得資料累計':''}</p></>:<p className="footnote">尚無法人買賣超歷史</p>}
   </section>})}</div>
-  <p className="footnote">最近有效法人交易日累計；三大法人以原始股數加總後換算整數張，顯示四捨五入可能產生尾差。</p>
  </section>);}
