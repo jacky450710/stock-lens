@@ -1,3 +1,4 @@
+import {env} from 'cloudflare:workers';
 import {officialDay} from './official-daily';
 import {latestCompletedDate,priceIntegrity} from './data-integrity';
 import {readSnapshot,writeSnapshot} from './server-snapshot';
@@ -14,6 +15,11 @@ export function backfillMarketSnapshots(force=false){
  pending=(async()=>{
   const requestedDate=latestCompletedDate(),prior=(await readSnapshot<any>(MARKET_BACKFILL_VERSION))?.data;
   if(!force&&prior?.requestedDate===requestedDate&&Date.now()-prior.updatedAt<(prior.status==='complete'?3600000:60000))return prior;
+  const db=(env as any).DB as D1Database|undefined;
+  if(!db)return {status:'unavailable',markets:[]};
+  await db.prepare('CREATE TABLE IF NOT EXISTS market_snapshot_jobs (id TEXT PRIMARY KEY,lease_until INTEGER NOT NULL,payload TEXT NOT NULL)').run();
+  const lease=await db.prepare("INSERT INTO market_snapshot_jobs (id,lease_until,payload) VALUES (?,?,'{}') ON CONFLICT(id) DO UPDATE SET lease_until=excluded.lease_until WHERE market_snapshot_jobs.lease_until<?").bind(MARKET_BACKFILL_VERSION,Date.now()+60000,Date.now()).run();
+  if(!lease.meta.changes)return {status:'running',markets:[]};
   const results=await Promise.all((['上市','上櫃'] as const).map(async market=>{
    const source=market==='上市'?'TWSE':'TPEx';let date=requestedDate,current:any[]=[],previous:any[]=[],previousDate:string|null=null;
    try{
@@ -30,7 +36,7 @@ export function backfillMarketSnapshots(force=false){
    }catch(e){return {market,source,status:'retained',date,count:0,error:e instanceof Error?e.message:'MARKET_BACKFILL_FAILED'}}
   }));
   const report={version:MARKET_BACKFILL_VERSION,requestedDate,status:results.every(r=>r.status==='ready')?'complete':'partial',markets:results,updatedAt:Date.now(),rootCause:'Market-wide initialization was dependent on logged-in page/API traffic; now the same official batch initializer runs independently in each DB.'};
-  await writeSnapshot(MARKET_BACKFILL_VERSION,report,requestedDate);return report;
+  await writeSnapshot(MARKET_BACKFILL_VERSION,report,requestedDate);await db.prepare('UPDATE market_snapshot_jobs SET lease_until=0,payload=? WHERE id=?').bind(JSON.stringify(report),MARKET_BACKFILL_VERSION).run();console.info('market_coverage_complete',JSON.stringify({status:report.status,markets:results}));return report;
  })().finally(()=>{pending=null});return pending;
 }
 

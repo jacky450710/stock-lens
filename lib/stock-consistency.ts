@@ -4,20 +4,22 @@ import {decisionOverview} from './decision-scoring';
 import {validateDataset,type DatasetKind} from './dataset-validation';
 
 /** Uses exactly the page's resolved model; no provider fetch or membership writes. */
-export function stockConsistency(input:any,overview?:{completeness:{key:string;status:string}[]}){
- const resolved=resolveStockData(input,input?.auditQuote?{quote:input.auditQuote}:{}),view=overview||decisionOverview(resolved),reasons:string[]=[];
+export function stockConsistency(input:any,overview?:{completeness:{key:string;status:string}[]},includeDecision=true){
+ const resolved=resolveStockData(input,input?.auditQuote?{quote:input.auditQuote}:{}),view=overview||(includeDecision?decisionOverview(resolved):{completeness:Object.entries(resolved.resolvedDatasets).map(([key,d]:any)=>({key,status:d.status}))}),reasons:string[]=[];
  const present=Object.entries(resolved.resolvedDatasets).filter(([,v]:any)=>v.present).map(([k])=>k);
  for(const key of present){if(view.completeness.find(c=>c.key===key)?.status==='missing')reasons.push(key+'_PRESENT_BUT_COMPLETENESS_MISSING');}
- const state=decisionEngine(resolved),energy=state.bullBearEnergy;
+ const state=includeDecision?decisionEngine(resolved,(view as any).diagnostics?view as ReturnType<typeof decisionOverview>:undefined):null,energy=state?.bullBearEnergy;
+ if(state&&energy){
  for(const c of energy.completeness){const p=c.key==='etf'?resolved.resolvedEtfData:resolved.resolvedDatasets[c.key];if(p?.present&&c.status==='missing')reasons.push(c.key+'_PARTIAL_TREATED_AS_UNAVAILABLE');}
  if(resolved.resolvedEtfData.present&&resolved.resolvedEtfData.value.funds.some((f:any)=>f.sharesDelta!==0)&&!state.capitalFlowNarrative.narratives.some(n=>n.evidence.some(e=>e.dataset==='etf')))reasons.push('ETF_PRESENT_BUT_NARRATIVE_IGNORED');
  const availableInstitution=state.capitalFlowNarrative.periods.find(p=>p.sums&&p.sums.total!==0);
  if(availableInstitution&&!state.capitalFlowNarrative.narratives.some(n=>n.evidence.some(e=>e.dataset==='institutional')))reasons.push('INSTITUTIONAL_PRESENT_BUT_NARRATIVE_IGNORED');
  if(availableInstitution?.ratio!==null&&availableInstitution?.sums&&!energy.factors.some(f=>f.key==='institutional'))reasons.push('PARTIAL_INSTITUTIONAL_ENERGY_IGNORED');
+ }
  if(present.length>=3&&view.completeness.filter(c=>c.status!=='missing').length<2)reasons.push('OVERVIEW_CONTRADICTION');
- return {symbol:resolved.id,present,reasons,pass:reasons.length===0,decision:{energyScore:energy.score,dataCompleteness:energy.dataCompleteness,narrative:state.capitalFlowNarrative.summary,institutionalDate:state.capitalFlowNarrative.institutionalDate,etfDate:state.capitalFlowNarrative.etfDate,availableRiskCount:state.visibleRisks.length,statuses:energy.completeness.map(c=>({key:c.key,status:c.status}))}};
+ return {symbol:resolved.id,present,reasons,pass:reasons.length===0,decision:state&&energy?{energyScore:energy.score,dataCompleteness:energy.dataCompleteness,narrative:state.capitalFlowNarrative.summary,institutionalDate:state.capitalFlowNarrative.institutionalDate,etfDate:state.capitalFlowNarrative.etfDate,availableRiskCount:state.visibleRisks.length,statuses:energy.completeness.map(c=>({key:c.key,status:c.status}))}:null};
 }
-export function assertOverviewConsistency(input:any){const check=stockConsistency(input,input.decisionOverview);if(!check.pass)throw Error('OVERVIEW_CONSISTENCY_FAILED:'+check.reasons.join(','));return check;}
+export function assertOverviewConsistency(input:any,includeDecision=true){const check=stockConsistency(input,input.decisionOverview,includeDecision);if(!check.pass)throw Error('OVERVIEW_CONSISTENCY_FAILED:'+check.reasons.join(','));return check;}
 
 /** Frozen pre-fix availability rules solely for before/after audit comparisons. */
 export function legacyCompleteness(input:any){
@@ -28,7 +30,7 @@ export function legacyCompleteness(input:any){
 }
 export function summarizeConsistency(inputs:any[],universeCount=inputs.length){
  const before:any[]=[],after:any[]=[],counts:Record<string,number>={},beforeCounts:Record<string,number>={};const controls:any[]=[];let withData=0;
- for(const input of inputs){const b=stockConsistency(input,legacyCompleteness(input)),a=stockConsistency(input);
+ for(const input of inputs){const b=stockConsistency(input,legacyCompleteness(input),false),a=stockConsistency(input);
   const rd=resolveStockData(input),legacy=legacyCompleteness(input),inst=rd.resolvedInstitutionalData;
   if(rd.resolvedQuoteData.present&&legacy.completeness.find(c=>c.key==='rawPrice')?.status==='missing')b.reasons.push('LEGACY_PRICE_ENGINE_GATE');
   if(inst.present&&inst.value.days.length<10)b.reasons.push('LEGACY_PARTIAL_INSTITUTIONAL_IGNORED');
