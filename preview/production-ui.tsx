@@ -1,6 +1,7 @@
 // Local browser QA harness for the exact production component, without a parallel app.
 import React from 'react';
 import {createRoot} from 'react-dom/client';
+import {EtfRanking} from '@/components/stock/etf-ranking';
 import {StockHome} from '@/components/stock/stock-home';
 import '../app/globals.css';
 import '../app/night.css';
@@ -16,5 +17,5 @@ import {LockedGate,MemberAccount} from '@/components/member/member-portal';
 import {AdminPanel} from '@/components/member/admin-panel';
 (new Function(premiumThemeBootstrap))();
 const qa=new URLSearchParams(location.search).get('qa')||(location.pathname==='/admin'?'admin':location.pathname==='/account'?'account':(window as any).__PREMIUM_UI_QA_MODE);
-const app=qa==='account'?<MemberAccount/>:qa==='admin'?<AdminPanel/>:qa==='locked'?<LockedGate><StockHome memberNavigation/></LockedGate>:<StockHome/>;
+const app=qa==='etf'?<main className="premium-preview premium-main premium-production"><EtfRanking/></main>:qa==='account'?<MemberAccount/>:qa==='admin'?<AdminPanel/>:qa==='locked'?<LockedGate><StockHome memberNavigation/></LockedGate>:<StockHome/>;
 createRoot(document.getElementById('root')!).render(<PremiumThemeProvider>{app}</PremiumThemeProvider>);

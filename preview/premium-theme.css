@@ -124,3 +124,17 @@ html[data-premium-preview] .legend span:nth-child(4){color:var(--mm-purple)}
 .premium-assessment-full>details>summary{min-height:52px;align-items:center;display:flex;justify-content:space-between;font-size:16px;padding:12px 0}
 .premium-decision-link{min-height:44px;padding:10px 14px;border:1px solid var(--mm-border);border-radius:12px;color:var(--mm-mint);background:var(--mm-mint-soft);font-size:16px}
 #premium-decision-analysis{scroll-margin-top:80px}
+/* Premium V2.2: compact disclosures and shared candle viewport. */
+.premium-preview .etf-observation-notice{margin:18px 16px;padding-top:14px;border-top:1px solid var(--mm-border);font-size:14px;line-height:1.6;color:var(--mm-secondary)}
+.premium-preview .etf-observation-notice b{font-size:15px}.premium-preview .etf-observation-notice p{margin:5px 0 0}
+.premium-preview .etf-stock-change{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:7px 12px;padding:14px 0;border-bottom:1px solid var(--mm-border)}
+.premium-preview .etf-stock-change>div{display:grid;gap:4px}.premium-preview .etf-stock-change span,.premium-preview .etf-stock-change small{font-size:14px;color:var(--mm-secondary)}
+.premium-preview .etf-stock-change>strong{font-size:20px;white-space:nowrap;align-self:center}.premium-preview .etf-stock-change>small,.premium-preview .etf-stock-change>details{grid-column:1/-1}
+.premium-preview .etf-stock-change summary{font-size:14px;min-height:44px;display:flex;align-items:center}
+.premium-preview .candle-interactive{--candle-up:#e94761;--candle-down:#15895a;--candle-ma60:#a78bfa;padding:12px 14px}
+.premium-preview .chart-viewport-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px}.premium-preview .chart-viewport-tools button{min-height:44px;min-width:44px;background:var(--mm-card);border:1px solid var(--mm-border);border-radius:12px;color:var(--mm-text);font-size:16px}
+.premium-preview .chart-viewport-tools span{font-size:14px;color:var(--mm-secondary);margin-left:auto}
+.premium-preview .candle-gesture-surface{overflow:hidden;touch-action:pan-y;user-select:none;-webkit-user-select:none;cursor:crosshair}
+.premium-preview .candle-gesture-surface .candles{width:100%;min-width:0;height:auto;display:block}.premium-preview .candle-axis{fill:var(--mm-secondary);font-size:14px;font-variant-numeric:tabular-nums}.premium-preview .candle-grid{stroke:var(--mm-border);stroke-width:1}
+.premium-preview .candle-tooltip{display:flex;flex-wrap:wrap;gap:5px 12px;min-height:80px;font-size:14px;padding:10px 0}.premium-preview .candle-tooltip>span:first-child{flex-basis:100%}.premium-preview .candle-tooltip span{white-space:nowrap}
+.premium-preview .etf-holding-grid dd{white-space:nowrap;font-size:18px}
