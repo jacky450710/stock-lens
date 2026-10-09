@@ -56,6 +56,7 @@ function build(flow: any) {
         ...record,
         turnoverValue: record.turnoverValue,
         changePercent: record.changePercent,
+        ...c,
         primarySector: trusted ? c.primarySector : "其他／待分類",
         theme: trusted ? c.theme : "待分類",
         subSector: trusted ? c.subSector : "待分類",

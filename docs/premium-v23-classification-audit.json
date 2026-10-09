@@ -1,0 +1,242 @@
+{
+  "taxonomyVersion": "premium-v2.3-industry-1",
+  "universeCount": 2143,
+  "scannedCount": 2143,
+  "companyCount": 1978,
+  "otherSecurityCount": 165,
+  "officialL1Coverage": {
+    "count": 1085,
+    "total": 1978,
+    "percent": 54.85
+  },
+  "verifiedL2Coverage": {
+    "count": 39,
+    "total": 1978,
+    "percent": 1.97
+  },
+  "l3EvidenceCoverage": {
+    "count": 12,
+    "total": 1978,
+    "percent": 0.61
+  },
+  "themeClaimCount": 21,
+  "themeEvidenceMissingCount": 0,
+  "unknownL2Count": 1939,
+  "officialOtherCount": 52,
+  "officialMissingByMarket": {
+    "上市": 4,
+    "上櫃": 889
+  },
+  "classificationConflicts": 0,
+  "conflicts": [],
+  "heatmapDoubleCountErrorCount": 0,
+  "doubleCountCheckBasis": "Real heatmap mapper with a duplicated-universe structural fixture; not a live market financial audit",
+  "sharedFilterMismatchCount": 0,
+  "thermalFinds6805": true,
+  "hingeExcludedFromPureThermalPeers": true,
+  "sampleCorrections": [
+    {
+      "symbol": "2330",
+      "name": "台積電",
+      "officialSector": "半導體業",
+      "primaryIndustry": "晶圓代工",
+      "secondaryIndustries": [
+        "先進封裝"
+      ],
+      "themes": [
+        "CoWoS",
+        "先進封裝"
+      ],
+      "confidence": "High",
+      "comparisonGroup": {
+        "key": "晶圓代工",
+        "label": "晶圓代工",
+        "scope": "primaryIndustry"
+      }
+    },
+    {
+      "symbol": "2313",
+      "name": "華通",
+      "officialSector": "電子零組件業",
+      "primaryIndustry": "PCB",
+      "secondaryIndustries": [],
+      "themes": [],
+      "confidence": "High",
+      "comparisonGroup": {
+        "key": "PCB",
+        "label": "PCB",
+        "scope": "primaryIndustry"
+      }
+    },
+    {
+      "symbol": "6139",
+      "name": "亞翔",
+      "officialSector": "其他電子業",
+      "primaryIndustry": "無塵室工程",
+      "secondaryIndustries": [
+        "機電工程"
+      ],
+      "themes": [],
+      "confidence": "High",
+      "comparisonGroup": {
+        "key": "無塵室工程:無塵室及機電工程",
+        "label": "無塵室工程／無塵室及機電工程",
+        "scope": "subIndustry"
+      }
+    },
+    {
+      "symbol": "8021",
+      "name": "尖點",
+      "officialSector": "其他電子業",
+      "primaryIndustry": "鑽針與加工",
+      "secondaryIndustries": [],
+      "themes": [],
+      "confidence": "High",
+      "comparisonGroup": {
+        "key": "鑽針與加工:PCB 鑽針與銑刀",
+        "label": "鑽針與加工／PCB 鑽針與銑刀",
+        "scope": "subIndustry"
+      }
+    },
+    {
+      "symbol": "6805",
+      "name": "富世達",
+      "officialSector": "電子零組件業",
+      "primaryIndustry": "精密樞紐／轉軸",
+      "secondaryIndustries": [
+        "散熱／熱管理",
+        "液冷散熱零組件"
+      ],
+      "themes": [
+        "AI 伺服器",
+        "AI 液冷",
+        "水冷快接頭",
+        "摺疊裝置"
+      ],
+      "confidence": "Medium",
+      "comparisonGroup": {
+        "key": "精密樞紐／轉軸:精密轉軸",
+        "label": "精密樞紐／轉軸／精密轉軸",
+        "scope": "subIndustry"
+      }
+    },
+    {
+      "symbol": "3017",
+      "name": "奇鋐",
+      "officialSector": "電腦及週邊設備業",
+      "primaryIndustry": "散熱／熱管理",
+      "secondaryIndustries": [],
+      "themes": [
+        "AI 伺服器",
+        "AI 液冷",
+        "資料中心"
+      ],
+      "confidence": "Medium",
+      "comparisonGroup": {
+        "key": "散熱／熱管理:散熱模組",
+        "label": "散熱／熱管理／散熱模組",
+        "scope": "subIndustry"
+      }
+    },
+    {
+      "symbol": "3324",
+      "name": "雙鴻",
+      "officialSector": "其他電子業",
+      "primaryIndustry": "散熱／熱管理",
+      "secondaryIndustries": [],
+      "themes": [
+        "AI 液冷",
+        "資料中心"
+      ],
+      "confidence": "High",
+      "comparisonGroup": {
+        "key": "散熱／熱管理:散熱模組",
+        "label": "散熱／熱管理／散熱模組",
+        "scope": "subIndustry"
+      }
+    },
+    {
+      "symbol": "2421",
+      "name": "建準",
+      "officialSector": "電子零組件業",
+      "primaryIndustry": "散熱／熱管理",
+      "secondaryIndustries": [],
+      "themes": [
+        "AI 液冷",
+        "資料中心"
+      ],
+      "confidence": "High",
+      "comparisonGroup": {
+        "key": "散熱／熱管理:散熱風扇",
+        "label": "散熱／熱管理／散熱風扇",
+        "scope": "subIndustry"
+      }
+    },
+    {
+      "symbol": "3338",
+      "name": "泰碩",
+      "officialSector": "電子零組件業",
+      "primaryIndustry": "散熱／熱管理",
+      "secondaryIndustries": [
+        "液冷散熱零組件"
+      ],
+      "themes": [],
+      "confidence": "High",
+      "comparisonGroup": {
+        "key": "散熱／熱管理:散熱模組",
+        "label": "散熱／熱管理／散熱模組",
+        "scope": "subIndustry"
+      }
+    },
+    {
+      "symbol": "3653",
+      "name": "健策",
+      "officialSector": "電子零組件業",
+      "primaryIndustry": "散熱／熱管理",
+      "secondaryIndustries": [],
+      "themes": [
+        "AI 液冷",
+        "資料中心"
+      ],
+      "confidence": "High",
+      "comparisonGroup": {
+        "key": "散熱／熱管理:封裝散熱零組件",
+        "label": "散熱／熱管理／封裝散熱零組件",
+        "scope": "subIndustry"
+      }
+    },
+    {
+      "symbol": "1303",
+      "name": "南亞",
+      "officialSector": "塑膠工業",
+      "primaryIndustry": "塑膠與電子材料",
+      "secondaryIndustries": [],
+      "themes": [],
+      "confidence": "High",
+      "comparisonGroup": {
+        "key": "塑膠與電子材料:塑膠加工及電子材料",
+        "label": "塑膠與電子材料／塑膠加工及電子材料",
+        "scope": "subIndustry"
+      }
+    },
+    {
+      "symbol": "6446",
+      "name": "藥華藥",
+      "officialSector": "生技醫療業",
+      "primaryIndustry": "生技新藥",
+      "secondaryIndustries": [],
+      "themes": [],
+      "confidence": "High",
+      "comparisonGroup": {
+        "key": "生技新藥:新藥研發與製造",
+        "label": "生技新藥／新藥研發與製造",
+        "scope": "subIndustry"
+      }
+    }
+  ],
+  "blockers": [
+    "Official source cache has no verified TPEx sector code for many companies; these remain unavailable rather than inferred.",
+    "Unlinked historical fine classifications remain pending until a verifiable business source is added.",
+    "Industry strength requires validated sector flow/relative-strength evidence; company introduction alone never earns a positive score."
+  ]
+}

@@ -1,4 +1,6 @@
 "use client";
+import {reclassifyRows} from '@/lib/classification-snapshot';
+import {INDUSTRY_FILTERS,matchesIndustry} from '@/lib/industry-classification';
 import {topSectorStocks,sectorCandidates,mergeDatedRows} from "@/lib/sector-leaders";
 import {chineseStockName} from "@/lib/stock-display";
 import { useEffect, useMemo, useState } from "react";
@@ -11,7 +13,7 @@ import {
   Table2,
   Orbit,
 } from "lucide-react";
-import type { SectorSnapshotFrame } from "@/lib/sector-snapshot";
+import {buildSectorSnapshots,type SectorSnapshotFrame } from "@/lib/sector-snapshot";
 import {
   assessInstitutionalResonance,
   resonanceClass,
@@ -293,13 +295,13 @@ function snapshotFrame(
 
 export function FundFlowMap({
   days,
-  frames = [],
-  rows,
+  frames: sourceFrames = [],
+  rows: sourceRows,
   date,
   source,
   fetchedAt,
   historyLoading = false,
-  candidateRows = [],
+  candidateRows: sourceCandidateRows = [],
   candidateDate = null,
   onPick,
 }: {
@@ -314,16 +316,21 @@ export function FundFlowMap({
   candidateDate?: string|null;
   onPick: (id: string) => void;
 }) {
+  const [taxonomyFilter,setTaxonomyFilter]=useState('all');
+  const candidateRows=useMemo(()=>reclassifyRows(sourceCandidateRows).filter(r=>matchesIndustry(r,taxonomyFilter)),[sourceCandidateRows,taxonomyFilter]);
+  const rows=useMemo(()=>reclassifyRows(sourceRows).filter(r=>matchesIndustry(r,taxonomyFilter)),[sourceRows,taxonomyFilter]);
+  const classifiedDays=useMemo(()=>(days||[]).map(d=>({...d,rows:reclassifyRows(d.rows).filter(r=>matchesIndustry(r,taxonomyFilter))})),[days,taxonomyFilter]);
+  const frames=useMemo(()=>taxonomyFilter==='all'?sourceFrames:buildSectorSnapshots(classifiedDays),[sourceFrames,classifiedDays,taxonomyFilter]);
   const normalized = useMemo(() => {
     const frameDates = [...new Set(frames.map((f) => f.date))].sort();
     if (frameDates.length)
-      return frameDates.map((d) => ({ date: d, rows: mergeDatedRows((days || []).find(day=>day.date===d)?.rows || [],d===date?rows:[],candidateDate===d?candidateRows:[]) }));
-    const ordered = [...(days || [])]
+      return frameDates.map((d) => ({ date: d, rows: mergeDatedRows((classifiedDays || []).find(day=>day.date===d)?.rows || [],d===date?rows:[],candidateDate===d?candidateRows:[]) }));
+    const ordered = [...(classifiedDays || [])]
       .filter((d) => d.date !== date)
       .sort((a, b) => a.date.localeCompare(b.date));
-    ordered.push({ date, rows:mergeDatedRows((days||[]).find(d=>d.date===date)?.rows||[],rows,candidateDate===date?candidateRows:[]) });
+    ordered.push({ date, rows:mergeDatedRows((classifiedDays||[]).find(d=>d.date===date)?.rows||[],rows,candidateDate===date?candidateRows:[]) });
     return ordered.slice(-20);
-  }, [days, frames, rows, date,candidateRows,candidateDate]);
+  }, [classifiedDays, frames, rows, date,candidateRows,candidateDate]);
   const historyReady =
     new Set(frames.map((f) => f.date)).size >= 10 || normalized.length >= 10;
   const [period, setPeriod] = useState<(typeof periods)[number]>(1),
@@ -399,7 +406,7 @@ export function FundFlowMap({
             dailyStrength(normalized, index - 5 - i, kind, major),
           );
     for (const s of base) {
-      s.rows = rows
+      if (fromSnapshot.length) s.rows = rows
         .filter((r) => hierarchy(r).segment === s.name)
         .map((r) => ({
           ...r,
@@ -471,6 +478,7 @@ export function FundFlowMap({
     return base.sort((a, b) => b.activity - a.activity);
   }, [
     frames,
+    taxonomyFilter,
     rows,
     normalized,
     index,
@@ -522,7 +530,7 @@ export function FundFlowMap({
         ),
       };
     });
-  }, [sectors, frames, normalized, index, date, period]);
+  }, [sectors, frames, normalized, index, date, period, taxonomyFilter]);
   const filtered = useMemo(
     () =>
       resFilter === "all"
@@ -661,7 +669,7 @@ export function FundFlowMap({
       </div>
       <div className="fund-layout">
         <aside className="industry-filter">
-          <b>產業分類</b>
+          <b>產業分類</b><label className="taxonomy-filter-label">官方產業／細產業／題材<select aria-label="資金星圖產業篩選" value={taxonomyFilter} onChange={e=>{setTaxonomyFilter(e.target.value);setMajor("全部");setSelectedName("");}}>{INDUSTRY_FILTERS.map(f=><option key={f.id} value={f.id}>{f.label}</option>)}</select></label>
           {majors.map((m) => (
             <button
               key={m}
