@@ -108,3 +108,19 @@ html[data-premium-preview] .legend span:nth-child(4){color:var(--mm-purple)}
 @media(max-width:600px){.premium-stock-heading{align-items:flex-start}.premium-hero-actions{gap:5px}.premium-stock-heading h1{font-size:28px!important}.premium-stock-code{display:block;line-height:1.6}.premium-theme-header{font-size:20px}.membership-shell h1{font-size:26px}.admin-member h2{overflow-wrap:anywhere}.member-search{display:grid;grid-template-columns:minmax(0,1fr)}.admin-member .member-info{grid-template-columns:minmax(0,1fr)}.premium-quote-date{white-space:normal;flex-wrap:wrap}.premium-quote-date>span{margin-left:0}}
 
 @media(max-width:600px){html[data-premium-preview] .admin-member .member-info{grid-template-columns:minmax(0,1fr)}html[data-premium-preview] .admin-member .member-info b{margin-top:-8px;margin-bottom:8px}}
+
+/* V2.1: compact summaries and structured evidence share the existing theme. */
+.premium-aspect-conclusion{font-size:16px;font-weight:650;margin:12px 0;min-height:24px;line-height:1.6}
+.premium-aspect-quality{font-size:14px;color:var(--mm-secondary);line-height:1.6;margin:12px 0;overflow-wrap:anywhere}
+.premium-aspect-value{font-size:20px;font-variant-numeric:tabular-nums;line-height:1.5;overflow-wrap:anywhere}
+.premium-assessment-depth{display:grid;gap:16px;padding:14px 0;font-size:16px;line-height:1.6}
+.premium-assessment-depth h4{font-size:18px;color:var(--mm-text);margin:0 0 10px}
+.premium-assessment-depth dl{margin:0;display:grid;gap:8px}
+.premium-assessment-depth dl>div{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;border-bottom:1px solid var(--mm-border);padding:8px 0}
+.premium-assessment-depth dt{color:var(--mm-secondary);font-size:14px}
+.premium-assessment-depth dd{margin:0;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.premium-assessment-depth ul,.premium-overview-signals ul{padding-left:20px;display:grid;gap:8px}
+.premium-assessment-full>details{scroll-margin-top:80px;border-top:1px solid var(--mm-border)}
+.premium-assessment-full>details>summary{min-height:52px;align-items:center;display:flex;justify-content:space-between;font-size:16px;padding:12px 0}
+.premium-decision-link{min-height:44px;padding:10px 14px;border:1px solid var(--mm-border);border-radius:12px;color:var(--mm-mint);background:var(--mm-mint-soft);font-size:16px}
+#premium-decision-analysis{scroll-margin-top:80px}

@@ -3,19 +3,20 @@ import {resolveStockData} from './stock-resolved';
 import {decisionOverview,cdpLevels} from './decision-scoring';
 import {decisionEngine} from './decision-engine';
 import {formatPrice,quoteTick} from './price-format';
+import {classifyStock} from './market-themes';
 import {PEER_PE_CONFIG} from './peer-pe';
 const finite=(v:unknown):v is number=>typeof v==='number'&&Number.isFinite(v);
 export const trustedVisual=(dataset:any)=>dataset?.validation?.valid===true&&!dataset.validation.publicationFailed;
 export type VisualStatus='pass'|'watch'|'fail'|'unavailable';
 export type AssessmentNode={key:string;label:string;status:VisualStatus;text:string;evidence:string[]};
 const status=(scores:number[]):VisualStatus=>!scores.length?'unavailable':scores.every(s=>s>=65)?'pass':scores.every(s=>s<=35)?'fail':'watch';
-export function sevenAspectView(input:any){
- const data=resolveStockData(input),view=decisionOverview(data),engine=decisionEngine(data,view),dims=view.dimensions,rd=data.resolvedDatasets;
+export function sevenAspectView(input:any,preparedOverview?:ReturnType<typeof decisionOverview>,preparedEngine?:ReturnType<typeof decisionEngine>){
+ const data=resolveStockData(input),view=preparedOverview||decisionOverview(data),engine=preparedEngine||decisionEngine(data,view),dims=view.dimensions,rd=data.resolvedDatasets;
  const node=(key:string,label:string,scores:number[],evidence:string[],inverse=false):AssessmentNode=>{const state=status(inverse?scores.map(s=>100-s):scores);return {key,label,status:state,text:state==='unavailable'?'資料不足':inverse?state==='pass'?'低':state==='fail'?'高':'中':state==='pass'?'正向':state==='fail'?'偏弱':'中性',evidence};};
  const fundamental=dims.find(d=>d.key==='fundamentals')!,rev=trustedVisual(rd.revenue)?fundamental.signals.filter(s=>s.label.includes('營收')):[],val=trustedVisual(rd.valuation)?fundamental.signals.filter(s=>!s.label.includes('營收')):[];
  const institutional=trustedVisual(rd.institutional)?dims.find(d=>d.key==='institutional'):null,etf=data.resolvedEtfData.present&&data.resolvedEtfData.value?.validation?.valid===true&&!data.resolvedEtfData.value.validation.publicationFailed?engine.bullBearEnergy.factors.find(f=>f.key==='etf'):null;
  const tech=trustedVisual(rd.history)?dims.filter(d=>['trend','momentum'].includes(d.key)&&d.score!==null):[],risk=dims.find(d=>d.key==='risk'),riskTrusted=risk?.signals.every(s=>trustedVisual(/法人|籌碼/.test(s.label)?rd.institutional:rd.history));
- const profile=data.datasets.companyProfile,industry=data.company?.industry||data.industry,industryKnown=!!profile?.value?.source&&profile.status!=='unavailable'&&profile.value.symbol===data.id&&typeof industry==='string'&&industry&&!/未取得|待分類/.test(industry);
+ const classification=classifyStock(data.id,data.datasets.companyProfile?.value||data.company),industry=classification.primarySector,industryKnown=classification.classificationConfidence!=='Low'&&!/待分類/.test(industry);
  const nodes:AssessmentNode[]=[{key:'industry',label:'產業',status:industryKnown?'watch':'unavailable',text:industryKnown?'分類已確認':'資料不足',evidence:industryKnown?[industry,'產業分類不等同景氣方向']:['目前沒有足夠的可驗證產業依據']},node('revenue','營收',rev.map(s=>s.score),rev.map(s=>s.label+'：'+s.value+'%')),node('valuation','估值',val.map(s=>s.score),val.map(s=>s.label+'：'+s.value)),node('institutional','法人',institutional?.score!=null?[institutional.score]:[],institutional?.reasons||[]),node('etf','ETF',etf?[etf.score]:[],etf?[etf.reason]:[]),node('technical','技術',tech.map(d=>d.score!),tech.flatMap(d=>d.reasons)),node('risk','風險',riskTrusted&&risk?.score!=null?[risk.score]:[],risk?.reasons||[],true)];
  const publicationFailed=Object.values(rd).some((d:any)=>d.validation.publicationFailed);return {label:publicationFailed?'部分資料':view.label,total:publicationFailed?null:view.total,nodes};
 }
