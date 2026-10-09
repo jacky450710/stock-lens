@@ -1,0 +1,52 @@
+import {analyze,type Bar} from './analysis';
+export const INTRADAY_ZONE='Asia/Taipei';
+export type MinuteBar={startTime:string;open:number;high:number;low:number;close:number;volume:number;symbol:string;source:string};
+export type HourBar=Bar&{startTime:string;endTime:string;tradeDate:string;timezone:typeof INTRADAY_ZONE;symbol:string;source:string;provisional:boolean;completeness:'complete'|'partial';inputCount:number;expectedCount:number};
+const local=(timestamp:string)=>new Date(Date.parse(timestamp)+8*3600000);
+const iso=(date:string,minute:number)=>new Date(Date.parse(date+'T00:00:00+08:00')+minute*60000).toISOString();
+const validOHLC=(r:any)=>[r.open,r.high,r.low,r.close,r.volume].every((v:any)=>typeof v==='number'&&Number.isFinite(v))&&r.open>0&&r.close>0&&r.low>0&&r.high>=Math.max(r.open,r.close)&&r.low<=Math.min(r.open,r.close)&&r.volume>=0;
+export function aggregateIntraday60(input:MinuteBar[],symbol:string,intervalMinutes=5,now=new Date()):HourBar[]{
+ if(![1,5,15,30].includes(intervalMinutes))throw Error('INTRADAY_FINE_INTERVAL_REQUIRED');
+ const seen=new Set<string>(),groups=new Map<string,MinuteBar[]>();
+ for(const r of input){
+  if(!Number.isFinite(Date.parse(r.startTime))||!/(Z|[+-]\d{2}:\d{2})$/.test(r.startTime)||r.symbol!==symbol||!r.source||!validOHLC(r)||Date.parse(r.startTime)>now.getTime())throw Error('INTRADAY_ROW_INVALID');
+  const dt=local(r.startTime),minute=dt.getUTCHours()*60+dt.getUTCMinutes(),date=dt.toISOString().slice(0,10);
+  if([0,6].includes(dt.getUTCDay())||minute<540||minute>=810)continue;
+  if(dt.getUTCSeconds()!==0||(minute-540)%intervalMinutes)throw Error('INTRADAY_INTERVAL_ALIGNMENT');
+  const timestamp=new Date(r.startTime).toISOString();if(seen.has(timestamp))throw Error('INTRADAY_DUPLICATE_TIMESTAMP');seen.add(timestamp);
+  const start=540+Math.floor((minute-540)/60)*60,key=iso(date,start);
+  groups.set(key,[...(groups.get(key)||[]),r]);
+ }
+ return [...groups].sort(([a],[b])=>a.localeCompare(b)).map(([startTime,rows])=>{
+  rows.sort((a,b)=>a.startTime.localeCompare(b.startTime));
+  const date=local(startTime).toISOString().slice(0,10),minute=local(startTime).getUTCHours()*60+local(startTime).getUTCMinutes(),endTime=iso(date,Math.min(minute+60,810));
+  const provisional=now.getTime()<Date.parse(endTime),expectedCount=(Date.parse(endTime)-Date.parse(startTime))/60000/intervalMinutes;
+  const source=rows[0].source;if(rows.some(r=>r.source!==source))throw Error('INTRADAY_MIXED_SOURCE');
+  return {date:startTime,startTime,endTime,tradeDate:date,timezone:INTRADAY_ZONE,symbol,source,open:rows[0].open,high:Math.max(...rows.map(r=>r.high)),low:Math.min(...rows.map(r=>r.low)),close:rows.at(-1)!.close,volume:rows.reduce((n,r)=>n+r.volume,0),provisional,completeness:rows.length===expectedCount?'complete':'partial',inputCount:rows.length,expectedCount};
+ });
+}
+export function parseYahooIntraday(payload:any,symbol:string,market:string,now=new Date()){
+ const suffix=market==='上櫃'?'TWO':'TW',r=payload?.chart?.result?.[0],meta=r?.meta,q=r?.indicators?.quote?.[0];
+ if(meta?.symbol!==symbol+'.'+suffix||meta.currency!=='TWD'||meta.exchangeTimezoneName!==INTRADAY_ZONE||meta.dataGranularity!=='5m'||!Array.isArray(r.timestamp)||!q)throw Error('INTRADAY_PROVIDER_IDENTITY_INVALID');
+ const source='Yahoo Finance 5 分鐘分時（可能延遲）',rows:MinuteBar[]=[];
+ r.timestamp.forEach((t:number,i:number)=>{if([q.open?.[i],q.high?.[i],q.low?.[i],q.close?.[i],q.volume?.[i]].some(v=>v===null||v===undefined))return;rows.push({startTime:new Date(t*1000).toISOString(),symbol,source,open:q.open[i],high:q.high[i],low:q.low[i],close:q.close[i],volume:q.volume[i]});});
+ const bars=aggregateIntraday60(rows,symbol,5,now);if(!bars.length)throw Error('INTRADAY_SOURCE_EMPTY');return {symbol,market,source,timezone:INTRADAY_ZONE,intervalMinutes:5,bars,fetchedAt:now.toISOString(),dataDate:bars.at(-1)!.tradeDate,validation:{valid:true,complete:bars.every(b=>b.completeness==='complete'&&!b.provisional)}};
+}
+export function assertIntradayPublication(next:any,previous?:any,now=new Date()){
+ if(!next?.validation?.valid||next.timezone!==INTRADAY_ZONE||next.intervalMinutes!==5||!/^\d{4,6}$/.test(next.symbol)||!['上市','上櫃'].includes(next.market)||!next.bars?.length)throw Error('INTRADAY_SNAPSHOT_INVALID');
+ const seen=new Set<string>();
+ for(const b of next.bars){const dt=local(b.startTime),minute=dt.getUTCHours()*60+dt.getUTCMinutes(),end=Math.min(minute+60,810);if(!validOHLC(b)||b.symbol!==next.symbol||b.source!==next.source||b.timezone!==INTRADAY_ZONE||b.date!==b.startTime||b.tradeDate!==dt.toISOString().slice(0,10)||[0,6].includes(dt.getUTCDay())||minute<540||minute>=810||(minute-540)%60||b.endTime!==iso(b.tradeDate,end)||seen.has(b.startTime)||Date.parse(b.startTime)>now.getTime()||!Number.isInteger(b.inputCount)||b.inputCount<=0||b.expectedCount!==(end-minute)/5||b.inputCount>b.expectedCount||b.completeness!==(b.inputCount===b.expectedCount?'complete':'partial')||Date.parse(b.endTime)>now.getTime()&&!b.provisional)throw Error('INTRADAY_BAR_INVALID');seen.add(b.startTime);}
+ if(next.dataDate!==next.bars.at(-1).tradeDate||next.bars.some((b:HourBar,i:number)=>i&&b.startTime<=next.bars[i-1].startTime))throw Error('INTRADAY_ORDER_INVALID');
+ const old=previous?.data||previous;
+ if(old?.symbol&&old.symbol!==next.symbol||old?.market&&old.market!==next.market||old?.dataDate&&next.dataDate<old.dataDate)throw Error('INTRADAY_DATE_REGRESSION');
+ if(old?.bars?.at(-1)?.startTime>next.bars.at(-1).startTime)throw Error('INTRADAY_HISTORY_REGRESSION');
+ for(const b of old?.bars||[]){const compared=next.bars.find((r:HourBar)=>r.startTime===b.startTime);if(compared&&compared.volume<b.volume)throw Error('INTRADAY_VOLUME_REGRESSION');if(b.completeness==='complete'&&!b.provisional){const n=next.bars.find((r:HourBar)=>r.startTime===b.startTime);if(n&&n.completeness!=='complete')throw Error('INTRADAY_COMPLETENESS_DOWNGRADE');}}
+}
+export function intradayTechnical(bars:HourBar[],symbol:string){
+ if(!bars.length)return null;
+ // Identical indicator mathematics, applied to actual sixty-minute observations,
+ // never to the daily indicator arrays. Dates keep the exact bar timestamp.
+ const a=analyze(bars,symbol,'day','raw');
+ return {...a,timeframe:'hour60',modeLabel:'60 分 K',priceDate:bars.at(-1)!.startTime,indicatorInputDate:bars.at(-1)!.startTime,provisional:bars.at(-1)!.provisional,deductions:null,tradePlan:null,formations:null};
+}
+export function chartTimeLabel(value:string){return value.includes('T')?new Date(value).toLocaleString('zh-TW',{timeZone:INTRADAY_ZONE,month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}):value;}

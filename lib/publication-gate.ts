@@ -1,3 +1,4 @@
+import {assertIntradayPublication} from './intraday-candles';
 import {validateLiveQuote} from './live-market';
 import {validateUniverse,validatePair} from './etf-model';
 import {latestCompletedDate,validDate,sourcePriority} from './data-integrity';
@@ -7,9 +8,10 @@ export {validateDataset,assertDataset,PUBLICATION_VERSION} from './dataset-valid
 export type {DatasetKind,Validation} from './dataset-validation';
 import type {DatasetKind} from './dataset-validation';
 const dateOK=(d:unknown)=>typeof d==='string'&&validDate(d)&&d<=latestCompletedDate();
-export function guardedSnapshot(key:string){return /^(etf:(universe|holdings):|live-quote:\d{4,6}$|stock:\d{4,6}$|market-heatmap:|market-flow:|official-price-day:|v2:detail:|institutional-history:(official-v1|market:|stock:|calendar:)|institutional-anomaly:.*:stock:|revenue:mops:)/.test(key)}
+export function guardedSnapshot(key:string){return /^(intraday60:\d{4,6}$|etf:(universe|holdings):|live-quote:\d{4,6}$|stock:\d{4,6}$|market-heatmap:|market-flow:|official-price-day:|v2:detail:|institutional-history:(official-v1|market:|stock:|calendar:)|institutional-anomaly:.*:stock:|revenue:mops:)/.test(key)}
 export function assertPublication(key:string,data:any,dataDate:string|null,previous:any){
  if(!guardedSnapshot(key))return;
+ if(key.startsWith('intraday60:')){if(data.symbol!==key.slice(11)||dataDate!==data.dataDate)throw Error('INTRADAY_IDENTITY_DATE_INVALID');assertIntradayPublication(data,previous);return;}
  if(key.startsWith('etf:universe:')){validateUniverse(data);if(key!==`etf:universe:${data.market}`||dataDate!==new Date(data.fetchedAt).toLocaleDateString('sv-SE',{timeZone:'Asia/Taipei'}))throw Error('ETF_UNIVERSE_IDENTITY_DATE_INVALID');if(previous?.dataDate&&dataDate!<previous.dataDate)throw Error('ETF_UNIVERSE_DATE_REGRESSION');return;}
  if(key.startsWith('etf:holdings:')){validatePair(data,previous?.data);if(key!==`etf:holdings:${data.etfCode}`||dataDate!==data.current.dataDate)throw Error('ETF_HOLDINGS_IDENTITY_DATE_INVALID');return;}
  if(key.startsWith('live-quote:')){if(data.id!==key.slice(11))throw Error('LIVE_SYMBOL_MISMATCH');const q=validateLiveQuote(data,previous?.data);if(dataDate!==q.tradeDate||data.change!==q.change||data.changePct!==q.changePct)throw Error('LIVE_CHANGE_NOT_VALIDATED');return;}
