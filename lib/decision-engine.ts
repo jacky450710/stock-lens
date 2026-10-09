@@ -1,3 +1,4 @@
+import {movingAverageRisk} from './moving-average-risk';
 import {validDate,latestCompletedDate} from './data-integrity';
 import {resolveStockData} from './stock-resolved';
 import {decisionOverview} from './decision-scoring';
@@ -21,8 +22,8 @@ const energyState=(n:number|null)=>{const [strong,bull,neutral,bear]=DECISION_EN
 export function decisionEngine(data:any,overview=decisionOverview(data)){
  data=resolveStockData(data);
  const cfg=DECISION_ENGINE_CONFIG,validations=overview.diagnostics.validations,ds=data?.datasets||{};
- const trusted=(key:string)=>(key==='rawPrice'?data.resolvedQuoteData.validation:validations[key])?.valid===true;
- const bars:any[]=data.resolvedPriceSeries.validation.valid?(data?.bars||[]):[],last=data.daily||bars.at(-1),technical=bars.length?data.resolvedTechnicalData:null;
+ const trusted=(key:string)=>(key==='rawPrice'?data.resolvedQuoteData.validation:validations[key])?.valid===true&&!(key==='rawPrice'?data.resolvedQuoteData.validation:validations[key])?.publicationFailed;
+ const bars:any[]=data.resolvedPriceSeries.validation.valid&&!data.resolvedPriceSeries.validation.publicationFailed?(data?.bars||[]):[],last=data.daily||bars.at(-1),technical=bars.length?data.resolvedTechnicalData:null;
  const rawDays=data.resolvedInstitutionalData.value.days||[];
  const days:any[]=trusted('institutional')?rawDays.map((r:any)=>({...r,date:r.date||r.tradeDate,trust:r.trust??r.investmentTrust,total:r.total??r.totalInstitutional})).filter((r:any)=>validDate(r.date)&&r.date<=latestCompletedDate()).sort((a:any,b:any)=>a.date.localeCompare(b.date)):[];
  const evidence=(dataset:string,factor:string,value:number|string,unit:string,dataDate:string|null,formula:string):Evidence=>({dataset,factor,value,unit,dataDate,source:ds[dataset]?.source||null,formula});
@@ -80,6 +81,9 @@ export function decisionEngine(data:any,overview=decisionOverview(data)){
  risk('etfWeakness','ETF 轉弱',etfFunds.length?100*sells.length/etfFunds.length:null,'完整且可比較的 ETF 同期減碼占比；不包含未知公司行動',etfEvidence);
  const revenue=trusted('revenue')?revenueSeries(data?.revenueHistory||ds.revenue?.value?.rows||[]):[],latestRevenue=revenue.at(-1),growthEntries=[['營收 YoY',latestRevenue?.yoy],['營收 MoM',latestRevenue?.mom]].filter((e):e is [string,number]=>finite(e[1])),growth=growthEntries.map(e=>e[1]);
  risk('fundamentalWeakness','基本面轉弱',growth.length?mean(growth.map(n=>clamp(30-n*3))):null,'依已公告營收年增與月增觀察，不使用推估營收',growthEntries.map(([label,n])=>evidence('revenue',label,n,'%',latestRevenue.month,'current/正確相鄰月或去年同月 − 1')));
+ const maRisk=movingAverageRisk(bars),ma10=maRisk.breakdown,availableDeviations=maRisk.deviations.filter(d=>d.score!==null);
+ risk('ma10Breakdown','MA10 跌破風險',ma10.score,ma10.labels,[...(ma10.ma!==null?[evidence('rawPrice','MA10',ma10.ma,'元',ma10.date,'最近 10 個有效收盤均價')]:[]),evidence('rawPrice','連續跌破有效收盤數',ma10.consecutive,'日',ma10.date,'僅已完成日 K；盤中觸及不確認')]);
+ risk('maDeviation','均線乖離風險',availableDeviations.length?mean(availableDeviations.map(d=>d.score!)):null,'比較 MA5／10／20 乖離、近期歷史分布與波動；高於均線不等於高風險',maRisk.deviations.filter(d=>d.deviationPct!==null).map(d=>evidence('rawPrice','MA'+d.period+' 乖離',d.deviationPct!,'%',last?.date||null,'(有效收盤/MA − 1) × 100；歷史分布與波動共同確認')));
  const qualityKeys=Object.keys(cfg.qualityWeights) as (keyof typeof cfg.qualityWeights)[];
  const completeness=qualityKeys.map(key=>{const r=key==='etf'?data.resolvedEtfData:data.resolvedDatasets[key];const valid=key==='etf'?etfValid:trusted(key),ratio=valid?r.ratio:0;return {key,ratio,status:r.present?(ratio===1?'complete':'partial'):'missing',dataDate:r.dataDate||null}});
  const dataCompleteness=Math.round(completeness.reduce((n,c)=>n+c.ratio*cfg.qualityWeights[c.key],0));
@@ -94,5 +98,5 @@ export function decisionEngine(data:any,overview=decisionOverview(data)){
  const availableRisks=riskRadar.filter(r=>r.score!==null);if(availableRisks.length)factors.push({key:'risk',score:Math.round(100-mean(availableRisks.map(r=>r.score!))!),weight:cfg.weights.risk,reason:'風險越高，對短中期能量扣分越多',evidence:availableRisks.flatMap(r=>r.evidence)});
  const score=factors.length>=cfg.minimumEnergyFactors&&factors.some(f=>['trend','momentum','institutional','etf'].includes(f.key))?average(factors):null,weight=factors.reduce((n,f)=>n+f.weight,0),withWeight=factors.map(f=>({...f,normalizedWeight:weight?f.weight/weight:0}));
  const etfHeadline=narratives.find(n=>n.label==='主動 + 被動 ETF 共振')||narratives.find(n=>n.label.startsWith('ETF 同步')),headlines=etfHeadline&&etfHeadline!==narratives[0]?[narratives[0],etfHeadline]:narratives.slice(0,2);const summary=headlines.map(n=>n.label+(n.direction==='bullish'?'（偏多）':n.direction==='bearish'?'（偏空）':'')).join('，');
- return {version:cfg.version,capitalFlowNarrative:{summary,primary:narratives[0],headlines,narratives,periods,streak,institutionalDate:instDate,etfDate:etf?.currentDate||null},bullBearEnergy:{score,state:energyState(score),bullishFactors:withWeight.filter(f=>f.score>=60),bearishFactors:withWeight.filter(f=>f.score<=40),factors:withWeight,dataCompleteness,completeness},riskRadar,visibleRisks:availableRisks.sort((a,b)=>b.score!-a.score!).slice(0,4),diagnostics:{config:cfg,etfUnconfirmedCount:uncertainEtf.length,scoreFormula:'Σ(available score × weight)/Σavailable weights; excluded datasets are not zero',validations,evidence:withWeight.flatMap(f=>f.evidence)}};
+ return {version:cfg.version,capitalFlowNarrative:{summary,primary:narratives[0],headlines,narratives,periods,streak,institutionalDate:instDate,etfDate:etf?.currentDate||null},bullBearEnergy:{score,state:energyState(score),bullishFactors:withWeight.filter(f=>f.score>=60),bearishFactors:withWeight.filter(f=>f.score<=40),factors:withWeight,dataCompleteness,completeness},riskRadar,visibleRisks:availableRisks.sort((a,b)=>b.score!-a.score!).slice(0,4),movingAverageRisk:maRisk,diagnostics:{config:cfg,etfUnconfirmedCount:uncertainEtf.length,scoreFormula:'Σ(available score × weight)/Σavailable weights; excluded datasets are not zero',validations,evidence:withWeight.flatMap(f=>f.evidence)}};
 }

@@ -1,3 +1,4 @@
+import {premiumAssessment} from './premium-assessment';
 import {decisionEngine} from './decision-engine';
 import {resolveStockData} from './stock-resolved';
 import {decisionOverview} from './decision-scoring';
@@ -15,6 +16,17 @@ export function stockConsistency(input:any,overview?:{completeness:{key:string;s
  const availableInstitution=state.capitalFlowNarrative.periods.find(p=>p.sums&&p.sums.total!==0);
  if(availableInstitution&&!state.capitalFlowNarrative.narratives.some(n=>n.evidence.some(e=>e.dataset==='institutional')))reasons.push('INSTITUTIONAL_PRESENT_BUT_NARRATIVE_IGNORED');
  if(availableInstitution?.ratio!==null&&availableInstitution?.sums&&!energy.factors.some(f=>f.key==='institutional'))reasons.push('PARTIAL_INSTITUTIONAL_ENERGY_IGNORED');
+ }
+ if(includeDecision){
+ const assessment=premiumAssessment(resolved,input.peerPe),node=(key:string)=>assessment.nodes.find(n=>n.key===key)!;
+ if(assessment.industry.sector&&node('industry').dataStatus==='unavailable')reasons.push('INDUSTRY_CLASSIFICATION_IGNORED');
+ if(resolved.resolvedRevenueData.present&&resolved.resolvedRevenueData.validation.valid&&!resolved.resolvedRevenueData.validation.publicationFailed&&node('revenue').dataStatus==='unavailable')reasons.push('VALID_REVENUE_IGNORED');
+ const v=resolved.resolvedValuationData,eps=v.value.pe?.eps??resolved.valuation?.eps??resolved.per?.EPS;
+ if(v.validation.valid&&!v.validation.publicationFailed&&v.value.pe?.value>0&&(eps==null||typeof eps==='number'&&eps>0)&&node('valuation').dataStatus==='unavailable')reasons.push('VALID_PE_IGNORED');
+ const breakdown=assessment.engine.movingAverageRisk.breakdown;
+ if(breakdown.ma===null&&['first','continued','reclaimed'].includes(breakdown.state))reasons.push('MA10_SIGNAL_WITHOUT_MA10');
+ if(assessment.overview.total!==decisionOverview(resolved).total)reasons.push('CANONICAL_SCORE_CONTRADICTION');
+ for(const n of assessment.nodes){const detail=n.details.flatMap(s=>s.notes).join('；');if(detail===n.summary)reasons.push('SUMMARY_DETAIL_DUPLICATED');}
  }
  if(present.length>=3&&view.completeness.filter(c=>c.status!=='missing').length<2)reasons.push('OVERVIEW_CONTRADICTION');
  return {symbol:resolved.id,present,reasons,pass:reasons.length===0,decision:state&&energy?{energyScore:energy.score,dataCompleteness:energy.dataCompleteness,narrative:state.capitalFlowNarrative.summary,institutionalDate:state.capitalFlowNarrative.institutionalDate,etfDate:state.capitalFlowNarrative.etfDate,availableRiskCount:state.visibleRisks.length,statuses:energy.completeness.map(c=>({key:c.key,status:c.status}))}:null};
