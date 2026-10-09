@@ -31,3 +31,5 @@ test('pre-hydration empty page has unavailable data without exceptions or invent
 
 test('high and low PE remain descriptive peer positions, never guaranteed prices',()=>{for(const [pe,expected]of [[90,'高於同業區間'],[5,'低於同業區間']]){const d=structuredClone(data);d.valuation.pe.value=pe;assert.equal(node(d,'valuation').text,expected);assert.ok(node(d,'valuation').details.flatMap(s=>s.notes).some(n=>n.includes('不保證合理價格')))}});
 test('unsupported risk references are partial, not invented normal observations',()=>{const r=movingAverageRisk(bars(Array(15).fill(100)));assert.equal(r.deviations.find(d=>d.period===20).score,null);assert.equal(r.deviations.find(d=>d.period===5).referencePct,null)});
+
+test('overview dedup moves the existing daily price/institution card into chips instead of deleting it',()=>{const source=readFileSync('components/stock/stock-home.tsx','utf8');const chips=source.split('id="stock-panel-chips"')[1].split('id="stock-panel-technical"')[0];assert.ok(chips.includes('FlowPanel flow={resolved.flowAnalysis}'));assert.ok(chips.indexOf('FlowPanel')<chips.indexOf('InstitutionalPeriods'));});
