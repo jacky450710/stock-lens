@@ -7,6 +7,9 @@ import "./product-typography.css";
 import "../preview/midnight-tokens.css";
 import "../preview/premium.css";
 import "../preview/premium-production.css";
+import "../preview/premium-theme.css";
+import {PremiumThemeProvider} from '../preview/premium-theme';
+import {premiumThemeBootstrap} from '../preview/premium-theme-policy';
 
 export const viewport: Viewport = {width: 'device-width', initialScale: 1, viewportFit: 'cover', themeColor: '#0B1729'};
 
@@ -32,8 +35,8 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="zh-Hant" data-premium-preview="" data-theme="dark" suppressHydrationWarning>
-      <head><link rel="manifest" href="/manifest.webmanifest" crossOrigin="use-credentials" /></head>
-      <body className="antialiased">{children}</body>
+      <head><link rel="manifest" href="/manifest.webmanifest" crossOrigin="use-credentials" /><script dangerouslySetInnerHTML={{__html:premiumThemeBootstrap}}/></head>
+      <body className="antialiased"><PremiumThemeProvider>{children}</PremiumThemeProvider></body>
     </html>
   );
 }

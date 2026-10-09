@@ -1,3 +1,9 @@
+## Premium dual theme
+
+The production root selects Unlocked / Locked from `STOCK_LENS_MODE`. Both use the same PremiumThemeProvider, tokens and core UI. The existing Premium Preview ID is retained as Premium Unlocked. Premium Locked owns a new DB with the original Locked membership migration; no original member records or credentials are copied. Theme preference is a visual-only localStorage key; bootstrap runs before body paint.
+
+Run `node preview/premium-theme.test.mjs` and `node preview/capture-premium-themes.mjs` for focused theme QA. The latter intercepts APIs with clearly marked synthetic local data and does not write production. New screenshots are kept outside Git.
+
 # Stock Lens Premium — Midnight Mint (independent Site)
 
 Branch: `feature/stock-lens-premium-preview`.

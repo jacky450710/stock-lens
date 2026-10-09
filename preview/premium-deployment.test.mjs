@@ -4,7 +4,8 @@ import {readFileSync} from 'node:fs';
 const read=p=>readFileSync(p,'utf8');
 test('Premium destination is isolated and has its own logical data binding',()=>{
  const manifest=JSON.parse(read('.openai/hosting.json'));
- assert.equal(manifest.project_id,'appgprj_6ac7d3e5dd448191a733e606cae4b7b2');
+ assert.ok(manifest.project_id);
+ assert.ok(!['appgprj_6ac4c4cf8bf88191beb5fb66d10c8dbe','appgprj_6ac4ce098c108191b1f50556d00c17e7'].includes(manifest.project_id));
  assert.equal(manifest.d1,'DB');
  assert.ok(!manifest.capabilities?.includes('mcp'));
 });
