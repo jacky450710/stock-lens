@@ -1,6 +1,8 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { primaryAnomalySignal } from "@/lib/institutional-anomaly";
+import {classificationFor} from '@/lib/classification-snapshot';
+import {INDUSTRY_FILTERS,matchesIndustry} from '@/lib/industry-classification';
 
 type Stock = {
   symbol: string;
@@ -31,69 +33,7 @@ export const tone = (v: number) =>
             : v < 5
               ? "up-3"
               : "up-5";
-const named = new Set([
-  "半導體",
-  "AI",
-  "電子零組件",
-  "PCB與材料",
-  "電腦周邊",
-  "光通訊",
-  "金融",
-  "航運物流",
-  "生技醫療",
-  "電力與能源",
-]);
-export const heatmapFilters: Filter[] = [
-  { id: "all", label: "全部市場", matches: () => true },
-  {
-    id: "semiconductor",
-    label: "半導體",
-    matches: (s) => s.primarySector === "半導體",
-  },
-  {
-    id: "ai",
-    label: "AI",
-    matches: (s) => s.primarySector === "AI" || s.tags?.includes("AI")===true,
-  },
-  {
-    id: "components",
-    label: "電子零組件",
-    matches: (s) => s.primarySector === "電子零組件",
-  },
-  { id: "pcb", label: "PCB", matches: (s) => s.primarySector === "PCB與材料" },
-  {
-    id: "computer",
-    label: "電腦週邊",
-    matches: (s) => s.primarySector === "電腦周邊",
-  },
-  {
-    id: "optical",
-    label: "光通訊",
-    matches: (s) => s.primarySector === "光通訊",
-  },
-  { id: "finance", label: "金融", matches: (s) => s.primarySector === "金融" },
-  {
-    id: "shipping",
-    label: "航運",
-    matches: (s) => s.primarySector === "航運物流",
-  },
-  {
-    id: "biotech",
-    label: "生技醫療",
-    matches: (s) => s.primarySector === "生技醫療",
-  },
-  {
-    id: "power",
-    label: "重電／綠能",
-    matches: (s) => s.primarySector === "電力與能源",
-  },
-  {
-    id: "other",
-    label: "其他／待分類",
-    matches: (s) =>
-      s.classificationConfidence === "Low" || !named.has(s.primarySector),
-  },
-];
+export const heatmapFilters:Filter[]=INDUSTRY_FILTERS.map(f=>({...f,matches:(s:Stock)=>matchesIndustry(classificationFor(s.symbol),f.id)}));
 
 export function MarketHeatmap({
   snapshot,
@@ -121,7 +61,7 @@ export function MarketHeatmap({
   }, []);
   const height = mobile ? (expanded ? 920 : 620) : expanded ? 900 : 610;
   const anomalyBySymbol = useMemo(() => new Map(anomalies.map((row: any) => [String(row.id), primaryAnomalySignal(row.anomaly)])), [anomalies]);
-  const layout = useMemo(()=>heatmapLayout((snapshot?.stocks||[]).filter(heatmapFilters.find(f=>f.id===filter)!.matches),width,height,mobile,expanded),[snapshot,filter,width,height,mobile,expanded]);
+  const layout = useMemo(()=>heatmapLayout((snapshot?.stocks||[]).map((s:any)=>(()=>{const c=classificationFor(s.symbol);return {...s,...c,primarySector:filter.startsWith('official:')?c.officialSector||'其他／待分類':c.primaryIndustry||c.officialSector||'其他／待分類'}})()).filter(heatmapFilters.find(f=>f.id===filter)!.matches),width,height,mobile,expanded),[snapshot,filter,width,height,mobile,expanded]);
   const groupRects=layout.groups,groups=groupRects;
   return (
     <div className="market-heatmap-card">
@@ -155,7 +95,7 @@ export function MarketHeatmap({
         </div>
       </div>
       <div className="heatmap-filters" role="group" aria-label="產業快速篩選">
-        {heatmapFilters.map((f) => (
+        {heatmapFilters.filter(f=>['all','fine:散熱／熱管理','fine:PCB','fine:CCL','theme:AI 伺服器','theme:矽光子'].includes(f.id)).map((f) => (
           <button
             key={f.id}
             aria-pressed={filter === f.id}
@@ -168,6 +108,7 @@ export function MarketHeatmap({
           </button>
         ))}
       </div>
+      <label className="taxonomy-filter-label">官方產業／細產業／題材<select aria-label="熱力圖產業篩選" value={filter} onChange={e=>{setFilter(e.target.value);setExpanded(false)}}>{['all','official','fine','theme'].map(level=><optgroup key={level} label={level==='all'?'市場':level==='official'?'官方產業':level==='fine'?'核心／次要業務':'已驗證題材'}>{INDUSTRY_FILTERS.filter(f=>f.id==='all'?level==='all':f.id.startsWith(level+':')).map(f=><option key={f.id} value={f.id}>{f.label}</option>)}</optgroup>)}</select></label>
       {groups.length ? (
         <div ref={host} className="heatmap-canvas" style={{ height }}>
           {groupRects.map((gr) => {

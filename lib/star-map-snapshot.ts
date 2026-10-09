@@ -1,4 +1,5 @@
 import {reclassifyRows} from './classification-snapshot';
+import {buildSectorSnapshots} from './sector-snapshot';
 import { readSnapshot, writeSnapshot } from './server-snapshot';
 
 const key = 'star-map:complete:v2';
@@ -32,7 +33,7 @@ export function completeStarMap(history: any) {
 export async function readStarMap() {
   const stored = await readSnapshot<any>(key);
   return stored?.data?.historyComplete && stored.data.sectorFrames?.length && stored.data.rows?.length
-    ? {...stored,data:{...stored.data,rows:reclassifyRows(stored.data.rows),replay:(stored.data.replay||[]).map((d:any)=>({...d,rows:reclassifyRows(d.rows||[])}))}} : null;
+    ? (()=>{const replay=(stored.data.replay||[]).map((d:any)=>({...d,rows:reclassifyRows(d.rows||[])}));return {...stored,data:{...stored.data,rows:reclassifyRows(stored.data.rows),replay,sectorFrames:replay.length?buildSectorSnapshots(replay):stored.data.sectorFrames}};})() : null;
 }
 
 export async function writeStarMap(history: any) {

@@ -1,0 +1,578 @@
+{
+  "version": "premium-v2.3-industry-1",
+  "verifiedAt": "2026-10-09",
+  "companies": {
+    "6805": {
+      "primaryIndustry": "精密樞紐／轉軸",
+      "subIndustry": "精密轉軸",
+      "secondaryIndustries": [
+        "散熱／熱管理",
+        "液冷散熱零組件"
+      ],
+      "products": [
+        "摺疊裝置轉軸",
+        "筆電轉軸",
+        "伺服器滑軌",
+        "水冷快接頭 QD"
+      ],
+      "businessDescription": "提供轉軸與金屬機構零件，並跨足伺服器滑軌及液冷接頭。",
+      "themes": [
+        "AI 伺服器",
+        "AI 液冷",
+        "水冷快接頭",
+        "摺疊裝置"
+      ],
+      "verifiedAt": "2026-10-09",
+      "sourceReferences": [
+        {
+          "url": "https://www.fositek.com/zh-tw/ProductTechnology/ApplicationField",
+          "title": "富世達產品及應用",
+          "kind": "company-product",
+          "claims": [
+            "primaryIndustry",
+            "products",
+            "businessDescription",
+            "theme:摺疊裝置"
+          ]
+        },
+        {
+          "url": "https://www.fositek.com/Portals/0/FileUpload/Shareholders/2025/2025AnnualReport.pdf",
+          "title": "富世達 2024 年報",
+          "kind": "company-report",
+          "claims": [
+            "primaryIndustry",
+            "products"
+          ]
+        },
+        {
+          "url": "https://www.kgi.com.hk/zh-cn/-/media/files/kgishk/research-reports/tw-reports/thermal-sector_27102025.pdf",
+          "title": "凱基散熱產業研究 2025-10-27，第 2 頁",
+          "kind": "industry-research",
+          "claims": [
+            "secondary:散熱／熱管理",
+            "secondary:液冷散熱零組件",
+            "theme:AI 伺服器",
+            "theme:AI 液冷",
+            "theme:水冷快接頭"
+          ]
+        }
+      ]
+    },
+    "3017": {
+      "primaryIndustry": "散熱／熱管理",
+      "subIndustry": "散熱模組",
+      "secondaryIndustries": [],
+      "products": [
+        "散熱風扇",
+        "熱管 Heat Pipe",
+        "冷板 Cold Plate"
+      ],
+      "businessDescription": "提供整體散熱方案、風扇及液冷零組件。",
+      "themes": [
+        "AI 伺服器",
+        "AI 液冷",
+        "資料中心"
+      ],
+      "verifiedAt": "2026-10-09",
+      "sourceReferences": [
+        {
+          "url": "https://www.avc.co/zh-tw/ProductTechnology/散熱產品/散熱方案",
+          "title": "奇鋐官方散熱方案",
+          "kind": "company-product",
+          "claims": [
+            "primaryIndustry",
+            "products",
+            "businessDescription"
+          ]
+        },
+        {
+          "url": "https://www.kgi.com.hk/zh-cn/-/media/files/kgishk/research-reports/tw-reports/thermal-sector_27102025.pdf",
+          "title": "凱基散熱供應鏈研究，第 2 頁",
+          "kind": "industry-research",
+          "claims": [
+            "products",
+            "theme:AI 伺服器",
+            "theme:AI 液冷",
+            "theme:資料中心"
+          ]
+        }
+      ]
+    },
+    "3324": {
+      "primaryIndustry": "散熱／熱管理",
+      "subIndustry": "散熱模組",
+      "secondaryIndustries": [],
+      "products": [
+        "氣冷散熱",
+        "熱管 Heat Pipe",
+        "均熱板 Vapor Chamber",
+        "冷板 Cold Plate",
+        "液冷分配裝置"
+      ],
+      "businessDescription": "研發氣冷散熱模組及液冷系統，供應冷板、泵浦及分歧管。",
+      "themes": [
+        "AI 液冷",
+        "資料中心"
+      ],
+      "verifiedAt": "2026-10-09",
+      "sourceReferences": [
+        {
+          "url": "https://www.auras.com.tw/CMSFS/Shareholders/FinancialAnnualChinese/ed4475a3-db60-455c-9ce9-93699a2fe601.pdf",
+          "title": "雙鴻 2024 年報",
+          "kind": "company-product",
+          "claims": [
+            "primaryIndustry",
+            "products",
+            "businessDescription",
+            "theme:AI 液冷",
+            "theme:資料中心"
+          ]
+        },
+        {
+          "url": "https://www.auras.com.tw/Product/19",
+          "title": "雙鴻手機及平板散熱方案",
+          "kind": "company-product",
+          "claims": [
+            "products"
+          ]
+        }
+      ],
+      "officialSectorCode": "31",
+      "officialSource": "https://www.twse.com.tw/staticFiles/product/publication/0005000037.pdf"
+    },
+    "2421": {
+      "primaryIndustry": "散熱／熱管理",
+      "subIndustry": "散熱風扇",
+      "secondaryIndustries": [],
+      "products": [
+        "散熱風扇",
+        "氣冷散熱",
+        "冷板 Cold Plate",
+        "液冷散熱"
+      ],
+      "businessDescription": "提供風扇、馬達與整合氣冷及液冷散熱方案。",
+      "themes": [
+        "AI 液冷",
+        "資料中心"
+      ],
+      "verifiedAt": "2026-10-09",
+      "sourceReferences": [
+        {
+          "url": "https://esg.sunon.com/esg/product-innovation/sustainable-products/products-and-services/",
+          "title": "建準官方產品創新",
+          "kind": "company-product",
+          "claims": [
+            "primaryIndustry",
+            "products",
+            "businessDescription",
+            "theme:資料中心",
+            "theme:AI 液冷"
+          ]
+        }
+      ]
+    },
+    "3338": {
+      "primaryIndustry": "散熱／熱管理",
+      "subIndustry": "散熱模組",
+      "secondaryIndustries": [
+        "液冷散熱零組件"
+      ],
+      "products": [
+        "熱管 Heat Pipe",
+        "均熱板 Vapor Chamber",
+        "液冷散熱"
+      ],
+      "businessDescription": "研發與製造散熱模組、熱管及液冷散熱元件。",
+      "themes": [],
+      "verifiedAt": "2026-10-09",
+      "sourceReferences": [
+        {
+          "url": "https://www.twse.com.tw/pdf/ch/3338_ch.pdf",
+          "title": "TWSE 公司基本資料",
+          "kind": "official-company",
+          "claims": [
+            "primaryIndustry",
+            "businessDescription",
+            "products"
+          ]
+        },
+        {
+          "url": "https://www.taisol.com/thermal/thermal-module/",
+          "title": "泰碩散熱模組",
+          "kind": "company-product",
+          "claims": [
+            "products"
+          ]
+        },
+        {
+          "url": "https://www.taisol.com/thermal/liquid-cooling/",
+          "title": "泰碩液冷產品",
+          "kind": "company-product",
+          "claims": [
+            "products",
+            "secondary:液冷散熱零組件"
+          ]
+        }
+      ]
+    },
+    "3653": {
+      "primaryIndustry": "散熱／熱管理",
+      "subIndustry": "封裝散熱零組件",
+      "secondaryIndustries": [],
+      "products": [
+        "均熱片",
+        "均熱板 Vapor Chamber",
+        "微流道均熱片",
+        "金屬精密零組件"
+      ],
+      "businessDescription": "提供晶片封裝均熱片與系統散熱方案，兼具精密機構製造。",
+      "themes": [
+        "AI 液冷",
+        "資料中心"
+      ],
+      "verifiedAt": "2026-10-09",
+      "sourceReferences": [
+        {
+          "url": "https://www.jentech.com.tw/zh/heatspreader",
+          "title": "健策均熱片及產品方案",
+          "kind": "company-product",
+          "claims": [
+            "primaryIndustry",
+            "products",
+            "businessDescription",
+            "theme:資料中心"
+          ]
+        },
+        {
+          "url": "https://www.jentech.com.tw/zh/vapor-chamber-lid-2",
+          "title": "健策微流道均熱片",
+          "kind": "company-product",
+          "claims": [
+            "products",
+            "theme:AI 液冷"
+          ]
+        }
+      ]
+    },
+    "2330": {
+      "primaryIndustry": "晶圓代工",
+      "subIndustry": "先進製程晶圓代工",
+      "secondaryIndustries": [
+        "先進封裝"
+      ],
+      "products": [
+        "晶圓製造",
+        "封裝與測試服務"
+      ],
+      "businessDescription": "依客戶設計提供晶圓製造與相關製造服務。",
+      "themes": [
+        "CoWoS",
+        "先進封裝"
+      ],
+      "verifiedAt": "2026-10-09",
+      "sourceReferences": [
+        {
+          "url": "https://www.twse.com.tw/pdf/ch/2330_ch.pdf",
+          "title": "TWSE 公司基本資料",
+          "kind": "official-company",
+          "claims": [
+            "primaryIndustry",
+            "businessDescription",
+            "products"
+          ]
+        },
+        {
+          "url": "https://3dfabric.tsmc.com/chinese/dedicatedFoundry/technology/cowos.htm",
+          "title": "台積公司 CoWoS 技術",
+          "kind": "company-product",
+          "claims": [
+            "secondary:先進封裝",
+            "theme:CoWoS",
+            "theme:先進封裝"
+          ]
+        }
+      ]
+    },
+    "2313": {
+      "primaryIndustry": "PCB",
+      "subIndustry": "多層 PCB",
+      "secondaryIndustries": [],
+      "products": [
+        "多層印刷電路板"
+      ],
+      "businessDescription": "製造多層印刷電路板。",
+      "themes": [],
+      "verifiedAt": "2026-10-09",
+      "sourceReferences": [
+        {
+          "url": "https://www.twse.com.tw/pdf/ch/2313_ch.pdf",
+          "title": "TWSE 公司基本資料",
+          "kind": "official-company",
+          "claims": [
+            "primaryIndustry",
+            "businessDescription",
+            "products"
+          ]
+        }
+      ]
+    },
+    "6139": {
+      "primaryIndustry": "無塵室工程",
+      "subIndustry": "無塵室及機電工程",
+      "secondaryIndustries": [
+        "機電工程"
+      ],
+      "products": [
+        "無塵室設計建造",
+        "機電製程管線"
+      ],
+      "businessDescription": "設計建造電子業無塵室與生化無菌室，整合工業機電系統。",
+      "themes": [],
+      "verifiedAt": "2026-10-09",
+      "sourceReferences": [
+        {
+          "url": "https://www.twse.com.tw/pdf/ch/6139_ch.pdf",
+          "title": "TWSE 公司基本資料",
+          "kind": "official-company",
+          "claims": [
+            "primaryIndustry",
+            "businessDescription",
+            "products",
+            "secondary:機電工程"
+          ]
+        }
+      ]
+    },
+    "8021": {
+      "primaryIndustry": "鑽針與加工",
+      "subIndustry": "PCB 鑽針與銑刀",
+      "secondaryIndustries": [],
+      "products": [
+        "PCB 微型鑽針",
+        "銑刀",
+        "線路板製程加工"
+      ],
+      "businessDescription": "製造電子線路板鑽針與銑刀，提供相關製程加工。",
+      "themes": [],
+      "verifiedAt": "2026-10-09",
+      "sourceReferences": [
+        {
+          "url": "https://www.twse.com.tw/pdf/ch/8021_ch.pdf",
+          "title": "TWSE 公司基本資料",
+          "kind": "official-company",
+          "claims": [
+            "primaryIndustry",
+            "businessDescription",
+            "products"
+          ]
+        }
+      ]
+    },
+    "1303": {
+      "primaryIndustry": "塑膠與電子材料",
+      "subIndustry": "塑膠加工及電子材料",
+      "secondaryIndustries": [],
+      "products": [
+        "塑膠原料與加工品",
+        "電子材料",
+        "聚酯纖維"
+      ],
+      "businessDescription": "製銷塑膠、電子材料及聚酯纖維等產品。",
+      "themes": [],
+      "verifiedAt": "2026-10-09",
+      "sourceReferences": [
+        {
+          "url": "https://www.twse.com.tw/pdf/ch/1303_ch.pdf",
+          "title": "TWSE 公司基本資料",
+          "kind": "official-company",
+          "claims": [
+            "primaryIndustry",
+            "businessDescription",
+            "products"
+          ]
+        }
+      ]
+    },
+    "6446": {
+      "primaryIndustry": "生技新藥",
+      "subIndustry": "新藥研發與製造",
+      "secondaryIndustries": [],
+      "products": [
+        "新藥研發",
+        "藥品生產與銷售"
+      ],
+      "businessDescription": "從事新藥研究、開發、生產與銷售。",
+      "themes": [],
+      "verifiedAt": "2026-10-09",
+      "sourceReferences": [
+        {
+          "url": "https://www.twse.com.tw/pdf/ch/6446_ch.pdf",
+          "title": "TWSE 公司基本資料",
+          "kind": "official-company",
+          "claims": [
+            "primaryIndustry",
+            "businessDescription",
+            "products"
+          ]
+        }
+      ]
+    },
+    "2383": {
+      "primaryIndustry": "CCL",
+      "subIndustry": "銅箔基板",
+      "secondaryIndustries": [],
+      "products": [
+        "銅箔基板",
+        "黏合片"
+      ],
+      "businessDescription": "製造銅箔基板、黏合片與多層壓合板。",
+      "themes": [],
+      "verifiedAt": "2026-10-09",
+      "sourceReferences": [
+        {
+          "url": "https://www.twse.com.tw/pdf/ch/2383_ch.pdf",
+          "title": "TWSE 公司基本資料",
+          "kind": "official-company",
+          "claims": [
+            "primaryIndustry",
+            "businessDescription",
+            "products"
+          ]
+        }
+      ]
+    },
+    "2308": {
+      "primaryIndustry": "電源供應",
+      "subIndustry": "電源及能源管理",
+      "secondaryIndustries": [
+        "散熱／熱管理",
+        "電力基礎設施"
+      ],
+      "products": [
+        "電源供應系統",
+        "無刷直流風扇",
+        "散熱系統",
+        "工業自動化"
+      ],
+      "businessDescription": "提供電源與能源管理、散熱及工業自動化解決方案。",
+      "themes": [],
+      "verifiedAt": "2026-10-09",
+      "sourceReferences": [
+        {
+          "url": "https://www.twse.com.tw/pdf/ch/2308_ch.pdf",
+          "title": "TWSE 公司基本資料",
+          "kind": "official-company",
+          "claims": [
+            "primaryIndustry",
+            "businessDescription",
+            "products",
+            "secondary:散熱／熱管理",
+            "secondary:電力基礎設施"
+          ]
+        }
+      ]
+    },
+    "3081": {
+      "primaryIndustry": "光通訊零組件",
+      "subIndustry": "光電磊晶片",
+      "secondaryIndustries": [],
+      "products": [
+        "砷化鎵磊晶片",
+        "磷化銦磊晶片"
+      ],
+      "businessDescription": "生產化合物半導體光電磊晶片，應用於光通訊。",
+      "themes": [],
+      "verifiedAt": "2026-10-09",
+      "sourceReferences": [
+        {
+          "url": "https://lmoc.com.tw/",
+          "title": "聯亞公司與產品資訊",
+          "kind": "company-product",
+          "claims": [
+            "primaryIndustry",
+            "products",
+            "businessDescription"
+          ]
+        }
+      ]
+    },
+    "3363": {
+      "primaryIndustry": "光通訊零組件",
+      "subIndustry": "光纖被動元件",
+      "secondaryIndustries": [],
+      "products": [
+        "光纖被動元件",
+        "矽光子被動元件"
+      ],
+      "businessDescription": "提供光纖通信及矽光子被動元件。",
+      "themes": [
+        "矽光子"
+      ],
+      "verifiedAt": "2026-10-09",
+      "sourceReferences": [
+        {
+          "url": "https://www.foci-cpo.com/zh-tw/",
+          "title": "上詮官方產品與應用",
+          "kind": "company-product",
+          "claims": [
+            "primaryIndustry",
+            "products",
+            "businessDescription",
+            "theme:矽光子"
+          ]
+        }
+      ]
+    },
+    "3131": {
+      "primaryIndustry": "半導體設備",
+      "subIndustry": "濕製程設備",
+      "secondaryIndustries": [],
+      "products": [
+        "金屬蝕刻設備",
+        "金屬化鍍設備",
+        "單晶圓旋轉清洗設備"
+      ],
+      "businessDescription": "研發、製造半導體濕製程設備，提供金屬蝕刻、金屬化鍍及晶圓旋轉清洗設備。",
+      "themes": [],
+      "verifiedAt": "2026-10-09",
+      "sourceReferences": [
+        {
+          "url": "https://www.gptc.com.tw/about/",
+          "title": "弘塑半導體濕製程設備",
+          "kind": "company-product",
+          "claims": [
+            "primaryIndustry",
+            "subIndustry",
+            "products",
+            "businessDescription"
+          ]
+        }
+      ]
+    },
+    "3583": {
+      "primaryIndustry": "半導體設備",
+      "subIndustry": "濕製程設備",
+      "secondaryIndustries": [],
+      "products": [
+        "剝離清洗設備",
+        "晶圓濕製程設備"
+      ],
+      "businessDescription": "提供半導體製程設備，剝離清洗方案用於晶圓薄化及先進封裝製程。",
+      "themes": [],
+      "verifiedAt": "2026-10-09",
+      "sourceReferences": [
+        {
+          "url": "https://www.scientech.com.tw/zh-hant/Products/Scientech/DebondingCleaning",
+          "title": "辛耘半導體剝離清洗設備",
+          "kind": "company-product",
+          "claims": [
+            "primaryIndustry",
+            "subIndustry",
+            "products",
+            "businessDescription"
+          ]
+        }
+      ]
+    }
+  }
+}

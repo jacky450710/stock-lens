@@ -1,6 +1,7 @@
 import companySource from './data/company-classification-source.json';
+import {industryClassificationEngine,type IndustryClassification} from './industry-classification';
 export type ClassificationConfidence='High'|'Medium'|'Low';
-export type StockClassification={primarySector:string;theme:string;subSector:string;tags:string[];classificationSource:string;classificationConfidence:ClassificationConfidence;lastVerified:string;sourceUrl?:string};
+export type StockClassification={primarySector:string;theme:string;subSector:string;tags:string[];classificationSource:string;classificationConfidence:ClassificationConfidence;lastVerified:string;sourceUrl?:string}&Partial<IndustryClassification>;
 export const CLASSIFICATION_VERSION='2026-09-13-v3';
 const verifiedAt='2026-09-09',verifiedSource='公司公開資訊／官方產品頁（Stock Lens 人工覆核）';
 const V=(primarySector:string,theme:string,subSector:string,tags:string[]=[],sourceUrl?:string):StockClassification=>({primarySector,theme,subSector,tags,classificationSource:verifiedSource,classificationConfidence:'High',lastVerified:verifiedAt,...(sourceUrl?{sourceUrl}:{})});
@@ -71,7 +72,7 @@ const broadSectors:Record<string,string>={'01':'水泥','02':'食品','03':'塑�
 export const officialIndustryName=(code:unknown)=>broadSectors[String(code??'').trim().padStart(2,'0')]||null;
 export const normalizeId=(value:unknown)=>String(value??'').trim().replace(/\.0$/,'');
 const officialCode=(company:any)=>String(company?.['產業別']??company?.IndustryCode??'').trim().padStart(2,'0');
-export function classifyStock(id:unknown,company:any):StockClassification{
+function legacyClassification(id:unknown,company:any):StockClassification{
  const key=normalizeId(id),seed=(companySource.companies as Record<string,any>)[key];
  const providedId=company?.['公司代號']??company?.SecuritiesCompanyCode??company?.symbol;
  if(providedId!=null&&normalizeId(providedId)!==key)company=null;
@@ -87,6 +88,11 @@ export function classifyStock(id:unknown,company:any):StockClassification{
  const code=officialCode(company),broad=broadSectors[code];
  if(broad)return{primarySector:broad,theme:'產業基礎分類',subSector:'待分類',tags:[],classificationSource:'officialIndustry: '+(company?.sourceUrl||'TWSE／TPEx 官方公司資料')+' #'+code,classificationConfidence:'Medium',lastVerified:company?.lastVerified||verifiedAt};
  return{primarySector:'其他／待分類',theme:'待分類',subSector:'待分類',tags:[],classificationSource:'fallback: 無可靠分類證據',classificationConfidence:'Low',lastVerified:company?.lastVerified||''};
+}
+
+export function classifyStock(id:unknown,company:any):StockClassification{
+ const key=normalizeId(id),legacy=legacyClassification(key,company),c=industryClassificationEngine(key,company,legacy);
+ return {...legacy,...c,subSector:c.subIndustry||'待分類',tags:[...c.themes],classificationConfidence:c.confidence,lastVerified:c.verifiedAt||legacy.lastVerified,classificationSource:c.classificationStatus==='verified'?'verified taxonomy: '+c.sourceReferences.filter(r=>r.claims.includes('primaryIndustry')).map(r=>r.url).join(' | '):legacy.classificationSource};
 }
 
 export type MarketThemeHierarchy={majorIndustry:string;fundTheme:string;segment:string};
