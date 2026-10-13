@@ -8,7 +8,7 @@ import {
 } from "@/lib/market-themes";
 import { marketSourceProxy } from "@/lib/market-source-proxy";
 import { parseTpex, parseTwseT86 } from "@/lib/institutional";
-import { readSnapshot, writeSnapshot } from "@/lib/server-snapshot";
+import { readSnapshot, writeSnapshot,snapshotKeys } from "@/lib/server-snapshot";
 import { buildSectorSnapshots } from "@/lib/sector-snapshot";
 import { MARKET_RECORD_VERSION } from "@/lib/canonical-market";
 import { parseTpexDaily, parseTwseMiIndex } from "@/lib/market-daily";
@@ -55,7 +55,7 @@ type FlowRow = {
   trustStreak: number;
 };
 type InvestorDay = { foreign: number; trust: number };
-const cache = new Map<string, { at: number; data: any }>();
+
 
 const n = (v: unknown) => {
   const s = String(v ?? "")
@@ -148,71 +148,22 @@ function streak(
   }
   return count * sign;
 }
-export async function GET(req: Request) {
-  try {
-    await memberToken(req);
-    const params = new URL(req.url).searchParams,
-      force = params.get("refresh") === "1",
-      background = params.get("background") === "1",
-      mode = params.get("mode") === "history" ? "history" : "summary",
-      snapshotKey = `market-flow:${mode}:${CLASSIFICATION_VERSION}:${MARKET_RECORD_VERSION}:freshness-v2:anomaly-v1:leaders-v2`;
-    const hit = cache.get(snapshotKey);
-    if (!force && !background && hit && Date.now() - hit.at < 300_000)
-      return Response.json(
-        { ...hit.data, cacheStatus: "memory" },
-        {
-          headers: {
-            "Cache-Control": "public, max-age=30, stale-while-revalidate=300",
-          },
-        },
-      );
-    if (!force && !background) {
-      const stored = await readClassifiedFlow(mode);
-      if (stored?.data?.rows?.length && (mode!=="history" || stored.data.leadersVersion===2)) {
-        cache.set(snapshotKey, { at: stored.updatedAt, data: stored.data });
-        return Response.json(
-          {
-            ...stored.data,
-            cacheStatus: "snapshot",
-            snapshotUpdatedAt: new Date(stored.updatedAt).toISOString(),
-          },
-          {
-            headers: {
-              "Cache-Control": "public, max-age=30, stale-while-revalidate=300",
-            },
-          },
-        );
-      }
-    }
-    const latestMarket=await latestValidTradingDay(fetchTwseDaily,(value,requested)=>value.rows.length>100&&value.rows.every((row:any)=>row.tradeDate===requested)),
-      latestInstitutional=await latestValidTradingDay(fetchT86,(value,requested)=>Array.isArray(value?.data)&&value.data.length>100&&String(value?.date||requested.replaceAll('-',''))===requested.replaceAll('-','')),
-      t86:any=latestInstitutional.data,
-      sourceDate=String(t86.date||latestInstitutional.date.replaceAll('-','')),
-      marketDate=latestMarket.date,
-      twDaily={...latestMarket.data,rows:await completeOfficialPrices(latestMarket.data.rows,"上市")};
-    const [twCompanies, tpexInstRaw, tpexPrices, tpexCompanies] =
-      await Promise.all([
-        json("https://openapi.twse.com.tw/v1/opendata/t187ap03_L").catch(
-          () => [],
-        ),
-        json(
-          "https://www.tpex.org.tw/openapi/v1/tpex_3insti_daily_trading",
-        ).catch(() => []),
-        json(
-          "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes",
-        ).catch(() => []),
-        json("https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap03_O").catch(
-          () => [],
-        ),
-      ]);
-    const twPm = new Map(twDaily.rows.map((p) => [p.symbol, p]));
+export async function refreshMarketFlowFromSnapshots(mode:'summary'|'history'='summary'){
+ const snapshotKey=`market-flow:${mode}:${CLASSIFICATION_VERSION}:${MARKET_RECORD_VERSION}:freshness-v2:anomaly-v1:leaders-v2`;
+    const priceKeys=await snapshotKeys('official-price-day:',1000),institutionKeys=await snapshotKeys('institutional-history:market:',1000);
+    const latest=async(prefix:string)=>{const keys=(prefix.startsWith('official')?priceKeys:institutionKeys).filter(k=>k.startsWith(prefix)).sort().reverse();for(const key of keys){const snap=await readSnapshot<any>(key);if(snap?.data?.rows?.length)return snap.data;}return null;};
+    const [twDaily,tpDaily,twInstitution,tpInstitution]=await Promise.all([latest('official-price-day:TWSE:'),latest('official-price-day:TPEx:'),latest('institutional-history:market:TWSE:'),latest('institutional-history:market:TPEx:')]);
+    if(!twDaily&&!tpDaily)throw Error('TRUSTED_MARKET_NOT_READY');
+    const marketDate=[twDaily?.tradeDate,tpDaily?.tradeDate].filter(Boolean).sort().at(-1),latestInstitutional={date:[twInstitution?.tradeDate,tpInstitution?.tradeDate].filter(Boolean).sort().at(-1)||null};
+    const sourceDate=twInstitution?.tradeDate?.replaceAll('-','')||'',twCompanies:any[]=[],tpexCompanies:any[]=[],t86={data:twInstitution?.rows||[]};
+    const twPm = new Map((twDaily?.rows||[]).map((p) => [p.symbol, p]));
     const twCm = new Map(
       (Array.isArray(twCompanies) ? twCompanies : []).map((c: any) => [
         String(c["公司代號"] || "").trim(),
         c,
       ]),
     );
-    const parsedTpexPrices = await completeOfficialPrices(parseTpexDaily(tpexPrices),"上櫃");
+    const parsedTpexPrices = tpDaily?.rows||[];
     const tpexPm = new Map(parsedTpexPrices.map((p) => [p.symbol, p]));
     const tpexCm = new Map(
       (Array.isArray(tpexCompanies) ? tpexCompanies : []).map((c: any) => [
@@ -220,33 +171,13 @@ export async function GET(req: Request) {
         c,
       ]),
     );
-    const historyRaw =
-      mode === "history"
-        ? await Promise.all(
-            Array.from({ length: 34 }, async (_, i) => {
-              const date = offsetDate(sourceDate, i + 1);
-              try {
-                const j = await fetchT86(date.replaceAll("-", ""));
-                return {
-                  date: String(j.date || date.replaceAll("-", "")),
-                  rows: j.data,
-                };
-              } catch {
-                return null;
-              }
-            }),
-          )
-        : [];
-    const availableHistory = historyRaw.filter(
-      (d): d is { date: string; rows: any[][] } => Boolean(d),
-    );
-    const rawDays = [
-        { date: sourceDate, rows: t86.data },
-        ...availableHistory,
-      ].slice(0, 22),
-      history = rawDays.map((d) => investorMap(d.rows)),
-      historyDates = rawDays.map((d) => d.date);
-    const twRows: FlowRow[] = parseTwseT86(t86)
+    const rawDays:any[]=[];
+    for(const key of institutionKeys.filter(k=>k.startsWith('institutional-history:market:TWSE:')).sort().reverse()){
+     const saved=(await readSnapshot<any>(key))?.data;if(saved?.status==='READY'&&saved.rows?.length)rawDays.push({date:saved.tradeDate.replaceAll('-',''),rows:saved.rows});
+     if(rawDays.length>=(mode==='history'?20:1))break;
+    }
+    const history=rawDays.map(d=>new Map<string,InvestorDay>(d.rows.map((r:any)=>[r.id,{foreign:r.foreign,trust:r.trust}]))),historyDates=rawDays.map(d=>d.date);
+    const twRows: FlowRow[] = (twInstitution?.rows||[])
       .map((r) => {
         const p: any = twPm.get(r.id),
           c: any = twCm.get(r.id),
@@ -279,6 +210,7 @@ export async function GET(req: Request) {
           dealer: r.dealer,
           total: r.total,
           tradeDate: p?.tradeDate || "",
+          institutionalDate:r.date,
           open: p?.open ?? null,
           high: p?.high ?? null,
           low: p?.low ?? null,
@@ -298,7 +230,7 @@ export async function GET(req: Request) {
       .filter(
         (r) => /^\d{4,6}$/.test(r.id) && !/^0/.test(r.id),
       );
-    const tpexNorm = parseTpex(tpexInstRaw);
+    const tpexNorm = (tpInstitution?.rows||[]);
     const tpexRows: FlowRow[] = tpexNorm
       .map((r) => {
         const p: any = tpexPm.get(r.id),
@@ -333,6 +265,7 @@ export async function GET(req: Request) {
           dealer: r.dealer,
           total: r.total,
           tradeDate: p?.tradeDate || "",
+          institutionalDate:r.date,
           open: p?.open ?? null,
           high: p?.high ?? null,
           low: p?.low ?? null,
@@ -352,12 +285,14 @@ export async function GET(req: Request) {
       .filter((r) => /^\d{4,6}$/.test(r.id) && !/^0/.test(r.id));
     const rows = [...twRows, ...tpexRows],
       leaders = [...rows].sort((a, b) => Math.abs(b.total) - Math.abs(a.total));
-    const replay = rawDays
-      .slice(0, mode === "history" ? 20 : 1)
-      .reverse()
-      .map((day) => ({
+    const replay:any[]=[];
+    for(const day of rawDays.slice(0,mode==="history"?20:1).reverse()){
+      const date=`${day.date.slice(0,4)}-${day.date.slice(4,6)}-${day.date.slice(6,8)}`;
+      const prices=(await readSnapshot<any>("official-price-day:TWSE:"+date))?.data?.rows||[];
+      const twPm=new Map<string,any>(prices.map((p:any)=>[p.symbol,p]));
+      replay.push({
         date: `${day.date.slice(0, 4)}-${day.date.slice(4, 6)}-${day.date.slice(6, 8)}`,
-        rows: parseTwseT86({ ...t86, date: day.date, data: day.rows })
+        rows: day.rows
           .map((r) => {
             const c: any = twCm.get(r.id),
               p: any = twPm.get(r.id),
@@ -366,7 +301,7 @@ export async function GET(req: Request) {
                 x.subSector === "待分類"
                   ? "其他／待分類"
                   : `${x.theme}／${x.subSector}`,
-              close = p?.close ?? null;
+              close = p?.tradeDate===r.date?p.close:null;
             return {
               id: r.id,
               name: r.name,
@@ -380,17 +315,18 @@ export async function GET(req: Request) {
               dealer: r.dealer,
               total: r.total,
               close,
-              changePct: p?.changePercent ?? null,
-              volume: p?.volume ?? null,
-              turnover: p?.turnoverValue ?? null,
+              changePct: p?.tradeDate===r.date?p.changePercent:null,
+              volume: p?.tradeDate===r.date?p.volume:null,
+              turnover: p?.tradeDate===r.date?p.turnoverValue:null,
             };
           })
           .filter(
             (r) => /^\d{4,6}$/.test(r.id) && !/^0/.test(r.id),
           ),
-      }));
+      });
+    }
     // Add TPEx to the latest replay frame. Historical TPEx snapshots are not fabricated when the public latest-snapshot API does not provide date-range history.
-    if (replay.length && tpexRows.length) {
+    if (replay.length && tpexRows.length && replay.at(-1)?.date===tpInstitution?.tradeDate) {
       const latest = replay.at(-1)!;
       latest.rows = [...latest.rows, ...tpexRows];
     }
@@ -406,6 +342,8 @@ export async function GET(req: Request) {
     const data = {
       replay,
       leadersVersion:2,
+      classificationVersion:CLASSIFICATION_VERSION,
+      twseInstitutionalDate:twInstitution?.tradeDate||null,
       sectorFrames,
       date: marketDate,
       marketDate,
@@ -420,7 +358,7 @@ export async function GET(req: Request) {
       historyDates,
       historyComplete:
         mode === "history" &&
-        new Set(sectorFrames.map((f) => f.date)).size >= 10,
+        new Set(replay.filter((f:any)=>f.rows.filter((r:any)=>r.close>0&&r.volume>=0&&r.turnover>0).length>=100).map((f:any)=>f.date)).size>=10,
       anomalies,
       anomalyCoverage: {
         requiredSessions: 20,
@@ -455,17 +393,19 @@ export async function GET(req: Request) {
       ),
       cacheStatus: "refreshed",
     };
+    const previous=await readSnapshot<any>(snapshotKey,true);
+    if(mode==='history'&&previous?.data?.historyComplete&&!data.historyComplete)return Response.json({...previous.data,historyRefreshPending:true},{headers:{'X-History-Retained':'1'}});
     await writeSnapshot(snapshotKey, data, data.date);
-    cache.set(snapshotKey, { at: Date.now(), data });
     if (mode === "history") await writeStarMap(data);
     return Response.json(data, {
       headers: {
-        "Cache-Control": force
-          ? "no-store"
-          : "public, max-age=30, stale-while-revalidate=300",
+        "Cache-Control": "no-store",
       },
     });
-  } catch (e) {
-    return supabaseFailure(e);
-  }
-}
+ }
+export async function GET(req:Request){try{
+ await memberToken(req);const mode=new URL(req.url).searchParams.get('mode')==='history'?'history':'summary';
+ const stored=await readClassifiedFlow(mode);
+ if(!stored?.data?.rows?.length)return Response.json({error:'最近可信行情正在補齊',updatePending:true},{status:503,headers:{'Cache-Control':'no-store'}});
+ return Response.json({...stored.data,cacheStatus:'snapshot',snapshotUpdatedAt:new Date(stored.updatedAt).toISOString(),updatePending:new URL(req.url).searchParams.has('refresh')},{headers:{'Cache-Control':'private, max-age=10, stale-while-revalidate=60'}});
+ }catch(e){return supabaseFailure(e)}}
