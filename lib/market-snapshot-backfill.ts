@@ -67,7 +67,9 @@ export function backfillMarketSnapshots(force=false){
 export async function readMarketSnapshot(symbol:string,market:string){
  const replica=await replicatedMarketSnapshot(symbol,market);
  const source=market==='上櫃'?'TPEx':'TWSE',report=(await readSnapshot<any>(MARKET_BACKFILL_VERSION))?.data;
- const date=report?.markets?.find((r:any)=>r.source===source)?.date||latestCompletedDate();
+ const prefix='official-price-day:'+source+':';
+ const latest=await (env as any).DB.prepare('SELECT data_date FROM data_snapshots WHERE key>=? AND key<? ORDER BY data_date DESC LIMIT 1').bind(prefix,prefix+'\uffff').first();
+ const date=latest?.data_date||report?.markets?.find((r:any)=>r.source===source)?.date||latestCompletedDate();
  const currentSnapshot=await readSnapshot<any>(`official-price-day:${source}:${date}`),current=currentSnapshot?.data?.rows?.find((r:any)=>r.symbol===symbol);
  if(!current)return replica;
  if(replica&&(replica.priceDataDate>current.tradeDate||replica.priceDataDate===current.tradeDate&&(current.previousClose==null||!current.previousTradeDate||replica.publishedAt>(currentSnapshot?.updatedAt||0))))return replica;

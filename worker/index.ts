@@ -1,3 +1,6 @@
+import {dataUpdateResponse} from '../lib/data-update-access';
+import {runUpdateStep} from '../lib/premium-data-update';
+import {PREMIUM_EXPORT_PATH,premiumExportResponse} from '../lib/premium-data-replication';
 import {TRUSTED_SYNC_PATH,trustedSnapshotResponse} from '../lib/trusted-market-snapshot';
 import {backfillMarketSnapshots} from '../lib/market-snapshot-backfill';
 import {runConsistencyAudit} from '../lib/stock-consistency-audit';
@@ -39,23 +42,20 @@ interface ExecutionContext {
 // const imageConfig: ImageConfig = { dangerouslyAllowSVG: true };
 
 const worker = {
-  async scheduled(_event:unknown,_env:Env,ctx:ExecutionContext){ctx.waitUntil(Promise.allSettled([runEtfBackfill(),_env.MARKET_SYNC_UPSTREAM?backfillMarketSnapshots().then(()=>runConsistencyAudit(true)):Promise.allSettled([backfillMarketSnapshots(),runConsistencyAudit(true)])]))},
+  async scheduled(_event:unknown,_env:Env,ctx:ExecutionContext){ctx.waitUntil(runUpdateStep().catch(e=>console.error('premium_schedule_failed',e instanceof Error?e.message:'UPDATE_FAILED')))},
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
     if(url.pathname===TRUSTED_SYNC_PATH)return trustedSnapshotResponse(request);
-    if(request.method==='GET'&&['/','/api/mode','/api/member'].includes(url.pathname)){
-      const started=Date.now();
-      // Replication and a whole-universe audit must not share one request's 30-second background budget.
-      // A following cache hit runs the audit independently; scheduled events may run both sequentially.
-      ctx.waitUntil(env.MARKET_SYNC_UPSTREAM?backfillMarketSnapshots().then(r=>r?.status==='running'||r?.updatedAt>=started?null:runConsistencyAudit()):Promise.allSettled([backfillMarketSnapshots(),runConsistencyAudit()]));
-    }
-    if(request.method==='GET'&&['/','/api/mode','/api/member'].includes(url.pathname))ctx.waitUntil(ensureHotEtfBackfill().catch(e=>console.error('hot_etf_backfill_failed',e instanceof Error?e.message:'unknown')));
-
+    if(url.pathname===PREMIUM_EXPORT_PATH)return premiumExportResponse(request);
+    if(url.pathname==='/internal/data-update')return dataUpdateResponse(request);
     if(['/mcp','/internal/etf-backfill'].includes(url.pathname))return etfJobResponse(request);
-    if(locked()&&url.pathname.startsWith('/api/')&&!['/api/member','/api/mode','/api/admin/members','/api/stock','/api/diagnostics','/api/stock-news'].includes(url.pathname)){try{const {authenticated}=await import('../lib/membership');const m=await authenticated(request);if(!m.canAnalyze)return Response.json({error:'沒有存取權限'},{status:403,headers:{'Cache-Control':'no-store'}})}catch(e){const {failure}=await import('../lib/membership');return failure(e)}}
+    if(locked()&&url.pathname.startsWith('/api/')&&!['/api/member','/api/mode','/api/admin/members','/api/stock','/api/diagnostics','/api/stock-news','/api/data-status','/api/admin/data-update'].includes(url.pathname)){try{const {authenticated}=await import('../lib/membership');const m=await authenticated(request);if(!m.canAnalyze)return Response.json({error:'沒有存取權限'},{status:403,headers:{'Cache-Control':'no-store'}})}catch(e){const {failure}=await import('../lib/membership');return failure(e)}}
     if(locked()&&url.pathname==='/admin'){try{const {requireAdmin}=await import('../lib/membership');await requireAdmin(request)}catch(e){const {failure}=await import('../lib/membership');return failure(e)}}
-    let rootReady=!locked();if(locked()&&url.pathname==='/'){try{const {authenticated}=await import('../lib/membership');rootReady=(await authenticated(request)).canAnalyze}catch{rootReady=false}}
-    if((url.pathname!=='/'||rootReady)&&request.method==='GET'&&['/','/api/institutional-anomaly','/api/market-flow','/api/etf-flow'].includes(url.pathname))ctx.waitUntil(refreshRankingSnapshots().catch(e=>console.error('ranking_refresh_failed',e instanceof Error?e.name:'unknown')));
+    if(request.method==='POST'&&['/api/data-refresh','/api/admin/data-update'].includes(url.pathname)){
+      if(url.pathname.includes('/admin/')){try{const {requireAdmin,sameOrigin}=await import('../lib/membership');sameOrigin(request);await requireAdmin(request)}catch(e){const {failure}=await import('../lib/membership');return failure(e)}}
+      else if(request.headers.get('origin')!==url.origin)return Response.json({error:'Forbidden'},{status:403});
+      ctx.waitUntil(runUpdateStep().catch(()=>{}));return Response.json({status:'queued',message:'背景更新工作已啟動；同資料集已有工作時會共用進度。'},{status:202,headers:{'Cache-Control':'no-store'}});
+    }
     if(request.method==='GET'&&(url.pathname==='/api/institutional-anomaly'||url.pathname==='/api/stock-summary')){
       const started=performance.now();
       const response=await (url.pathname==='/api/stock-summary'?summaryGET:anomalyGET)(request);
@@ -75,6 +75,7 @@ const worker = {
     }
 
     const response = await handler.fetch(request, env, ctx);
+    if(response.ok&&['/api/market-flow','/api/market-heatmap'].includes(url.pathname)&&url.searchParams.get('refresh')==='1')ctx.waitUntil(runUpdateStep().catch(()=>{}));
     if(response.ok&&request.method==='GET'&&url.pathname==='/api/stock-news'&&/^\d{4,6}$/.test(url.searchParams.get('id')||''))ctx.waitUntil(refreshStockNews(url.searchParams.get('id')!).catch(()=>{}));
     if(response.ok&&url.pathname==='/api/stock'&&(/^\d{4,6}$/.test(url.searchParams.get('id')||''))&&(request.method==='POST'||url.searchParams.get('secondary')==='1'))ctx.waitUntil((async()=>{const base=(await readSnapshot<any>(`stock:${url.searchParams.get('id')}`))?.data;if(base?.bars?.length)await Promise.allSettled([refreshInstitutionalHistory(base),refreshRevenueHistory(base)])})().catch(()=>{}));
     return response;

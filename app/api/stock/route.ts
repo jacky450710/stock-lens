@@ -11,7 +11,7 @@ import {marketSourceProxy} from '@/lib/market-source-proxy';
 import stockCatalog from '@/lib/data/stocks.json';
 import {parseTpex,parseTwseT86,toChipRows} from '@/lib/institutional';
 import {summarizeChipDetail} from '@/lib/chip-detail';
-import {readSnapshot,writeSnapshot} from '@/lib/server-snapshot';
+import {readSnapshot,writeSnapshot,snapshotKeys} from '@/lib/server-snapshot';
 import {adjustmentActions} from '@/lib/timeframes';
 import {canonicalFromStock} from '@/lib/institutional-canonical';
 import {attachReadyInstitutional,readInstitutionalStock} from '@/lib/institutional-reader';
@@ -29,7 +29,16 @@ async function fm(dataset:string,id:string,start:string){
 }
 async function twseT86(date:string){let last:unknown;for(const host of ['www.twse.com.tw','wwwc.twse.com.tw'])try{const j=await json(`https://${host}/rwd/zh/fund/T86?response=json&selectType=ALLBUT0999&date=${date.replaceAll('-','')}`);if(j?.stat==='OK'&&Array.isArray(j.data)&&j.data.length)return j;last=Error(String(j?.stat||'empty'))}catch(e){last=e}try{const j=await marketSourceProxy({kind:'t86',date:date.replaceAll('-','')});if(j?.stat==='OK'&&Array.isArray(j.data)&&j.data.length)return j}catch(e){last=e}throw last||Error('TWSE T86 unavailable')}
 async function twseDaily(date:string){let last:unknown;for(const host of ['www.twse.com.tw','wwwc.twse.com.tw'])try{const j=await json(`https://${host}/rwd/zh/afterTrading/MI_INDEX?response=json&type=ALLBUT0999&date=${date}`),rows=parseTwseMiIndex(j,date);if(j?.stat==='OK'&&String(j.date)===date&&rows.length)return rows;last=Error('TWSE daily empty')}catch(e){last=e}throw last||Error('TWSE daily unavailable')}
-async function stockData(req:Request){const url=new URL(req.url),id=url.searchParams.get('id')||'',force=url.searchParams.get('refresh')==='1',background=url.searchParams.get('background')==='1';if(!/^\d{4,6}$/.test(id))return Response.json({error:'請輸入 4–6 位台股代號，例如 2383、2330 或 0050。'},{status:400});const hit=cache.get(id);if(!force&&!background&&hit&&Date.now()-hit.time<300000)return Response.json({...hit.data as any,cacheStatus:'memory',needsRevalidation:Date.now()-hit.time>60000},{headers:{'Cache-Control':'public, max-age=30, stale-while-revalidate=300'}});if(!force&&!background){const stored=await readSnapshot<any>(`stock:${id}`);if(stored?.data?.bars?.length){cache.set(id,{time:stored.updatedAt,data:stored.data});return Response.json({...stored.data,cacheStatus:'snapshot',needsRevalidation:stored.data.dailyVersion!==DAILY_VERSION||Date.now()-stored.updatedAt>60000,snapshotUpdatedAt:new Date(stored.updatedAt).toISOString()},{headers:{'Cache-Control':'public, max-age=30, stale-while-revalidate=300'}})}}
+async function mergedPublishedPrices(base:any){
+ const source=base.market==='上櫃'?'TPEx':'TWSE',prefix='official-price-day:'+source+':',last=base.bars?.at(-1)?.date||'';
+ const keys=(await snapshotKeys(prefix,1000)).filter(k=>k.slice(prefix.length)>last).sort(),added:any[]=[];
+ for(const key of keys){const snap=await readSnapshot<any>(key);const row=snap?.data?.rows?.find((r:any)=>r.symbol===base.id);if(row){if(row.previousOfficialRecord)added.push({...row.previousOfficialRecord,date:row.previousOfficialRecord.tradeDate});added.push({...row,date:row.tradeDate});}}
+ if(!added.length)return base;
+ const bars=canonicalDaily([...base.bars,...added],base.id,base.market,base.source);
+ const merged={...base,bars,analysis:analyze(bars,base.id),priceDataDate:bars.at(-1)?.date,latestCompletedDailyBarDate:bars.at(-1)?.date,source:added.at(-1).source,checkedAt:new Date().toISOString(),needsRevalidation:false};
+ try{await writeSnapshot('stock:'+base.id,merged,merged.priceDataDate||null);return merged;}catch{return {...base,rawPriceStale:true,needsRevalidation:true};}
+}
+async function stockData(req:Request){const url=new URL(req.url),id=url.searchParams.get('id')||'',force=url.searchParams.get('refresh')==='1',background=url.searchParams.get('background')==='1';if(!/^\d{4,6}$/.test(id))return Response.json({error:'請輸入 4–6 位台股代號，例如 2383、2330 或 0050。'},{status:400});const hit=cache.get(id);if(!force&&!background&&hit&&Date.now()-hit.time<300000){const merged=await mergedPublishedPrices(hit.data);return Response.json({...merged,cacheStatus:'memory',needsRevalidation:Date.now()-hit.time>60000},{headers:{'Cache-Control':'public, max-age=30, stale-while-revalidate=300'}});}if(!force&&!background){const stored=await readSnapshot<any>(`stock:${id}`);if(stored?.data?.bars?.length){cache.set(id,{time:stored.updatedAt,data:stored.data});const merged=await mergedPublishedPrices(stored.data);return Response.json({...merged,cacheStatus:'snapshot',needsRevalidation:stored.data.dailyVersion!==DAILY_VERSION||Date.now()-stored.updatedAt>60000,snapshotUpdatedAt:new Date(stored.updatedAt).toISOString()},{headers:{'Cache-Control':'public, max-age=30, stale-while-revalidate=300'}})}}
  const market=(stockCatalog as any).stocks?.find((x:any)=>x.id===id)?.market||'';
  const start=new Date(Date.now()-400*86400000).toISOString().slice(0,10),short=new Date(Date.now()-45*86400000).toISOString().slice(0,10);
  const result=await Promise.allSettled([fm('TaiwanStockPrice',id,start),...Array.from({length:11},()=>Promise.resolve([]))]);

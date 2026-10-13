@@ -1,4 +1,6 @@
-"use client";
+'use client';
+import {stockQuery} from '@/lib/stock-client-cache';
+
 import {anomalyDescription,anomalyTooltip,scoreTooltip} from '@/lib/anomaly-display';
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -98,16 +100,7 @@ export function MarketHub({
     if (!data?.id) return;
     setWatch((old) => old);
   }, [data?.id]);
-  async function request(path: string) {
-    const token = await accessToken(),
-      r = await fetch(path, {
-        cache: "no-store",
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
-      }),
-      j = await r.json();
-    if (!r.ok) throw Error(j.error || "籌碼資料暫時無法取得");
-    return j;
-  }
+  async function request(path:string){return stockQuery('market-read:'+path,path,{cache:'no-store'},5000);}
   function saveSummary(j: any) {
     const old = flowRef.current,
       next = old?.historyComplete
@@ -137,14 +130,7 @@ export function MarketHub({
     try {
       const j = await request(`/api/market-flow${force ? "?refresh=1" : ""}`);
       saveSummary(j);
-      if (!force && j.cacheStatus === "snapshot") {
-        request("/api/market-flow?background=1")
-          .then(async (fresh) => {
-            saveSummary(fresh);
-            await loadHeatmap(true);
-          })
-          .catch(() => {});
-      }
+
       return true;
     } catch (e: any) {
       setError(
@@ -169,18 +155,7 @@ export function MarketHub({
           JSON.stringify(j),
         );
       } catch {}
-      if (!force && j.cacheStatus === "snapshot")
-        request("/api/market-heatmap?background=1")
-          .then((fresh) => {
-            setHeatmap(fresh);
-            try {
-              localStorage.setItem(
-                "stock-lens-market-heatmap-v34-classification-v3",
-                JSON.stringify(fresh),
-              );
-            } catch {}
-          })
-          .catch(() => {});
+
     } catch {}
   }
   async function loadStarMap() {
@@ -218,33 +193,14 @@ export function MarketHub({
           JSON.stringify(j),
         );
       } catch {}
-      if (!force && j.cacheStatus === "snapshot") {
-        request("/api/market-flow?mode=history&background=1")
-          .then((fresh) => {
-            const now = flowRef.current,
-              merged = {
-                ...fresh,
-                rows: now?.rows || fresh.rows,
-                date: now?.date || fresh.date,
-                fetchedAt: now?.fetchedAt || fresh.fetchedAt,
-              };
-            setFlow(merged);
-            flowRef.current = merged;
-            try {
-              localStorage.setItem(
-              "stock-lens-market-history-v36-leaders-v2",
-                JSON.stringify(fresh),
-              );
-            } catch {}
-          })
-          .catch(() => {});
-      }
+
     } catch {
     } finally {
       historyBusy.current = false;
       setHistoryLoading(false);
     }
   }
+  useEffect(()=>{let active=true;const timer=setInterval(()=>{if(document.hidden)return;void request('/api/data-status').then(j=>{const date=j.latestEffectiveTradeDate;if(active&&date&&date>(flowRef.current?.date||'')){void load(false);void loadHeatmap(false)}}).catch(()=>{})},15_000);return()=>{active=false;clearInterval(timer)}},[]);
   refreshFn.current = () => {
     if (refreshing) return;
     setRefreshing(true);

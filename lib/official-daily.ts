@@ -1,5 +1,5 @@
 import {parseTwseMiIndex,parseTpexDaily,type ParsedDailyMarket} from './market-daily';
-import {priceIntegrity,validDate} from './data-integrity';
+import {priceIntegrity,validDate,latestCompletedDate} from './data-integrity';
 import {readSnapshot,writeSnapshot} from './server-snapshot';
 const pending=new Map<string,Promise<ParsedDailyMarket[]>>();
 export function parseTpexPriceTable(payload:any,date:string){
@@ -16,11 +16,11 @@ export async function officialDay(market:string,date:string):Promise<ParsedDaily
   const otc=market==='上櫃',key=`official-price-day:${otc?'TPEx':'TWSE'}:${date}`;
   if(pending.has(key))return pending.get(key)!;
   const task=(async()=>{
-    const hit=await readSnapshot<any>(key);if(hit?.data?.rows?.length&&Date.now()-hit.updatedAt<3600000)return hit.data.rows;
+    const hit=await readSnapshot<any>(key);if(hit?.data?.rows?.length&&(date<latestCompletedDate()||Date.now()-hit.updatedAt<3600000))return hit.data.rows;
     const url=otc?`https://www.tpex.org.tw/www/zh-tw/afterTrading/dailyQuotes?date=${date.replaceAll('-','/')}&response=json`:`https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?date=${date.replaceAll('-','')}&type=ALLBUT0999&response=json`;
     const r=await fetch(url,{headers:{Accept:'application/json','User-Agent':'StockLensV2/2.0'},signal:AbortSignal.timeout(10000)});
     if(!r.ok)throw Error('OFFICIAL_PRICE_HTTP_'+r.status);
-    const payload=await r.json();const parsed=otc?parseTpexPriceTable(payload,date):parseTwseMiIndex(payload,date);
+    const payload:any=await r.json();if(!otc&&/沒有符合條件的資料/.test(String(payload?.stat))&&(!payload.data||payload.data.length===0)&&(!payload.tables||payload.tables.every((t:any)=>!t.data?.length)))throw Error('OFFICIAL_CONFIRMED_NO_SESSION');if(otc&&payload?.stat==='ok'&&String(payload?.date||'').replaceAll('/','')===date.replaceAll('-','')&&Array.isArray(payload.tables)&&payload.tables.every((t:any)=>Array.isArray(t.data)&&!t.data.length))throw Error('OFFICIAL_CONFIRMED_NO_SESSION');const parsed=otc?parseTpexPriceTable(payload,date):parseTwseMiIndex(payload,date);
     const rows=parsed.flatMap(p=>{try{return [priceIntegrity({...p,previousClose:null,previousTradeDate:null,change:null,changePercent:null},{tradeDate:date})]}catch{return []}});
     if(!rows.length)throw Error('OFFICIAL_PRICE_NO_VALID_DATA');
     await writeSnapshot(key,{market:otc?'上櫃':'上市',rows,source:otc?'TPEx':'TWSE',tradeDate:date},date);
@@ -38,5 +38,5 @@ export async function completeOfficialPrices(rows:ParsedDailyMarket[],market:str
     const requested=d.toISOString().slice(0,10);
     try{for(const r of await fetchDay(requested)){if(needed.has(r.symbol)&&r.close!==null&&r.close>0&&r.tradeDate===requested){previous.set(r.symbol,r);needed.delete(r.symbol)}}}catch(e){if(/HTTP|SCHEMA|FIELDS|DATE_MISMATCH/.test(String(e)))break}
   }
-  return rows.flatMap(r=>{try{const p=previous.get(r.symbol);return [priceIntegrity({...r,market,previousClose:p?.close??null,previousTradeDate:p?.tradeDate??null,previousSource:p?.source??null,previousOfficialRecord:p||null,integrityIssues:r.previousClose!==null&&p&&Math.abs(r.previousClose-p.close!)>1e-6?['OFFICIAL_REFERENCE_DIFFERS_FROM_PREVIOUS_CLOSE']:[]},{tradeDate:date})]}catch{return []}}) as ParsedDailyMarket[];
+  return rows.flatMap(r=>{try{const p=previous.get(r.symbol);return [priceIntegrity({...r,market,previousClose:p?.close??null,previousTradeDate:p?.tradeDate??null,previousSource:p?.source??null,previousOfficialRecord:p?Object.fromEntries(['symbol','market','tradeDate','date','open','high','low','close','volume','turnoverValue','previousClose','previousTradeDate','change','changePct','changePercent','source'].map(k=>[k,(p as any)[k]])):null,integrityIssues:r.previousClose!==null&&p&&Math.abs(r.previousClose-p.close!)>1e-6?['OFFICIAL_REFERENCE_DIFFERS_FROM_PREVIOUS_CLOSE']:[]},{tradeDate:date})]}catch{return []}}) as ParsedDailyMarket[];
 }
