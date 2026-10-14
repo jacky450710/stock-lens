@@ -147,3 +147,31 @@ html[data-theme=dark]{--visual-foreign:#ac9aff;--visual-trust:#4dd6c8;--visual-d
 @media(max-width:760px){.aspect-nodes{grid-template-columns:repeat(3,minmax(0,1fr))}.visual-card .panel-head{flex-wrap:wrap}.visual-card .panel-head>span{overflow-wrap:anywhere}.visual-tooltip>div{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.visual-tooltip span{min-width:0}.visual-body{padding:14px}.f1-checkpoint-labels{gap:4px}}
 .visual-body .f1-current-price{font-size:var(--visual-label);margin:0 0 8px}.f1-current-price b{font-size:var(--visual-value)}.f1-track{margin-top:8px}
 .f1-track{height:28px;margin-top:4px;margin-bottom:6px}
+
+/* Premium administrator-only Writer diagnostics; preserve shared theme tokens. */
+.writer-diagnostics{min-width:0;padding:20px;margin:20px 0;color:var(--mm-text);font-size:16px;line-height:1.55}
+.writer-diagnostics :is(div,article,dl,dd,details){min-width:0}
+.writer-diagnostic-heading{display:grid;gap:12px;align-items:start}
+.writer-diagnostics h2{font-size:22px;margin:2px 0 0;line-height:1.45}
+.writer-diagnostics h3{font-size:18px;margin:12px 0}
+.writer-diagnostic-eyebrow{color:var(--mm-mint);font-size:14px;letter-spacing:.08em}
+.writer-diagnostic-badge{justify-self:start;border-radius:999px;padding:6px 12px;background:var(--mm-amber-soft);color:var(--mm-amber);font-size:14px}
+.writer-diagnostic-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:20px 0}
+.writer-diagnostic-metrics>div{padding:14px;border:1px solid var(--mm-border);border-radius:14px;background:var(--mm-raised)}
+.writer-diagnostics dt{font-size:14px;color:var(--mm-secondary);margin-bottom:6px}
+.writer-diagnostics dd{margin:0;font-size:16px;font-weight:600;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.writer-diagnostics dd small{display:block;margin-top:6px;font-weight:400}
+.writer-diagnostic-id{font-family:ui-monospace,monospace;font-size:14px!important}
+.writer-diagnostic-actions{display:flex;flex-wrap:wrap;gap:12px;margin:18px 0}
+.writer-diagnostics button{min-height:44px;white-space:normal;max-width:100%;line-height:1.5}
+.writer-diagnostics .writer-smoke-button{background:var(--mm-mint);color:var(--mm-on-accent)}
+.writer-diagnostics button:disabled{cursor:not-allowed}
+.writer-diagnostic-warning{border:1px solid var(--mm-border);border-radius:14px;background:var(--mm-amber-soft);color:var(--mm-amber);padding:16px;margin:16px 0}
+.writer-diagnostic-warning ul{padding-left:20px;margin-bottom:0}
+.writer-diagnostics details{margin:16px 0;border-top:1px solid var(--mm-border);padding-top:8px}
+.writer-diagnostics summary{min-height:44px;padding:10px 0;cursor:pointer;overflow-wrap:anywhere}
+.writer-diagnostic-dataset{padding:8px 0 16px;border-bottom:1px solid var(--mm-border)}
+.writer-diagnostic-dataset dl{display:grid;gap:12px;margin:0}
+.writer-diagnostics .writer-diagnostic-schedule{font-size:14px;color:var(--mm-secondary)}
+.writer-diagnostics textarea{width:100%;min-height:180px;max-height:360px;resize:vertical;font-size:14px!important;font-family:ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:480px){.writer-diagnostic-metrics{grid-template-columns:minmax(0,1fr)}.writer-diagnostic-actions{display:grid;grid-template-columns:minmax(0,1fr)}.writer-diagnostics{padding:16px}}

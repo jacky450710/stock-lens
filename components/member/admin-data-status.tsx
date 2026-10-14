@@ -1,9 +1,18 @@
 'use client';
-import {useEffect,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
+import {WriterDiagnosticsView} from './writer-diagnostics-view';
 export function AdminDataStatus(){
- const [data,setData]=useState<any>(null),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false);
- async function read(){const r=await fetch('/api/admin/data-update',{cache:'no-store'});if(r.ok)setData(await r.json());}
- useEffect(()=>{void read();const timer=setInterval(()=>{if(!document.hidden)void read()},15_000);return()=>clearInterval(timer)},[]);
- async function retry(){setBusy(true);try{const r=await fetch('/api/admin/data-update',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}),j=await r.json();setNotice(r.ok?'背景工作已啟動；既有工作會共用進度。':j.error||'無法啟動更新');}catch{setNotice('連線暫時無法完成，保留原資料。')}finally{setBusy(false)}}
- return <details className="member-card"><summary>資料更新狀態</summary><button type="button" disabled={busy} onClick={retry}>重試下一個更新批次</button>{notice&&<p role="status">{notice}</p>}{data?.states?.map((s:any)=><div className="admin-audit" key={s.dataset}><b>{s.dataset}</b><span>有效日期 {s.effectiveTradeDate||'待確認'} · {s.status}</span><span>階段 {s.stage||'—'} · 待處理 {s.pendingBatches??'—'} 批</span><span>進度 {s.processedItems??'—'} / {s.totalItems??'—'} · 批次 {s.batchId||s.cursor||'—'}</span><span>最近成功 {s.lastSuccessAt?new Date(s.lastSuccessAt).toLocaleString('zh-TW',{timeZone:'Asia/Taipei'}):'待確認'}</span>{s.lastError&&<p>{String(s.lastError).replace(/https?:\/\/\S+/g,'[來源]').slice(0,180)}</p>}</div>)}</details>;
+ const [data,setData]=useState<any>(null),[result,setResult]=useState<any>(null),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false),[attempted,setAttempted]=useState(false);
+ const inFlight=useRef(false);
+ async function read(){if(inFlight.current)return;inFlight.current=true;setBusy(true);try{const r=await fetch('/api/admin/writer-diagnostics',{cache:'no-store'}),j=await r.json();if(!r.ok)throw Error(j.error||'診斷讀取失敗');setData(j);if(j.lastAttempt)setResult(j.lastAttempt);}catch(e:any){setNotice(e.message||'連線暫時無法完成');}finally{inFlight.current=false;setBusy(false)}}
+ useEffect(()=>{void read();},[]);
+ async function run(){
+  if(inFlight.current||attempted||!data?.safety?.ready)return;
+  inFlight.current=true;setBusy(true);setAttempted(true);setNotice('正在執行一次性 5 筆驗收，請勿重複送出。');
+  try{const r=await fetch('/api/admin/writer-diagnostics',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({idempotencyKey:crypto.randomUUID()})}),j=await r.json();if(!r.ok)throw Error(j.error||'驗收未完成');setResult(j);setNotice(j.status==='complete'?'5 筆暫存寫入、讀回與清理完成；尚未驗證可信資料發布或 Locked 同步。':'驗收已停止，請查看結果；系統不會自動重試。');}
+  catch{setResult({status:'blocked',reasons:['RESPONSE_NOT_VERIFIED'],automaticRetry:false});setNotice('未取得可驗證回覆，已停止。請先唯讀重新讀取診斷，不要重送工作。');}
+  finally{inFlight.current=false;setBusy(false);}
+ }
+ async function copy(){try{await navigator.clipboard.writeText(JSON.stringify({diagnostics:data,result},null,2));setNotice('驗收結果已複製。');}catch{setNotice('請展開「可複製的驗收結果」，長按選取複製。');}}
+ return <WriterDiagnosticsView data={data} result={result} busy={busy} attempted={attempted} notice={notice} onRead={read} onRun={run} onCopy={copy}/>;
 }
