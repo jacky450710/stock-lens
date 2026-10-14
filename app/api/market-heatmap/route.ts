@@ -87,9 +87,10 @@ function build(flow: any) {
   };
 }
 
-export async function refreshHeatmapFromSnapshot(){
+export async function refreshHeatmapFromSnapshot(options:{publish?:boolean}={}){
  const flow=await readClassifiedFlow('summary');if(!flow?.data?.rows?.length)throw Error('TRUSTED_FLOW_NOT_READY');
  const data=build(flow.data);if(data.stocks.length<100)throw Error('INVALID_MARKET_DATA');
+ if(options.publish===false)return {snapshotKey,data};
  await writeSnapshot(snapshotKey,data,data.dataDate);return data;
 }
 export async function GET(req:Request){try{

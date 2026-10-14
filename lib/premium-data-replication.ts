@@ -54,7 +54,7 @@ export async function syncPremiumDataset(cursor:string|null,since=0,until=Date.n
   if(!replicableSnapshot(p.key))throw Error('PREMIUM_SYNC_KEY_INVALID');
   const marker=(await readSnapshot<any>('premium-replica:'+p.key,true))?.data,prior=await readSnapshot<any>(p.key,true);
   if(marker?.sourceUpdatedAt>=p.updatedAt||prior?.dataDate&&prior.dataDate>p.date)return result(p.nextCursor,p.key,p.date);
-  return result({...p,chunks:undefined,phase:'chunks',part:0,generation:p.key+':'+Date.now()+':'+crypto.randomUUID()},p.key,p.date);
+  return result({...p,chunks:undefined,phase:'chunks',part:0,chain:'',generation:p.key+':'+Date.now()+':'+crypto.randomUUID()},p.key,p.date);
  }
  if(!replicableSnapshot(state.key))throw Error('PREMIUM_SYNC_KEY_INVALID');
  if(state.phase==='chunks'){
@@ -63,12 +63,14 @@ export async function syncPremiumDataset(cursor:string|null,since=0,until=Date.n
   await d.batch(p.chunks.map((c:any)=>d.prepare('INSERT INTO data_snapshot_chunks (key,chunk_index,payload) VALUES (?,?,?) ON CONFLICT(key,chunk_index) DO UPDATE SET payload=excluded.payload').bind(state.generation,c.chunk_index,c.payload)));
   const saved=await d.prepare('SELECT chunk_index,payload FROM data_snapshot_chunks WHERE key=? AND chunk_index>=? ORDER BY chunk_index LIMIT 4').bind(state.generation,state.part).all<any>();
   for(const c of p.chunks){const r=saved.results?.find((r:any)=>r.chunk_index===c.chunk_index);if(!r||await checksum(r.payload)!==c.checksum)throw Error('PREMIUM_SYNC_READBACK');}
+  if(state.part>0&&state.chain===undefined)throw Error('PREMIUM_SYNC_VERSION_CHANGED');
+  for(const c of p.chunks)state.chain=await checksum((state.chain||'')+':'+c.checksum);
   state.part+=p.chunks.length;if(state.part===state.count)state.phase='publish';return result(state,state.key,state.date);
  }
- if(state.phase==='publish'){await getPacket({key:state.key,version:state.version});await publishCopiedGeneration(state.key,state.date,state.generation,state.count);state.phase='materialize';state.rowCursor=0;return result(state,state.key,state.date);}
+ if(state.phase==='publish'){await getPacket({key:state.key,version:state.version});const published=await publishCopiedGeneration(state.key,state.date,state.generation,state.count,state.chain);state.recordCount=published.rows?.length??published.stocks?.length??published.current?.holdings?.length??null;state.phase='materialize';state.rowCursor=0;return result(state,state.key,state.date);}
  const value=(await readSnapshot<any>(state.key,true))?.data;if(!value)throw Error('PREMIUM_SYNC_PUBLISHED_MISSING');
  if(state.key.startsWith('institutional-history:market:')&&value.status==='READY'){const batch=await materializeInstitutionalBatch(value,state.rowCursor);state.rowCursor=batch.cursor;if(!batch.done)return result(state,state.key,state.date);}
  if(state.key.startsWith('etf:holdings:')){if(!state.fund||state.fund.etfCode!==value.etfCode)throw Error('PREMIUM_SYNC_ETF_IDENTITY');await publishEtfReports(state.fund,[value.previous,value.current].filter(Boolean));await readEtf(state.fund.kind);}
- await writeSnapshot('premium-replica:'+state.key,{sourceUpdatedAt:state.updatedAt,sourceDate:state.date,sourceVersion:state.version,stale:state.date<latestCompletedDate(),lastSuccessAt:Date.now()},null);
- return result(state.nextCursor,state.key,state.date);
+ await writeSnapshot('premium-replica:'+state.key,{sourceUpdatedAt:state.updatedAt,sourceDate:state.date,sourceVersion:state.version,checksum:state.chain,recordCount:state.recordCount,stale:state.date<latestCompletedDate(),lastSuccessAt:Date.now()},null);
+ return {...result(state.nextCursor,state.key,state.date),sourceVersion:state.version,checksum:state.chain,recordCount:state.recordCount,readbackVerified:true};
 }
