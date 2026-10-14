@@ -177,7 +177,12 @@ export async function refreshMarketFlowFromSnapshots(mode:'summary'|'history'='s
      if(rawDays.length>=(mode==='history'?20:1))break;
     }
     const history=rawDays.map(d=>new Map<string,InvestorDay>(d.rows.map((r:any)=>[r.id,{foreign:r.foreign,trust:r.trust}]))),historyDates=rawDays.map(d=>d.date);
-    const twRows: FlowRow[] = (twInstitution?.rows||[])
+    // Market coverage must not depend on whether today's T86 was published.
+    // Join the latest independently dated institutional rows onto prices; an
+    // absent institution stays null, never a fabricated zero flow.
+    const twInstitutions=new Map((twInstitution?.rows||[]).map((r:any)=>[r.id,r]));
+    const twResolved=(twDaily?.rows||[]).map((p:any)=>twInstitutions.get(p.symbol)||{id:p.symbol,name:p.name,date:null,foreign:null,trust:null,dealer:null,total:null});
+    const twRows: FlowRow[] = twResolved
       .map((r) => {
         const p: any = twPm.get(r.id),
           c: any = twCm.get(r.id),
@@ -230,7 +235,8 @@ export async function refreshMarketFlowFromSnapshots(mode:'summary'|'history'='s
       .filter(
         (r) => /^\d{4,6}$/.test(r.id) && !/^0/.test(r.id),
       );
-    const tpexNorm = (tpInstitution?.rows||[]);
+    const tpInstitutions=new Map((tpInstitution?.rows||[]).map((r:any)=>[r.id,r]));
+    const tpexNorm = (tpDaily?.rows||[]).map((p:any)=>tpInstitutions.get(p.symbol)||{id:p.symbol,name:p.name,date:null,foreign:null,trust:null,dealer:null,total:null});
     const tpexRows: FlowRow[] = tpexNorm
       .map((r) => {
         const p: any = tpexPm.get(r.id),
@@ -347,6 +353,8 @@ export async function refreshMarketFlowFromSnapshots(mode:'summary'|'history'='s
       sectorFrames,
       date: marketDate,
       marketDate,
+      completeness:twDaily?.tradeDate===marketDate&&tpDaily?.tradeDate===marketDate?'complete':'partial',
+      marketCoverage:{TWSE:twDaily?.tradeDate||null,TPEx:tpDaily?.tradeDate||null},
       institutionalDate: latestInstitutional.date,
       checkedAt: new Date().toISOString(),
       tpexDate,

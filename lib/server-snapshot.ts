@@ -32,7 +32,7 @@ async function readStoredSnapshot<T>(key:string):Promise<{data:T;dataDate:string
 const reads=new Map<string,Promise<any>>(),memo=new Map<string,{at:number,value:any}>();
 export async function readSnapshot<T>(key:string,fresh=false):Promise<{data:T;dataDate:string|null;updatedAt:number;generation:string}|null>{
  if(!fresh){const hit=memo.get(key);if(hit&&Date.now()-hit.at<1000)return hit.value;if(reads.has(key))return reads.get(key)!;}
- const task=readStoredSnapshot<T>(key).then(value=>{if(!fresh&&value&&value.generation.length<12000&&JSON.stringify(value.data).length<12000){if(memo.size>=64)memo.delete(memo.keys().next().value!);memo.set(key,{at:Date.now(),value});}return value;}).finally(()=>{if(reads.get(key)===task)reads.delete(key)});
+ const task=readStoredSnapshot<T>(key).then(value=>{if(!fresh&&value&&!value.generation.startsWith('@chunks:')&&value.generation.length<12000){if(memo.size>=64)memo.delete(memo.keys().next().value!);memo.set(key,{at:Date.now(),value});}return value;}).finally(()=>{if(reads.get(key)===task)reads.delete(key)});
  if(!fresh)reads.set(key,task);return task;
 }
 export async function writeSnapshot(key:string,data:unknown,dataDate:string|null){

@@ -16,7 +16,7 @@ export function tpexHistoryURL(date:string){
  const url=new URL('https://www.tpex.org.tw/www/zh-tw/insti/dailyTrade');
  url.search=new URLSearchParams({date:date.replaceAll('-','/'),type:'Daily',response:'json'}).toString();return url;
 }
-export async function storeTpexDay(date:string,raw:any){
+export function normalizeTpexDay(date:string,raw:any){
  const actual=String(raw?.date||'').replaceAll('/','');
  if(actual!==date.replaceAll('-',''))throw Error('TPEX_HISTORY_DATE_MISMATCH');
  const table=raw.tables?.[0];
@@ -27,6 +27,10 @@ export async function storeTpexDay(date:string,raw:any){
  const ids=new Set(rows.map(r=>r.id));if(ids.size!==rows.length)throw Error('TPEX_DUPLICATE_SYMBOL');
  const quarantine=table.data.filter((r:any[])=>/^[1-9]\d{3}$/.test(String(r[0]))&&!ids.has(String(r[0]))).map((r:any[])=>({symbol:r[0],reason:'INVALID_ROW_OR_ACCOUNTING',raw:r}));
  const day={market:'TPEx',tradeDate:date,status:'READY',source:tpexHistoryURL(date).toString(),fetchedAt:new Date().toISOString(),recordCount:rows.length,rows,quarantine};
+ return day;
+}
+export async function storeTpexDay(date:string,raw:any){
+ const day=normalizeTpexDay(date,raw),rows=day.rows;
  await writeSnapshot(prefix+date,day,date);
  const saved=await readSnapshot<any>(prefix+date);if(saved?.data.recordCount!==rows.length)throw Error('TPEX_DAY_READBACK_MISMATCH');
  return day;

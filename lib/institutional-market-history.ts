@@ -4,7 +4,7 @@ import {institutionalSource} from './institutional-source';
 import catalog from './data/stocks.json';
 export type InstitutionalMarket='TWSE'|'TPEx';
 export const marketUniverse=(market:InstitutionalMarket)=>catalog.stocks.filter(s=>s.market===(market==='TWSE'?'上市':'上櫃')&&/^[1-9]\d{3}$/.test(s.id));
-export async function storeTwseDay(date:string,raw:any){
+export function normalizeTwseDay(date:string,raw:any){
  if(String(raw?.date||'')!==date.replaceAll('-','')||raw?.stat!=='OK'||!Array.isArray(raw.data)||!raw.data.length)throw Error('TWSE_HISTORY_DATE_OR_SCHEMA_INVALID');
  const rows=parseTwseT86(raw).filter(r=>/^[1-9]\d{3}$/.test(r.id));
  if(!rows.length||rows.some(r=>r.date!==date)||new Set(rows.map(r=>r.id)).size!==rows.length)throw Error('TWSE_HISTORY_INVALID_RECORDS');
@@ -13,6 +13,10 @@ export async function storeTwseDay(date:string,raw:any){
  const ids=new Set(rows.map(r=>r.id));
  const quarantine=raw.data.filter((r:any[])=>/^[1-9]\d{3}$/.test(String(r[symbolIndex]).trim())&&!ids.has(String(r[symbolIndex]).trim())).map((r:any[])=>({symbol:r[symbolIndex],raw:r,reason:'INVALID_ROW'}));
  const day={market:'TWSE',tradeDate:date,status:'READY',source:'TWSE T86',fetchedAt:new Date().toISOString(),recordCount:rows.length,rows,quarantine};
+ return day;
+}
+export async function storeTwseDay(date:string,raw:any){
+ const day=normalizeTwseDay(date,raw),rows=day.rows;
  await writeSnapshot('institutional-history:market:TWSE:'+date,day,date);
  if((await readSnapshot<any>('institutional-history:market:TWSE:'+date))?.data.recordCount!==rows.length)throw Error('TWSE_DAY_READBACK_FAILED');
  return day;
