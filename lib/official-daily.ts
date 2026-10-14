@@ -1,6 +1,7 @@
 import {parseTwseMiIndex,parseTpexDaily,type ParsedDailyMarket} from './market-daily';
 import {priceIntegrity,validDate,latestCompletedDate} from './data-integrity';
 import {readSnapshot,writeSnapshot} from './server-snapshot';
+import {boundedText} from './premium-batch-writer';
 const pending=new Map<string,Promise<ParsedDailyMarket[]>>();
 export function parseTpexPriceTable(payload:any,date:string){
   if(String(payload?.date||'').replaceAll('/','')!==date.replaceAll('-',''))throw Error('TPEX_PRICE_DATE_MISMATCH');
@@ -11,21 +12,22 @@ export function parseTpexPriceTable(payload:any,date:string){
   if(['Code','Close','Open','High','Low','TradingShares'].some(k=>cols[k as keyof typeof cols]<0))throw Error('TPEX_PRICE_FIELDS_UNVERIFIED');
   return parseTpexDaily(table.data.map((r:any[])=>({...Object.fromEntries(Object.entries(cols).map(([k,i])=>[k,i<0?null:r[i]])),Date:date})));
 }
-export async function officialDay(market:string,date:string):Promise<ParsedDailyMarket[]>{
+export async function officialDay(market:string,date:string,options:{persist?:boolean}={}):Promise<ParsedDailyMarket[]>{
   if(!validDate(date))throw Error('PRICE_DATE_INVALID');
   const otc=market==='上櫃',key=`official-price-day:${otc?'TPEx':'TWSE'}:${date}`;
-  if(pending.has(key))return pending.get(key)!;
+  const requestKey=key+(options.persist===false?':spool':'');
+  if(pending.has(requestKey))return pending.get(requestKey)!;
   const task=(async()=>{
     const hit=await readSnapshot<any>(key);if(hit?.data?.rows?.length&&(date<latestCompletedDate()||Date.now()-hit.updatedAt<3600000))return hit.data.rows;
     const url=otc?`https://www.tpex.org.tw/www/zh-tw/afterTrading/dailyQuotes?date=${date.replaceAll('-','/')}&response=json`:`https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?date=${date.replaceAll('-','')}&type=ALLBUT0999&response=json`;
-    const r=await fetch(url,{headers:{Accept:'application/json','User-Agent':'StockLensV2/2.0'},signal:AbortSignal.timeout(10000)});
+    const r=await fetch(url,{headers:{Accept:'application/json','User-Agent':'StockLensV2/2.0'},redirect:'manual',signal:AbortSignal.timeout(10000)});
     if(!r.ok)throw Error('OFFICIAL_PRICE_HTTP_'+r.status);
-    const payload:any=await r.json();if(!otc&&/沒有符合條件的資料/.test(String(payload?.stat))&&(!payload.data||payload.data.length===0)&&(!payload.tables||payload.tables.every((t:any)=>!t.data?.length)))throw Error('OFFICIAL_CONFIRMED_NO_SESSION');if(otc&&payload?.stat==='ok'&&String(payload?.date||'').replaceAll('/','')===date.replaceAll('-','')&&Array.isArray(payload.tables)&&payload.tables.every((t:any)=>Array.isArray(t.data)&&!t.data.length))throw Error('OFFICIAL_CONFIRMED_NO_SESSION');const parsed=otc?parseTpexPriceTable(payload,date):parseTwseMiIndex(payload,date);
+    const payload:any=JSON.parse(await boundedText(r,2_000_000));if(!otc&&/沒有符合條件的資料/.test(String(payload?.stat))&&(!payload.data||payload.data.length===0)&&(!payload.tables||payload.tables.every((t:any)=>!t.data?.length)))throw Error('OFFICIAL_CONFIRMED_NO_SESSION');if(otc&&payload?.stat==='ok'&&String(payload?.date||'').replaceAll('/','')===date.replaceAll('-','')&&Array.isArray(payload.tables)&&payload.tables.every((t:any)=>Array.isArray(t.data)&&!t.data.length))throw Error('OFFICIAL_CONFIRMED_NO_SESSION');const parsed=otc?parseTpexPriceTable(payload,date):parseTwseMiIndex(payload,date);
     const rows=parsed.flatMap(p=>{try{return [priceIntegrity({...p,previousClose:null,previousTradeDate:null,change:null,changePercent:null},{tradeDate:date})]}catch{return []}});
     if(!rows.length)throw Error('OFFICIAL_PRICE_NO_VALID_DATA');
-    await writeSnapshot(key,{market:otc?'上櫃':'上市',rows,source:otc?'TPEx':'TWSE',tradeDate:date},date);
+    if(options.persist!==false)await writeSnapshot(key,{market:otc?'上櫃':'上市',rows,source:otc?'TPEx':'TWSE',tradeDate:date},date);
     return rows as ParsedDailyMarket[];
-  })().finally(()=>pending.delete(key));pending.set(key,task);return task;
+  })().finally(()=>pending.delete(requestKey));pending.set(requestKey,task);return task;
 }
 /** Match each symbol to its last available official trading session, never a calendar-day guess. */
 export async function completeOfficialPrices(rows:ParsedDailyMarket[],market:string,fetchDay=(date:string)=>officialDay(market,date)){

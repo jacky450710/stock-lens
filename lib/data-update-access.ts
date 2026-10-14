@@ -14,7 +14,8 @@ export async function dataUpdateResponse(req:Request){
   if(req.headers.get('origin'))sameOrigin(req);
   if(req.method==='GET')return Response.json(await updateStatus(true),{headers:{'Cache-Control':'no-store'}});
   if(req.method!=='POST')return new Response(null,{status:405});
-  const b:any=await req.json();if(b.dataset&&!UPDATE_DATASETS.includes(b.dataset))return Response.json({error:'INVALID_DATASET'},{status:400});
-  return Response.json(await runUpdateStep(b.dataset as UpdateDataset,b.startDate),{headers:{'Cache-Control':'no-store'}});
+  if(Number(req.headers.get('content-length')||0)>4096)return Response.json({error:'REQUEST_TOO_LARGE'},{status:413});
+  const text=await req.text();if(new TextEncoder().encode(text).byteLength>4096)return Response.json({error:'REQUEST_TOO_LARGE'},{status:413});const b:any=JSON.parse(text);if(b.dataset&&!UPDATE_DATASETS.includes(b.dataset))return Response.json({error:'INVALID_DATASET'},{status:400});
+  return Response.json(await runUpdateStep(b.dataset as UpdateDataset,b.startDate,{batchSize:b.batchSize,recoverInterrupted:b.recoverInterrupted===true}),{headers:{'Cache-Control':'no-store'}});
  }catch(e){return failure(e)}
 }
