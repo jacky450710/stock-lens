@@ -1,4 +1,5 @@
 import {env} from 'cloudflare:workers';
+import hosting from '../.openai/hosting.json';
 import {officialDay,completeOfficialPrices} from './official-daily';
 import {confirmedClosedDate} from './official-calendar';
 import {normalizeTwseDay} from './institutional-market-history';
@@ -24,7 +25,7 @@ export async function updateStatus(detailed=false){
   if(meta){const state=states.find(s=>s.dataset===dataset);if(state){state.effectiveTradeDate=[state.effectiveTradeDate,meta.data_date].filter(Boolean).sort().at(-1);state.lastSuccessAt=Math.max(state.lastSuccessAt||0,meta.updated_at);}else states.push({dataset,status:'retained',source:dataset.split(':')[1],effectiveTradeDate:meta.data_date,lastSuccessAt:meta.updated_at,completeness:'partial'});}
  }
  const etf=await db.prepare('SELECT MAX(current_date) AS date FROM production_etf_universe').first<any>();if(etf?.date){const state=states.find(s=>s.dataset==='etf');if(state){state.datasetDate=state.lastResult?.targetDate||state.targetDate;state.effectiveTradeDate=etf.date;}else states.push({dataset:'etf',status:'retained',source:'issuer holdings',effectiveTradeDate:etf.date,completeness:'partial'});}
- return {timezone:config.timezone,latestEffectiveTradeDate:states.filter(s=>s.dataset.startsWith('price:')).map(s=>s.effectiveTradeDate).filter(Boolean).sort().at(-1)||null,states:detailed?states.map(({work,leaseToken,replicationCursor,...s})=>({...s,batchId:work?.batchId,processedItems:work?.processedItems,totalItems:work?.totalItems})):publicUpdateState(states)};
+ return {writer:{projectId:hosting.project_id,release:WRITER_CONFIG.release,defaultBatchSize:WRITER_CONFIG.batchSize,maxBatchSize:WRITER_CONFIG.maxBatchSize,maxFetchBytes:2_000_000,maxSpoolChunks:24,maxSpoolBytes:WRITER_CONFIG.maxCandidateBytes,maxReplicaChunks:4,maxPublishedBytes:3_000_000,maxRows:WRITER_CONFIG.maxRows,perRequestSteps:1,historyReplayEnabled:false,memoryMetricsAvailable:false},timezone:config.timezone,latestEffectiveTradeDate:states.filter(s=>s.dataset.startsWith('price:')).map(s=>s.effectiveTradeDate).filter(Boolean).sort().at(-1)||null,states:detailed?states.map(({work,derivedWork,leaseToken,replicationCursor,...s})=>({...s,batchId:(work||derivedWork)?.batchId,processedItems:(work||derivedWork)?.processedItems,totalItems:(work||derivedWork)?.totalItems})):publicUpdateState(states)};
 }
 
 async function initialCursor(dataset:UpdateDataset,target:string){
@@ -38,10 +39,10 @@ async function initialCursor(dataset:UpdateDataset,target:string){
 }
 export async function runUpdateStep(dataset?:UpdateDataset,startDate?:string,options:{batchSize?:number;recoverInterrupted?:boolean}={}){
  const vars=env as any,db=binding(),targetDate=latestCompletedDate(),states=await updateStates(),now=Date.now();
- const batchSize=validatedBatchSize(options.batchSize??WRITER_CONFIG.batchSize);
+ let batchSize=validatedBatchSize(options.batchSize??WRITER_CONFIG.batchSize);
  const choices=vars.PREMIUM_DATA_UPSTREAM?(['replication'] as UpdateDataset[]):UPDATE_DATASETS.filter(d=>d!=='replication');
  if(dataset&&!choices.includes(dataset))throw Error('UPDATE_DATASET_NOT_ALLOWED');
- const due=choices.filter(d=>{const s=states.find(r=>r.dataset===d);if(!s)return true;if(['resource_exceeded','blocked_validation','blocked_dependency'].includes(s.status))return false;if(s.nextRetryAt>now)return false;return s.work||s.replicationCursor||s.cursor?s.work||s.replicationCursor||s.cursor<=targetDate:s.targetDate!==targetDate||s.status==='partial'||d==='etf'&&now-(s.lastAttemptAt||0)>3600_000||d==='derived:market'&&now-(s.lastAttemptAt||0)>600_000;}).sort((a,b)=>(states.find(r=>r.dataset===a)?.lastAttemptAt||0)-(states.find(r=>r.dataset===b)?.lastAttemptAt||0));
+ const due=choices.filter(d=>{const s=states.find(r=>r.dataset===d);if(!s)return true;if(['resource_exceeded','blocked_validation','blocked_dependency'].includes(s.status))return false;if(s.nextRetryAt>now)return false;return s.work||s.derivedWork||s.replicationCursor||s.cursor?s.work||s.derivedWork||s.replicationCursor||s.cursor<=targetDate:s.targetDate!==targetDate||s.status==='partial'||d==='etf'&&now-(s.lastAttemptAt||0)>3600_000||d==='derived:market'&&now-(s.lastAttemptAt||0)>600_000;}).sort((a,b)=>(states.find(r=>r.dataset===a)?.lastAttemptAt||0)-(states.find(r=>r.dataset===b)?.lastAttemptAt||0));
  const chosen=dataset||due[0];if(!chosen)return {status:choices.some(d=>{const s=states.find(r=>r.dataset===d);return s&&s.status!=='complete';})?'waiting':'caught-up',...(await updateStatus())};
  let state=states.find(r=>r.dataset===chosen)||{dataset:chosen,status:'pending',source:chosen.split(':')[1]||chosen,completeness:'unavailable',lastSuccessAt:null,effectiveTradeDate:null};
  if(startDate&&state.work&&state.cursor!==startDate)throw Error('UPDATE_IN_FLIGHT_DATE_CONFLICT');
@@ -52,9 +53,10 @@ export async function runUpdateStep(dataset?:UpdateDataset,startDate?:string,opt
  const token=crypto.randomUUID(),claim=await db.prepare("INSERT INTO market_snapshot_jobs (id,lease_until,payload) VALUES (?,?,?) ON CONFLICT(id) DO UPDATE SET lease_until=excluded.lease_until,payload=json_set(market_snapshot_jobs.payload,'$.leaseToken',?) WHERE market_snapshot_jobs.lease_until<=? RETURNING payload").bind(id(chosen),now+config.leaseMs,JSON.stringify({...state,leaseToken:token}),token,now).first<any>();
  if(!claim||JSON.parse(claim.payload).leaseToken!==token)return {status:'already-running',dataset:chosen};
  state=JSON.parse(claim.payload);
+ const pinnedBatch=(state.work||state.derivedWork)?.batchSize;if(pinnedBatch)batchSize=pinnedBatch;
  const assertLease=async()=>{const r=await db.prepare("SELECT lease_until FROM market_snapshot_jobs WHERE id=? AND json_extract(payload,'$.leaseToken')=?").bind(id(chosen),token).first<any>();if(!r||r.lease_until<=Date.now())throw Error('WRITER_LEASE_EXPIRED');};
  const save=async()=>db.prepare("UPDATE market_snapshot_jobs SET lease_until=0,payload=? WHERE id=? AND json_extract(payload,'$.leaseToken')=?").bind(JSON.stringify(state),id(chosen),token).run();
- if(['resource_exceeded','blocked_validation','blocked_dependency'].includes(state.status)&&!options.recoverInterrupted){await save();const {work,leaseToken,replicationCursor,...view}=state;return view;}
+ if(['resource_exceeded','blocked_validation','blocked_dependency'].includes(state.status)&&!options.recoverInterrupted){await save();const {work,derivedWork,leaseToken,replicationCursor,...view}=state;return view;}
  if(state.status==='running'&&!options.recoverInterrupted){state={...state,status:'resource_exceeded',lastError:'INVOCATION_INTERRUPTED_REQUIRES_REVIEW: termination cause must be checked in Worker logs',nextRetryAt:null,leaseToken:token};await save();return state;}
  state={...state,targetDate,lastAttemptAt:now,leaseToken:token,status:'running',writerRelease:WRITER_CONFIG.release,batchSize,stage:chosen==='derived:market'?'derive:'+(state.derivePhase||'summary'):chosen==='etf'?'fetch:single-etf':chosen==='replication'?'replicate':state.work?.stage||'fetch'};
  // Save the active stage BEFORE work. A hard 1102/termination cannot be caught,
@@ -98,9 +100,14 @@ export async function runUpdateStep(dataset?:UpdateDataset,startDate?:string,opt
   }else if(chosen==='derived:market'){
    // Each phase gets its own invocation. Never combine 20-day replay, heatmap
    // and star-map computation with a source write or another derived phase.
-   const phase=state.derivePhase||'summary';state.stage='derive:'+phase;
-   if(phase==='summary'){await refreshMarketFlowFromSnapshots('summary');state.derivePhase='heatmap';state.status='partial';result={status:'summary-published'};}
-   else if(phase==='heatmap'){const data=await refreshHeatmapFromSnapshot();state.effectiveTradeDate=data.dataDate;state.derivePhase='history';state.status='partial';result={status:'heatmap-published'};}
+   const phase=state.derivePhase||'summary';state.stage='derive:'+phase+':'+(state.derivedWork?.stage||'prepare');
+   if(state.derivedWork){
+    state.derivedWork=await stepRowWrite(state.derivedWork,undefined,assertLease);state.status='partial';result={status:'derived-batch',batchId:state.derivedWork.batchId,processedItems:state.derivedWork.processedItems,totalItems:state.derivedWork.totalItems};
+    if(state.derivedWork.stage==='complete'){state.effectiveTradeDate=state.derivedWork.date;state.derivedWork=null;state.derivePhase=phase==='summary'?'heatmap':'history';result.status='derived-published';}
+   }else if(phase==='summary'||phase==='heatmap'){
+    const prepared:any=phase==='summary'?await refreshMarketFlowFromSnapshots('summary',{publish:false}):await refreshHeatmapFromSnapshot({publish:false});
+    state.derivedWork=await beginRowWrite(prepared.snapshotKey,prepared.data,prepared.data.date||prepared.data.dataDate,id(chosen)+':'+phase,batchSize);state.status='partial';result={status:'derived-prepared',totalItems:state.derivedWork.totalItems};
+   }
    else{const deps=await db.prepare("SELECT key,data_date FROM data_snapshots WHERE key>=? AND key<? ORDER BY key").bind('official-price-day:','official-price-day:\uffff').all<any>();const tw=(deps.results||[]).filter((r:any)=>r.key.startsWith('official-price-day:TWSE:')).map((r:any)=>r.data_date).sort().at(-1),tp=(deps.results||[]).filter((r:any)=>r.key.startsWith('official-price-day:TPEx:')).map((r:any)=>r.data_date).sort().at(-1);
     if(!tw||!tp||tw!==tp)throw Error('DERIVED_DEPENDENCY_PENDING: TWSE='+tw+'; TPEx='+tp+'; full-market history retained');
     throw Error('DERIVED_HISTORY_REQUIRES_BOUNDED_REPLAY');
@@ -118,10 +125,10 @@ export async function runUpdateStep(dataset?:UpdateDataset,startDate?:string,opt
   if(chosen==='replication'&&reason==='PREMIUM_SYNC_VERSION_CHANGED'){state.replicationCursor=null;state.passWatermark=null;}
   state={...state,status:resource?'resource_exceeded':dependency?'blocked_dependency':transient?'retry':'blocked_validation',lastError:reason.slice(0,500),attempts:(state.attempts||0)+1};
   state.nextRetryAt=transient?(state.attempts>=3?Date.now()+86400000:Date.now()+retryDelay(state.attempts)):null;
-  console.error('premium_update_failure',JSON.stringify({dataset:chosen,stage:state.stage,batchId:state.work?.batchId,count:state.work?.pending?.count,status:state.status,reason:state.lastError,nextRetryAt:state.nextRetryAt}));
+  console.error('premium_update_failure',JSON.stringify({dataset:chosen,stage:state.stage,batchId:(state.work||state.derivedWork)?.batchId,count:(state.work||state.derivedWork)?.pending?.count,status:state.status,reason:state.lastError,nextRetryAt:state.nextRetryAt}));
  }
- state.lastWallTimeMs=performance.now()-started;state.pendingBatches=state.work?Math.ceil((state.work.totalItems-state.work.processedItems)/batchSize):0;
- await save();console.info('premium_update_checkpoint',JSON.stringify({dataset:chosen,status:state.status,stage:state.stage,batchId:state.work?.batchId,cursor:state.cursor,processedItems:state.work?.processedItems,wallTimeMs:state.lastWallTimeMs,metrics:state.work?.metrics}));
+ state.lastWallTimeMs=performance.now()-started;const pendingWork=state.work||state.derivedWork;state.pendingBatches=pendingWork?Math.ceil((pendingWork.totalItems-pendingWork.processedItems)/batchSize):0;
+ await save();console.info('premium_update_checkpoint',JSON.stringify({dataset:chosen,status:state.status,stage:state.stage,batchId:(state.work||state.derivedWork)?.batchId,cursor:state.cursor,processedItems:(state.work||state.derivedWork)?.processedItems,wallTimeMs:state.lastWallTimeMs,metrics:(state.work||state.derivedWork)?.metrics}));
  // Return progress, never the spool, pending rows, lease token or sync cursor.
- const {work,leaseToken,replicationCursor,...view}=state;return {...view,batchId:work?.batchId,processedItems:work?.processedItems,totalItems:work?.totalItems};
+ const {work,derivedWork,leaseToken,replicationCursor,...view}=state;return {...view,batchId:(work||derivedWork)?.batchId,processedItems:(work||derivedWork)?.processedItems,totalItems:(work||derivedWork)?.totalItems};
 }

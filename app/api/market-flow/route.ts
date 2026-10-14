@@ -148,7 +148,8 @@ function streak(
   }
   return count * sign;
 }
-export async function refreshMarketFlowFromSnapshots(mode:'summary'|'history'='summary'){
+export async function refreshMarketFlowFromSnapshots(mode:'summary'|'history'='summary',options:{publish?:boolean}={}){
+ if(mode==='history')throw Error('LEGACY_HISTORICAL_REPLAY_DISABLED');
  const snapshotKey=`market-flow:${mode}:${CLASSIFICATION_VERSION}:${MARKET_RECORD_VERSION}:freshness-v2:anomaly-v1:leaders-v2`;
     const priceKeys=await snapshotKeys('official-price-day:',1000),institutionKeys=await snapshotKeys('institutional-history:market:',1000);
     const latest=async(prefix:string)=>{const keys=(prefix.startsWith('official')?priceKeys:institutionKeys).filter(k=>k.startsWith(prefix)).sort().reverse();for(const key of keys){const snap=await readSnapshot<any>(key);if(snap?.data?.rows?.length)return snap.data;}return null;};
@@ -401,6 +402,7 @@ export async function refreshMarketFlowFromSnapshots(mode:'summary'|'history'='s
       ),
       cacheStatus: "refreshed",
     };
+    if(options.publish===false)return {snapshotKey,data};
     const previous=await readSnapshot<any>(snapshotKey,true);
     if(mode==='history'&&previous?.data?.historyComplete&&!data.historyComplete)return Response.json({...previous.data,historyRefreshPending:true},{headers:{'X-History-Retained':'1'}});
     await writeSnapshot(snapshotKey, data, data.date);
