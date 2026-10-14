@@ -1,4 +1,7 @@
 import {classificationFor,classificationSnapshot} from '@/lib/classification-snapshot';
+import {env} from 'cloudflare:workers';
+import {readFullHeatmap} from '@/lib/heatmap-snapshot-reader';
+import {readSourceHeatmap,verifyHeatmapReader,signedHeatmap} from '@/lib/heatmap-read-transport';
 import {readClassifiedFlow} from '@/lib/classified-flow-cache';
 import { memberToken, supabaseFailure } from "@/lib/supabase-server";
 import { CLASSIFICATION_VERSION, classifyStock } from "@/lib/market-themes";
@@ -94,7 +97,13 @@ export async function refreshHeatmapFromSnapshot(options:{publish?:boolean}={}){
  await writeSnapshot(snapshotKey,data,data.dataDate);return data;
 }
 export async function GET(req:Request){try{
- await memberToken(req);const stored=await readSnapshot<any>(snapshotKey);
- if(!stored?.data?.stocks?.length)return Response.json({error:'最近可信行情正在補齊',updatePending:true},{status:503,headers:{'Cache-Control':'no-store'}});
- return Response.json({...stored.data,cacheStatus:'snapshot',snapshotUpdatedAt:new Date(stored.updatedAt).toISOString(),updatePending:new URL(req.url).searchParams.has('refresh')},{headers:{'Cache-Control':'private, max-age=10, stale-while-revalidate=60'}});
- }catch(e){return supabaseFailure(e)}}
+ await memberToken(req);const url=new URL(req.url),service=url.searchParams.has('protocol');
+ const reader=service?await verifyHeatmapReader(req):null;
+ let data:any=null,upstreamUnavailable=false;
+ if((env as any).PREMIUM_DATA_UPSTREAM){try{data=await readSourceHeatmap();}catch{upstreamUnavailable=true;}}
+ if(!data){const stored=await readSnapshot<any>(snapshotKey);data=await readFullHeatmap(stored);}
+ if(!data?.stocks?.length)return Response.json({error:'最近可信行情正在補齊',updatePending:true},{status:503,headers:{'Cache-Control':'no-store'}});
+ const result={...data,upstreamUnavailable,cacheStatus:'trusted-universe',updatePending:url.searchParams.has('refresh')};
+ if(reader)return signedHeatmap(result,reader);
+ return Response.json(result,{headers:{'Cache-Control':'private, max-age=10, stale-while-revalidate=60'}});
+ }catch(e){if(e instanceof Error&&e.message==='HEATMAP_READER_UNAUTHORIZED')return Response.json({error:'Forbidden'},{status:403,headers:{'Cache-Control':'no-store'}});return supabaseFailure(e)}}
