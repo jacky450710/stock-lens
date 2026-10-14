@@ -12,6 +12,7 @@ export const INDUSTRY_TAXONOMY={
  pcb:['PCB','HDI','IC 載板','ABF 載板','CCL','鑽針與加工','PCB 設備','PCB 材料'],
  optical:['光收發模組','光通訊零組件','矽光子','CPO','網通設備','高速傳輸'],
  engineering:['無塵室工程','機電工程','重電設備','電力基礎設施'],
+ components:['被動元件'],
  thermal:['氣冷散熱','液冷散熱','水冷快接頭 QD','冷板 Cold Plate','均熱板 Vapor Chamber','熱管 Heat Pipe','散熱風扇','熱管理零組件','資料中心散熱'],
  themes:['AI 伺服器','AI 液冷','CoWoS','先進封裝','矽光子','CPO','低軌衛星','機器人','車用電子','資料中心','高速傳輸','先進製程','摺疊裝置','水冷快接頭'],
 };
@@ -25,7 +26,7 @@ const normalizePrimary=(legacy:any)=>{
  if(/ASIC/.test(sub))return 'ASIC';if(/光收發/.test(sub))return '光收發模組';if(/光通訊/.test(theme))return '光通訊零組件';if(/IC設計|IC 設計/.test(theme))return /ASIC/.test(sub)?'ASIC':'IC 設計';
  return /待分類/.test(sub)?null:/半導體設備|半導體材料|記憶體|先進封裝/.test(theme)?theme:sub;
 };
-const businessRules:[string,RegExp][]=[['晶圓代工',/晶圓代工/],['IC 設計',/積體電路設計|IC\s*設計/],['CCL',/銅箔基板|銅箔積層板/],['PCB',/印刷電路板/],['散熱／熱管理',/散熱模組|散熱風扇/],['精密樞紐／轉軸',/轉軸|樞紐/],['無塵室工程',/無塵室.*(?:工程|建造)|無塵室及相關/],['電源供應',/電源供應/],['半導體設備',/半導體.*(?:設備|清洗|蝕刻)/],['生技新藥',/新藥.*(?:研發|研究|開發)/]];
+const businessRules:[string,RegExp][]=[['晶圓代工',/晶圓代工/],['IC 設計',/積體電路設計|IC\s*設計/],['CCL',/銅箔基板|銅箔積層板/],['PCB',/印刷電路板/],['散熱／熱管理',/散熱模組|散熱風扇/],['精密樞紐／轉軸',/轉軸|樞紐/],['無塵室工程',/無塵室.*(?:工程|建造)|無塵室及相關/],['電源供應',/電源供應/],['半導體設備',/半導體.*(?:設備|清洗|蝕刻)/],['生技新藥',/新藥.*(?:研發|研究|開發)/],['被動元件',/被動元件|積層陶瓷電容|晶片電阻/],['網通設備',/網路通訊設備|網路通信設備|無線網路設備|網通設備/],['記憶體',/記憶體模組|快閃記憶體|動態隨機存取記憶體/],['光通訊零組件',/光(?:纖通訊|通訊|通信)(?:元件|模組|收發器|零組件)/],['伺服器 ODM',/伺服器.{0,30}(?:ODM|代工)|ODM.{0,30}伺服器/i]];
 const themeAlias:Record<string,string>={'AI Server':'AI 伺服器','GPU Server':'AI 伺服器','車用PCB':'車用電子','高速PCB':'高速傳輸'};
 /** Additive resolver: official identity is never inferred from a name or a theme. */
 export function industryClassificationEngine(symbol:string,company:any=null,legacy:any=null):IndustryClassification{
@@ -34,7 +35,7 @@ export function industryClassificationEngine(symbol:string,company:any=null,lega
  if(identity!=null&&String(identity)!==symbol)company=null;
  if(company?.validation?.valid===false||company?.validation?.publicationFailed)company=null;
  const suppliedSource=company?.sourceUrl||company?.source||'';
- const officialProfile=identity!=null&&/^https:\/\/(?:www\.)?(?:twse\.com\.tw|tpex\.org\.tw|mops\.twse\.com\.tw)\//.test(suppliedSource);
+ const officialProfile=identity!=null&&/^https:\/\/(?:openapi\.twse\.com\.tw|(?:www\.)?(?:twse\.com\.tw|tpex\.org\.tw|mops\.twse\.com\.tw))\//.test(suppliedSource);
  const trustedProfile=identity!=null&&(officialProfile||company?.validation?.valid===true);
  const suppliedCode=officialProfile?(company?.officialSectorCode??company?.IndustryCode??company?.['產業別']):null;
  const code=String(seed?.IndustryCode??entry?.officialSectorCode??suppliedCode??'').padStart(2,'0');
@@ -47,12 +48,12 @@ export function industryClassificationEngine(symbol:string,company:any=null,lega
  const providedSource=company?.sourceUrl||company?.source;
  const profileBusiness=company?.mainBusiness||company?.BusinessScope||company?.['主要經營業務'];
  // Only actual, identified, sourced descriptions; ambiguous multi-business text cannot choose a primary.
- if(!business&&typeof profileBusiness==='string'&&providedSource&&trustedProfile){business=profileBusiness.trim()||null;refs.push({url:providedSource,title:'已解析公司公開業務資料',kind:'company-profile',claims:['businessDescription'],verifiedAt:company.updatedAt?.slice?.(0,10)||company.dataDate||''});if(!primary&&business){const hits=businessRules.filter(([,p])=>p.test(business!));if(hits.length===1){primary=hits[0][0];sub=primary;refs.at(-1)!.claims.push('primaryIndustry');}}}
+ if(typeof profileBusiness==='string'&&providedSource&&trustedProfile){const disclosed=profileBusiness.trim();if(disclosed){business=business||disclosed;const ref:IndustryReference={url:providedSource,title:'已解析公司公開業務資料',kind:'company-profile',claims:['businessDescription'],verifiedAt:company.updatedAt?.slice?.(0,10)||company.dataDate||''};refs.push(ref);const hits=businessRules.filter(([,p])=>p.test(disclosed));if(!primary&&hits.length===1){primary=hits[0][0];sub=primary;ref.claims.push('primaryIndustry');}for(const [name] of hits)if(name!==primary){secondary.push(name);ref.claims.push('secondary:'+name);}for(const [name,pattern] of [['AI 伺服器',/(?:AI\s*伺服器|人工智慧伺服器|AI\s*SERVER)/i],['矽光子',/矽光子|silicon photonics/i],['CPO',/共封裝光學|\bCPO\b/]] as const)if(pattern.test(disclosed)){themes.push(name);ref.claims.push('theme:'+name);}}}
  const supported=(claim:string)=>refs.some(r=>/^https:\/\//.test(r.url)&&r.claims.includes(claim));
  secondary=secondary.filter(s=>supported('secondary:'+s));themes=themes.filter(t=>supported('theme:'+t));
  const verified=!!primary&&refs.some(r=>r.url&&r.claims.includes('primaryIndustry'));
  return {symbol,companyName:names.get(symbol)||seed?.name||symbol,officialSector:official,officialSectorCode:official?code:null,primaryIndustry:verified?primary:null,secondaryIndustries:unique(secondary.filter(s=>s!==primary)),subIndustry:verified?sub:null,themes:unique(themes),products:unique(products),businessDescription:business,sourceReferences:refs,confidence:verified?refs.some(r=>r.kind==='industry-research')?'Medium':'High':official||business?'Medium':'Low',verifiedAt:refs.map(r=>r.verifiedAt).filter(Boolean).sort().at(-1)||null,classificationVersion:TAXONOMY_VERSION,classificationStatus:verified?'verified':'pending',officialSectorStatus:official?'verified':'unavailable',industryInformationStatus:official&&verified&&business?'complete':official||verified||business?'partial':'unavailable',industryStrengthStatus:'unavailable'};
 }
-export const INDUSTRY_FILTERS=[{id:'all',label:'全部市場'},...Object.entries(OFFICIAL_INDUSTRIES).map(([code,label])=>({id:'official:'+code,label})),...unique([...INDUSTRY_TAXONOMY.semiconductor,...INDUSTRY_TAXONOMY.server,...INDUSTRY_TAXONOMY.pcb,...INDUSTRY_TAXONOMY.optical,...INDUSTRY_TAXONOMY.engineering,...INDUSTRY_TAXONOMY.thermal]).map(label=>({id:'fine:'+label,label:label==='散熱／熱管理'?'散熱':label})),...INDUSTRY_TAXONOMY.themes.map(label=>({id:'theme:'+label,label}))];
-export function matchesIndustry(c:any,filter:string){if(filter==='all')return true;const [level,...parts]=filter.split(':'),value=parts.join(':');if(level==='official')return c.officialSectorCode===value;if(level==='fine')return c.classificationStatus==='verified'&&(c.primaryIndustry===value||c.secondaryIndustries?.includes(value)||INDUSTRY_TAXONOMY.thermal.includes(value)&&c.products?.includes(value));if(level==='theme')return c.themes?.includes(value)===true;return false;}
+export const INDUSTRY_FILTERS=[{id:'all',label:'全部市場'},...Object.entries(OFFICIAL_INDUSTRIES).map(([code,label])=>({id:'official:'+code,label})),...unique([...INDUSTRY_TAXONOMY.semiconductor,...INDUSTRY_TAXONOMY.server,...INDUSTRY_TAXONOMY.pcb,...INDUSTRY_TAXONOMY.optical,...INDUSTRY_TAXONOMY.engineering,...INDUSTRY_TAXONOMY.thermal,...INDUSTRY_TAXONOMY.components]).map(label=>({id:'fine:'+label,label:label==='散熱／熱管理'?'散熱':label})),...INDUSTRY_TAXONOMY.themes.map(label=>({id:'theme:'+label,label}))];
+export function matchesIndustry(c:any,filter:string){if(filter==='all')return true;const [level,...parts]=filter.split(':'),value=parts.join(':');if(level==='official')return c.officialSectorCode===value;if(level==='fine')return c.classificationStatus==='verified'&&(c.primaryIndustry===value||c.secondaryIndustries?.includes(value)||INDUSTRY_TAXONOMY.thermal.includes(value)&&c.products?.includes(value))||c.secondaryIndustries?.includes(value)&&c.sourceReferences?.some((r:any)=>r.claims?.includes('secondary:'+value)&&/^https:\/\//.test(r.url))===true;if(level==='theme')return c.themes?.includes(value)===true;return false;}
 export function uniqueIndustryRows<T>(rows:T[],key:(r:T)=>string){return [...new Map(rows.map(r=>[key(r),r])).values()];}
