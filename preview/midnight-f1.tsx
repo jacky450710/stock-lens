@@ -1,14 +1,31 @@
-import {useMemo,useId} from 'react';
+import {useMemo,useId,useEffect,useState,lazy,Suspense} from 'react';
 import {ArrowRight,Flag,ChevronDown} from 'lucide-react';
 import {PremiumRaceCar} from './premium-race-car';
-import {f1CdpView} from '@/lib/stock-visual-data';
+import {resolveCdpReference,buildCdpResonance,CDP_KEYS,type ResonanceZone} from '@/lib/cdp-resonance';
+import {stockQuery,stockRequestKey} from '@/lib/stock-client-cache';
+import {assertIntradayPublication} from '@/lib/intraday-candles';
+import {resolveStockData} from '@/lib/stock-resolved';
+import {quoteTick} from '@/lib/price-format';
+const ResonanceChart=lazy(()=>import('@/components/stock/resonance-chart'));
 import {formatPrice} from '@/lib/price-format';
 import {useChartWidth} from '@/components/stock/visuals/chart-frame';
-export function MidnightF1({data}:{data:any}){
- const view=useMemo(()=>f1CdpView(data),[data]);
+export function MidnightF1({data:input,intraday,onIntraday,requestScope='public',active=true}:{data:any;intraday?:any;onIntraday?:(v:any)=>void;requestScope?:string;active?:boolean}){
+ const data=useMemo(()=>resolveStockData(input),[input]);
+ const [received,setReceived]=useState<any>(null),[error,setError]=useState(''),[busy,setBusy]=useState(false),[open,setOpen]=useState(false),[chosen,setChosen]=useState<string|null>(null),[retry,setRetry]=useState(0);
+ const reference=useMemo(()=>resolveCdpReference(data),[data]),symbol=String(data?.id||''),effectiveDate=data?.priceDataDate||reference?.applicableTradeDate;
+ const snapshot=intraday?.symbol===symbol?intraday:received?.symbol===symbol?received:null;
+ useEffect(()=>{setOpen(false);setChosen(null);setReceived(null);setError('');},[symbol]);
+ useEffect(()=>{if(!symbol||!active||!reference)return;let live=true;const read=async()=>{if(document.hidden)return;setBusy(true);try{const value=await stockQuery(stockRequestKey(symbol,'intraday60:'+retry,effectiveDate,requestScope),'/api/intraday?id='+encodeURIComponent(symbol)+(retry?'&refresh=1':''),{cache:'no-store'},30_000,value=>{try{assertIntradayPublication(value);return true}catch{return false}});if(live){setReceived(value);onIntraday?.(value);setError('');}}catch(e:any){if(live)setError(e.message||'60 分資料暫時無法取得');}finally{if(live)setBusy(false);}};if(!snapshot||Date.now()-Date.parse(snapshot.fetchedAt||'')>30_000||retry)void read();const timer=setInterval(()=>void read(),30_000);return()=>{live=false;clearInterval(timer)};},[symbol,active,effectiveDate,requestScope,retry]);
+ const model=useMemo(()=>buildCdpResonance(reference,snapshot),[reference,snapshot]);
+ const view=useMemo(()=>{if(!reference)return null;const current=data?.daily?.close??data?.quote?.price;if(!Number.isFinite(current))return null;const levels=reference.levels,span=levels.AH-levels.AL,position=(p:number)=>span>0?Math.max(0,Math.min(100,(p-levels.AL)/span*100)):50,names=['起跑','升溫','關鍵','續強','過熱'];const checkpoints=CDP_KEYS.map((key,i)=>({key,name:names[i],price:levels[key],position:position(levels[key]),state:Math.abs(current-levels[key])<quoteTick(current,symbol)/2?'碰到':current>levels[key]?'已越過':'待觀察'})),touch=checkpoints.find(p=>p.state==='碰到'),next=checkpoints.find(p=>p.price>current),prior=next?checkpoints[Math.max(0,checkpoints.indexOf(next)-1)]:null;
+ return {current,marker:position(current),checkpoints,baseDate:reference.sourceTradeDate,priceDate:reference.applicableTradeDate,flat:span===0,sentence:touch?`目前碰到 ${touch.key} ${formatPrice(touch.price,symbol)}，觀察是否站穩。`:current<levels.AL?'目前跌破 AL，觀察是否收復起跑關卡。':!next?'目前突破 AH，觀察是否站穩。':`目前位於 ${prior!.key}～${next.key} 區間，下一關觀察${next.key==='CDP'?'收復':'突破'} ${next.key} ${formatPrice(next.price,symbol)}。`};},[reference,data?.daily?.close,data?.quote?.price,symbol]);
+ const zone=model.zones.find(z=>z.zoneId===chosen)||model.zones.slice().sort((a,b)=>Math.abs(a.anchorCdpPrice-(view?.current||0))-Math.abs(b.anchorCdpPrice-(view?.current||0)))[0]||null;
+ function pickZone(z:ResonanceZone){setChosen(z.zoneId);setOpen(true);}
  const {ref,width}=useChartWidth(),trackId=useId();
- if(!view)return <p className="visual-empty">資料不足</p>;
- const observe=view.checkpoints.find(p=>p.state==='碰到')||view.checkpoints.find(p=>p.price>view.current)||view.checkpoints.at(-1)!;
+ if(!view)return <p className="visual-empty">前一有效交易日資料不足，暫不建立正式五關。</p>;
+ const observe=view.checkpoints.slice().sort((a,b)=>Math.abs(a.price-view.current)-Math.abs(b.price-view.current))[0];
+ const position=(price:number)=>view.flat?50:Math.max(0,Math.min(100,(price-reference!.levels.AL)/(reference!.levels.AH-reference!.levels.AL)*100));
+ const support=model.zones.filter(z=>z.upperBound<view.current).at(-1),resistance=model.zones.find(z=>z.lowerBound>view.current),testing=model.zones.find(z=>z.lowerBound<=view.current&&z.upperBound>=view.current);
  const x=(position:number)=>24+(width-48)*position/100;
  const carCentre=Math.max(96,Math.min(width-96,x(view.marker)));
  return <div className="visual-body midnight-f1-body">
@@ -21,13 +38,17 @@ export function MidnightF1({data}:{data:any}){
     <line x1="24" x2={width-24} y1="110" y2="110" className="race-track-shadow"/>
     <line x1="24" x2={width-24} y1="110" y2="110" stroke={`url(#${trackId})`} className="race-track-colour"/>
     <line x1="24" x2={width-24} y1="110" y2="110" className="race-lane"/>
+    {model.zones.map(z=><rect key={z.zoneId} data-f1-resonance={z.zoneId} x={x(position(z.lowerBound))} y="98" width={Math.max(3,x(position(z.upperBound))-x(position(z.lowerBound)))} height="24" rx="5" className="f1-resonance-band"/>)}
     {view.checkpoints.map((p,i)=><g key={p.key} data-checkpoint={p.key} data-price={p.price} data-position={p.position} className={'race-node race-node-'+i+(p.key===observe.key?' observed':'')}><circle cx={x(p.position)} cy="110" r={p.key===observe.key?10:7}/><circle className="race-node-core" cx={x(p.position)} cy="110" r="3"/></g>)}
     <g className="f1-current" data-price={view.current} data-position={view.marker} data-x={x(view.marker)}><line x1={carCentre} x2={x(view.marker)} y1="93" y2="99"/><PremiumRaceCar x={carCentre-94} y={28}/></g>
    </svg>
    <div className="f1-checkpoint-labels">{view.checkpoints.map(p=><div key={p.key} className={p.key===observe.key?'observed-label':''}><b>{p.key}</b><span>{p.name}</span><strong>{formatPrice(p.price,data.id)}</strong><small>{p.state}</small></div>)}</div>
   </div>
   <p className="f1-current-state"><Flag size={18}/><span>{view.sentence}</span></p>
-  <p className="visual-note">CDP 基準 {view.baseDate} · 行情 {view.priceDate}{view.flat?' · 五價位重合':''}</p>
+  <p className="visual-note">CDP 基準 {view.baseDate} · 適用 {view.priceDate}{view.flat?' · 五價位重合':''}</p>
+  <p className="visual-note">60 分資料 {model.dataDate||'尚未取得'} · {model.status==='complete'?'已完成資料':model.status==='partial'?'部分可用資料':'資料待補'}{snapshot?.stale?' · 最近有效資料，更新待確認':snapshot?.source?.includes('Yahoo')?' · 可能延遲':''}</p>
+  <div className="f1-resonance-summary" aria-label="60 分智慧共振摘要"><p>{busy&&!snapshot?'正在讀取可信 60 分資料…':error||model.reason}</p><div>{[[support,'下方共振支撐'],[resistance,'上方共振壓力'],[testing,'區域測試中']].filter(([z])=>!!z).map(([item,label])=>{const z=item as ResonanceZone;return <button key={label as string} onClick={()=>pickZone(z)}><span>{label as string} · {z.strength}</span><b>{z.anchorMa?z.anchorMa+' 主軸｜':''}{z.anchorCdpLevel} × {z.evidence.some(e=>e.group==='pivot')?'已確認轉折':z.anchorMa||'轉折'}</b><strong>{formatPrice(z.lowerBound,symbol)}～{formatPrice(z.upperBound,symbol)}</strong><small>{z.direction} · {z.lifecycleStatus}</small></button>})}</div><p>{model.stage.label} · {model.stage.reason}</p><button disabled={!model.bars.length} aria-expanded={open} onClick={()=>setOpen(v=>!v)}>{open?'收合':'展開'} 60 分共振詳圖</button>{!model.bars.length&&<button disabled={busy} onClick={()=>setRetry(n=>n+1)}>重新讀取 60 分資料</button>}</div>
+  {open&&<Suspense fallback={<p role="status">正在載入互動詳圖…</p>}><ResonanceChart model={model} zone={zone} onPick={pickZone} currentPrice={view.current}/></Suspense>}
   <details className="premium-details premium-race-details"><summary>查看詳細說明 <ChevronDown size={16}/></summary><p>位置依真實五價位比例顯示。「碰到、站穩、收復、突破、跌破」為觀察條件，不代表交易建議。</p></details>
  </div>;
 }
