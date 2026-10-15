@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
 import {formatPrice,quoteTick} from '@/lib/price-format';
+import {marketMovement,marketMovementClass} from '@/lib/market-movement';
 import {quotePollDelay} from '@/lib/live-market';
 type LimitState = "up" | "down" | null;
 const tick=quoteTick;
@@ -94,6 +95,7 @@ export function LivePrice({
         ? (diff / quote.previous) * 100
         : null
       : fallback?.previousTradeDate ? fallback.changePercent : null;
+  const movement=marketMovement(quote?{...quote,change:diff,changePct:percent}:fallback,!!quote||!!fallback?.previousTradeDate),movementClass=marketMovementClass(movement.direction);
   const format=(n:any)=>formatPrice(n,id),percentFormat=(n:any)=>typeof n==='number'?n.toLocaleString('zh-TW',{maximumFractionDigits:2}):'—';
   const limit = useMemo(
     () => detectLimit(price, quote?.previous ?? null),
@@ -116,7 +118,7 @@ export function LivePrice({
   return (
     <>
       <div className="live-price-row">
-        <div className={"price " + (diff === null ? "" : diff >= 0 ? "red" : "green")}>
+        <div className={"price " + movementClass}>
           {format(price)}
           <span>TWD</span>
         </div>
@@ -131,7 +133,7 @@ export function LivePrice({
           </b>
         )}
       </div>
-      <div className={"change " + (diff === null ? "" : diff >= 0 ? "red" : "green")}>
+      <div className={"change " + movementClass}>
         {diff===null?'漲跌資料暫無資料':`${format(diff)} (${percentFormat(percent)}%)`}
       </div>
       <div className="quote-date">
