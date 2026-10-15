@@ -138,3 +138,11 @@ html[data-premium-preview] .legend span:nth-child(4){color:var(--mm-purple)}
 .premium-preview .candle-gesture-surface .candles{width:100%;min-width:0;height:auto;display:block}.premium-preview .candle-axis{fill:var(--mm-secondary);font-size:14px;font-variant-numeric:tabular-nums}.premium-preview .candle-grid{stroke:var(--mm-border);stroke-width:1}
 .premium-preview .candle-tooltip{display:flex;flex-wrap:wrap;gap:5px 12px;min-height:80px;font-size:14px;padding:10px 0}.premium-preview .candle-tooltip>span:first-child{flex-basis:100%}.premium-preview .candle-tooltip span{white-space:nowrap}
 .premium-preview .etf-holding-grid dd{white-space:nowrap;font-size:18px}
+
+/* Market movement is independent of mint branding and analysis status. */
+html[data-premium-preview]{--price-up:#FF7889;--price-down:#51D69B;--price-flat:var(--mm-text)}
+html[data-premium-preview][data-theme=light]{--price-up:#B51F3D;--price-down:#087145;--price-flat:var(--mm-text)}
+html[data-premium-preview] .price-up{color:var(--price-up)!important}
+html[data-premium-preview] .price-down{color:var(--price-down)!important}
+html[data-premium-preview] .price-flat{color:var(--price-flat)!important}
+.premium-quote-price>strong.price-up,.premium-quote-price>strong.price-down{ text-shadow:none }
