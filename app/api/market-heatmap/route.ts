@@ -1,6 +1,6 @@
 import {classificationFor,classificationSnapshot} from '@/lib/classification-snapshot';
 import {env} from 'cloudflare:workers';
-import {readFullHeatmap} from '@/lib/heatmap-snapshot-reader';
+import {readFullHeatmap,heatmapReadStatus} from '@/lib/heatmap-snapshot-reader';
 import {readSourceHeatmap,verifyHeatmapReader,signedHeatmap} from '@/lib/heatmap-read-transport';
 import {readClassifiedFlow} from '@/lib/classified-flow-cache';
 import { memberToken, supabaseFailure } from "@/lib/supabase-server";
@@ -101,9 +101,9 @@ export async function GET(req:Request){try{
  const reader=service?await verifyHeatmapReader(req):null;
  let data:any=null,upstreamUnavailable=false;
  if((env as any).PREMIUM_DATA_UPSTREAM){try{data=await readSourceHeatmap();}catch{upstreamUnavailable=true;}}
- if(!data){const stored=await readSnapshot<any>(snapshotKey);data=await readFullHeatmap(stored);}
- if(!data?.stocks?.length)return Response.json({error:'最近可信行情正在補齊',updatePending:true},{status:503,headers:{'Cache-Control':'no-store'}});
- const result={...data,upstreamUnavailable,cacheStatus:'trusted-universe',updatePending:url.searchParams.has('refresh')};
+ if(!data){const stored=await readSnapshot<any>(snapshotKey,url.searchParams.has('refresh'));data=await readFullHeatmap(stored);}
+ if(!data?.stocks?.length)return Response.json({error:'目前缺少可驗證的完整行情參照，保留最近有效資料。',updatePending:false,diagnostics:heatmapReadStatus()},{status:503,headers:{'Cache-Control':'no-store'}});
+ const result={...data,upstreamUnavailable,cacheStatus:'trusted-universe',updatePending:false,revalidated:url.searchParams.has('refresh'),refreshScope:'published-snapshots-only'};
  if(reader)return signedHeatmap(result,reader);
  return Response.json(result,{headers:{'Cache-Control':'private, max-age=10, stale-while-revalidate=60'}});
  }catch(e){if(e instanceof Error&&e.message==='HEATMAP_READER_UNAUTHORIZED')return Response.json({error:'Forbidden'},{status:403,headers:{'Cache-Control':'no-store'}});return supabaseFailure(e)}}

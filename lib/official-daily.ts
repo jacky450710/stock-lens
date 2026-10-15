@@ -1,10 +1,12 @@
+import {fetchOfficialJson} from './official-fetch';
+import {disclosureDate} from './fundamental-normalization';
 import {parseTwseMiIndex,parseTpexDaily,type ParsedDailyMarket} from './market-daily';
 import {priceIntegrity,validDate,latestCompletedDate} from './data-integrity';
 import {readSnapshot,writeSnapshot} from './server-snapshot';
 import {boundedText} from './premium-batch-writer';
 const pending=new Map<string,Promise<ParsedDailyMarket[]>>();
 export function parseTpexPriceTable(payload:any,date:string){
-  if(String(payload?.date||'').replaceAll('/','')!==date.replaceAll('-',''))throw Error('TPEX_PRICE_DATE_MISMATCH');
+  if(disclosureDate(payload?.date)!==date)throw Error('TPEX_PRICE_DATE_MISMATCH');
   const table=payload.tables?.find((t:any)=>t.fields?.some((f:string)=>f==='收盤'||f==='收盤價'));
   if(!table)throw Error('TPEX_PRICE_SCHEMA_UNVERIFIED');
   const at=(names:string[])=>table.fields.findIndex((f:string)=>names.includes(f.trim()));
@@ -20,9 +22,9 @@ export async function officialDay(market:string,date:string,options:{persist?:bo
   const task=(async()=>{
     const hit=await readSnapshot<any>(key);if(hit?.data?.rows?.length&&(date<latestCompletedDate()||Date.now()-hit.updatedAt<3600000))return hit.data.rows;
     const url=otc?`https://www.tpex.org.tw/www/zh-tw/afterTrading/dailyQuotes?date=${date.replaceAll('-','/')}&response=json`:`https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?date=${date.replaceAll('-','')}&type=ALLBUT0999&response=json`;
-    const r=await fetch(url,{headers:{Accept:'application/json','User-Agent':'StockLensV2/2.0'},redirect:'manual',signal:AbortSignal.timeout(10000)});
+    const r=await fetchOfficialJson(url,{headers:{Accept:'application/json','User-Agent':'StockLensV2/2.0'},redirect:'manual',signal:AbortSignal.timeout(10000)});
     if(!r.ok)throw Error('OFFICIAL_PRICE_HTTP_'+r.status);
-    const payload:any=JSON.parse(await boundedText(r,2_000_000));if(!otc&&/沒有符合條件的資料/.test(String(payload?.stat))&&(!payload.data||payload.data.length===0)&&(!payload.tables||payload.tables.every((t:any)=>!t.data?.length)))throw Error('OFFICIAL_CONFIRMED_NO_SESSION');if(otc&&payload?.stat==='ok'&&String(payload?.date||'').replaceAll('/','')===date.replaceAll('-','')&&Array.isArray(payload.tables)&&payload.tables.every((t:any)=>Array.isArray(t.data)&&!t.data.length))throw Error('OFFICIAL_CONFIRMED_NO_SESSION');const parsed=otc?parseTpexPriceTable(payload,date):parseTwseMiIndex(payload,date);
+    const payload:any=JSON.parse(await boundedText(r,2_000_000));if(!otc&&/沒有符合條件的資料/.test(String(payload?.stat))&&(!payload.data||payload.data.length===0)&&(!payload.tables||payload.tables.every((t:any)=>!t.data?.length)))throw Error('OFFICIAL_CONFIRMED_NO_SESSION');if(otc&&payload?.stat==='ok'&&disclosureDate(payload?.date)===date&&Array.isArray(payload.tables)&&payload.tables.every((t:any)=>Array.isArray(t.data)&&!t.data.length))throw Error('OFFICIAL_CONFIRMED_NO_SESSION');const parsed=otc?parseTpexPriceTable(payload,date):parseTwseMiIndex(payload,date);
     const rows=parsed.flatMap(p=>{try{return [priceIntegrity({...p,previousClose:null,previousTradeDate:null,change:null,changePercent:null},{tradeDate:date})]}catch{return []}});
     if(!rows.length)throw Error('OFFICIAL_PRICE_NO_VALID_DATA');
     if(options.persist!==false)await writeSnapshot(key,{market:otc?'上櫃':'上市',rows,source:otc?'TPEx':'TWSE',tradeDate:date},date);
