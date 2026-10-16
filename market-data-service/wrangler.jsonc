@@ -1,0 +1,17 @@
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "stock-lens-market-data-phase1-local",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-04-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "vars": { "SERVICE_ENABLED": "0", "ALLOW_FIXTURES": "0", "ALLOW_OFFICIAL_FETCH": "0" },
+  "d1_databases": [{
+    "binding": "MARKET_DB",
+    "database_name": "stock-lens-phase1-local-only",
+    "database_id": "00000000-0000-0000-0000-000000000001",
+    "remote": false,
+    "migrations_dir": "migrations"
+  }],
+  "observability": { "enabled": true }
+}

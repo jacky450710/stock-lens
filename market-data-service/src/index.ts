@@ -1,0 +1,27 @@
+import {authenticate} from './auth';
+import {boundedText,canonical,HttpError,LIMITS} from './format';
+import {createJob,getJob,publicJob,stepJob} from './jobs';
+import {readPage} from './reader';
+import type {Env} from './types';
+export default {
+  async fetch(req:Request,env:Env):Promise<Response> {
+    try {
+      if(env.SERVICE_ENABLED!=='1') throw new HttpError(503,'SERVICE_DISABLED');
+      const url=new URL(req.url), local=['localhost','127.0.0.1','[::1]'].includes(url.hostname), admin=url.pathname.startsWith('/admin/');
+      const body=['POST','PUT'].includes(req.method)?await boundedText(req.body):'';
+      await authenticate(req,body,env,admin?'admin':'reader');
+      let data:unknown;
+      if(req.method==='POST'&&url.pathname==='/admin/jobs') data=await createJob(env,JSON.parse(body),local);
+      else if(req.method==='POST'&&/^\/admin\/jobs\/[a-f0-9]{64}\/step$/.test(url.pathname)) {
+        const input=body?JSON.parse(body):{}; data=await stepJob(env,url.pathname.split('/')[3],input.batchSize??LIMITS.batch);
+      } else if(req.method==='GET'&&/^\/admin\/jobs\/[a-f0-9]{64}$/.test(url.pathname)) {
+        const job=await getJob(env.MARKET_DB,url.pathname.split('/')[3]);if(!job) throw new HttpError(404,'JOB_NOT_FOUND');data=publicJob(job);
+      } else if(req.method==='GET'&&url.pathname==='/v1/snapshot') data=await readPage(env,url,local);
+      else throw new HttpError(404,'NOT_FOUND');
+      return Response.json(data,{headers:{'cache-control':'no-store','x-service-version':'market-phase1-1','x-content-type-options':'nosniff'}});
+    } catch(error) {
+      const status=error instanceof HttpError?error.status:400,code=error instanceof HttpError?error.message:'REQUEST_REJECTED';
+      return Response.json({error:code},{status,headers:{'cache-control':'no-store'}});
+    }
+  },
+};

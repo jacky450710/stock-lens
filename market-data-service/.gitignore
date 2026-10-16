@@ -1,0 +1,8 @@
+.local/
+.wrangler/
+.build/
+.dev.vars*
+*.sqlite*
+*.sql.backup
+*.encrypted
+*.key
