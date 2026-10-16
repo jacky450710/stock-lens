@@ -1,4 +1,4 @@
-import {intradayRetry,INTRADAY_RETRY_CONFIG} from '@/lib/intraday-source-policy';
+import {intradayRetry,INTRADAY_RETRY_CONFIG,INTRADAY_SAFE_HOLD} from '@/lib/intraday-source-policy';
 import {tryFugle60m} from '@/lib/server-fugle-60m';
 import {fugleCacheFresh} from '@/lib/fugle-60m';
 import {readSourceIntraday} from '@/lib/fundamental-read-transport';
@@ -25,6 +25,12 @@ export async function GET(req:Request){
   const stored=await readSnapshot<any>('intraday60:'+symbol);
   if(locked()){const m=await import('@/lib/membership');await m.canReadStock(req,symbol,(await readSnapshot<any>('stock:'+symbol))?.dataDate||stored?.dataDate||null);}
   let trusted:any=null;if(stored)try{assertIntradayPublication(stored.data);trusted=stored.data;}catch{}
+  // Stop all provider/upstream traffic while production minute data is unverified.
+  // Keep the member guard above this branch and never mutate trusted snapshots.
+  if(INTRADAY_SAFE_HOLD)return Response.json(trusted
+   ?{...trusted,stale:true,needsRefresh:false,refreshFailed:true,safeHold:true,autoRetry:false,sourceStatus:'source_unavailable',cacheStatus:'snapshot'}
+   :{symbol,bars:[],status:'unavailable',safeHold:true,autoRetry:false,sourceStatus:'source_unavailable',error:'資料來源暫不可用'},
+   {status:trusted?200:503,headers});
   const fugleFresh=trusted&&fugleCacheFresh(trusted);
   if(trusted&&(u.searchParams.get('refresh')!=='1'||fugleFresh)){
    const deferredState=fugleFresh?null:await cooldown(symbol),needsRefresh=!fugleFresh&&(!!intradayEnv.FUGLE_API_KEY||!!intradayEnv.PREMIUM_DATA_UPSTREAM||!deferredState)&&Date.now()-stored!.updatedAt>30_000;

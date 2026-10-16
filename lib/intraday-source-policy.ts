@@ -1,3 +1,5 @@
+// Operational safe hold: serve validated cache only; retain adapters for later acceptance.
+export const INTRADAY_SAFE_HOLD = true;
 export const INTRADAY_RETRY_CONFIG={rateLimitMs:15*60_000,transientMs:60_000,maximumMs:60*60_000,concurrency:2};
 export function intradayRetry(status:number|null,retryAfter:string|null,now=Date.now()){
  const seconds=retryAfter&&/^\d+$/.test(retryAfter)?Number(retryAfter)*1000:null;
