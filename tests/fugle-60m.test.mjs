@@ -171,7 +171,7 @@ test('missing key / local quota budget performs zero outbound requests', async (
 });
 
 async function routeRuntime(vars = {}) {
-  const sqlite = runtime(); Object.assign(globalThis.__v2env, {STOCK_LENS_MODE: 'unlocked', FUGLE_API_KEY: 'LOCAL-SECRET'}, vars);
+  const sqlite = runtime(); Object.assign(globalThis.__v2env, {STOCK_LENS_MODE: 'unlocked', FUGLE_API_KEY: 'LOCAL-SECRET', INTRADAY_SOURCE: 'fugle'}, vars);
   const built = await build({entryPoints: ['app/api/intraday/route.ts'], bundle: true, platform: 'node', format: 'esm', write: false,
     plugins: [{name: 'local-runtime', setup(b) {
       b.onResolve({filter: /^cloudflare:workers$/}, () => ({path: 'env', namespace: 'test'}));
