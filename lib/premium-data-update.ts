@@ -125,9 +125,10 @@ export async function runUpdateStep(dataset?:UpdateDataset,startDate?:string,opt
   state={...state,lastSuccessAt:Date.now(),lastError:null,nextRetryAt:null,attempts:0,lastResult:result};
  }catch(e){const reason=e instanceof Error?e.message:String(e),resource=resourceExceeded(e),transient=retryableSourceError(e)||/DISCLOSURE_PENDING|PREMIUM_SYNC_VERSION_CHANGED/.test(reason),dependency=/DERIVED_/.test(reason);
   if(chosen==='replication'&&reason==='PREMIUM_SYNC_VERSION_CHANGED'){state.replicationCursor=null;state.passWatermark=null;}
-  state={...state,status:resource?'resource_exceeded':dependency?'blocked_dependency':transient?'retry':'blocked_validation',lastError:reason.slice(0,500),attempts:(state.attempts||0)+1};
+  state={...state,status:resource?'resource_exceeded':dependency?'blocked_dependency':transient?'retry':'blocked_validation',lastError:reason.slice(0,500),attempts:(state.attempts||0)+1,
+   ...(reason==='WRITER_ROW_COUNT_INVALID'&&(e as any)?.validationEvidence?{validationEvidence:(e as any).validationEvidence}:{})};
   state.nextRetryAt=transient?(state.attempts>=3?Date.now()+86400000:Date.now()+retryDelay(state.attempts)):null;
-  console.error('premium_update_failure',JSON.stringify({dataset:chosen,stage:state.stage,batchId:(state.work||state.derivedWork)?.batchId,count:(state.work||state.derivedWork)?.pending?.count,status:state.status,reason:state.lastError,nextRetryAt:state.nextRetryAt}));
+  console.error('premium_update_failure',JSON.stringify({dataset:chosen,stage:state.stage,batchId:(state.work||state.derivedWork)?.batchId,count:(state.work||state.derivedWork)?.pending?.count,status:state.status,reason:state.lastError,nextRetryAt:state.nextRetryAt,validationEvidence:state.validationEvidence}));
  }
  state.lastWallTimeMs=performance.now()-started;const pendingWork=state.work||state.derivedWork;state.pendingBatches=pendingWork?Math.ceil((pendingWork.totalItems-pendingWork.processedItems)/batchSize):0;
  await save();console.info('premium_update_checkpoint',JSON.stringify({dataset:chosen,status:state.status,stage:state.stage,batchId:(state.work||state.derivedWork)?.batchId,cursor:state.cursor,processedItems:(state.work||state.derivedWork)?.processedItems,wallTimeMs:state.lastWallTimeMs,metrics:(state.work||state.derivedWork)?.metrics}));

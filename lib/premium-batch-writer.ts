@@ -20,7 +20,15 @@ export function validatedBatchSize(n:number){if(!Number.isInteger(n)||n<1||n>WRI
 export async function beginRowWrite(key:string,data:any,date:string|null,jobId:string,batchSize=WRITER_CONFIG.batchSize):Promise<RowWrite>{
  validatedBatchSize(batchSize);if(!guardedSnapshot(key))throw Error('WRITER_KEY_NOT_GUARDED');
  const rowField=Array.isArray(data.rows)?'rows':Array.isArray(data.stocks)?'stocks':null;
- if(!rowField||!data[rowField].length||data[rowField].length>WRITER_CONFIG.maxRows)throw Error('WRITER_ROW_COUNT_INVALID');
+ if(!rowField||!data[rowField].length||data[rowField].length>WRITER_CONFIG.maxRows){
+  // Counts only: preserve the failure code/gate and never log source rows.
+  const validationEvidence={snapshotKey:key,rowField,receivedCount:rowField?data[rowField].length:null,
+   expectedMin:1,expectedMax:WRITER_CONFIG.maxRows,
+   declaredCount:Number.isSafeInteger(data.count)?data.count:Number.isSafeInteger(data.recordCount)?data.recordCount:null,
+   effectiveDate:date,reason:!rowField?'ROW_ARRAY_MISSING':data[rowField].length===0?'ROW_ARRAY_EMPTY':'ROW_LIMIT_EXCEEDED'};
+  console.error('premium_writer_row_count_invalid',validationEvidence);
+  throw Object.assign(Error('WRITER_ROW_COUNT_INVALID'),{validationEvidence});
+ }
  if((key.startsWith('official-price-day:')||key.startsWith('institutional-history:market:'))&&(data.tradeDate!==date||key.split(':').at(-1)!==date||data[rowField].some((r:any)=>(r.tradeDate||r.date)!==date)))throw Error('WRITER_DATASET_DATE_MISMATCH');
  const text=JSON.stringify(data),bytes=new TextEncoder().encode(text).byteLength;if(bytes>WRITER_CONFIG.maxCandidateBytes)throw Error('WRITER_CANDIDATE_TOO_LARGE');
  const identities=new Set();for(const r of data[rowField]){const identity=(r.symbol||r.id)+':'+(r.tradeDate||r.date||date);if(identities.has(identity))throw Error('WRITER_DUPLICATE_ROW');identities.add(identity);}
