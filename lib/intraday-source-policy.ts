@@ -1,5 +1,7 @@
-// Operational safe hold: serve validated cache only; retain adapters for later acceptance.
-export const INTRADAY_SAFE_HOLD = true;
+// Explicit server source selection; Fugle remains opt-in for future acceptance.
+export const INTRADAY_SAFE_HOLD = false;
+export const INTRADAY_CACHE_MS = 5 * 60_000;
+export function intradaySource(value?:string):'yahoo'|'fugle'{return value==='fugle'?'fugle':'yahoo';}
 export const INTRADAY_RETRY_CONFIG={rateLimitMs:15*60_000,transientMs:60_000,maximumMs:60*60_000,concurrency:2};
 export function intradayRetry(status:number|null,retryAfter:string|null,now=Date.now()){
  const seconds=retryAfter&&/^\d+$/.test(retryAfter)?Number(retryAfter)*1000:null;

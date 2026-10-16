@@ -1,5 +1,6 @@
-import {intradayRetry,INTRADAY_RETRY_CONFIG,INTRADAY_SAFE_HOLD} from '@/lib/intraday-source-policy';
+import {intradayRetry,INTRADAY_RETRY_CONFIG,INTRADAY_SAFE_HOLD,INTRADAY_CACHE_MS,intradaySource} from '@/lib/intraday-source-policy';
 import {tryFugle60m} from '@/lib/server-fugle-60m';
+import {hourlyIndicators} from '@/lib/cdp-resonance';
 import {fugleCacheFresh} from '@/lib/fugle-60m';
 import {readSourceIntraday} from '@/lib/fundamental-read-transport';
 import {env,waitUntil} from 'cloudflare:workers';
@@ -7,15 +8,16 @@ import catalog from '@/lib/data/stocks.json';
 import {readSnapshot,writeSnapshot} from '@/lib/server-snapshot';
 import {locked} from '@/lib/site-mode';
 import {parseYahooIntraday,assertIntradayPublication} from '@/lib/intraday-candles';
-const intradayEnv=env as {FUGLE_API_KEY?:string;PREMIUM_DATA_UPSTREAM?:string};
+const intradayEnv=env as {FUGLE_API_KEY?:string;PREMIUM_DATA_UPSTREAM?:string;INTRADAY_SOURCE?:string};
+const selectedSource=intradaySource(intradayEnv.INTRADAY_SOURCE);
 const pending=new Map<string,Promise<any>>();
 const providerKey='intraday:provider-backoff';
 async function cooldown(symbol:string){const states=await Promise.all([readSnapshot<any>(providerKey),readSnapshot<any>('intraday:retry:'+symbol)]);return states.map(s=>s?.data).filter(s=>s&&Date.parse(s.nextRetryAt)>Date.now()).sort((a,b)=>Date.parse(b.nextRetryAt)-Date.parse(a.nextRetryAt))[0]||null;}
 function deferred(state:any){return Object.assign(Error('INTRADAY_SOURCE_DEFERRED'),{retry:state});}
 async function refresh(symbol:string,market:string){
  if(pending.has(symbol))return pending.get(symbol)!;
- const task=(async()=>{if(intradayEnv.PREMIUM_DATA_UPSTREAM){const next=await readSourceIntraday(symbol),old=await readSnapshot('intraday60:'+symbol);assertIntradayPublication(next,old);await writeSnapshot('intraday60:'+symbol,next,next.dataDate);return next;}const fugle=await tryFugle60m(symbol,market,intradayEnv.FUGLE_API_KEY);if(fugle)return fugle;const backoff=await cooldown(symbol);if(backoff)throw deferred(backoff);if(pending.size>INTRADAY_RETRY_CONFIG.concurrency)throw deferred(intradayRetry(503,null));const suffix=market==='上櫃'?'TWO':'TW';const response=await fetch(`https://query1.finance.yahoo.com/v8/finance/chart/${symbol}.${suffix}?range=1mo&interval=5m&includePrePost=false`,{headers:{Accept:'application/json'},signal:AbortSignal.timeout(12000)});if(!response.ok){const retry=intradayRetry(response.status,response.headers.get('retry-after'));await writeSnapshot(providerKey,retry,null);throw Object.assign(Error('INTRADAY_SOURCE_HTTP_'+response.status),{retry});}const next=parseYahooIntraday(await response.json(),symbol,market),key='intraday60:'+symbol;
-  const old=await readSnapshot(key);assertIntradayPublication(next,old);await writeSnapshot(key,next,next.dataDate);return next;
+ const task=(async()=>{if(intradayEnv.PREMIUM_DATA_UPSTREAM){const next=await readSourceIntraday(symbol),old=await readSnapshot('intraday60:'+symbol);assertIntradayPublication(next,old);await writeSnapshot('intraday60:'+symbol,next,next.dataDate);return next;}if(selectedSource==='fugle'){const fugle=await tryFugle60m(symbol,market,intradayEnv.FUGLE_API_KEY);if(fugle)return fugle;}const backoff=await cooldown(symbol);if(backoff)throw deferred(backoff);if(pending.size>INTRADAY_RETRY_CONFIG.concurrency)throw deferred(intradayRetry(503,null));const suffix=market==='上櫃'?'TWO':'TW';const response=await fetch(`https://query1.finance.yahoo.com/v8/finance/chart/${symbol}.${suffix}?range=1mo&interval=5m&includePrePost=false`,{headers:{Accept:'application/json'},signal:AbortSignal.timeout(12000)});if(!response.ok){const retry=intradayRetry(response.status,response.headers.get('retry-after'));await writeSnapshot(providerKey,retry,null);throw Object.assign(Error('INTRADAY_SOURCE_HTTP_'+response.status),{retry});}const next=parseYahooIntraday(await response.json(),symbol,market),key='intraday60:'+symbol;
+  const old=await readSnapshot(key);assertIntradayPublication(next,old);await writeSnapshot(key,next,next.dataDate);const completed=next.bars.filter(b=>!b.provisional&&b.completeness==='complete');console.info('intraday_yahoo_success',{symbol,httpStatus:response.status,bars:next.bars.length,completedBars:completed.length,dataDate:next.dataDate,source:next.source,cachePublished:true,ma60:hourlyIndicators(completed).ma.MA60.at(-1)??null});return next;
  })().catch(async e=>{if(!e.retry){const retry=intradayRetry(null,null);await writeSnapshot(/Abort|Timeout/i.test(String(e))?providerKey:'intraday:retry:'+symbol,{...retry,status:/Abort|Timeout/i.test(String(e))?'source_timeout':'validation_failed'},null).catch(()=>{});e.retry=retry;}throw e;}).finally(()=>pending.delete(symbol));pending.set(symbol,task);return task;
 }
 export async function GET(req:Request){
@@ -24,20 +26,20 @@ export async function GET(req:Request){
  try{
   const stored=await readSnapshot<any>('intraday60:'+symbol);
   if(locked()){const m=await import('@/lib/membership');await m.canReadStock(req,symbol,(await readSnapshot<any>('stock:'+symbol))?.dataDate||stored?.dataDate||null);}
-  let trusted:any=null;if(stored)try{assertIntradayPublication(stored.data);trusted=stored.data;}catch{}
+  let trusted:any=null;if(stored)try{assertIntradayPublication(stored.data);if(stored.data.symbol===symbol&&stored.data.market===stock.market)trusted=stored.data;}catch{}
   // Stop all provider/upstream traffic while production minute data is unverified.
   // Keep the member guard above this branch and never mutate trusted snapshots.
   if(INTRADAY_SAFE_HOLD)return Response.json(trusted
    ?{...trusted,stale:true,needsRefresh:false,refreshFailed:true,safeHold:true,autoRetry:false,sourceStatus:'source_unavailable',cacheStatus:'snapshot'}
    :{symbol,bars:[],status:'unavailable',safeHold:true,autoRetry:false,sourceStatus:'source_unavailable',error:'資料來源暫不可用'},
    {status:trusted?200:503,headers});
-  const fugleFresh=trusted&&fugleCacheFresh(trusted);
-  if(trusted&&(u.searchParams.get('refresh')!=='1'||fugleFresh)){
-   const deferredState=fugleFresh?null:await cooldown(symbol),needsRefresh=!fugleFresh&&(!!intradayEnv.FUGLE_API_KEY||!!intradayEnv.PREMIUM_DATA_UPSTREAM||!deferredState)&&Date.now()-stored!.updatedAt>30_000;
+  const cacheFresh=trusted&&(selectedSource==='fugle'?fugleCacheFresh(trusted):Date.now()-stored!.updatedAt<INTRADAY_CACHE_MS);
+  if(trusted&&(u.searchParams.get('refresh')!=='1'||cacheFresh)){
+   const deferredState=cacheFresh?null:await cooldown(symbol),needsRefresh=!cacheFresh&&(selectedSource==='yahoo'||!!intradayEnv.FUGLE_API_KEY||!!intradayEnv.PREMIUM_DATA_UPSTREAM)&&!deferredState&&Date.now()-stored!.updatedAt>INTRADAY_CACHE_MS;
    if(needsRefresh)waitUntil(refresh(symbol,stock.market).catch(()=>{}));
    return Response.json({...trusted,needsRefresh,cacheStatus:'snapshot',stale:needsRefresh||!!deferredState,...(deferredState?{refreshFailed:true,nextRetryAt:deferredState.nextRetryAt,sourceStatus:deferredState.status}:{})},{headers});
   }
   try{const value=await refresh(symbol,stock.market);return Response.json({...value,stale:!!value.stale},{headers});}
-  catch(e:any){console.error('intraday_source_unavailable',symbol,e instanceof Error?e.message:'unknown');const retry=e.retry||await cooldown(symbol),state={nextRetryAt:retry?.nextRetryAt||null,sourceStatus:retry?.status||'source_unavailable',source:trusted?.source||'Yahoo Finance 5m OHLCV'};return Response.json(trusted?{...trusted,...state,stale:true,refreshFailed:true}:{symbol,bars:[],status:'unavailable',...state,error:retry?.status==='source_rate_limited'?'分鐘行情來源暫時限流，保留最近可信資料並延後重試。':'目前無可驗證的 60 分鐘分時資料，請稍後重試。'},{status:trusted?200:503,headers});}
+  catch(e:any){console.error('intraday_source_unavailable',symbol,e instanceof Error?e.message:'unknown');const retry=e.retry||await cooldown(symbol),state={nextRetryAt:retry?.nextRetryAt||null,sourceStatus:retry?.status||'source_unavailable',source:trusted?.source||'Yahoo Finance 5m OHLCV'};return Response.json(trusted?{...trusted,...state,stale:true,refreshFailed:true}:{symbol,bars:[],status:'unavailable',...state,autoRetry:false,error:'60 分 K 暫無可用資料'},{status:trusted?200:503,headers});}
  }catch(e){if(locked()){const m=await import('@/lib/membership');if(e instanceof m.AccessError)return m.failure(e);}return Response.json({error:'分時資料暫時無法取得'},{status:503,headers});}
 }
