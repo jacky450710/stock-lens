@@ -10,6 +10,9 @@
     "test": "node --test --test-isolation=none --test-concurrency=1 tests/*.test.mjs",
     "typecheck": "../node_modules/.bin/tsc -p tsconfig.json",
     "build": "bash scripts/wrangler-local.sh deploy --dry-run --outdir .build",
-    "verify:official": "node scripts/verify-official.mjs"
+    "verify:official": "node scripts/verify-official.mjs",
+    "config:test": "node scripts/check-test-config.mjs",
+    "build:test:dry": "node scripts/build-test-local.mjs",
+    "test:config": "node --test --test-isolation=none tests/test-config.test.mjs"
   }
 }
