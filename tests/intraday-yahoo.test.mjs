@@ -46,7 +46,7 @@ test('parallel requests and repeated force taps use one Yahoo fetch, then real l
 test('429 persists provider cooldown; same/different symbols and forced taps cannot flood Yahoo',async()=>{
  const {sqlite,route,store}=await context(),original=globalThis.fetch;let calls=0;
  try{globalThis.fetch=async()=>{calls++;return new Response('',{status:429,headers:{'retry-after':'1200'}});};
- for(const symbol of ['2330','2330','2327','6488']){const r=await route.GET(req(symbol,true)),v=await r.json();assert.equal(r.status,503);assert.equal(v.error,'60 分 K 暫無可用資料');assert.deepEqual(v.bars,[]);assert.equal(v.sourceStatus,'source_rate_limited');}
+ for(const symbol of ['2330','2330','2327','6488']){const r=await route.GET(req(symbol,true)),v=await r.json();assert.equal(r.status,503);assert.match(v.error,/限流/);assert.deepEqual(v.bars,[]);assert.equal(v.sourceStatus,'source_rate_limited');}
  assert.equal(calls,1);const saved=(await store.readSnapshot('intraday:provider-backoff',true)).data;assert.ok(Date.parse(saved.nextRetryAt)-Date.now()>1190_000);
  assert.equal(await store.readSnapshot('intraday60:2330',true),null);
  }finally{globalThis.fetch=original;sqlite.close();}
@@ -77,5 +77,66 @@ test('Locked unauthenticated requests are still rejected before source/cache acc
  const {sqlite,route}=await context({STOCK_LENS_MODE:'locked'}),original=globalThis.fetch;try{globalThis.fetch=async()=>assert.fail('not authorized');assert.equal((await route.GET(req())).status,401);}finally{globalThis.fetch=original;sqlite.close();}
 });
 test('client has no polling timer, deduplicates a stable refresh key and keeps historical chart separate from resonance',()=>{
- const ui=readFileSync('preview/midnight-f1.tsx','utf8');assert.doesNotMatch(ui,/setInterval/);assert.match(ui,/retryAfter\.current\[symbol\]/);assert.doesNotMatch(ui,/:refresh:'\+retry/);assert.match(ui,/<ResonanceChart model=\{chartModel\}/);assert.match(ui,/const model=useMemo\(\(\)=>buildCdpResonance/);assert.match(ui,/60 分 K 暫無可用資料/);
+ const ui=readFileSync('preview/midnight-f1.tsx','utf8');assert.doesNotMatch(ui,/setInterval/);assert.match(ui,/retryAfter\.current\[symbol\]/);assert.doesNotMatch(ui,/:refresh:'\+retry/);assert.match(ui,/<ResonanceChart model=\{chartModel\}/);assert.match(ui,/const model=useMemo\(\(\)=>buildCdpResonance/);assert.match(ui,/setError\(intradayErrorMessage\(e\)\)/);
+});
+
+// Regression cases reproduced against deployed v20 source before the fix.
+for(const [kind,expected] of [['403','source_forbidden'],['network','source_network_error'],['json','source_invalid_json'],['empty','source_empty'],['range','source_range_unavailable']])test(`v20 regression: ${kind} keeps its true source failure category`,async()=>{
+ const {sqlite,route}=await context(),original=globalThis.fetch;
+ try{
+  globalThis.fetch=async()=>{
+   if(kind==='403')return new Response('forbidden',{status:403});
+   if(kind==='network')throw new TypeError('local simulated connection failure');
+   if(kind==='json')return new Response('{invalid',{headers:{'content-type':'application/json'}});
+   if(kind==='empty'){const p=payload();p.chart.result[0].timestamp=[];for(const k of ['open','high','low','close','volume'])p.chart.result[0].indicators.quote[0][k]=[];return Response.json(p);}
+   return Response.json({chart:{result:null,error:{code:'Unprocessable Entity',description:'5m data not available for the requested range; must be within the last 60 days'}}});
+  };
+  const response=await route.GET(req());assert.equal(response.status,503);
+  const data=await response.json();assert.equal(data.sourceStatus,expected);assert.deepEqual(data.bars,[]);
+ }finally{globalThis.fetch=original;sqlite.close();}
+});
+
+test('v20 regression: mixed explicit timezones preserve chronological open/close',async()=>{
+ const {aggregateIntraday60}=await loadTS('lib/intraday-candles.ts');
+ const base={symbol:'2330',source:'EXPLICIT TEST ONLY',high:110,low:90,volume:100};
+ const bars=aggregateIntraday60([
+  {...base,startTime:'2026-10-14T09:00:00+08:00',open:100,close:101},
+  {...base,startTime:'2026-10-14T01:05:00Z',open:102,close:103},
+ ],'2330',5,new Date('2026-10-14T06:00:00Z'));
+ assert.equal(bars[0].open,100);assert.equal(bars[0].close,103);assert.equal(bars[0].completeness,'partial');
+});
+
+for(const symbol of ['2454','2317','0050'])test(`${symbol} route uses the catalog market and one Yahoo 5m request`,async()=>{
+ const {sqlite,route}=await context(),original=globalThis.fetch;let calls=0;
+ try{globalThis.fetch=async url=>{calls++;assert.equal(new URL(url).hostname,'query1.finance.yahoo.com');assert.ok(new URL(url).pathname.endsWith(symbol+'.TW'));return Response.json(payload(symbol));};const r=await route.GET(req(symbol));assert.equal(r.status,200);assert.ok((await r.json()).bars.length>=60);assert.equal(calls,1);}finally{globalThis.fetch=original;sqlite.close();}
+});
+test('Yahoo timeout has no HTTP result, one call, persisted bounded cooldown and readable UI state',async()=>{
+ const {sqlite,route,store}=await context(),original=globalThis.fetch;let calls=0;
+ try{globalThis.fetch=async()=>{calls++;throw new DOMException('simulated timeout','TimeoutError');};
+ for(let i=0;i<2;i++){const response=await route.GET(req());assert.equal(response.status,503);const d=await response.json();assert.equal(d.sourceStatus,'source_timeout');assert.equal(d.providerHttpStatus,null);assert.match(policy.intradayErrorMessage(d),/逾時/);}
+ assert.equal(calls,1);assert.equal((await store.readSnapshot('intraday:provider-backoff',true)).data.errorCode,'YAHOO_TIMEOUT');
+ }finally{globalThis.fetch=original;sqlite.close();}
+});
+test('HTTP 422 range rejection is distinguished from a generic HTTP failure',async()=>{
+ const {sqlite,route}=await context(),original=globalThis.fetch;
+ try{globalThis.fetch=async()=>Response.json({chart:{result:null,error:{description:'5m data not available for requested range; last 60 days'}}},{status:422});const r=await route.GET(req());assert.equal(r.status,503);const d=await r.json();assert.equal(d.sourceStatus,'source_range_unavailable');assert.equal(d.providerHttpStatus,422);assert.deepEqual(d.bars,[]);}finally{globalThis.fetch=original;sqlite.close();}
+});
+test('front-end client preserves source status and actual response cannot be interpreted as a valid empty chart',async()=>{
+ const cache=await loadTS('lib/stock-client-cache.ts'),original=globalThis.fetch;
+ try{
+  globalThis.fetch=async()=>Response.json({error:'60 分 K 暫無可用資料',sourceStatus:'source_forbidden',nextRetryAt:new Date(Date.now()+60000).toISOString()},{status:503});
+  await assert.rejects(cache.stockQuery('60m-diagnostic:'+crypto.randomUUID(),'/api/intraday?id=2330'),e=>{assert.equal(e.sourceStatus,'source_forbidden');assert.match(policy.intradayErrorMessage(e),/403/);return true;});
+  assert.equal(policy.intradayErrorMessage({status:401,message:'請登入'}),'請登入');
+ }finally{globalThis.fetch=original;}
+});
+test('unknown stock rejects before provider access; provider identity mismatch never publishes',async()=>{
+ const {sqlite,route}=await context(),original=globalThis.fetch;let calls=0;
+ try{globalThis.fetch=async()=>{calls++;return Response.json(payload('2327'));};assert.equal((await route.GET(req('2330.TW'))).status,400);assert.equal(calls,0);const r=await route.GET(req());assert.equal(r.status,503);assert.equal((await r.json()).sourceStatus,'validation_failed');}finally{globalThis.fetch=original;sqlite.close();}
+});
+
+test('backend faults, API JSON parse faults and client validation faults have different user states',()=>{
+ assert.equal(policy.intradayFailure(Error('SIMULATED_STORAGE_FAILURE')).status,'backend_error');
+ assert.match(policy.intradayErrorMessage({sourceStatus:'backend_error'}),/服務/);
+ assert.match(policy.intradayErrorMessage(new SyntaxError('simulated API JSON failure')),/無法解析/);
+ assert.match(policy.intradayErrorMessage(Error('資料驗證未通過，保留最近有效資料')),/格式驗證/);
 });

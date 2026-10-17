@@ -245,3 +245,10 @@ test('shared UI imports only the canonical gate; secret access remains in server
     assert.doesNotMatch(source, /FUGLE_API_KEY|server-fugle-60m|from ['"].*fugle-60m/);
   }
 });
+
+test('missing Fugle credential has no fabricated HTTP 401; network error is not a key/auth failure',async()=>{
+ const missing=await f.requestFugle60m({key:'',symbol:'2330',market:'上市',now,fetcher:async()=>assert.fail('must not call provider')});
+ assert.equal(missing.ok,false);assert.equal(missing.reason,'FUGLE_NOT_CONFIGURED');assert.equal(missing.retry.httpStatus,null);assert.equal(missing.retry.status,'configuration_missing');
+ const failed=await f.requestFugle60m({key:'EXPLICIT TEST ONLY',symbol:'2330',market:'上市',now,fetcher:async()=>{throw new TypeError('simulated network failure');},sleep:async()=>{}});
+ assert.equal(failed.ok,false);assert.equal(failed.reason,'FUGLE_NETWORK_ERROR');assert.equal(failed.retry.status,'source_network_error');assert.notEqual(failed.event,'fugle_60m_auth_error');
+});

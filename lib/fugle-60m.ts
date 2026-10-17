@@ -10,7 +10,7 @@ export const FUGLE_60M = {
   retryDelayMs: 1250,
   intradayCacheMs: 10 * 60_000,
   closedCacheMs: 60 * 60_000,
-  requestsPerMinute: 40, // Headroom below the basic plan's 60/min (per isolate).
+  requestsPerMinute: 40, // Local per-isolate budget; does not prove plan entitlement.
 } as const;
 
 export type FugleEvent = 'fugle_60m_success' | 'fugle_60m_empty' |
@@ -97,8 +97,9 @@ export async function requestFugle60m(options: RequestOptions): Promise<Result> 
   const {key, symbol, market, now = new Date(), fetcher = fetch,
     sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), reserve = () => true} = options;
   const fail = (event: FugleEvent, reason: string, status: number | null = null, after: string | null = null): Failure =>
-    ({ok: false, event, reason, retry: {...intradayRetry(status, after, now.getTime()), source: 'fugle'}});
-  if (!key.trim()) return fail('fugle_60m_auth_error', 'FUGLE_NOT_CONFIGURED', 401);
+    ({ok: false, event, reason, retry: {...intradayRetry(status, after, now.getTime()), source: 'fugle',
+      ...(reason==='FUGLE_NOT_CONFIGURED'?{status:'configuration_missing'}:reason==='FUGLE_NETWORK_ERROR'?{status:'source_network_error'}:{})}});
+  if (!key.trim()) return fail('fugle_60m_auth_error', 'FUGLE_NOT_CONFIGURED'); // No HTTP request occurred.
   const to = taipei(now.getTime()).toISOString().slice(0, 10);
   const from = taipei(now.getTime() - FUGLE_60M.historyDays * 86400_000).toISOString().slice(0, 10);
   const url = new URL(FUGLE_60M.endpoint + encodeURIComponent(symbol));

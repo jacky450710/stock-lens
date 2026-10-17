@@ -10,3 +10,38 @@ export function intradayRetry(status:number|null,retryAfter:string|null,now=Date
  const delay=Math.min(INTRADAY_RETRY_CONFIG.maximumMs,Math.max(minimum,Number.isFinite(headerMs)?headerMs:0));
  return {status:status===429?'source_rate_limited':status===null?'source_timeout':'source_unavailable',httpStatus:status,nextRetryAt:new Date(now+delay).toISOString(),lastAttemptAt:new Date(now).toISOString(),source:'Yahoo Finance 5m OHLCV'};
 }
+
+/** Safe categories only: never echo provider bodies, URLs or authentication data. */
+export function intradayFailure(error:unknown,now=Date.now()){
+ const e=error instanceof Error?error:new Error('INTRADAY_BACKEND_ERROR'),message=e.message;
+ const http=/^INTRADAY_SOURCE_HTTP_(\d{3})$/.exec(message),observed=(e as Error&{providerHttpStatus?:number}).providerHttpStatus,httpStatus=http?Number(http[1]):typeof observed==='number'&&observed>=100&&observed<=599?observed:null;
+ let status=message.startsWith('INTRADAY_')?'validation_failed':'backend_error',errorCode=message.startsWith('INTRADAY_')?'INTRADAY_RESPONSE_INVALID':'INTRADAY_BACKEND_ERROR';
+ if(http){status=httpStatus===429?'source_rate_limited':httpStatus===403?'source_forbidden':httpStatus===401?'source_auth_required':'source_http_error';errorCode='YAHOO_HTTP_'+httpStatus;}
+ else if(/^(AbortError|TimeoutError)$/.test(e.name)){status='source_timeout';errorCode='YAHOO_TIMEOUT';}
+ else if(message==='INTRADAY_NETWORK_ERROR'){status='source_network_error';errorCode='YAHOO_NETWORK_ERROR';}
+ else if(message==='INTRADAY_JSON_INVALID'){status='source_invalid_json';errorCode='YAHOO_RESPONSE_INVALID_JSON';}
+ else if(message==='INTRADAY_SOURCE_EMPTY'){status='source_empty';errorCode='YAHOO_EMPTY';}
+ else if(message==='INTRADAY_RANGE_UNAVAILABLE'){status='source_range_unavailable';errorCode='YAHOO_RANGE_UNAVAILABLE';}
+ else if(message==='INTRADAY_PROVIDER_SYMBOL_INVALID'){status='validation_failed';errorCode='YAHOO_SYMBOL_INVALID';}
+ else if(message==='INTRADAY_PROVIDER_ERROR'){status='source_unavailable';errorCode='YAHOO_PROVIDER_ERROR';}
+ return {...intradayRetry(httpStatus,null,now),status,errorCode,httpStatus};
+}
+export function intradayErrorMessage(value:{status?:number;sourceStatus?:string|null;message?:string;name?:string}){
+ if((value.status===401||value.status===403)&&!value.sourceStatus)return value.message||'請先登入並確認存取權限。';
+ if(value.name==='SyntaxError'&&!value.sourceStatus)return '60 分資料服務回應無法解析，請稍後再試。';
+ if(value.message==='資料驗證未通過，保留最近有效資料')return '60 分資料格式驗證未通過，保留最近可信資料。';
+ const messages:Record<string,string>={
+  source_rate_limited:'Yahoo 分鐘來源暫時限流，請待冷卻後再試。',
+  source_forbidden:'Yahoo 分鐘來源拒絕存取（HTTP 403）。',
+  source_auth_required:'Yahoo 分鐘來源要求授權（HTTP 401）。',
+  source_timeout:'分鐘來源連線逾時，請稍後再試。',
+  source_network_error:'分鐘來源連線失敗，尚未取得有效回應。',
+  source_invalid_json:'分鐘來源回應不是有效 JSON，暫不顯示 K 棒。',
+  source_empty:'分鐘來源未回傳可用盤中資料。',
+  source_range_unavailable:'分鐘來源不提供目前請求的日期範圍。',
+  validation_failed:'分時資料格式、時間或股票代號驗證未通過。',
+  backend_error:'60 分資料服務暫時無法讀取可信資料，請稍後再試。',
+  source_http_error:'分鐘來源回傳錯誤狀態，暫不顯示 K 棒。',
+ };
+ return messages[value.sourceStatus||'']||'60 分 K 暫無可用資料';
+}
