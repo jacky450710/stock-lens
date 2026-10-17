@@ -1,5 +1,8 @@
 # Phase 2B-1 — offline pre-deployment safety check
 
+Historical Phase 2B-1 record. Account pinning and offline result semantics have
+since been updated in [PHASE2B-2.md](PHASE2B-2.md); remote operations remain blocked.
+
 No deployment, D1 migration/write, resource creation, Secret provisioning or Cron
 activation is authorized. No Premium/V2/Sites resources are connected or changed.
 

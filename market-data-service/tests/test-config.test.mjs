@@ -10,12 +10,24 @@ const configs=await readConfigs(),report=checkPolicy(configs);
 test('deployment preflight blocks missing/inherited accounts and never infers ownership or name availability',()=>{
   const raw={env:{test:{}}},initial=checkPreflight(configs,raw);
   assert.equal(initial.accountExplicitlyPinned,false);assert.equal(initial.deploymentReady,false);
+  assert.equal(initial.offlineReady,false);
   assert.ok(initial.blockedReasons.includes('INDEPENDENT_TEST_ACCOUNT_ID_NOT_PINNED'));
   const inherited=structuredClone(configs);inherited.test.account_id='1'.repeat(32);
   assert.equal(checkPreflight(inherited,{account_id:'1'.repeat(32),env:{test:{}}}).accountExplicitlyPinned,false);
   const pinned=checkPreflight(inherited,{env:{test:{account_id:'1'.repeat(32)}}});
   assert.equal(pinned.accountExplicitlyPinned,true);assert.equal(pinned.deploymentReady,false);
   assert.equal(pinned.workerNameAvailability,'not verified');assert.equal(pinned.accountOwnership,'not verified');
+  assert.equal(pinned.offlineReady,false);assert.ok(pinned.offlineBlockedReasons.includes('TEST_ACCOUNT_ID_MISMATCH'));
+});
+test('owner-confirmed account is pinned ONLY in test; offline success is not API verification or deploy authorization',()=>{
+  assert.equal(configs.test.account_id,'f3daff96c8ef17ca3dc70c3ef051546e');
+  assert.equal(configs.local.account_id,undefined);
+  const result=checkPreflight(configs,{env:{test:{account_id:configs.test.account_id}}});
+  assert.equal(result.offlineReady,true);assert.equal(result.offlinePreflight,'pass');
+  assert.deepEqual(result.offlineBlockedReasons,[]);assert.equal(result.accountMatchesOwnerReport,true);
+  for(const key of ['accountOwnership','d1Ownership','workerNameAvailability'])assert.equal(result[key],'owner-reported');
+  assert.equal(result.remoteApiVerification,'not performed');assert.equal(result.deploymentReady,false);
+  assert.ok(result.deploymentBlockedReasons.includes('DEPLOYMENT_NOT_AUTHORIZED'));
 });
 test('preflight rejects a different D1 and implicit build hooks that could chain operations',()=>{
   const wrong=structuredClone(configs);wrong.test.d1_databases[0].database_id='12345678-1234-4567-8901-123456789abc';

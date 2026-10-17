@@ -17,8 +17,8 @@
   "env": {
     "test": {
       "name": "stock-lens-market-data-test",
-      // account_id remains unset until the owner confirms their independent account.
-      // preflight:test rejects missing/inherited accounts; a D1 UUID is not account proof.
+      // Owner-confirmed independent test account; not verified through Cloudflare API.
+      "account_id": "f3daff96c8ef17ca3dc70c3ef051546e",
       "workers_dev": false,
       "preview_urls": false,
       "triggers": { "crons": [] },
