@@ -14,6 +14,8 @@
     "config:test": "node scripts/check-test-config.mjs",
     "build:test:dry": "node scripts/build-test-local.mjs",
     "test:config": "node --test --test-isolation=none tests/test-config.test.mjs",
-    "preflight:test": "node scripts/preflight-test.mjs"
+    "preflight:test": "node scripts/preflight-test.mjs",
+    "prepare:test:deployment": "node scripts/prepare-test-deployment.mjs",
+    "test:deployment-plan": "node --test --test-isolation=none tests/deployment-plan.test.mjs"
   }
 }

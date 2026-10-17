@@ -247,3 +247,18 @@ No Windows security checks have been relaxed.
 The shell wrapper remains a local convenience guard, not a Cloudflare IAM boundary.
 Direct Wrangler invocation can bypass it; no deployment rights are implied by an
 offline check. Test service/fetch/fixture flags, public routes and Cron stay disabled.
+
+## Offline disabled-test deployment plan (Phase 2F-2)
+
+After reviewing/committing authorized changes, run from a clean Git checkout:
+
+```sh
+npm run prepare:test:deployment -- --env test
+```
+
+Windows PowerShell: `.\scripts\prepare-test-deployment.ps1 -Environment test`.
+Both use one Node core with no Wrangler/auth/remote operation, no dirty-worktree
+override and no deploy shortcut. Unknown configuration options fail closed.
+`offlineReady` never enables `deploymentReady`; generated plans/bundles are ignored.
+See `PHASE2F-2.md` for the fixed target, checks, platform limits and separately
+authorized first-disabled-deployment checklist (no previous version to roll back).
