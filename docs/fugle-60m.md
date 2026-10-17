@@ -1,5 +1,10 @@
 # Fugle 60-minute adapter
 
+Current deployment gates and owner-reported external evidence are documented in
+[Yahoo 429 fallback](fugle-yahoo-429-fallback.md). In particular, the unit/plan
+claims recorded below were not independently reverified in the restricted current
+executor; they must not be used alone to activate the default-off fallback.
+
 Only `/api/intraday` is extended. The existing `HourBar`, D1 snapshot helper,
 Yahoo fallback and analysis functions remain in use. There are no migrations,
 UI changes, daily/adjusted-source changes or new dependencies.

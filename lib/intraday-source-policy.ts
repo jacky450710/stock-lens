@@ -2,6 +2,9 @@
 export const INTRADAY_SAFE_HOLD = false;
 export const INTRADAY_CACHE_MS = 5 * 60_000;
 export function intradaySource(value?:string):'yahoo'|'fugle'{return value==='fugle'?'fugle':'yahoo';}
+// No implicit opt-in from the presence of a key. Contract must be verified separately.
+export function fugle429FallbackEnabled(value?:string,contract?:string){return value==='1'&&contract==='lots-start-regular-v1';}
+export function yahooRateLimited(state:any){return state?.httpStatus===429||state?.status==='source_rate_limited';}
 export const INTRADAY_RETRY_CONFIG={rateLimitMs:15*60_000,transientMs:60_000,maximumMs:60*60_000,concurrency:2};
 export function intradayRetry(status:number|null,retryAfter:string|null,now=Date.now()){
  const seconds=retryAfter&&/^\d+$/.test(retryAfter)?Number(retryAfter)*1000:null;
@@ -42,6 +45,15 @@ export function intradayErrorMessage(value:{status?:number;sourceStatus?:string|
   validation_failed:'分時資料格式、時間或股票代號驗證未通過。',
   backend_error:'60 分資料服務暫時無法讀取可信資料，請稍後再試。',
   source_http_error:'分鐘來源回傳錯誤狀態，暫不顯示 K 棒。',
+  fugle_auth_required:'Fugle 備援要求有效授權（HTTP 401）。',
+  fugle_forbidden:'Fugle 備援拒絕存取或方案未授權（HTTP 403）。',
+  fugle_rate_limited:'Fugle 備援暫時限流，已停止重試。',
+  fugle_timeout:'Fugle 備援連線逾時，已停止本次請求。',
+  fugle_network_error:'Fugle 備援連線失敗，尚未取得有效回應。',
+  fugle_validation_failed:'Fugle 備援資料未通過驗證，保留最近可信資料。',
+  fugle_insufficient_history:'Fugle 備援不足 60 根完整 K 棒，暫不產生 MA60。',
+  fugle_configuration_missing:'Fugle 備援未配置可用憑證。',
+  fugle_unavailable:'Fugle 備援目前不可用，已停止本次請求。',
  };
  return messages[value.sourceStatus||'']||'60 分 K 暫無可用資料';
 }
