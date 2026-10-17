@@ -1,6 +1,6 @@
 import {DatabaseSync} from 'node:sqlite';
 import {build} from 'esbuild';
-import {mkdirSync,readFileSync} from 'node:fs';
+import {mkdirSync,readFileSync,readdirSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 mkdirSync('.local',{recursive:true,mode:0o700});
@@ -11,10 +11,11 @@ export async function load(name) {
 }
 export function sqliteD1() {
   const sqlite=new DatabaseSync(':memory:');
-  sqlite.exec(readFileSync('migrations/0001_market.sql','utf8'));
+  for(const name of readdirSync('migrations').filter(n=>n.endsWith('.sql')).sort()) sqlite.exec(readFileSync('migrations/'+name,'utf8'));
   const prepare=sql=>{
     let values=[];
     const statement={
+      sql, // Test-only introspection for deterministic interleavings; not HTTP input.
       bind(...args){values=args;return statement;},
       async all(){const result=sqlite.prepare(sql).all(...values).map(r=>({...r}));return {success:true,results:result,meta:{changes:sqlite.prepare('SELECT changes() n').get().n,duration:0}};},
       async first(column){const row=(await statement.all()).results[0];return column?row?.[column]??null:row??null;},

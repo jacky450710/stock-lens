@@ -1,5 +1,6 @@
 import type {Database, D1Result, Env, Job, Provenance, Statement} from './types';
 import {bytes, canonical, chainNext, EMPTY_CHAIN, HttpError, LIMITS, sha256} from './format';
+import {fencedBatch, LIVE_LEASE, ownsLease} from './fencing';
 import {checkDate, extractDay, fetchOfficialDay, twseUrl, validateRows} from './twse';
 
 const JOB_COLUMNS='id,request_hash,version_id,trade_date,provenance,stage,total_items,cursor,processed_items,excluded_items,filtered_items,chain,verify_cursor,verify_chain,lease_token,lease_until,last_error,last_metrics,created_at,updated_at,fetch_attempts,next_attempt_at';
@@ -20,10 +21,25 @@ export async function createJob(env:Env,input:any,local:boolean) {
   if(prior) {if(prior.request_hash!==requestHash) throw new HttpError(409,'IDEMPOTENCY_CONFLICT'); return publicJob(prior);}
   const existing=await env.MARKET_DB.prepare('SELECT id FROM jobs WHERE trade_date=? AND provenance=? AND stage IN (\'fetch\',\'write\',\'verify\',\'publish\')').bind(date,provenance).first();
   if(existing) throw new HttpError(409,'JOB_ALREADY_ACTIVE');
-  await env.MARKET_DB.batch([
+  try { await env.MARKET_DB.batch([
+    env.MARKET_DB.prepare('INSERT INTO transaction_guards(slot,lease_valid,write_valid) VALUES(1,1,1)'),
     env.MARKET_DB.prepare('INSERT INTO quote_versions(id,trade_date,provenance,status,source,metadata,created_at) VALUES(?,?,?,\'staging\',?,?,?)').bind(version,date,provenance,provenance==='official'?twseUrl(date):'LOCAL FIXTURE — NOT OFFICIAL',canonical({dataset:'TWSE daily',schemaVersion:1}),now),
+    env.MARKET_DB.prepare('UPDATE transaction_guards SET write_valid=(changes()=1) WHERE slot=1'),
     env.MARKET_DB.prepare('INSERT INTO jobs(id,request_hash,version_id,trade_date,provenance,stage,raw_json,total_items,chain,verify_chain,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)').bind(id,requestHash,version,date,provenance,table?'write':'fetch',table?canonical(table):null,table?.data.length||0,EMPTY_CHAIN,EMPTY_CHAIN,now,now),
-  ]);
+    env.MARKET_DB.prepare('UPDATE transaction_guards SET write_valid=(changes()=1) WHERE slot=1'),
+    env.MARKET_DB.prepare('DELETE FROM transaction_guards WHERE slot=1'),
+  ]); } catch(error) {
+    // Unique job ID and one_active_job index arbitrate concurrent creators. The
+    // entire batch (including its version insert) rolls back on conflict.
+    const winner=await getJob(env.MARKET_DB,id);
+    if(winner) {
+      if(winner.request_hash!==requestHash) throw new HttpError(409,'IDEMPOTENCY_CONFLICT');
+      return publicJob(winner);
+    }
+    const active=await env.MARKET_DB.prepare("SELECT id FROM jobs WHERE trade_date=? AND provenance=? AND stage IN ('fetch','write','verify','publish')").bind(date,provenance).first();
+    if(active) throw new HttpError(409,'JOB_ALREADY_ACTIVE');
+    throw error;
+  }
   return publicJob((await getJob(env.MARKET_DB,id))!);
 }
 
@@ -42,12 +58,8 @@ export class Meter implements Database {
     });
     return wrap(this.db.prepare(sql));
   }
-  // Wrapped statements do not carry native D1 handles: execute transactional batches through a dedicated method.
-  async batch(_statements:Statement[]):Promise<D1Result[]> {throw Error('USE_TRANSACTION');}
-  async transaction(items:{sql:string;args:unknown[]}[]) {
-    const results=await this.db.batch(items.map(x=>this.db.prepare(x.sql).bind(...x.args)));
-    return results.map(result=>this.record(result));
-  }
+  // Never allow an unguarded mutation batch through the metered adapter.
+  async batch(_statements:Statement[]):Promise<D1Result[]> {throw Error('USE_FENCED_BATCH');}
 }
 
 export async function stepJob(env:Env,id:string,batch=LIMITS.batch,hooks?:{afterWrite?:()=>void}) {
@@ -56,19 +68,24 @@ export async function stepJob(env:Env,id:string,batch=LIMITS.batch,hooks?:{after
   let job=await getJob(db,id);
   if(!job) throw new HttpError(404,'JOB_NOT_FOUND');
   if(['complete','failed','resource_exceeded'].includes(job.stage)) return {job:publicJob(job),skipped:true};
-  const locked=await db.prepare('UPDATE jobs SET lease_token=?,lease_until=? WHERE id=? AND lease_until<=? RETURNING id').bind(token,now+LIMITS.leaseSeconds,id,now).first();
+  const locked=await db.prepare("UPDATE jobs SET lease_token=?,lease_until=unixepoch()+? WHERE id=? AND lease_until<=unixepoch() AND stage NOT IN ('complete','failed','resource_exceeded') RETURNING id").bind(token,LIMITS.leaseSeconds,id).first();
   if(!locked) throw new HttpError(409,'JOB_LEASED');
   job=(await getJob(db,id))!;
   const stage=job.stage;
+  let failure:unknown;
+  const mutate=async(items:{sql:string;args:unknown[];changes?:number}[])=>{
+    return fencedBatch(env.MARKET_DB,id,token,items,result=>db.record(result));
+  };
+  const updateJob=async(set:string,args:unknown[],clearError=true)=>mutate([{sql:`UPDATE jobs SET ${set}${clearError?',last_error=NULL':''} WHERE ${LIVE_LEASE}`,args:[...args,id,token],changes:1}]);
   try {
     if(stage==='fetch') {
       if(env.ALLOW_OFFICIAL_FETCH!=='1') throw new HttpError(403,'OFFICIAL_FETCH_DISABLED');
       const retry=await db.prepare('SELECT fetch_attempts,next_attempt_at FROM jobs WHERE id=?').bind(id).first<{fetch_attempts:number;next_attempt_at:number}>();
       if(retry!.fetch_attempts>=3) throw new HttpError(409,'FETCH_RETRY_EXHAUSTED');
       if(retry!.next_attempt_at>now) throw new HttpError(429,'FETCH_BACKOFF');
-      await db.prepare('UPDATE jobs SET fetch_attempts=fetch_attempts+1,next_attempt_at=? WHERE id=? AND lease_token=?').bind(now+30*2**retry!.fetch_attempts,id,token).run();
+      await updateJob('fetch_attempts=fetch_attempts+1,next_attempt_at=?',[now+30*2**retry!.fetch_attempts]);
       const fetched=await fetchOfficialDay(job.trade_date);
-      await db.prepare('UPDATE jobs SET raw_json=?,total_items=?,stage=\'write\' WHERE id=? AND lease_token=?').bind(canonical(fetched.table),fetched.table.data.length,id,token).run();
+      await updateJob("raw_json=?,total_items=?,stage='write'",[canonical(fetched.table),fetched.table.data.length]);
     } else if(stage==='write') {
       const end=Math.min(job.cursor+batch,job.total_items);
       const raw=await db.prepare('SELECT e.value FROM jobs j, json_each(j.raw_json,\'$.data\') e WHERE j.id=? AND CAST(e.key AS INTEGER)>=? AND CAST(e.key AS INTEGER)<? ORDER BY CAST(e.key AS INTEGER)').bind(id,job.cursor,end).all<{value:string}>();
@@ -83,8 +100,10 @@ export async function stepJob(env:Env,id:string,batch=LIMITS.batch,hooks?:{after
         rows.push({symbol:quote.symbol,ordinal:ordinal++,payload,sha256:hash}); chain=await chainNext(chain,hash);
       }
       if(rows.length) {
-        await db.transaction(rows.map(row=>({sql:'INSERT INTO quotes(version_id,symbol,ordinal,payload,sha256) SELECT ?,?,?,?,? WHERE EXISTS(SELECT 1 FROM jobs WHERE id=? AND lease_token=?) ON CONFLICT DO NOTHING',args:[job!.version_id,row.symbol,row.ordinal,row.payload,row.sha256,id,token]})));
+        const inserts=await mutate(rows.map(row=>({sql:'INSERT INTO quotes(version_id,symbol,ordinal,payload,sha256) SELECT ?,?,?,?,? WHERE EXISTS(SELECT 1 FROM jobs WHERE id=? AND lease_token=? AND lease_until>unixepoch()) ON CONFLICT DO NOTHING',args:[job!.version_id,row.symbol,row.ordinal,row.payload,row.sha256,id,token]})));
+        if(inserts.some(r=>r.meta.changes!==0&&r.meta.changes!==1)) throw Error('BATCH_INSERT_COUNT_INVALID');
         const read=await db.prepare('SELECT symbol,ordinal,payload,sha256 FROM quotes WHERE version_id=? AND ordinal>=? AND ordinal<? ORDER BY ordinal').bind(job.version_id,job.processed_items,ordinal).all<StoredRow>();
+        if(!await ownsLease(db,id,token)) throw new HttpError(409,'LEASE_LOST');
         if(canonical(read.results)!==canonical(rows)) throw Error('BATCH_READBACK_MISMATCH');
       }
       hooks?.afterWrite?.(); // Unit-test injection only; never reachable from HTTP input/config.
@@ -93,10 +112,10 @@ export async function stepJob(env:Env,id:string,batch=LIMITS.batch,hooks?:{after
       const exclusions=[...(JSON.parse(priorMetadata!.metadata).exclusions||[]),...result.exclusions];
       const done=end===job.total_items;
       if(done && (!ordinal||ordinal+excluded+filtered!==job.total_items)) throw Error('FINAL_ROW_COUNT_INVALID');
-      const updates=[{sql:'UPDATE jobs SET cursor=?,processed_items=?,excluded_items=?,filtered_items=?,chain=?,stage=? WHERE id=? AND lease_token=?',args:[end,ordinal,excluded,filtered,chain,done?'verify':'write',id,token]}];
-      if(done) updates.push({sql:'UPDATE quote_versions SET status=\'sealed\',record_count=?,root_hash=?,metadata=? WHERE id=? AND status=\'staging\' AND EXISTS(SELECT 1 FROM jobs WHERE id=? AND lease_token=?)',args:[ordinal,chain,canonical({dataset:'TWSE daily',schemaVersion:1,integrityVersion:'integrity-v1',sourceRecordCount:job.total_items,excludedUnpriced:excluded,exclusions,filteredOutsideCanonicalSymbolScope:filtered,completeness:'partial',missing:['dated trusted previous reference',...(excluded?['official OHLC unavailable for excluded securities']:[])],volumeUnit:'shares',turnoverUnit:'TWD'}),job.version_id,id,token]});
-      else updates.push({sql:'UPDATE quote_versions SET metadata=? WHERE id=? AND status=\'staging\' AND EXISTS(SELECT 1 FROM jobs WHERE id=? AND lease_token=?)',args:[canonical({dataset:'TWSE daily',schemaVersion:1,exclusions}),job.version_id,id,token]});
-      const changed=await db.transaction(updates);
+      const updates=[{sql:'UPDATE jobs SET cursor=?,processed_items=?,excluded_items=?,filtered_items=?,chain=?,stage=?,last_error=NULL WHERE id=? AND lease_token=? AND lease_until>unixepoch()',args:[end,ordinal,excluded,filtered,chain,done?'verify':'write',id,token],changes:1}];
+      if(done) updates.push({sql:'UPDATE quote_versions SET status=\'sealed\',record_count=?,root_hash=?,metadata=? WHERE id=? AND status=\'staging\' AND EXISTS(SELECT 1 FROM jobs WHERE id=? AND lease_token=? AND lease_until>unixepoch())',args:[ordinal,chain,canonical({dataset:'TWSE daily',schemaVersion:1,integrityVersion:'integrity-v1',sourceRecordCount:job.total_items,excludedUnpriced:excluded,exclusions,filteredOutsideCanonicalSymbolScope:filtered,completeness:'partial',missing:['dated trusted previous reference',...(excluded?['official OHLC unavailable for excluded securities']:[])],volumeUnit:'shares',turnoverUnit:'TWD'}),job.version_id,id,token],changes:1});
+      else updates.push({sql:'UPDATE quote_versions SET metadata=? WHERE id=? AND status=\'staging\' AND EXISTS(SELECT 1 FROM jobs WHERE id=? AND lease_token=? AND lease_until>unixepoch())',args:[canonical({dataset:'TWSE daily',schemaVersion:1,exclusions}),job.version_id,id,token],changes:1});
+      const changed=await mutate(updates);
       if(changed[0].meta.changes!==1) throw new HttpError(409,'LEASE_LOST');
     } else if(stage==='verify') {
       const rows=await db.prepare('SELECT symbol,ordinal,payload,sha256 FROM quotes WHERE version_id=? AND ordinal>=? ORDER BY ordinal LIMIT ?').bind(job.version_id,job.verify_cursor,batch).all<StoredRow>();
@@ -107,32 +126,38 @@ export async function stepJob(env:Env,id:string,batch=LIMITS.batch,hooks?:{after
       }
       const done=cursor===job.processed_items;
       if(!rows.results.length||cursor>job.processed_items||done&&chain!==job.chain) throw Error('VERIFY_ROOT_INVALID');
-      await db.prepare('UPDATE jobs SET verify_cursor=?,verify_chain=?,stage=? WHERE id=? AND lease_token=?').bind(cursor,chain,done?'publish':'verify',id,token).run();
+      await updateJob('verify_cursor=?,verify_chain=?,stage=?',[cursor,chain,done?'publish':'verify']);
     } else if(stage==='publish') {
       if(job.cursor!==job.total_items||job.verify_cursor!==job.processed_items||job.verify_chain!==job.chain) throw Error('PUBLISH_CHECKPOINT_INVALID');
       const previous=await db.prepare('SELECT version_id FROM publications WHERE trade_date=? AND provenance=?').bind(job.trade_date,job.provenance).first<{version_id:string}>();
       if(previous&&previous.version_id!==job.version_id) throw new HttpError(409,'DATE_ALREADY_PUBLISHED_IMMUTABLE');
       // D1 batch is atomic: no reader can see a partially published version.
-      await db.transaction([
-        {sql:'UPDATE quote_versions SET status=\'published\',published_at=? WHERE id=? AND status=\'sealed\'',args:[new Date().toISOString(),job.version_id]},
-        {sql:'INSERT INTO publications(trade_date,provenance,version_id) VALUES(?,?,?) ON CONFLICT DO NOTHING',args:[job.trade_date,job.provenance,job.version_id]},
-        {sql:'UPDATE jobs SET stage=\'complete\',raw_json=NULL WHERE id=? AND lease_token=?',args:[id,token]},
+      await mutate([
+        {sql:'UPDATE quote_versions SET status=\'published\',published_at=? WHERE id=? AND status=\'sealed\' AND EXISTS(SELECT 1 FROM jobs WHERE id=? AND lease_token=? AND lease_until>unixepoch())',args:[new Date().toISOString(),job.version_id,id,token],changes:1},
+        {sql:'INSERT INTO publications(trade_date,provenance,version_id) SELECT ?,?,? WHERE EXISTS(SELECT 1 FROM jobs WHERE id=? AND lease_token=? AND lease_until>unixepoch())',args:[job.trade_date,job.provenance,job.version_id,id,token],changes:1},
+        {sql:'UPDATE jobs SET stage=\'complete\',raw_json=NULL,last_error=NULL WHERE id=? AND lease_token=? AND lease_until>unixepoch()',args:[id,token],changes:1},
       ]);
       const readback=await db.prepare('SELECT version_id FROM publications WHERE trade_date=? AND provenance=?').bind(job.trade_date,job.provenance).first<{version_id:string}>();
       if(readback?.version_id!==job.version_id) throw Error('PUBLICATION_READBACK_FAILED');
     } else throw Error('JOB_STAGE_INVALID');
-    await db.prepare('UPDATE jobs SET last_error=NULL WHERE id=? AND lease_token=?').bind(id,token).run();
   } catch(error) {
+    failure=error;
+    if(!await ownsLease(db,id,token)) throw new HttpError(409,'LEASE_LOST');
+    if(error instanceof HttpError&&error.message==='LEASE_LOST') throw error;
     const message=error instanceof Error?error.message:'STEP_FAILED';
     const resource=/1102|exceeded resource|resource_exceeded/i.test(message);
-    const transient=/^OFFICIAL_HTTP_(429|5\d\d)$|abort|timeout|simulated interruption/i.test(message);
+    const transient=/^OFFICIAL_HTTP_(429|5\d\d)$|^OFFICIAL_(TIMEOUT|NETWORK_ERROR)$|simulated interruption/i.test(message);
     // Do not persist provider bodies, SQL strings, tokens, or stack traces.
     const safe=resource?'RESOURCE_EXCEEDED':/^[A-Z0-9_]+$/.test(message)?message:transient?'TRANSIENT_SOURCE_OR_INTERRUPTION':'STEP_FAILED';
-    await db.prepare('UPDATE jobs SET stage=?,last_error=? WHERE id=? AND lease_token=?').bind(resource?'resource_exceeded':error instanceof HttpError||transient?stage:'failed',safe,id,token).run();
+    const resumable=transient||['OFFICIAL_FETCH_DISABLED','FETCH_BACKOFF'].includes(message);
+    await updateJob('stage=?,last_error=?',[resource?'resource_exceeded':resumable?stage:'failed',safe],false);
     throw error instanceof HttpError?error:new HttpError(resource?503:transient?502:422,safe);
   } finally {
     const metrics={stage,batchLimit:batch,wallMs:Math.round((performance.now()-started)*100)/100,sqlStatements:db.statements+1,rowsRead:db.rowsRead,rowsWritten:db.rowsWritten,sqlMs:db.sqlMs,cpuMs:null,memoryBytes:null};
-    await db.prepare('UPDATE jobs SET lease_token=NULL,lease_until=0,last_metrics=?,updated_at=? WHERE id=? AND lease_token=?').bind(canonical(metrics),new Date().toISOString(),id,token).run();
+    // A stale owner must not even clear a successor's lease or metrics. A zero
+    // count means no write; expired leases are reclaimed by the next invocation.
+    const released=await db.prepare(`UPDATE jobs SET lease_token=NULL,lease_until=0,last_metrics=?,updated_at=? WHERE ${LIVE_LEASE}`).bind(canonical(metrics),new Date().toISOString(),id,token).run();
+    if(released.meta.changes!==1&&!failure) throw new HttpError(409,'LEASE_LOST');
     console.log(JSON.stringify({event:'market_job_step',jobId:id,...metrics}));
   }
   return {job:publicJob((await getJob(db,id))!),skipped:false};

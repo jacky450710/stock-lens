@@ -15,7 +15,7 @@ const delay=ms=>new Promise(r=>setTimeout(r,ms));
 
 test('real local Wrangler migration → bounded HTTP Writer → immutable Reader → SQL/encryption → isolated restore', {timeout:60000},async()=>{
   const project=mkdtempSync(resolve('.local/wrangler-run-'));mkdirSync(join(project,'config'));
-  const config={name:'stock-lens-phase1-isolated-test',main:resolve('.build/index.js'),compatibility_date:'2026-04-01',workers_dev:false,vars:{SERVICE_ENABLED:'1',ALLOW_FIXTURES:'1',ALLOW_OFFICIAL_FETCH:'0'},d1_databases:[{binding:'MARKET_DB',database_name:'phase1-isolated-test',database_id:'00000000-0000-0000-0000-000000000001',remote:false,migrations_dir:resolve('migrations')}]};
+  const config={name:'stock-lens-phase1-isolated-test',main:resolve('.build/test/index.mjs'),compatibility_date:'2026-04-01',workers_dev:false,vars:{SERVICE_ENABLED:'1',ALLOW_FIXTURES:'1',ALLOW_OFFICIAL_FETCH:'0'},d1_databases:[{binding:'MARKET_DB',database_name:'phase1-isolated-test',database_id:'00000000-0000-0000-0000-000000000001',remote:false,migrations_dir:resolve('migrations')}]};
   writeFileSync(join(project,'wrangler.json'),JSON.stringify(config));
   const admin=randomBytes(32).toString('hex'),reader=randomBytes(32).toString('hex');
   writeFileSync(join(project,'.dev.vars'),`ADMIN_KEY=${admin}\nREADER_KEY=${reader}\n`,{mode:0o600});
@@ -62,6 +62,9 @@ test('real local Wrangler migration → bounded HTTP Writer → immutable Reader
       if(result.job.stage==='complete')break;
     }
     assert.equal(result.job.stage,'complete');assert.equal(result.job.processed_items,63);assert.equal(result.job.verify_cursor,63);
+    // Include four authentication statements and the final job read, which are
+    // outside the stored step meter. This is statement count, not a CPU claim.
+    assert.ok(metrics.every(m=>m.sqlStatements+5<=50));
     const cached=await request(`/admin/jobs/${job.id}/step`,'POST',{batchSize:25});assert.equal((await cached.json()).skipped,true);
     const same=await request('/admin/jobs','POST',input);assert.equal((await same.json()).id,job.id);
     const snapshot=await readCompatibleSnapshot(base,reader,date,{fixture:true});

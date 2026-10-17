@@ -2,7 +2,8 @@
 
 Local-only Workers + D1 MVP. All changes live in this directory. No Premium
 application, database, membership, minute source, schedule, or Site is connected.
-The checked-in UUID is a **local placeholder**, not a Cloudflare resource.
+The root/local UUID is a **local placeholder**. `env.test` pins the owner-reported
+independent test account and D1; remote ownership is not API verified.
 
 ## What runs
 
@@ -38,7 +39,7 @@ Use Node >=24 and the repository's installed dev dependencies; no new packages.
 cd market-data-service
 npm run db:migrate    # Wrangler --local only
 npm run typecheck
-npm run build         # Wrangler --dry-run ONLY, no upload/deploy
+npm run build:test:dry # Offline esbuild ONLY, no wrangler deploy invocation
 npm test
 npm run verify:official -- 2026-10-14  # ONE public request, NO DB writes/retries
 ```
@@ -48,7 +49,7 @@ D1 migration, starts a local workerd server with fresh test-only HMAC keys,
 tests HTTP writes/reads, stops/restarts the Worker halfway through, and restores
 the encrypted SQL export to another **new** SQLite file. It does not erase any
 existing local D1 or contact a Premium endpoint. Loopback permission is required.
-Run `npm run build` first because the integration test uses its artifact.
+Run `npm run build:test:dry` first because the integration test uses its artifact.
 
 `verify:official` requests TWSE's official daily API once, validates the exact
 date/status/headers, then validates at most 25 raw records per normalization unit.
@@ -120,8 +121,11 @@ cannot return them. Tests never label fixture data official.
 - Staged rows are append-only and checked by unique symbol/ordinal constraints.
   A crash after inserts before checkpoint retries with `ON CONFLICT DO NOTHING`
   plus exact readback; conflicting content fails, never overwrites.
-- A 30-second job lease prevents concurrent advancement. An expired lease can
-  resume; writes and version sealing are conditioned on lease ownership.
+- A 30-second job lease prevents concurrent advancement. All phases use database
+  time plus token/expiry fences. SQL CHECK assertions inside atomic batches reject
+  stale ownership and wrong state-write counts, rolling back publication entirely.
+  An expired owner cannot change a successor's checkpoint, error or metrics.
+  See `PHASE2E.md` for the local-only migration and deterministic interleaving tests.
 - Sealing freezes count, root hash, source, date and coverage metadata. A separate
   paginated verify phase hashes every stored row again before publish.
 - Publication is atomic. SQL triggers forbid modifications/deletion of sealed or
@@ -139,8 +143,8 @@ schedule is enabled here, and production CPU safety has not been certified.
 
 ## Backup and isolated restore
 
-Only these market tables are backed up: `jobs`, `publications`, `quote_versions`,
-`quotes`. Authentication rate windows/nonces are ephemeral and excluded. There
+The backup allowlist is `jobs`, `publications`, `quote_versions`, `quotes`,
+and the empty `transaction_guards` assertion table (schema required at restore). Authentication rate windows/nonces are ephemeral and excluded. There
 are no membership tables, passwords, session records or secrets in the schema.
 
 The local integration test stops the only writer before export, inspects the
@@ -187,7 +191,8 @@ Hard limits: 2 MB request/source, 5,000 raw rows/day, 25 rows/write, 32 KiB/row,
 separate bounded daily stage; it does not also run all writes or derivation.
 JSON keyset reads are bounded by the 5,000-item input (D1 may scan that bounded
 JSON array); Reader uses indexed `(version_id, ordinal)` pagination. SQL count
-per 25-row step remains under 50 including normal authentication/cleanup.
+for the tested successful 25-row step is 49 including authentication/cleanup
+and the final job read. This leaves little statement headroom; default remains 10.
 
 Reproduce: `npm test`; inspect ignored `.local/local-report.json` for real local
 D1 metrics, logical database bytes (`page_count * page_size`, not just the WAL
@@ -227,3 +232,18 @@ no unverified price/allowance is presented as a quoted current rate.
 - Verify official data-use/redistribution terms before offering a commercial API.
 - No production deployment, Cron, paid plan, Sites cutover or member migration is
   included or implied. Sites and all existing paused schedules remain unchanged.
+
+## Host compatibility
+
+Node >=24 and the root repository dependencies are required. `npm run typecheck`
+invokes TypeScript through Node and does not depend on a POSIX `.bin` shim.
+`db:migrate`, `dev`, `build`, and command-guard tests still require Bash.
+The private backup store also requires POSIX UID/permissions, no-follow file opens
+and directory fsync. **Native Windows end-to-end backup/restore is not supported
+or tested**; Git Bash alone does not supply Node's missing `process.getuid()`.
+Use Linux or a Linux Node installation inside WSL2 for the complete test workflow.
+No Windows security checks have been relaxed.
+
+The shell wrapper remains a local convenience guard, not a Cloudflare IAM boundary.
+Direct Wrangler invocation can bypass it; no deployment rights are implied by an
+offline check. Test service/fetch/fixture flags, public routes and Cron stay disabled.

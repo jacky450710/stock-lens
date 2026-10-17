@@ -32,20 +32,37 @@ export function validateRows(fields:string[],raw:unknown[][],date:string,fixture
   if(valid.length) assertSnapshotIntegrity(`official-price-day:TWSE:${date}`,{rows:valid},date,null);
   return {rows:valid,excluded,exclusions,filtered:raw.length-rows.length};
 }
-export async function fetchOfficialDay(date:string) {
+// Injection is only a unit-test seam; HTTP input cannot select a URL, timeout or fetcher.
+export async function fetchOfficialDay(date:string,options:{fetch?:typeof fetch;timeoutMs?:number}={}) {
   checkDate(date);
-  const controller=new AbortController(), timer=setTimeout(()=>controller.abort(),LIMITS.timeoutMs);
+  const request=options.fetch||fetch;
+  const controller=new AbortController(), timer=setTimeout(()=>controller.abort(),options.timeoutMs??LIMITS.timeoutMs);
+  let response:Response|undefined;
   try {
-    let url=twseUrl(date), response=await fetch(url,{redirect:'manual',signal:controller.signal,headers:{accept:'application/json'}});
-    if([301,302,307,308].includes(response.status)) {
-      const next=new URL(response.headers.get('location')||'',url);
-      if(next.origin!=='https://www.twse.com.tw'||next.pathname!==new URL(url).pathname) throw Error('OFFICIAL_REDIRECT_REJECTED');
+    let url=twseUrl(date);
+    response=await request(url,{redirect:'manual',signal:controller.signal,headers:{accept:'application/json'}});
+    if([301,302,303,307,308].includes(response.status)) {
+      const location=response.headers.get('location');
+      let next:URL;
+      try { if(!location) throw Error(); next=new URL(location,url); }
+      catch { throw Error('OFFICIAL_REDIRECT_REJECTED'); }
+      if(next.origin!=='https://www.twse.com.tw'||next.pathname!==new URL(url).pathname||next.username||next.password) throw Error('OFFICIAL_REDIRECT_REJECTED');
       await response.body?.cancel(); url=next.toString();
-      response=await fetch(url,{redirect:'manual',signal:controller.signal,headers:{accept:'application/json'}});
+      response=await request(url,{redirect:'manual',signal:controller.signal,headers:{accept:'application/json'}});
+      if([301,302,303,307,308].includes(response.status)) throw Error('OFFICIAL_REDIRECT_LIMIT');
     }
     if(!response.ok) throw Error(`OFFICIAL_HTTP_${response.status}`);
     if(!/application\/json/i.test(response.headers.get('content-type')||'')) throw Error('OFFICIAL_CONTENT_TYPE_INVALID');
-    const text=await boundedText(response.body), payload=JSON.parse(text);
+    const text=await boundedText(response.body);
+    let payload:any;
+    try {payload=JSON.parse(text);} catch {throw Error('OFFICIAL_JSON_INVALID');}
     return {table:extractDay(payload,date),httpStatus:response.status,source:twseUrl(date)};
-  } finally {clearTimeout(timer);}
+  } catch(error) {
+    if(controller.signal.aborted) throw Error('OFFICIAL_TIMEOUT');
+    if(error instanceof TypeError) throw Error('OFFICIAL_NETWORK_ERROR');
+    throw error;
+  } finally {
+    clearTimeout(timer);
+    await response?.body?.cancel().catch(()=>{});
+  }
 }
