@@ -24,9 +24,9 @@
       "d1_databases": [{
         "binding": "MARKET_DB",
         "database_name": "stock-lens-market-test",
-        // Owner-provided verbatim. Currently NOT a valid UUID (first segment: 7 digits).
-        // Do not guess or pad. config:test must pass before any future authorization.
-        "database_id": "bdfcca3-b13e-4fd4-95aa-62d370a53565",
+        // Complete ID confirmed by owner. Local format/config validation only;
+        // remote ownership and any migration/deployment require separate authorization.
+        "database_id": "bdcfcca3-b13e-4fd4-95aa-62d370a53565",
         "remote": false,
         "migrations_dir": "migrations"
       }]

@@ -13,9 +13,8 @@ test('Wrangler resolves a separate test environment and explicit MARKET_DB bindi
   assert.equal(configs.test.d1_databases[0].remote,false);
 });
 test('owner ID is preserved verbatim, never padded; invalid UUID blocks readiness',()=>{
-  assert.equal(report.databaseId,configs.test.d1_databases[0].database_id);
-  if(report.idFormatValid)assert.doesNotThrow(()=>requireValidTarget(report));
-  else assert.throws(()=>requireValidTarget(report),/INVALID_UUID/);
+  assert.equal(report.databaseId,'bdcfcca3-b13e-4fd4-95aa-62d370a53565');
+  assert.equal(report.idFormatValid,true);assert.doesNotThrow(()=>requireValidTarget(report));
   const invalid=structuredClone(configs);invalid.test.d1_databases[0].database_id='bdfcca3-b13e-4fd4-95aa-62d370a53565';
   assert.throws(()=>requireValidTarget(checkPolicy(invalid)),/INVALID_UUID/);
   // Synthetic format-only case, NOT a claimed real Cloudflare database.
