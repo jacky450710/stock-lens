@@ -5,7 +5,23 @@ import {readFileSync} from 'node:fs';
 import {spawnSync} from 'node:child_process';
 import {build} from 'esbuild';
 import {readConfigs,checkPolicy,requireValidTarget} from '../scripts/check-test-config.mjs';
+import {checkPreflight} from '../scripts/preflight-test.mjs';
 const configs=await readConfigs(),report=checkPolicy(configs);
+test('deployment preflight blocks missing/inherited accounts and never infers ownership or name availability',()=>{
+  const raw={env:{test:{}}},initial=checkPreflight(configs,raw);
+  assert.equal(initial.accountExplicitlyPinned,false);assert.equal(initial.deploymentReady,false);
+  assert.ok(initial.blockedReasons.includes('INDEPENDENT_TEST_ACCOUNT_ID_NOT_PINNED'));
+  const inherited=structuredClone(configs);inherited.test.account_id='1'.repeat(32);
+  assert.equal(checkPreflight(inherited,{account_id:'1'.repeat(32),env:{test:{}}}).accountExplicitlyPinned,false);
+  const pinned=checkPreflight(inherited,{env:{test:{account_id:'1'.repeat(32)}}});
+  assert.equal(pinned.accountExplicitlyPinned,true);assert.equal(pinned.deploymentReady,false);
+  assert.equal(pinned.workerNameAvailability,'not verified');assert.equal(pinned.accountOwnership,'not verified');
+});
+test('preflight rejects a different D1 and implicit build hooks that could chain operations',()=>{
+  const wrong=structuredClone(configs);wrong.test.d1_databases[0].database_id='12345678-1234-4567-8901-123456789abc';
+  assert.throws(()=>checkPreflight(wrong,{env:{test:{}}}),/TARGET_MISMATCH/);
+  assert.throws(()=>checkPreflight(configs,{build:{command:'unreviewed hook'},env:{test:{}}}),/IMPLICIT_BUILD_HOOK/);
+});
 test('Wrangler resolves a separate test environment and explicit MARKET_DB binding',()=>{
   assert.equal(report.wranglerSchema,'pass');assert.equal(report.binding,'MARKET_DB');
   assert.equal(configs.test.d1_databases[0].database_name,'stock-lens-market-test');

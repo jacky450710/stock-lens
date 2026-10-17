@@ -13,6 +13,7 @@
     "verify:official": "node scripts/verify-official.mjs",
     "config:test": "node scripts/check-test-config.mjs",
     "build:test:dry": "node scripts/build-test-local.mjs",
-    "test:config": "node --test --test-isolation=none tests/test-config.test.mjs"
+    "test:config": "node --test --test-isolation=none tests/test-config.test.mjs",
+    "preflight:test": "node scripts/preflight-test.mjs"
   }
 }
