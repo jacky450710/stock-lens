@@ -2,7 +2,7 @@
 import {useMemo,useState} from 'react';
 import {CandleChart} from './candle-chart';
 import type {ResonanceModel,ResonanceZone} from '@/lib/cdp-resonance';
-import {formatPrice} from '@/lib/price-format';
+import {formatIntradayPrice as formatPrice} from '@/lib/intraday-chart-presentation';
 import {chartTimeLabel} from '@/lib/intraday-candles';
 export default function ResonanceChart({model,zone,onPick,currentPrice}:{model:ResonanceModel;zone:ResonanceZone|null;onPick:(z:ResonanceZone)=>void;currentPrice:number}){
  const [hover,setHover]=useState<number|null>(null),[enabled,setEnabled]=useState(['m5','m10','m20','m60']);
