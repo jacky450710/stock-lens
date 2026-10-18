@@ -23,12 +23,12 @@ const built=await build({entryPoints:['app/api/intraday/route.ts'],bundle:true,p
    `export async function readSnapshot(key){return globalThis.__fallback.cache.get(key)||null}
     export async function writeSnapshot(key,data,dataDate){globalThis.__fallback.writes.push(key);globalThis.__fallback.cache.set(key,{data,dataDate,updatedAt:Date.now()})}`:
    a.path.endsWith('membership')?
-   `export class AccessError extends Error{};export async function canReadStock(){throw new AccessError('denied')};export function failure(){return Response.json({error:'denied'},{status:401})}`:
+   `export class AccessError extends Error{};export async function canReadStock(){globalThis.__fallback.memberChecks++;if(!globalThis.__fallback.memberAllowed)throw new AccessError('denied')};export function failure(){return Response.json({error:'denied'},{status:401})}`:
    `export async function readSourceIntraday(){globalThis.__fallback.upstreamCalls++;return globalThis.__fallback.upstream}`
   }));
  }}]});
 async function setup(vars={}){
- globalThis.__fallback={env:{STOCK_LENS_MODE:'unlocked',FUGLE_API_KEY:'synthetic-test-placeholder',INTRADAY_FUGLE_FALLBACK:'1',INTRADAY_FUGLE_CONTRACT:'lots-start-regular-v1',...vars},cache:new Map(),writes:[],waits:[],upstreamCalls:0};
+ globalThis.__fallback={env:{STOCK_LENS_MODE:'unlocked',FUGLE_API_KEY:'synthetic-test-placeholder',INTRADAY_FUGLE_FALLBACK:'1',INTRADAY_FUGLE_CONTRACT:'lots-start-regular-v1',...vars},cache:new Map(),writes:[],waits:[],upstreamCalls:0,memberAllowed:false,memberChecks:0};
  const route=await import('data:text/javascript;base64,'+Buffer.from(built.outputFiles[0].text).toString('base64')+'#'+crypto.randomUUID());
  return {route,state:globalThis.__fallback};
 }
@@ -49,8 +49,9 @@ test('Yahoo 429 -> one Fugle GET -> validated cache, no Yahoo retry',async()=>{
   assert.equal(state.cache.get('intraday:provider-backoff').data.httpStatus,429);
   assert.equal(state.cache.get('intraday60:2330').data.source,'fugle');
  },async(url,init)=>{
+  assert.equal(init.redirect,'manual');
   if(String(url).includes('yahoo')){y++;return new Response('',{status:429});}
-  g++;assert.equal(init.redirect,'error');assert.equal(new URL(url).searchParams.get('timeframe'),'60');
+  g++;assert.equal(new URL(url).searchParams.get('timeframe'),'60');
   const u=new URL(url);assert.equal((Date.parse(u.searchParams.get('to'))-Date.parse(u.searchParams.get('from')))/86400000,27);
   return Response.json(payload());
  });
@@ -148,4 +149,23 @@ test('single-attempt adapter does not retry timeout/network/5xx',async()=>{
    sleep:async()=>{sleeps++;},fetcher:async()=>{calls++;if(mode==='500')return new Response('',{status:500});throw mode==='timeout'?new DOMException('simulated','TimeoutError'):new TypeError('simulated');}});
   assert.equal(result.ok,false);assert.equal(calls,1);assert.equal(sleeps,0);
  }
+});
+test('Fugle redirect is visible and refused without following or retrying',async()=>{
+ let calls=0;
+ const result=await f.requestFugle60m({key:'synthetic-test-placeholder',symbol:'2330',market:'上市',maxAttempts:1,historyDays:27,
+  fetcher:async(url,init)=>{calls++;assert.equal(init.redirect,'manual');return new Response(null,{status:302,headers:{Location:'https://untrusted.invalid/'}});}});
+ assert.equal(result.ok,false);assert.equal(result.retry.httpStatus,302);assert.equal(result.reason,'FUGLE_HTTP_ERROR');assert.equal(calls,1);
+});
+test('Yahoo redirect is refused and cannot activate the 429-only Fugle fallback',async()=>{
+ let calls=0;await withMock({},async route=>{const r=await route.GET(request()),b=await r.json();assert.equal(r.status,503);assert.equal(b.providerHttpStatus,302);assert.equal(calls,1);},
+  async(url,init)=>{calls++;assert.match(String(url),/yahoo/);assert.equal(init.redirect,'manual');return new Response(null,{status:302,headers:{Location:'https://untrusted.invalid/'}});});
+});
+test('authorized Locked reader uses protected Source once and then its validated cache',async()=>{
+ await withMock({STOCK_LENS_MODE:'locked',PREMIUM_DATA_UPSTREAM:'protected-channel'},async(route,state)=>{
+  state.memberAllowed=true;state.upstream=f.normalizeFugle60m(payload(),'2330','上市');
+  const first=await route.GET(request());assert.equal(first.status,200);assert.equal((await first.json()).source,'fugle');
+  assert.equal(state.memberChecks,1);assert.equal(state.upstreamCalls,1);
+  const second=await route.GET(request());assert.equal(second.status,200);assert.equal((await second.json()).cacheStatus,'snapshot');
+  assert.equal(state.memberChecks,2);assert.equal(state.upstreamCalls,1);
+ },async()=>assert.fail('Locked must not consume a second provider request'));
 });

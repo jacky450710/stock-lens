@@ -114,7 +114,9 @@ export async function requestFugle60m(options: RequestOptions): Promise<Result> 
     if (!reserve()) return fail('fugle_60m_rate_limited', 'FUGLE_LOCAL_RATE_BUDGET', 429);
     try {
       const response = await fetcher(url, {headers: {'X-API-KEY': key, Accept: 'application/json'},
-        redirect: 'error', signal: AbortSignal.timeout(FUGLE_60M.timeoutMs)});
+        // workerd rejects 'error' before any HTTP request. Never follow a
+        // redirect with the API key; existing !response.ok rejects all 3xx.
+        redirect: 'manual', signal: AbortSignal.timeout(FUGLE_60M.timeoutMs)});
       if (response.status === 401 || response.status === 403) return fail('fugle_60m_auth_error', 'FUGLE_AUTH_ERROR', response.status);
       if (response.status === 429) return fail('fugle_60m_rate_limited', 'FUGLE_RATE_LIMITED', 429, response.headers.get('retry-after'));
       if (response.status === 404) return fail('fugle_60m_empty', 'FUGLE_EMPTY', 404);
