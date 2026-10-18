@@ -7,6 +7,8 @@ import {INTRADAY_SAFE_HOLD} from '@/lib/intraday-source-policy';
 import {assertIntradayPublication} from '@/lib/intraday-candles';
 import {resolveStockData} from '@/lib/stock-resolved';
 import {quoteTick} from '@/lib/price-format';
+import {summarizeCdpHour} from '@/lib/cdp-hour-summary';
+import {CdpHourSummaryCard} from '@/components/stock/cdp-hour-summary';
 const ResonanceChart=lazy(()=>import('@/components/stock/resonance-chart'));
 import {formatPrice} from '@/lib/price-format';
 import {useChartWidth} from '@/components/stock/visuals/chart-frame';
@@ -48,13 +50,15 @@ export function MidnightF1({data:input,intraday,onIntraday,requestScope='public'
  const zone=model.zones.find(z=>z.zoneId===chosen)||model.zones.slice().sort((a,b)=>Math.abs(a.anchorCdpPrice-(view?.current||0))-Math.abs(b.anchorCdpPrice-(view?.current||0)))[0]||null;
  function pickZone(z:ResonanceZone){setChosen(z.zoneId);setOpen(true);}
  const {ref,width}=useChartWidth(),trackId=useId();
- if(!view)return <p className="visual-empty">前一有效交易日資料不足，暫不建立正式五關。</p>;
+ const simpleSummary=useMemo(()=>summarizeCdpHour(reference,snapshot,view?.current??null),[reference,snapshot,view?.current]);
+ if(!view)return <><CdpHourSummaryCard model={simpleSummary}/><p className="visual-empty">前一有效交易日資料不足，暫不建立正式五關。</p></>;
  const observe=view.checkpoints.slice().sort((a,b)=>Math.abs(a.price-view.current)-Math.abs(b.price-view.current))[0];
  const position=(price:number)=>view.flat?50:Math.max(0,Math.min(100,(price-reference!.levels.AL)/(reference!.levels.AH-reference!.levels.AL)*100));
  const support=model.zones.filter(z=>z.upperBound<view.current).at(-1),resistance=model.zones.find(z=>z.lowerBound>view.current),testing=model.zones.find(z=>z.lowerBound<=view.current&&z.upperBound>=view.current);
  const x=(position:number)=>24+(width-48)*position/100;
  const carCentre=Math.max(96,Math.min(width-96,x(view.marker)));
  return <div className="visual-body midnight-f1-body">
+  <CdpHourSummaryCard model={simpleSummary}/>
   <div className="midnight-race-header"><div><span>目前股價</span><b>{formatPrice(view.current,data.id)}</b></div><div><span>觀察關卡</span><strong>{observe.key} <ArrowRight size={14}/></strong></div></div>
   <div className="midnight-f1-course" ref={ref} role="img" aria-label={`目前股價 ${formatPrice(view.current,data.id)}；${view.sentence}`}>
    <svg className="midnight-racetrack" viewBox={`0 0 ${width} 140`} aria-hidden="true">
