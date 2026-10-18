@@ -10,7 +10,7 @@ export const FUGLE_60M = {
   retryDelayMs: 1250,
   intradayCacheMs: 10 * 60_000,
   closedCacheMs: 60 * 60_000,
-  requestsPerMinute: 40, // Headroom below the basic plan's 60/min (per isolate).
+  requestsPerMinute: 40, // Local per-isolate budget; does not prove plan entitlement.
 } as const;
 
 export type FugleEvent = 'fugle_60m_success' | 'fugle_60m_empty' |
@@ -56,9 +56,11 @@ export function normalizeFugle60m(payload: unknown, symbol: string, market: stri
     const endTime = new Date(time + Math.min(60, 810 - minute) * 60_000).toISOString();
     // Historical endpoint publishes completed bars; never infer a live partial bar.
     if (Date.parse(endTime) > now.getTime()) throw Error('FUGLE_HISTORICAL_BAR_INCOMPLETE');
+    const volume = number(row.volume) * 1000;
+    if (!Number.isSafeInteger(volume) || volume < 0) throw Error('FUGLE_VOLUME_INVALID');
     return {date: startTime, startTime, endTime, tradeDate, timezone: INTRADAY_ZONE,
       symbol, source: 'fugle', open: number(row.open), high: number(row.high),
-      low: number(row.low), close: number(row.close), volume: number(row.volume) * 1000,
+      low: number(row.low), close: number(row.close), volume,
       provisional: false, completeness: 'complete', inputCount: 1, expectedCount: 1};
   }).sort((a, b) => a.startTime.localeCompare(b.startTime));
   const snapshot = {symbol, market, source: 'fugle', timezone: INTRADAY_ZONE,
@@ -90,33 +92,44 @@ export function fugleCacheFresh(snapshot: unknown, now = Date.now()) {
 type Failure = {ok: false; event: FugleEvent; reason: string; retry: ReturnType<typeof intradayRetry>};
 type Result = {ok: true; snapshot: Fugle60mSnapshot} | Failure;
 type RequestOptions = {key: string; symbol: string; market: string; now?: Date;
-  fetcher?: typeof fetch; sleep?: (ms: number) => Promise<void>; reserve?: () => boolean};
+  fetcher?: typeof fetch; sleep?: (ms: number) => Promise<void>; reserve?: () => boolean;
+  maxAttempts?: 1 | 2; historyDays?: number};
 
 /** Server caller supplies the runtime secret. Never import this request path in a client. */
 export async function requestFugle60m(options: RequestOptions): Promise<Result> {
   const {key, symbol, market, now = new Date(), fetcher = fetch,
     sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), reserve = () => true} = options;
   const fail = (event: FugleEvent, reason: string, status: number | null = null, after: string | null = null): Failure =>
-    ({ok: false, event, reason, retry: {...intradayRetry(status, after, now.getTime()), source: 'fugle'}});
-  if (!key.trim()) return fail('fugle_60m_auth_error', 'FUGLE_NOT_CONFIGURED', 401);
+    ({ok: false, event, reason, retry: {...intradayRetry(status, after, now.getTime()), source: 'fugle',
+      ...(reason==='FUGLE_NOT_CONFIGURED'?{status:'configuration_missing'}:reason==='FUGLE_NETWORK_ERROR'?{status:'source_network_error'}:{})}});
+  if (!key.trim()) return fail('fugle_60m_auth_error', 'FUGLE_NOT_CONFIGURED'); // No HTTP request occurred.
+  const days = options.historyDays ?? FUGLE_60M.historyDays, attempts = options.maxAttempts ?? 2;
+  if (!Number.isInteger(days) || days < 1 || days > FUGLE_60M.historyDays || ![1,2].includes(attempts))
+    return fail('fugle_60m_schema_invalid', 'FUGLE_REQUEST_OPTIONS_INVALID');
   const to = taipei(now.getTime()).toISOString().slice(0, 10);
-  const from = taipei(now.getTime() - FUGLE_60M.historyDays * 86400_000).toISOString().slice(0, 10);
+  const from = taipei(now.getTime() - days * 86400_000).toISOString().slice(0, 10);
   const url = new URL(FUGLE_60M.endpoint + encodeURIComponent(symbol));
   url.search = new URLSearchParams({from, to, timeframe: '60', fields: 'open,high,low,close,volume', sort: 'asc'}).toString();
-  for (let attempt = 0; attempt < 2; attempt++) {
+  for (let attempt = 0; attempt < attempts; attempt++) {
     if (!reserve()) return fail('fugle_60m_rate_limited', 'FUGLE_LOCAL_RATE_BUDGET', 429);
     try {
       const response = await fetcher(url, {headers: {'X-API-KEY': key, Accept: 'application/json'},
-        redirect: 'error', signal: AbortSignal.timeout(FUGLE_60M.timeoutMs)});
+        // workerd rejects 'error' before any HTTP request. Never follow a
+        // redirect with the API key; existing !response.ok rejects all 3xx.
+        redirect: 'manual', signal: AbortSignal.timeout(FUGLE_60M.timeoutMs)});
       if (response.status === 401 || response.status === 403) return fail('fugle_60m_auth_error', 'FUGLE_AUTH_ERROR', response.status);
       if (response.status === 429) return fail('fugle_60m_rate_limited', 'FUGLE_RATE_LIMITED', 429, response.headers.get('retry-after'));
       if (response.status === 404) return fail('fugle_60m_empty', 'FUGLE_EMPTY', 404);
       if (response.status >= 500) {
-        if (!attempt) {await response.body?.cancel(); await sleep(FUGLE_60M.retryDelayMs); continue;}
+        if (attempt + 1 < attempts) {await response.body?.cancel(); await sleep(FUGLE_60M.retryDelayMs); continue;}
         return fail('fugle_60m_fallback_used', 'FUGLE_SOURCE_UNAVAILABLE', response.status);
       }
       if (!response.ok) return fail('fugle_60m_schema_invalid', 'FUGLE_HTTP_ERROR', response.status);
-      try {return {ok: true, snapshot: normalizeFugle60m(await response.json(), symbol, market, now)};}
+      try {
+        const snapshot = normalizeFugle60m(await response.json(), symbol, market, now);
+        if (snapshot.bars.some(b=>b.tradeDate < from || b.tradeDate > to)) throw Error('FUGLE_DATE_RANGE_INVALID');
+        return {ok: true, snapshot};
+      }
       catch (error) {
         if (error instanceof Error && /^(AbortError|TimeoutError)$/.test(error.name)) throw error;
         const reason = error instanceof Error && /^FUGLE_/.test(error.message) ? error.message : 'FUGLE_SCHEMA_INVALID';
@@ -124,7 +137,7 @@ export async function requestFugle60m(options: RequestOptions): Promise<Result> 
       }
     } catch (error) {
       // Never log a fetch exception or headers: providers may echo credentials.
-      if (!attempt) {await sleep(FUGLE_60M.retryDelayMs); continue;}
+      if (attempt + 1 < attempts) {await sleep(FUGLE_60M.retryDelayMs); continue;}
       const timeout = error instanceof Error && /^(AbortError|TimeoutError)$/.test(error.name);
       return fail(timeout ? 'fugle_60m_timeout' : 'fugle_60m_fallback_used',
         timeout ? 'FUGLE_REQUEST_TIMEOUT' : 'FUGLE_NETWORK_ERROR');
