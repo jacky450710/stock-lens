@@ -66,10 +66,17 @@ export function StockHome({memberNavigation=false}:{memberNavigation?:boolean}){
  const [liveQuote,setLiveQuote]=useState<any>(null);
  useEffect(()=>{if(!selectedId||!needsNews)return;let active=true,timer:ReturnType<typeof setTimeout>,attempts=0;const read=async()=>{try{const result=await stockQuery(stockRequestKey(selectedId,'news'),'/api/stock-news?id='+encodeURIComponent(selectedId),{cache:'no-store'},30_000);if(!active)return;setNewsData(result);if(result.needsRefresh&&attempts++<10)timer=setTimeout(read,3000)}catch{}};void read();return()=>{active=false;clearTimeout(timer)}},[selectedId,needsNews]);
  useEffect(()=>{if(!sourceData?.id||!sourceData.needsInstitutionalRefresh)return;let active=true,timer:ReturnType<typeof setTimeout>,attempts=0;const read=async()=>{try{const result=await stockQuery(stockRequestKey(sourceData.id,'secondary',sourceData.priceDataDate,requestScope),'/api/stock?id='+encodeURIComponent(sourceData.id)+'&secondary=1',{cache:'no-store'},3000);if(!active)return;setData((previous:any)=>previous?.id===result.id?{...previous,flowAnalysis:result.flowAnalysis,institutionalDataDate:result.institutionalDataDate,institutionalDate:result.institutionalDate,institutionalHistoryDays:result.institutionalHistoryDays,institutionalAnomaly:result.institutionalAnomaly,institutionalAnomalies:result.institutionalAnomalies,needsInstitutionalRefresh:result.needsInstitutionalRefresh,datasets:{...previous.datasets,institutional:result.datasets.institutional}}:previous);if(result.needsInstitutionalRefresh&&attempts++<40)timer=setTimeout(read,3000)}catch{}};timer=setTimeout(read,3000);return()=>{active=false;clearTimeout(timer)}},[sourceData?.id,sourceData?.needsInstitutionalRefresh]);
- const originScroll=useRef(0);
+ const originScroll=useRef(0),openingStock=useRef<string|null>(null);
  function closeDetail(){setDetailOpen(false);requestAnimationFrame(()=>window.scrollTo({top:originScroll.current,behavior:'instant'}))}
  useEffect(()=>{const back=()=>closeDetail();window.addEventListener('popstate',back);return()=>window.removeEventListener('popstate',back)},[]);
- function openStock(id:string){originScroll.current=window.scrollY;setDetailOpen(true);setSelectedId(id);setInput(id);const u=new URL(location.href);u.searchParams.set('stock',id);u.searchParams.set('from',activeView);history.pushState({stockDetail:true},'',u);void load(id);requestAnimationFrame(()=>document.getElementById('stock-analysis-start')?.scrollIntoView({block:'start',behavior:'instant'}))}
+ function scrollToAnalysis(){requestAnimationFrame(()=>{const anchor=document.getElementById('stock-analysis-start');if(!anchor)return;const mobile=window.matchMedia('(max-width: 760px)').matches,reduced=window.matchMedia('(prefers-reduced-motion: reduce)').matches;anchor.scrollIntoView({block:mobile?'start':'nearest',behavior:mobile&&!reduced?'smooth':'auto'});});}
+ function openStock(id:string){
+  if(openingStock.current===id||(detailOpen&&selectedId===id&&sourceData?.id===id&&!error)){scrollToAnalysis();return;}
+  if(!detailOpen)originScroll.current=window.scrollY;
+  setDetailOpen(true);setSelectedId(id);setInput(id);const u=new URL(location.href);u.searchParams.set('stock',id);u.searchParams.set('from',activeView);
+  if(detailOpen)history.replaceState({stockDetail:true},'',u);else history.pushState({stockDetail:true},'',u);
+  openingStock.current=id;void load(id).finally(()=>{if(openingStock.current===id)openingStock.current=null;});scrollToAnalysis();
+ }
  useEffect(()=>{const id=new URLSearchParams(location.search).get('stock');if(id&&/^\d{4,6}$/.test(id)){setDetailOpen(true);setInput(id);setSelectedId(id);void load(id)}},[]);
  function returnToMarket(){if(history.state?.stockDetail)history.back();else closeDetail()}
 
