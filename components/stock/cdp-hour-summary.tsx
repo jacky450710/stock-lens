@@ -1,5 +1,5 @@
 'use client';
-import {formatPrice} from '@/lib/price-format';
+import {formatIntradayPrice as formatPrice} from '@/lib/intraday-chart-presentation';
 import {chartTimeLabel} from '@/lib/intraday-candles';
 import type {CdpHourSummary} from '@/lib/cdp-hour-summary';
 
