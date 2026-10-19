@@ -1,0 +1,61 @@
+{
+  "commit": "0118af3ffc5d6d48b8dea834e029e725958ea246",
+  "targetSiteId": "appgprj_6ad569d4c89c8191a573bd4568f3bcda",
+  "deploymentReady": false,
+  "deployed": false,
+  "databaseIsolation": "not-platform-verified",
+  "sourceGrant": "not-production-verified",
+  "automaticMigrations": 0,
+  "containsMemberRows": false,
+  "containsSecrets": false,
+  "artifact": {
+    "file": "stock-lens-locked-v2-candidate.tar.gz",
+    "sha256": "cb92730bf18026387977be22fe571c7c00e087fe2713d54a30c41f0f3f0db327"
+  },
+  "manualSchema": {
+    "file": "stock-lens-locked-v2-schema.zip",
+    "sha256": "400af782d2eb80b16edfb41e0416654bed6dff94bd14dc445daeef26e15c01da",
+    "migrations": [
+      {
+        "file": "0000_fuzzy_vapor.sql",
+        "sha256": "c0d45692e631f6415a07b5b7fd01e2bffcff6cdfa78dbe7cf9fc45ad7edd3287"
+      },
+      {
+        "file": "0001_milky_pixie.sql",
+        "sha256": "0adbe59b3a6146e639ab0f6cbb6081fd439d730e19816d7964ac730113c11958"
+      },
+      {
+        "file": "0002_naive_zombie.sql",
+        "sha256": "bfda56524a18e00ae0eeeed70a96abc36fa25ea9596d5e94f1501b4e343cde48"
+      },
+      {
+        "file": "0003_etf_universe.sql",
+        "sha256": "1253a771098d48edd0b7d0547fbbf8ecee804c8ef6cc09091a41dc5ce26561be"
+      },
+      {
+        "file": "0004_etf_backfill.sql",
+        "sha256": "dd1debf5872ce43f4d6f0d3d79a7b72de624c1c2b363fea5cfcf0c5c509d9dcb"
+      },
+      {
+        "file": "0005_production_etf_universe.sql",
+        "sha256": "7da05567f2e2f88c85179c74372e6bdb201f6b072ae272e6545843ad0c37bb05"
+      },
+      {
+        "file": "0006_hot_etf_sources.sql",
+        "sha256": "7a2a7587620fa1b6d6601afad9ab86f5b6f4d064307cffa347009a17431dcbff"
+      },
+      {
+        "file": "0007_stock_consistency_audit.sql",
+        "sha256": "963896cec508e4aeeb323dee799fe76e7bbca005545326b0b3e543dfa3c9cf8e"
+      },
+      {
+        "file": "0008_trusted_market_snapshot_records.sql",
+        "sha256": "9016b294d08d89bfbf48d278f7a6a01cb303a7cbc2d05e73116163dc8bcf0d61"
+      },
+      {
+        "file": "0009_market_snapshot_export_audit.sql",
+        "sha256": "274e2ff909b874950673b863d17a0052e7fb0669c5c9c9a4bcdca7e055909123"
+      }
+    ]
+  }
+}
