@@ -1,4 +1,4 @@
-import {assertSiteConfiguration,SiteConfigurationError} from './site-mode';
+import {assertSiteConfiguration,SiteConfigurationError,marketReadsEnabled} from './site-mode';
 import {authenticated,assertMemberStockAccess,AccessError} from './membership';
 import {readSnapshot} from './server-snapshot';
 
@@ -37,8 +37,10 @@ export async function checkLockedRequest(request:Request,policy?:ApiAccess):Prom
   const member=await authenticated(request,{provisionAdmin:false});
   if(access==='admin'){
    if(member.role!=='admin'||member.status==='suspended')throw new AccessError('沒有管理權限',403);
+   if(path!=='/api/admin/members'&&path!=='/admin')throw new AccessError('第二版尚未啟用管理性資料更新',503);
    return null;
   }
+  if(!marketReadsEnabled())throw new AccessError('第二版可信資料讀取尚未授權',503);
   if(access==='stock'){
    const symbol=url.searchParams.get('id')||url.searchParams.get('symbol')||'';
    if(/^\d{4,6}$/.test(symbol)){

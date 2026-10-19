@@ -28,7 +28,7 @@ async function refusal(work,status){const before=total(),network=upstream.length
 test('three-state parser is exact; runtime/public variables cannot change build identity',()=>{
  for(const v of [undefined,null,'','LOCKED','Locked',' locked','locked ','lockd',0,{}])assert.equal(mode.parseSiteMode(v),'invalid');
  assert.equal(mode.parseSiteMode('locked'),'locked');assert.equal(mode.parseSiteMode('unlocked'),'unlocked');
- assert.match(readFileSync('lib/deployment-identity.ts','utf8'),/DEPLOYMENT_IDENTITY = 'premium-locked' as const/);
+ assert.match(readFileSync('lib/deployment-identity.ts','utf8'),/DEPLOYMENT_IDENTITY = 'premium-locked-v2-candidate' as const/);
  for(const v of [undefined,'','unlocked','LOCKED','locked ']){env.STOCK_LENS_MODE=v;env.NEXT_PUBLIC_STOCK_LENS_MODE='locked';env.DEPLOYMENT_IDENTITY='unlocked';assert.throws(()=>mode.locked(),/SITE_MODE_CONFIGURATION_INVALID/);}
  env.STOCK_LENS_MODE='locked';assert.equal(mode.locked(),true);
 });
