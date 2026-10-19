@@ -1,0 +1,27 @@
+import {build} from 'esbuild';
+import {readFileSync,writeFileSync,mkdirSync} from 'node:fs';
+import {createHash} from 'node:crypto';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+const root=path.dirname(fileURLToPath(import.meta.url));
+const result=await build({entryPoints:[path.join(root,'ui.tsx')],bundle:true,write:false,outfile:'app.js',minify:true,charset:'utf8',jsx:'automatic',define:{'process.env.NODE_ENV':'"production"'},alias:{'@':path.dirname(root)},tsconfig:path.join(root,'../tsconfig.json'),metafile:true,legalComments:'none'});
+const js=result.outputFiles.find(f=>f.path.endsWith('.js')).text,css=result.outputFiles.find(f=>f.path.endsWith('.css')).text;
+if(/<\/script|<\/style/i.test(js+css))throw Error('Unsafe inline close tag');
+// Parse every emitted script and reject network, browser storage or dynamic-code calls.
+const {parse}=await import('acorn');
+const ast=parse(js,{ecmaVersion:'latest',sourceType:'script'});
+const forbidden=new Set(['fetch','XMLHttpRequest','WebSocket','EventSource','sendBeacon','localStorage','sessionStorage','indexedDB','caches','eval','Function','setInterval','serviceWorker']);
+function walk(v){if(!v||typeof v!=='object')return;if(v.type==='Identifier'&&forbidden.has(v.name))throw Error('Forbidden runtime capability '+v.name);for(const [k,x]of Object.entries(v))if(k!=='parent')Array.isArray(x)?x.forEach(walk):walk(x)}walk(ast);
+const inputs=Object.keys(result.metafile.inputs);
+if(inputs.some(p=>/server-|stock-client-cache|member-portal|admin-panel|stock-home|midnight-f1\.tsx|db\/|drizzle/.test(p)))throw Error('Forbidden source dependency');
+if(/https?:\/\/|@import|url\(/i.test(css))throw Error('External style dependency');
+const html='<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>Stock Lens Locked｜合成隔離展示</title><style>'+css+'</style></head><body><div id="root"></div><script>'+js+'</script></body></html>';
+const hash=createHash('sha256').update(js).digest('base64');
+const csp="default-src 'none'; script-src 'sha256-"+hash+"'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; font-src 'none'; frame-src 'none'; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'";
+const manifest=JSON.parse(readFileSync(path.join(root,'.openai/hosting.json')));
+if(manifest.project_id!=='appgprj_6ad569d4c89c8191a573bd4568f3bcda'||manifest.d1!==null||manifest.r2!==null||Object.keys(manifest).length!==3)throw Error('Manifest mismatch');
+const worker=`// Self-contained synthetic UI. No env argument, storage or outbound requests.\nconst html=${JSON.stringify(html)};\nconst headers={'Content-Security-Policy':${JSON.stringify(csp)},'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'};\nexport default {async fetch(request){const u=new URL(request.url);if(u.pathname==='/api'||u.pathname.startsWith('/api/'))return Response.json({error:'ISOLATED_UI_ONLY',message:'測試站會員與資料 API 尚未啟用',mode:'invalid'},{status:503,headers});if(!['GET','HEAD'].includes(request.method))return new Response('Method not allowed',{status:405,headers});if(u.pathname!=='/')return new Response('Not found',{status:404,headers});return new Response(request.method==='HEAD'?null:html,{headers:{...headers,'Content-Type':'text/html; charset=utf-8'}});}};\n`;
+mkdirSync(path.join(root,'build/server'),{recursive:true});mkdirSync(path.join(root,'build/.openai'),{recursive:true});
+writeFileSync(path.join(root,'build/server/index.js'),worker);writeFileSync(path.join(root,'build/.openai/hosting.json'),JSON.stringify(manifest,null,2)+'\n');
+writeFileSync(path.join(root,'build/dependencies.json'),JSON.stringify(inputs,null,2));
+console.log(JSON.stringify({jsBytes:Buffer.byteLength(js),cssBytes:Buffer.byteLength(css),workerBytes:Buffer.byteLength(worker),sourceInputs:inputs.length,networkCapabilities:0,bindings:0}));
