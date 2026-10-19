@@ -33,12 +33,13 @@ export async function callMembershipGateway<T>(
   const endpoint=cfg.LOCKED_V2_MEMBER_GATEWAY_URL;
   const siteId=cfg.LOCKED_V2_SITE_ID;
   const secret=cfg.LOCKED_V2_GATEWAY_SECRET;
-  if (!endpoint || !siteId || !secret || secret.length < 32)
+  const gatewayJwt=cfg.LOCKED_V2_GATEWAY_JWT;
+  if (!endpoint || !siteId || !secret || secret.length < 32 || !gatewayJwt)
     throw new MemberGatewayUnavailable();
   let url: URL;
   try { url=new URL(endpoint); } catch { throw new MemberGatewayUnavailable(); }
-  if(url.protocol!=='https:' || !url.hostname.endsWith('.supabase.co') ||
-     !url.pathname.startsWith('/functions/v1/') || url.username || url.password ||
+  if(url.protocol!=='https:' || url.hostname!=='hjlsuzqnomxfqpskposg.supabase.co' ||
+     url.pathname!=='/functions/v1/locked-v2-member-gateway' || url.username || url.password ||
      url.search || url.hash)
     throw new MemberGatewayUnavailable();
   const requestId=crypto.randomUUID();
@@ -52,6 +53,7 @@ export async function callMembershipGateway<T>(
       method:'POST',
       headers:{
         'Content-Type':'application/json',
+        'Authorization':`Bearer ${gatewayJwt}`,
         'Cache-Control':'no-store',
         'X-Stock-Lens-Site':siteId,
         'X-Stock-Lens-Time':String(timestamp),
