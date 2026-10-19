@@ -33,7 +33,7 @@ try{
  const evaluate=async expression=>{const r=await send('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});if(r.exceptionDetails)throw Error(JSON.stringify(r.exceptionDetails));return r.result.value;};
  const wait=expression=>evaluate(`new Promise((resolve,reject)=>{let n=0;const poll=()=>{if(${expression})return resolve(true);if(++n>150)return reject(Error('UI timeout: '+${JSON.stringify(expression)}));setTimeout(poll,30)};poll()})`);
  await send('Runtime.enable');await send('Page.enable');await send('Network.enable');
- const html=await readFile(resolve('tools/one-tap-ui-preview.html'),'utf8');
+ const html=await readFile(resolve(process.env.UI_PREVIEW_HTML||'tools/one-tap-ui-preview.html'),'utf8');
  chrome.stdio[4].on('data',()=>{});
  // Intercept the single synthetic document. The bundled app replaces fetch with
  // in-memory responses; CSP prohibits all actual outbound connections.

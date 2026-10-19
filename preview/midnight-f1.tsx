@@ -3,7 +3,7 @@ import {ArrowRight,Flag,ChevronDown} from 'lucide-react';
 import {PremiumRaceCar} from './premium-race-car';
 import {resolveCdpReference,buildCdpResonance,hourlyIndicators,CDP_KEYS,type ResonanceZone} from '@/lib/cdp-resonance';
 import {stockQuery,stockRequestKey} from '@/lib/stock-client-cache';
-import {INTRADAY_SAFE_HOLD} from '@/lib/intraday-source-policy';
+import {INTRADAY_SAFE_HOLD,intradayErrorMessage} from '@/lib/intraday-source-policy';
 import {assertIntradayPublication} from '@/lib/intraday-candles';
 import {resolveStockData} from '@/lib/stock-resolved';
 import {quoteTick} from '@/lib/price-format';
@@ -28,8 +28,8 @@ export function MidnightF1({data:input,intraday,onIntraday,requestScope='public'
    try{
     const value=await stockQuery(stockRequestKey(symbol,'intraday60'+(retry?':refresh':''),effectiveDate,requestScope),'/api/intraday?id='+encodeURIComponent(symbol)+(retry?'&refresh=1':''),{cache:'no-store',signal:AbortSignal.timeout(20_000)},30_000,value=>{try{assertIntradayPublication(value);return value.symbol===symbol}catch{return false}});
     retryAfter.current[symbol]=Date.parse(value.nextRetryAt||'')||0;
-    if(live){setReceived(value);onIntraday?.(value);setError(value.refreshFailed?'分鐘來源暫時不可用，保留最近可信資料。':'');}
-   }catch(e:any){retryAfter.current[symbol]=Date.parse(e.nextRetryAt||'')||Date.now()+60_000;if(live)setError(e.status===401||e.status===403?e.message:'60 分 K 暫無可用資料');}
+    if(live){setReceived(value);onIntraday?.(value);setError(value.refreshFailed?intradayErrorMessage(value)+' 保留最近可信資料。':'');}
+   }catch(e:any){retryAfter.current[symbol]=Date.parse(e.nextRetryAt||'')||Date.now()+60_000;if(live)setError(intradayErrorMessage(e));}
    finally{if(live)setBusy(false);}
   };
   // One cache-first read per activation. Only an explicit tap can retry.

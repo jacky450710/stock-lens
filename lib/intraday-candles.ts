@@ -12,10 +12,10 @@ export function aggregateIntraday60(input:MinuteBar[],symbol:string,intervalMinu
   if(!Number.isFinite(Date.parse(r.startTime))||!/(Z|[+-]\d{2}:\d{2})$/.test(r.startTime)||r.symbol!==symbol||!r.source||!validOHLC(r)||Date.parse(r.startTime)>now.getTime())throw Error('INTRADAY_ROW_INVALID');
   const dt=local(r.startTime),minute=dt.getUTCHours()*60+dt.getUTCMinutes(),date=dt.toISOString().slice(0,10);
   if([0,6].includes(dt.getUTCDay())||minute<540||minute>=810)continue;
-  if(dt.getUTCSeconds()!==0||(minute-540)%intervalMinutes)throw Error('INTRADAY_INTERVAL_ALIGNMENT');
+  if(dt.getUTCSeconds()!==0||dt.getUTCMilliseconds()!==0||(minute-540)%intervalMinutes)throw Error('INTRADAY_INTERVAL_ALIGNMENT');
   const timestamp=new Date(r.startTime).toISOString();if(seen.has(timestamp))throw Error('INTRADAY_DUPLICATE_TIMESTAMP');seen.add(timestamp);
   const start=540+Math.floor((minute-540)/60)*60,key=iso(date,start);
-  groups.set(key,[...(groups.get(key)||[]),r]);
+  groups.set(key,[...(groups.get(key)||[]),{...r,startTime:timestamp}]);
  }
  return [...groups].sort(([a],[b])=>a.localeCompare(b)).map(([startTime,rows])=>{
   rows.sort((a,b)=>a.startTime.localeCompare(b.startTime));
@@ -26,8 +26,19 @@ export function aggregateIntraday60(input:MinuteBar[],symbol:string,intervalMinu
  });
 }
 export function parseYahooIntraday(payload:any,symbol:string,market:string,now=new Date()){
+ const providerError=payload?.chart?.error;
+ if(providerError){
+  const text=String(providerError.description||'');
+  if(/(?:range|startTime|endTime|last \d+ days)/i.test(text)&&/(?:not available|within|limited|requested|invalid)/i.test(text))throw Error('INTRADAY_RANGE_UNAVAILABLE');
+  if(/not found|delisted|symbol/i.test(text))throw Error('INTRADAY_PROVIDER_SYMBOL_INVALID');
+  throw Error('INTRADAY_PROVIDER_ERROR');
+ }
  const suffix=market==='上櫃'?'TWO':'TW',r=payload?.chart?.result?.[0],meta=r?.meta,q=r?.indicators?.quote?.[0];
+ if(!/^\d{4,6}$/.test(symbol)||!['上市','上櫃'].includes(market))throw Error('INTRADAY_PROVIDER_IDENTITY_INVALID');
  if(meta?.symbol!==symbol+'.'+suffix||meta.currency!=='TWD'||meta.exchangeTimezoneName!==INTRADAY_ZONE||meta.dataGranularity!=='5m'||!Array.isArray(r.timestamp)||!q)throw Error('INTRADAY_PROVIDER_IDENTITY_INVALID');
+ if(!r.timestamp.length)throw Error('INTRADAY_SOURCE_EMPTY');
+ if(!['open','high','low','close','volume'].every(k=>Array.isArray(q[k])&&q[k].length===r.timestamp.length))throw Error('INTRADAY_PROVIDER_SCHEMA_INVALID');
+ if(r.timestamp.some((t:any)=>typeof t!=='number'||!Number.isSafeInteger(t)||!Number.isFinite(new Date(t*1000).getTime())))throw Error('INTRADAY_TIMESTAMP_INVALID');
  const source='Yahoo Finance 5 分鐘分時（可能延遲）',rows:MinuteBar[]=[];
  r.timestamp.forEach((t:number,i:number)=>{if([q.open?.[i],q.high?.[i],q.low?.[i],q.close?.[i],q.volume?.[i]].some(v=>v===null||v===undefined))return;rows.push({startTime:new Date(t*1000).toISOString(),symbol,source,open:q.open[i],high:q.high[i],low:q.low[i],close:q.close[i],volume:q.volume[i]});});
  const bars=aggregateIntraday60(rows,symbol,5,now);if(!bars.length)throw Error('INTRADAY_SOURCE_EMPTY');return {symbol,market,source,timezone:INTRADAY_ZONE,intervalMinutes:5,bars,fetchedAt:now.toISOString(),dataDate:bars.at(-1)!.tradeDate,validation:{valid:true,complete:bars.every(b=>b.completeness==='complete'&&!b.provisional)}};

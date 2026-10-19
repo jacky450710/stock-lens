@@ -115,7 +115,7 @@ test('request only historical 60m; server header, no adjusted/daily/paid API or 
       assert.equal(url.searchParams.has('adjusted'), false);
       assert.equal(url.href.includes('UNIT-KEY'), false);
       assert.equal(init.headers['X-API-KEY'], 'UNIT-KEY');
-      assert.equal(init.redirect, 'error');
+      assert.equal(init.redirect, 'manual');
       assert.ok(init.signal instanceof AbortSignal);
       return Response.json(payload());
     }});
@@ -170,8 +170,13 @@ test('missing key / local quota budget performs zero outbound requests', async (
   }
 });
 
+let authenticatedCookie='';
+function authorizedRequest(url){return new Request(url,{headers:{cookie:authenticatedCookie}})}
 async function routeRuntime(vars = {}) {
-  const sqlite = runtime(); Object.assign(globalThis.__v2env, {STOCK_LENS_MODE: 'unlocked', FUGLE_API_KEY: 'LOCAL-SECRET', INTRADAY_SOURCE: 'fugle'}, vars);
+  const sqlite = runtime(); Object.assign(globalThis.__v2env, {STOCK_LENS_MODE: 'locked', FUGLE_API_KEY: 'LOCAL-SECRET', INTRADAY_SOURCE: 'fugle'}, vars);
+  const member=await loadRuntime('lib/membership.ts',true);
+  const account=await member.createAccount('fugle-route@synthetic.invalid','synthetic test password');
+  authenticatedCookie=(await member.createSession(account.id)).split(';')[0];
   const built = await build({entryPoints: ['app/api/intraday/route.ts'], bundle: true, platform: 'node', format: 'esm', write: false,
     plugins: [{name: 'local-runtime', setup(b) {
       b.onResolve({filter: /^cloudflare:workers$/}, () => ({path: 'env', namespace: 'test'}));
@@ -192,13 +197,13 @@ test('real local D1: Fugle priority despite Yahoo cooldown; dedup; forced refres
   let calls = 0;
   try {
     await store.writeSnapshot('intraday:provider-backoff', {nextRetryAt: new Date(Date.now() + 60000).toISOString()}, null);
-    globalThis.fetch = async url => {calls++; assert.match(String(url), /api.fugle.tw/); return Response.json(payload());};
-    const responses = await Promise.all(Array.from({length: 3}, () => route.GET(new Request('http://localhost/api/intraday?id=2330'))));
+    globalThis.fetch = async url => {calls++; assert.match(String(url), /api.fugle.tw/); const p=payload();const from=new Date(Date.now()-40*86400000).toISOString().slice(0,10);p.data=p.data.filter(b=>b.date.slice(0,10)>=from);return Response.json(p);};
+    const responses = await Promise.all(Array.from({length: 3}, () => route.GET(authorizedRequest('http://localhost/api/intraday?id=2330'))));
     assert.equal(calls, 1);
-    for (const response of responses) {assert.equal(response.status, 200); assert.equal((await response.json()).source, 'fugle');}
+    for (const response of responses) {const body=await response.json();assert.equal(response.status, 200,JSON.stringify({error:body.error,errorCode:body.errorCode,sourceStatus:body.sourceStatus}));assert.equal(body.source,'fugle');}
     const saved = await store.readSnapshot('intraday60:2330', true);
     assert.equal(saved.data.intervalMinutes, 60); assert.equal(saved.data.bars[0].volume, 12000);
-    const cached = await (await route.GET(new Request('http://localhost/api/intraday?id=2330&refresh=1'))).json();
+    const cached = await (await route.GET(authorizedRequest('http://localhost/api/intraday?id=2330&refresh=1'))).json();
     assert.equal(cached.cacheStatus, 'snapshot'); assert.equal(calls, 1);
     assert.equal(sqlite.prepare("SELECT COUNT(*) n FROM data_snapshots WHERE key='intraday60:2330'").get().n, 1);
   } finally {globalThis.fetch = original; sqlite.close();}
@@ -211,9 +216,9 @@ for (const status of [401, 429]) test(`real local D1: Fugle HTTP ${status} uses 
       if (String(url).includes('api.fugle.tw')) {fugleCalls++; return new Response('', {status});}
       yahooCalls++; return Response.json(yahoo(String(url).includes('2303') ? '2303' : '2330'));
     };
-    const first = await (await route.GET(new Request('http://localhost/api/intraday?id=2330'))).json();
+    const first = await (await route.GET(authorizedRequest('http://localhost/api/intraday?id=2330'))).json();
     assert.match(first.source, /Yahoo/); assert.equal(first.bars.length, 5);
-    const next = await route.GET(new Request('http://localhost/api/intraday?id=2303'));
+    const next = await route.GET(authorizedRequest('http://localhost/api/intraday?id=2303'));
     assert.equal(next.status, 200); assert.equal(fugleCalls, 1); assert.equal(yahooCalls, 2);
     assert.ok((await store.readSnapshot('intraday:fugle:provider-backoff', true)).data.nextRetryAt);
   } finally {globalThis.fetch = original; sqlite.close();}
@@ -224,7 +229,7 @@ test('failure of both sources retains trusted Fugle provenance, marked stale, an
     const s = normalize(payload()); s.fetchedAt = '2026-10-13T09:00:00Z';
     await store.writeSnapshot('intraday60:2330', s, s.dataDate);
     globalThis.fetch = async () => new Response('', {status: 429});
-    const response = await route.GET(new Request('http://localhost/api/intraday?id=2330&refresh=1'));
+    const response = await route.GET(authorizedRequest('http://localhost/api/intraday?id=2330&refresh=1'));
     const data = await response.json();
     assert.equal(response.status, 200); assert.equal(data.source, 'fugle');
     assert.equal(data.stale, true); assert.equal(data.refreshFailed, true);
