@@ -37,7 +37,13 @@ export async function loginPostgresMember(email:string,password:string):Promise<
  const answer=await callMembershipGateway<{member:Member;id:string;salt:string;passwordHash:string}>('login_lookup',{email});
  const computed=await pbkdf2(password,answer.salt);
  // Do NOT return a member or create session unless hash matches.
- if(computed.length!==answer.passwordHash.length || computed!==answer.passwordHash)throw new Error('INVALID_LOGIN');
+ // Constant-time digest comparison to avoid early-exit timing differences.
+ const candidate=Uint8Array.from(computed.match(/../g)??[],v=>parseInt(v,16));
+ const expected=Uint8Array.from(answer.passwordHash.match(/../g)??[],v=>parseInt(v,16));
+ if(candidate.length!==32||expected.length!==32)throw new Error('INVALID_LOGIN');
+ let mismatch=0;
+ for(let i=0;i<32;i++)mismatch|=candidate[i]^expected[i];
+ if(mismatch!==0)throw new Error('INVALID_LOGIN');
  const rawToken=crypto.randomUUID()+crypto.randomUUID();
  const tokenHash=await sha256(rawToken);
  await callMembershipGateway('create_session',{id:answer.id,tokenHash,expiresAt:Date.now()+7*86400000});
