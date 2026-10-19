@@ -1,0 +1,63 @@
+{
+  "base": "http://127.0.0.1:8910/preview/",
+  "source": "explicit local synthetic fixture, not current production market data",
+  "checks": [
+    "390 overview no horizontal overflow, bounded labels, sticky tabs and bottom clearance",
+    "390 chips no horizontal overflow, bounded labels, sticky tabs and bottom clearance",
+    "390 technical no horizontal overflow, bounded labels, sticky tabs and bottom clearance",
+    "390 decision no horizontal overflow, bounded labels, sticky tabs and bottom clearance",
+    "390 fundamentals no horizontal overflow, bounded labels, sticky tabs and bottom clearance",
+    "390 seven-step expands Chinese evidence",
+    "390 seven-step collapses evidence",
+    "390 positive/negative institutional bars and tap tooltip",
+    "390 real revenue and peer-PE mapping",
+    "390 real five CDP prices and marker",
+    "430 overview no horizontal overflow, bounded labels, sticky tabs and bottom clearance",
+    "430 chips no horizontal overflow, bounded labels, sticky tabs and bottom clearance",
+    "430 technical no horizontal overflow, bounded labels, sticky tabs and bottom clearance",
+    "430 decision no horizontal overflow, bounded labels, sticky tabs and bottom clearance",
+    "430 fundamentals no horizontal overflow, bounded labels, sticky tabs and bottom clearance",
+    "430 seven-step expands Chinese evidence",
+    "430 seven-step collapses evidence",
+    "430 positive/negative institutional bars and tap tooltip",
+    "430 real revenue and peer-PE mapping",
+    "430 real five CDP prices and marker",
+    "no API calls or browser exceptions"
+  ],
+  "screenshots": [
+    {
+      "name": "premium-overview-390.png",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "name": "premium-seven-steps-expanded.png",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "name": "premium-capital-flow.png",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "name": "premium-fundamentals.png",
+      "width": 390,
+      "height": 1050
+    },
+    {
+      "name": "premium-f1-cdp.png",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "name": "premium-overview-430.png",
+      "width": 430,
+      "height": 844
+    }
+  ],
+  "apiRequests": [],
+  "browserErrors": [],
+  "productionD1Access": false,
+  "siteDeployments": false
+}

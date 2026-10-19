@@ -1,0 +1,14 @@
+import {env} from 'cloudflare:workers';
+export async function sourceEvidence(code:string,source:string,items:Record<string,unknown>){
+ const db=(env as any).DB as D1Database|undefined;if(!db)return;
+ const records=Object.entries(items).flatMap(([key,value])=>{const text=typeof value==='string'?value:JSON.stringify(value);return Array.from({length:Math.min(16,Math.ceil(text.length/1200))},(_,i)=>({key:key+':'+String(i).padStart(2,'0'),text:text.slice(i*1200,(i+1)*1200)}))});
+ await db.batch(records.map(r=>db.prepare('INSERT INTO etf_source_evidence (etf_code,source,evidence_key,content,fetched_at) VALUES (?,?,?,?,?) ON CONFLICT(etf_code,source,evidence_key) DO UPDATE SET content=excluded.content,fetched_at=excluded.fetched_at').bind(code,source,r.key,r.text,new Date().toISOString())));
+}
+export function jsonEvidence(payload:any){const found:Record<string,unknown>={};function visit(v:any,path:string,depth:number){if(depth>4||v==null)return;if(Array.isArray(v)){found[path+'.length']=v.length;if(v.length)visit(v[0],path+'[0]',depth+1)}else if(typeof v==='object'){found[path+'.keys']=Object.keys(v);for(const [k,x]of Object.entries(v))visit(x,path+'.'+k,depth+1)}else if(/date|time|日期|fund|code|name|share|weight|stock|qty|quantity|tran/i.test(path))found[path]=v}visit(payload,'response',0);return found}
+export function htmlEvidence(html:string){const visible=html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi,' ').replace(/<[^>]+>/g,' ');return {scripts:[...html.matchAll(/<script[^>]+src=["']([^"']+)/gi)].map(m=>m[1]),forms:[...html.matchAll(/<(?:input|select|button)[^>]+>/gi)].map(m=>m[0].replace(/value=["'][^"']{100,}["']/gi,'value="[form-state omitted]"')).slice(0,40),dates:[...visible.matchAll(/.{0,60}(?:日期|\d{4}[\/-]\d{1,2}[\/-]\d{1,2}).{0,100}/g)].map(m=>m[0]).slice(0,20),embedded:[...html.matchAll(/<script[^>]*(?:id=["']__NUXT_DATA__["']|type=["']application\/json["'])[^>]*>([\s\S]*?)<\/script>/gi)].map(m=>m[1]),nuxt2:[...html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/gi)].filter(m=>m[1].includes('window.__NUXT__')).map(m=>m[1].slice(0,18000))}}
+const captured=new Set<string>();
+export async function captureIssuerAssets(code:string,page:string,html:string){
+ const origin=new URL(page).origin;if(origin!=='https://www.yuantaetfs.com'||captured.has(origin))return;captured.add(origin);
+ const urls=[...html.matchAll(/<script[^>]+src=["']([^"']+)/gi)].map(m=>new URL(m[1],page)).filter(u=>u.origin===origin&&u.pathname.startsWith('/_nuxt/')).slice(0,4);
+ await Promise.all(urls.map(async u=>{try{const r=await fetch(u,{signal:AbortSignal.timeout(8000)});if(!r.ok)return;const js=await r.text();const matches=[...js.matchAll(/.{0,130}(?:\$getAPI|api\/|GetStock|StockList|baseURL|stockRatio|stockList).{0,230}/gi)].map(m=>m[0]).slice(0,65);await sourceEvidence(code,u.toString(),{routes:matches});}catch{/* Diagnostics must not prevent publication. */}}));
+}

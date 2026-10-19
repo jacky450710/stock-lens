@@ -1,0 +1,126 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { loadTS } from "./load-ts.mjs";
+
+const { parseTpexDaily, parseTwseMiIndex } = await loadTS("lib/market-daily.ts");
+const { canonicalMarketRecord } = await loadTS("lib/canonical-market.ts");
+
+const fields = [
+  "證券名稱",
+  "成交金額",
+  "證券代號",
+  "最低價",
+  "漲跌價差",
+  "收盤價",
+  "成交股數",
+  "最高價",
+  "漲跌(+/-)",
+  "開盤價",
+];
+const row = (name, turnover, symbol, low, change, close, volume, high, sign, open) =>
+  [name, turnover, symbol, low, change, close, volume, high, sign, open];
+
+test("TWSE MI_INDEX field-name parser reproduces 2026-09-09 2344 and 7769", () => {
+  const parsed = parseTwseMiIndex(
+    {
+      tables: [
+        {
+          fields,
+          data: [
+            row("華邦電", "25,852,422,381", "2344", "180.5", "5", "183", "140,400,625", "190.5", "-", "190.5"),
+            row("鴻勁", "6,919,450,136", "7769", "6655", "250", "6720", "1,004,541", "7150", "-", "7100"),
+          ],
+        },
+      ],
+    },
+    "20260909",
+  );
+  const winbond = parsed.find((x) => x.symbol === "2344");
+  const hon = parsed.find((x) => x.symbol === "7769");
+  assert.deepEqual(
+    [winbond.close, winbond.previousClose, winbond.change],
+    [183, 188, -5],
+  );
+  assert.ok(Math.abs(winbond.changePercent + 2.659574) < 0.0001);
+  assert.deepEqual([hon.close, hon.previousClose, hon.change], [6720, 6970, -250]);
+  assert.ok(Math.abs(hon.changePercent + 3.586801) < 0.0001);
+});
+
+test("100 TWSE and TPEx records remain joined by symbol rather than array index", () => {
+  const data = Array.from({ length: 50 }, (_, i) => {
+    const symbol = String(2000 + i);
+    const close = 100 + i;
+    return row(`股票${i}`, String(1e8 + i), symbol, close - 2, "1", close, String(1e6 + i), close + 2, "+", close - 1);
+  }).reverse();
+  const twse = parseTwseMiIndex({ tables: [{ fields, data }] }, "20260909");
+  const tpex = parseTpexDaily(
+    Array.from({ length: 50 }, (_, i) => ({
+      Date: "1150909",
+      SecuritiesCompanyCode: String(3000 + i),
+      CompanyName: `櫃買${i}`,
+      Close: String(200 + i),
+      Change: i % 2 ? "+2" : "-2",
+      Open: String(199 + i),
+      High: String(203 + i),
+      Low: String(197 + i),
+      TradingShares: String(2e6 + i),
+      TransactionAmount: String(2e8 + i),
+    })).reverse(),
+  );
+  const parsed = new Map([...twse, ...tpex].map((record) => [record.symbol, record]));
+  assert.equal(parsed.size, 100);
+  for (let i = 0; i < 50; i++) {
+    const symbol = String(2000 + i);
+    const record = parsed.get(symbol);
+    assert.equal(record.symbol, symbol);
+    assert.equal(record.close, 100 + i);
+    assert.equal(record.previousClose, 99 + i);
+  }
+  for (let i = 0; i < 50; i++) {
+    const symbol = String(3000 + i);
+    const record = parsed.get(symbol);
+    assert.equal(record.symbol, symbol);
+    assert.equal(record.close, 200 + i);
+    assert.equal(record.previousClose, i % 2 ? 198 + i : 202 + i);
+    assert.equal(record.tradeDate, "2026-09-09");
+  }
+});
+
+test("raw parser, canonical snapshot, heatmap and stock card preserve 2344/7769 values", () => {
+  const raw = {
+    tables: [{
+      fields,
+      data: [
+        row("華邦電", "25,852,422,381", "2344", "180.5", "5", "183", "140,400,625", "190.5", "-", "190.5"),
+        row("鴻勁", "6,919,450,136", "7769", "6655", "250", "6720", "1,004,541", "7150", "-", "7100"),
+      ],
+    }],
+  };
+  for (const parsed of parseTwseMiIndex(raw, "20260909")) {
+    const canonical = canonicalMarketRecord(
+      {
+        ...parsed,
+        previousTradeDate:'2026-09-08',
+        market: "上市",
+        fetchedAt: "2026-09-09T11:30:00.000Z",
+      },
+      { symbol: parsed.symbol, tradeDate: "2026-09-09" },
+    );
+    assert.equal(canonical.status, "valid");
+    const heatmap = {
+      close: canonical.close,
+      changePercent: canonical.changePercent,
+      turnoverValue: canonical.turnoverValue,
+    };
+    const stockCard = {
+      price: canonical.close,
+      previous: canonical.previousClose,
+      changePercent: canonical.changePercent,
+    };
+    assert.equal(heatmap.close, parsed.close);
+    assert.equal(heatmap.turnoverValue, parsed.turnoverValue);
+    assert.equal(stockCard.price, parsed.close);
+    assert.equal(stockCard.previous, parsed.previousClose);
+    assert.equal(stockCard.changePercent, heatmap.changePercent);
+  }
+});

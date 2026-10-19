@@ -1,0 +1,23 @@
+import {formatEtfQuantity,etfVisibleRows} from '@/lib/etf-presentation';
+import {EtfObservationNotice} from './etf-notice';
+import {F1CdpChart} from './visuals/f1-cdp-chart';
+import {decisionOverview,cdpLevels} from '@/lib/decision-scoring';
+import {formatPrice,formatVolume} from '@/lib/price-format';
+export function F1Cdp({data,levelsOnly=false}:{data:any;levelsOnly?:boolean}){
+ const bar=data?.bars?.at(-1),levels=cdpLevels(bar);
+ return <section className="panel f1-cdp"><div className="panel-head"><h2>{levelsOnly?'CDP 五價位':'F1 闖 CDP'}</h2><span>{bar?.date||'等待行情'}</span></div>{levelsOnly&&levels?<><div className="rows">{Object.entries(levels).map(([label,value])=><div key={label}><span>{({AH:'上壓 AH',NH:'近壓 NH',CDP:'中軸 CDP',NL:'近撐 NL',AL:'下撐 AL'} as Record<string,string>)[label]}</span><b>{formatPrice(value,data?.id)}</b></div>)}</div></>:levelsOnly?<p className="pad">取得有效行情後顯示 CDP 觀察價位。</p>:<F1CdpChart data={data}/> }</section>;
+}
+export function SevenSteps({data}:{data:any}){
+ const view=decisionOverview(data),steps=[...view.dimensions.map(d=>({label:d.label==='風險'?'風險檢查':d.label+'觀察',detail:d.reasons[0]||'待補有效資料'})),{label:'資料完整度',detail:`${view.dataCompleteness}%`},{label:'觀察條件',detail:view.scenarios[0]?.condition||'待補有效行情'}];
+ return <section className="panel"><div className="panel-head"><h2>七步選好股</h2><span>研究檢核</span></div><ol className="stock-seven-steps">{steps.map(s=><li key={s.label}><b>{s.label}</b><span>{s.detail}</span></li>)}</ol></section>;
+}
+export function StockEtfEvidence({data}:any){
+ const value=data?.value,verified=!!data?.present&&value?.validation?.valid===true;
+ const funds=verified?etfVisibleRows(value?.funds||[]):[],all=verified?value.funds||[]:[];
+ const resonance=(side:number)=>funds.some((f:any)=>f.kind==='active'&&Math.sign(f.sharesDelta)===side)&&funds.some((f:any)=>f.kind==='passive'&&Math.sign(f.sharesDelta)===side);
+ return <section className="panel stock-etf-evidence"><div className="panel-head"><h2>ETF 個股動向與共振</h2><span>{value?.currentDate||'完整比較待補'}</span></div><div className="pad">
+ {resonance(1)&&<p>主動 + 被動 ETF 同步加碼</p>}{resonance(-1)&&<p>主動 + 被動 ETF 同步減碼</p>}
+ {funds.map((f:any)=><article className="etf-stock-change" key={f.etfCode}><div><b>{f.etfCode} {f.etfName||''}</b><span>{f.kind==='active'?'主動式':'被動式'} · {f.sharesDelta>0?'加碼方向':'減碼方向'}</span></div><strong className={f.sharesDelta>0?'etf-add':'etf-reduce'}>{formatEtfQuantity(f.sharesDelta,value.symbol,true)}</strong><small>{f.previousDate} → {f.currentDate}{f.stale?' · 最近有效資料':''}</small><details><summary>其他持股資訊</summary><p>權重變化 {typeof f.weightDelta==='number'?f.weightDelta.toLocaleString('zh-TW',{maximumFractionDigits:3})+' 個百分點':'待確認'}</p><p>{f.adjustmentStatus==='adjusted'?'公司行動已校正':f.adjustmentStatus==='unverified'?'持股股數變化；公司行動仍待確認':'持股比較已驗證'}</p></details></article>)}
+ {!funds.length&&<p>{all.length?'本比較期間沒有可驗證的持股數量變化。':'完整持股比較資料不足，暫不計算。'}</p>}
+ </div><EtfObservationNotice/></section>
+}

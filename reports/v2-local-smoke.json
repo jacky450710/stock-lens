@@ -1,0 +1,17 @@
+{
+  "scope": "local production Worker bundle; not a deployed Site",
+  "results": {
+    "anonymous": 401,
+    "signup": 200,
+    "trialRemaining": 5,
+    "profile": 200,
+    "trialMode": {
+      "mode": "trial"
+    },
+    "adminDenied": 403,
+    "logout": 200,
+    "loggedOut": 401,
+    "login": 200,
+    "reloginProfile": 200
+  }
+}

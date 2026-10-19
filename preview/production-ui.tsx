@@ -1,0 +1,22 @@
+// Local browser QA harness for the exact production component, without a parallel app.
+import React from 'react';
+import {createRoot} from 'react-dom/client';
+import {EtfRanking} from '@/components/stock/etf-ranking';
+import {StockHome} from '@/components/stock/stock-home';
+import '../app/globals.css';
+import '../app/night.css';
+import '../app/membership.css';
+import '../app/product-typography.css';
+import './midnight-tokens.css';
+import './premium.css';
+import './premium-production.css';
+import './premium-theme.css';
+import {PremiumThemeProvider} from './premium-theme';
+import {premiumThemeBootstrap} from './premium-theme-policy';
+import {LockedGate,MemberAccount} from '@/components/member/member-portal';
+import {AdminPanel} from '@/components/member/admin-panel';
+import {IndustryUI} from './industry-ui';
+(new Function(premiumThemeBootstrap))();
+const qa=new URLSearchParams(location.search).get('qa')||(location.pathname==='/admin'?'admin':location.pathname==='/account'?'account':(window as any).__PREMIUM_UI_QA_MODE);
+const app=qa==='industry'?<IndustryUI/>:qa==='etf'?<main className="premium-preview premium-main premium-production"><EtfRanking/></main>:qa==='account'?<MemberAccount/>:qa==='admin'?<AdminPanel/>:qa==='locked'?<LockedGate><StockHome memberNavigation/></LockedGate>:<StockHome/>;
+createRoot(document.getElementById('root')!).render(<PremiumThemeProvider>{app}</PremiumThemeProvider>);

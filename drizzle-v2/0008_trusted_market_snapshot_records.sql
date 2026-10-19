@@ -1,0 +1,2 @@
+-- Additive migration. Preserve trusted_market_snapshots and all member data.
+CREATE TABLE IF NOT EXISTS trusted_market_snapshot_records (symbol TEXT NOT NULL,market TEXT NOT NULL,trade_date TEXT NOT NULL,open REAL NOT NULL,high REAL NOT NULL,low REAL NOT NULL,close REAL NOT NULL,previous_close REAL,previous_trade_date TEXT,change REAL,change_pct REAL,volume REAL NOT NULL,turnover REAL,source TEXT NOT NULL,validated_at TEXT NOT NULL,completeness TEXT NOT NULL,stale INTEGER NOT NULL,payload TEXT NOT NULL,PRIMARY KEY(symbol,market,trade_date));

@@ -1,0 +1,8 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {loadTS} from './load-ts.mjs';
+const {canonicalMarketRecord}=await loadTS('lib/canonical-market.ts');
+const base={symbol:'2330',market:'上市',tradeDate:'20261006',previousTradeDate:'2026-10-05',open:2575,high:2590,low:2565,close:2585,previousClose:2575,change:10,changePercent:0.39,volume:20801802,turnoverValue:53639152613,source:'TWSE'};
+test('canonical official record derives percentage from dated official closes',()=>{const r=canonicalMarketRecord(base);assert.equal(r.tradeDate,'2026-10-06');assert.equal(r.status,'valid');assert.equal(r.changePercent,10/2575*100)});
+test('wrong provider percentage is corrected using the dated close pair',()=>{const r=canonicalMarketRecord({...base,changePercent:-3});assert.equal(r.status,'valid');assert.equal(r.changePercent,10/2575*100);assert.ok(r.integrityIssues.includes('PROVIDER_PERCENT_MISMATCH'))});
+test('missing OHLCV is rejected instead of zero-filled',()=>{const r=canonicalMarketRecord({...base,close:null,volume:null});assert.equal(r.status,'invalid');assert.equal(r.close,null);assert.equal(r.changePercent,null)});
+test('undated legacy percentage-only reference cannot become a valid official record',()=>{const r=canonicalMarketRecord({...base,previousTradeDate:null});assert.equal(r.status,'dataUnavailable');assert.equal(r.changePercent,null);assert.equal(r.changeUnavailable,true)});
+test('TWSE and TPEx canonical quote/heatmap values are identical',()=>{for(const market of ['上市','上櫃']){const r=canonicalMarketRecord({...base,market,source:market==='上市'?'TWSE':'TPEx'});assert.equal(r.status,'valid');assert.equal(r.change,r.close-r.previousClose);assert.equal(r.changePercent,r.change/r.previousClose*100)}});

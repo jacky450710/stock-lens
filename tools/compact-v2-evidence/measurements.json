@@ -1,0 +1,535 @@
+{
+  "results": [
+    {
+      "width": 390,
+      "theme": "light",
+      "symbol": "8996",
+      "scene": "technical",
+      "before": {
+        "axisWidth": 69.02,
+        "plotWidth": 250.22,
+        "firstCandleTop": 667.8,
+        "infoHeight": 622.77,
+        "container": 332
+      },
+      "after": {
+        "axisWidth": 52,
+        "plotWidth": 272,
+        "firstCandleTop": 385.82,
+        "infoHeight": 339.39,
+        "container": 332
+      },
+      "savedInfoHeight": 283.38,
+      "addedPlotWidth": 21.78
+    },
+    {
+      "width": 390,
+      "theme": "light",
+      "symbol": "8996",
+      "scene": "decision",
+      "before": {
+        "axisWidth": 68.87,
+        "plotWidth": 228.38,
+        "firstCandleTop": 402.58,
+        "infoHeight": 319.39,
+        "container": 310
+      },
+      "after": {
+        "axisWidth": 52,
+        "plotWidth": 250,
+        "firstCandleTop": 380.36,
+        "infoHeight": 294.39,
+        "container": 310
+      },
+      "savedInfoHeight": 25,
+      "addedPlotWidth": 21.62
+    },
+    {
+      "width": 390,
+      "theme": "light",
+      "symbol": "2330",
+      "scene": "technical",
+      "before": {
+        "axisWidth": 69.02,
+        "plotWidth": 250.22,
+        "firstCandleTop": 673,
+        "infoHeight": 622.77,
+        "container": 332
+      },
+      "after": {
+        "axisWidth": 46,
+        "plotWidth": 278,
+        "firstCandleTop": 368.19,
+        "infoHeight": 316.39,
+        "container": 332
+      },
+      "savedInfoHeight": 306.38,
+      "addedPlotWidth": 27.78
+    },
+    {
+      "width": 390,
+      "theme": "light",
+      "symbol": "2330",
+      "scene": "decision",
+      "before": {
+        "axisWidth": 68.87,
+        "plotWidth": 228.38,
+        "firstCandleTop": 403.87,
+        "infoHeight": 319.39,
+        "container": 310
+      },
+      "after": {
+        "axisWidth": 46,
+        "plotWidth": 256,
+        "firstCandleTop": 358.69,
+        "infoHeight": 271.39,
+        "container": 310
+      },
+      "savedInfoHeight": 48,
+      "addedPlotWidth": 27.62
+    },
+    {
+      "width": 390,
+      "theme": "dark",
+      "symbol": "8996",
+      "scene": "technical",
+      "before": {
+        "axisWidth": 69.02,
+        "plotWidth": 250.22,
+        "firstCandleTop": 663.8,
+        "infoHeight": 618.77,
+        "container": 332
+      },
+      "after": {
+        "axisWidth": 52,
+        "plotWidth": 272,
+        "firstCandleTop": 381.82,
+        "infoHeight": 335.39,
+        "container": 332
+      },
+      "savedInfoHeight": 283.38,
+      "addedPlotWidth": 21.78
+    },
+    {
+      "width": 390,
+      "theme": "dark",
+      "symbol": "8996",
+      "scene": "decision",
+      "before": {
+        "axisWidth": 68.87,
+        "plotWidth": 228.38,
+        "firstCandleTop": 398.58,
+        "infoHeight": 315.39,
+        "container": 310
+      },
+      "after": {
+        "axisWidth": 52,
+        "plotWidth": 250,
+        "firstCandleTop": 376.36,
+        "infoHeight": 290.39,
+        "container": 310
+      },
+      "savedInfoHeight": 25,
+      "addedPlotWidth": 21.62
+    },
+    {
+      "width": 390,
+      "theme": "dark",
+      "symbol": "2330",
+      "scene": "technical",
+      "before": {
+        "axisWidth": 69.02,
+        "plotWidth": 250.22,
+        "firstCandleTop": 669,
+        "infoHeight": 618.77,
+        "container": 332
+      },
+      "after": {
+        "axisWidth": 46,
+        "plotWidth": 278,
+        "firstCandleTop": 364.19,
+        "infoHeight": 312.39,
+        "container": 332
+      },
+      "savedInfoHeight": 306.38,
+      "addedPlotWidth": 27.78
+    },
+    {
+      "width": 390,
+      "theme": "dark",
+      "symbol": "2330",
+      "scene": "decision",
+      "before": {
+        "axisWidth": 68.87,
+        "plotWidth": 228.38,
+        "firstCandleTop": 399.87,
+        "infoHeight": 315.39,
+        "container": 310
+      },
+      "after": {
+        "axisWidth": 46,
+        "plotWidth": 256,
+        "firstCandleTop": 354.69,
+        "infoHeight": 267.39,
+        "container": 310
+      },
+      "savedInfoHeight": 48,
+      "addedPlotWidth": 27.62
+    },
+    {
+      "width": 430,
+      "theme": "light",
+      "symbol": "8996",
+      "scene": "technical",
+      "before": {
+        "axisWidth": 69.23,
+        "plotWidth": 289.98,
+        "firstCandleTop": 615.95,
+        "infoHeight": 570.77,
+        "container": 372
+      },
+      "after": {
+        "axisWidth": 52,
+        "plotWidth": 312,
+        "firstCandleTop": 362.82,
+        "infoHeight": 316.39,
+        "container": 372
+      },
+      "savedInfoHeight": 254.38,
+      "addedPlotWidth": 22.02
+    },
+    {
+      "width": 430,
+      "theme": "light",
+      "symbol": "8996",
+      "scene": "decision",
+      "before": {
+        "axisWidth": 69.12,
+        "plotWidth": 268.1,
+        "firstCandleTop": 402.9,
+        "infoHeight": 319.39,
+        "container": 350
+      },
+      "after": {
+        "axisWidth": 52,
+        "plotWidth": 290,
+        "firstCandleTop": 380.36,
+        "infoHeight": 294.39,
+        "container": 350
+      },
+      "savedInfoHeight": 25,
+      "addedPlotWidth": 21.9
+    },
+    {
+      "width": 430,
+      "theme": "light",
+      "symbol": "2330",
+      "scene": "technical",
+      "before": {
+        "axisWidth": 69.23,
+        "plotWidth": 289.98,
+        "firstCandleTop": 579.17,
+        "infoHeight": 528.77,
+        "container": 372
+      },
+      "after": {
+        "axisWidth": 46,
+        "plotWidth": 318,
+        "firstCandleTop": 368.19,
+        "infoHeight": 316.39,
+        "container": 372
+      },
+      "savedInfoHeight": 212.38,
+      "addedPlotWidth": 28.02
+    },
+    {
+      "width": 430,
+      "theme": "light",
+      "symbol": "2330",
+      "scene": "decision",
+      "before": {
+        "axisWidth": 69.12,
+        "plotWidth": 268.1,
+        "firstCandleTop": 391.19,
+        "infoHeight": 306.39,
+        "container": 350
+      },
+      "after": {
+        "axisWidth": 46,
+        "plotWidth": 296,
+        "firstCandleTop": 358.69,
+        "infoHeight": 271.39,
+        "container": 350
+      },
+      "savedInfoHeight": 35,
+      "addedPlotWidth": 27.9
+    },
+    {
+      "width": 430,
+      "theme": "dark",
+      "symbol": "8996",
+      "scene": "technical",
+      "before": {
+        "axisWidth": 69.23,
+        "plotWidth": 289.98,
+        "firstCandleTop": 611.95,
+        "infoHeight": 566.77,
+        "container": 372
+      },
+      "after": {
+        "axisWidth": 52,
+        "plotWidth": 312,
+        "firstCandleTop": 358.82,
+        "infoHeight": 312.39,
+        "container": 372
+      },
+      "savedInfoHeight": 254.38,
+      "addedPlotWidth": 22.02
+    },
+    {
+      "width": 430,
+      "theme": "dark",
+      "symbol": "8996",
+      "scene": "decision",
+      "before": {
+        "axisWidth": 69.12,
+        "plotWidth": 268.1,
+        "firstCandleTop": 398.9,
+        "infoHeight": 315.39,
+        "container": 350
+      },
+      "after": {
+        "axisWidth": 52,
+        "plotWidth": 290,
+        "firstCandleTop": 376.36,
+        "infoHeight": 290.39,
+        "container": 350
+      },
+      "savedInfoHeight": 25,
+      "addedPlotWidth": 21.9
+    },
+    {
+      "width": 430,
+      "theme": "dark",
+      "symbol": "2330",
+      "scene": "technical",
+      "before": {
+        "axisWidth": 69.23,
+        "plotWidth": 289.98,
+        "firstCandleTop": 575.17,
+        "infoHeight": 524.77,
+        "container": 372
+      },
+      "after": {
+        "axisWidth": 46,
+        "plotWidth": 318,
+        "firstCandleTop": 364.19,
+        "infoHeight": 312.39,
+        "container": 372
+      },
+      "savedInfoHeight": 212.38,
+      "addedPlotWidth": 28.02
+    },
+    {
+      "width": 430,
+      "theme": "dark",
+      "symbol": "2330",
+      "scene": "decision",
+      "before": {
+        "axisWidth": 69.12,
+        "plotWidth": 268.1,
+        "firstCandleTop": 387.19,
+        "infoHeight": 302.39,
+        "container": 350
+      },
+      "after": {
+        "axisWidth": 46,
+        "plotWidth": 296,
+        "firstCandleTop": 354.69,
+        "infoHeight": 267.39,
+        "container": 350
+      },
+      "savedInfoHeight": 35,
+      "addedPlotWidth": 27.9
+    },
+    {
+      "width": 1440,
+      "theme": "light",
+      "symbol": "8996",
+      "scene": "technical",
+      "before": {
+        "axisWidth": 70.37,
+        "plotWidth": 946.69,
+        "firstCandleTop": 508.56,
+        "infoHeight": 462.58,
+        "container": 1030
+      },
+      "after": {
+        "axisWidth": 59,
+        "plotWidth": 963,
+        "firstCandleTop": 413.82,
+        "infoHeight": 367.39,
+        "container": 1030
+      },
+      "savedInfoHeight": 95.19,
+      "addedPlotWidth": 16.31
+    },
+    {
+      "width": 1440,
+      "theme": "light",
+      "symbol": "8996",
+      "scene": "decision",
+      "before": {
+        "axisWidth": 70.37,
+        "plotWidth": 924.68,
+        "firstCandleTop": 387.5,
+        "infoHeight": 302.39,
+        "container": 1008
+      },
+      "after": {
+        "axisWidth": 59,
+        "plotWidth": 941,
+        "firstCandleTop": 388.36,
+        "infoHeight": 302.39,
+        "container": 1008
+      },
+      "savedInfoHeight": 0,
+      "addedPlotWidth": 16.32
+    },
+    {
+      "width": 1440,
+      "theme": "light",
+      "symbol": "2330",
+      "scene": "technical",
+      "before": {
+        "axisWidth": 70.37,
+        "plotWidth": 946.69,
+        "firstCandleTop": 513.87,
+        "infoHeight": 462.58,
+        "container": 1030
+      },
+      "after": {
+        "axisWidth": 52,
+        "plotWidth": 970,
+        "firstCandleTop": 419.19,
+        "infoHeight": 367.39,
+        "container": 1030
+      },
+      "savedInfoHeight": 95.19,
+      "addedPlotWidth": 23.31
+    },
+    {
+      "width": 1440,
+      "theme": "light",
+      "symbol": "2330",
+      "scene": "decision",
+      "before": {
+        "axisWidth": 70.37,
+        "plotWidth": 924.68,
+        "firstCandleTop": 388.82,
+        "infoHeight": 302.39,
+        "container": 1008
+      },
+      "after": {
+        "axisWidth": 52,
+        "plotWidth": 948,
+        "firstCandleTop": 389.69,
+        "infoHeight": 302.39,
+        "container": 1008
+      },
+      "savedInfoHeight": 0,
+      "addedPlotWidth": 23.32
+    },
+    {
+      "width": 1440,
+      "theme": "dark",
+      "symbol": "8996",
+      "scene": "technical",
+      "before": {
+        "axisWidth": 70.37,
+        "plotWidth": 946.69,
+        "firstCandleTop": 508.56,
+        "infoHeight": 462.58,
+        "container": 1030
+      },
+      "after": {
+        "axisWidth": 59,
+        "plotWidth": 963,
+        "firstCandleTop": 413.82,
+        "infoHeight": 367.39,
+        "container": 1030
+      },
+      "savedInfoHeight": 95.19,
+      "addedPlotWidth": 16.31
+    },
+    {
+      "width": 1440,
+      "theme": "dark",
+      "symbol": "8996",
+      "scene": "decision",
+      "before": {
+        "axisWidth": 70.37,
+        "plotWidth": 924.68,
+        "firstCandleTop": 387.5,
+        "infoHeight": 302.39,
+        "container": 1008
+      },
+      "after": {
+        "axisWidth": 59,
+        "plotWidth": 941,
+        "firstCandleTop": 388.36,
+        "infoHeight": 302.39,
+        "container": 1008
+      },
+      "savedInfoHeight": 0,
+      "addedPlotWidth": 16.32
+    },
+    {
+      "width": 1440,
+      "theme": "dark",
+      "symbol": "2330",
+      "scene": "technical",
+      "before": {
+        "axisWidth": 70.37,
+        "plotWidth": 946.69,
+        "firstCandleTop": 513.87,
+        "infoHeight": 462.58,
+        "container": 1030
+      },
+      "after": {
+        "axisWidth": 52,
+        "plotWidth": 970,
+        "firstCandleTop": 419.19,
+        "infoHeight": 367.39,
+        "container": 1030
+      },
+      "savedInfoHeight": 95.19,
+      "addedPlotWidth": 23.31
+    },
+    {
+      "width": 1440,
+      "theme": "dark",
+      "symbol": "2330",
+      "scene": "decision",
+      "before": {
+        "axisWidth": 70.37,
+        "plotWidth": 924.68,
+        "firstCandleTop": 388.82,
+        "infoHeight": 302.39,
+        "container": 1008
+      },
+      "after": {
+        "axisWidth": 52,
+        "plotWidth": 948,
+        "firstCandleTop": 389.69,
+        "infoHeight": 302.39,
+        "container": 1008
+      },
+      "savedInfoHeight": 0,
+      "addedPlotWidth": 23.32
+    }
+  ],
+  "realMarketData": false,
+  "externalRequests": 0,
+  "exceptions": 0
+}

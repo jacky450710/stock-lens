@@ -1,0 +1,131 @@
+:root{
+ --font-body:1rem;--font-meta:.875rem;--font-title:1.25rem;--font-value:1.625rem;--font-page:1.875rem;--font-news:1.125rem;--touch-min:2.75rem;
+}
+body{font-size:var(--font-body);line-height:1.55}
+main{min-width:0;padding-bottom:calc(110px + env(safe-area-inset-bottom))}
+main p,main li,main label,main input,main select,main button,main td,main th{font-size:var(--font-body)}
+main small,main .muted,main .meta,main .panel-head>span,main .market-note,main .touch-chart-hint{font-size:var(--font-meta);line-height:1.5}
+main h1{font-size:var(--font-page);line-height:1.2}
+main h2,main h3,.panel-head h2{font-size:var(--font-title);line-height:1.4}
+main button,main input,main select,.member-page button,.member-page input,.member-page select{min-height:var(--touch-min)}
+main input,main select{max-width:100%;min-width:0}
+.toolbar,.chart-tools,.range,.quick,.chips,.hub-tabs{flex-wrap:wrap;gap:8px}
+.range button,.chips button,.quick button{white-space:normal;line-height:1.4}
+.panel,.main-column,.side-column,.dashboard,.sector-detail,.strong-stocks,.news-grid,.decision-body{min-width:0}
+.trade-grid b,.big-price,.decision-score strong{font-size:var(--font-value)}
+.news-grid a{min-width:0;overflow:hidden}
+.news-grid h3,.stock-news-title{font-size:var(--font-news);line-height:1.5;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.news-grid span,.news-grid small,.news-grid em,.news-meta,.news-tag{font-size:var(--font-meta);line-height:1.5}
+.revenue-period{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.revenue-table{width:100%;min-width:320px;table-layout:auto}
+.revenue-table th,.revenue-table td{padding:10px 5px;font-size:var(--font-meta);white-space:nowrap}
+.strong-stocks button{width:100%;display:grid;grid-template-columns:24px minmax(0,1fr) auto;gap:10px;align-items:start;padding:14px 10px;text-align:left}
+.strong-stocks button>span{min-width:0;overflow-wrap:anywhere}
+.strong-stocks button b{font-size:var(--font-body)}
+.strong-stocks button small{display:block;font-size:var(--font-meta);line-height:1.6}
+.strong-stocks button>strong{font-size:var(--font-body);white-space:nowrap}
+.mobile-dock{height:auto;min-height:76px;padding-bottom:env(safe-area-inset-bottom)}
+.mobile-dock button,.mobile-dock a{min-height:64px;min-width:0;font-size:var(--font-meta);line-height:1.25;white-space:normal}
+.decision-body{padding:18px}
+.decision-score{display:flex;gap:16px;justify-content:space-between;align-items:center}
+.decision-score>div{display:flex;flex-direction:column}
+.decision-score strong{font-size:var(--font-page);line-height:1.35}
+.decision-score strong small{font-size:var(--font-body);font-weight:500}
+.decision-state{font-size:var(--font-title);padding:8px 14px;border-radius:12px;background:color-mix(in srgb,#8369ef 15%,transparent)}
+.decision-confidence{margin:12px 0 0;font-size:var(--font-body)}
+.decision-radar{width:100%;max-width:360px;height:auto;display:block;margin:0 auto;overflow:visible}
+.radar-grid{fill:none;stroke:currentColor;opacity:.17}
+.radar-value{fill:#8369ef44;stroke:#9681f5;stroke-width:2}
+.radar-dot{fill:#9681f5}
+.decision-radar text{fill:currentColor;font-size:var(--font-meta)}
+.decision-summary{margin:8px 0 18px;font-size:var(--font-body);line-height:1.65}
+.decision-details{border-top:1px solid #8996a044;border-bottom:1px solid #8996a044;padding:12px 0}
+.decision-details summary{cursor:pointer;min-height:var(--touch-min);display:flex;align-items:center;font-size:var(--font-body);font-weight:600}
+.decision-details summary::before{content:'＋';margin-right:8px}
+.decision-details[open] summary::before{content:'−'}
+.decision-completeness{padding:0;list-style:none;display:grid;gap:8px}
+.decision-completeness li{display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between}
+.decision-completeness b{font-size:var(--font-meta);font-weight:500}
+.decision-dimensions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.decision-dimensions ul{padding-left:18px}
+.decision-dimensions li,.decision-details>p{font-size:var(--font-meta);overflow-wrap:anywhere}
+.decision-scenarios{margin-top:18px}
+.scenario{border-left:3px solid #ccae38;padding:10px 12px;margin:10px 0;background:color-mix(in srgb,#8996a0 8%,transparent);border-radius:0 10px 10px 0}
+.scenario-bull{border-color:#23a76e}.scenario-weak{border-color:#ed667a}
+.scenario h4{font-size:var(--font-body);margin:0 0 6px}
+.scenario p{font-size:var(--font-body);margin:0;line-height:1.65;overflow-wrap:anywhere}
+.scenario-note{font-size:var(--font-meta)!important;opacity:.8}
+@media(max-width:760px){
+ .header{flex-wrap:wrap;height:auto;gap:10px}.header>*{min-width:0}
+ .toolbar{flex-wrap:wrap}.toolbar>*{max-width:100%;min-width:0}
+ .hub-tabs{display:flex;overflow-x:auto;flex-wrap:nowrap;max-width:100%}.hub-tabs>*{flex-shrink:0}
+ .decision-dimensions{grid-template-columns:1fr}
+ .strong-stocks button{grid-template-columns:20px minmax(0,1fr);gap:8px}
+ .strong-stocks button>strong{grid-column:2}
+ .panel-head{flex-wrap:wrap;gap:8px}
+ .trade-grid{gap:12px 6px}
+ .trade-grid b{font-size:var(--font-value)}
+ .mobile-dock button,.mobile-dock a{padding:8px 2px}
+}
+
+.candles text{font-size:var(--font-meta)}
+
+main .decision-date{font-size:var(--font-meta);margin:6px 0 0;opacity:.8}
+
+:root{--font-daily-value:1.375rem;--font-stock-code:.75rem}
+main .daily-ohlc .trade-grid b{font-size:var(--font-daily-value)}
+.daily-ohlc .trade-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+.heatmap-stock .heatmap-symbol{font-size:var(--font-stock-code);font-weight:500}
+.radar-bull .radar-value{fill:#21a46c33;stroke:#15935f}.radar-bull .radar-dot{fill:#15935f}
+.radar-neutral .radar-value{fill:#d5ab3433;stroke:#b08b23}.radar-neutral .radar-dot{fill:#b08b23}
+.radar-weak .radar-value{fill:#df536b33;stroke:#c94058}.radar-weak .radar-dot{fill:#c94058}
+.dataset-date{font-size:var(--font-meta)!important}
+
+.heatmap-small .heatmap-symbol{font-size:.75rem}
+
+/* Shared iPhone product hierarchy: names / labels / numbers / secondary metadata. */
+:root{--font-daily-label:1rem;--font-daily-value:1.25rem;--font-investor-label:1.125rem;--font-investor-value:1.25rem;--font-company:1.125rem;--font-flow-value:1.5rem;--surface-soft:color-mix(in srgb,#8996a0 7%,transparent);--border-soft:#8996a02e}
+.daily-ohlc .trade-grid{grid-template-columns:repeat(6,minmax(0,1fr));gap:12px;padding:16px}
+.daily-ohlc .daily-cell{grid-column:span 2;display:flex;flex-direction:column;gap:6px;min-width:0;padding:12px 8px;border:1px solid var(--border-soft);border-radius:12px;background:var(--surface-soft)}
+.daily-ohlc .daily-wide{grid-column:span 3}
+main .daily-ohlc .daily-cell>span{font-size:var(--font-daily-label);line-height:1.4}
+main .daily-ohlc .daily-cell>b{font-size:var(--font-daily-value);line-height:1.4;overflow-wrap:anywhere}
+.institutional-period-card .rows>div{gap:8px;align-items:center}
+main .institutional-period-card .rows span{font-size:var(--font-investor-label);line-height:1.5}
+main .institutional-period-card .rows b{font-size:var(--font-investor-value);line-height:1.5}
+main .institutional-period-head h3{font-size:var(--font-title)}
+.flow-metrics,.flow-investors{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.flow-metrics>div,.flow-investor{min-width:0;display:flex;flex-direction:column;gap:8px;padding:14px;border-radius:12px;border:1px solid var(--border-soft);background:var(--surface-soft)}
+main .flow-metrics span,main .flow-investor>span{font-size:var(--font-investor-label);line-height:1.5}
+main .flow-metrics b{font-size:var(--font-flow-value);line-height:1.4;overflow-wrap:anywhere}
+main .flow-investor strong{font-size:var(--font-investor-value);line-height:1.4;overflow-wrap:anywhere}
+main .flow-investor small,main .flow-kicker{font-size:var(--font-meta)}
+.flow-track{height:6px;border-radius:8px;overflow:hidden;background:var(--border-soft)}
+.flow-track i{height:100%;display:block;border-radius:inherit}
+main .strong-stocks button b,main .rank-table .rank-company{font-size:var(--font-company);line-height:1.5;overflow-wrap:anywhere}
+main .rank-table button>span>small,main .strong-stocks button small{font-size:var(--font-meta);line-height:1.6;overflow-wrap:anywhere}
+.rank-table button>span{min-width:0}
+.stock-resonance-badge{display:inline-block!important;width:fit-content;padding:3px 8px;border:1px solid var(--border-soft);border-radius:20px;background:var(--surface-soft)}
+.strong-stocks .leader-funds{font-weight:500;white-space:normal}
+.decision-quality{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:12px}
+main .decision-quality p{margin:0;font-size:var(--font-body);line-height:1.6}
+.decision-quality b{white-space:nowrap}
+.decision-scenarios .scenario{--scenario-color:#b08b23;--scenario-fill:#d5ab3414;border:1px solid var(--scenario-color);border-left-width:3px;background:var(--scenario-fill);border-radius:12px;padding:14px;margin:12px 0}
+.decision-scenarios .scenario-bull{--scenario-color:#15935f;--scenario-fill:#21a46c14}
+.decision-scenarios .scenario-weak{--scenario-color:#c94058;--scenario-fill:#df536b14}
+.decision-scenarios h4{display:flex;gap:8px;align-items:center;color:var(--scenario-color);font-size:var(--font-investor-label)}
+.decision-scenarios h4 span{font-size:var(--font-title)}
+.decision-scenarios small{display:block;margin-top:8px;font-size:var(--font-meta);opacity:.8}
+@media(max-width:760px){
+ .flow-metrics,.flow-investors{grid-template-columns:1fr}
+ .flow-investor{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center}
+ .flow-investor .flow-track{grid-column:1/-1}
+ .flow-investor small{grid-column:1/-1}
+ .institutional-period-card .rows>div{flex-wrap:wrap}
+ .rank-table button{grid-template-columns:24px minmax(0,1fr);gap:8px;align-items:start}
+ .rank-table button>strong,.rank-table button>.combo-values{grid-column:2;justify-self:start}
+}
+
+.institutional-period-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:12px}
+main .decision-scenarios .scenario-observation{font-size:var(--font-meta);margin-top:6px}
+@media(max-width:760px){.rank-table button{display:grid}}
