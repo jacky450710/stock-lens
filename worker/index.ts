@@ -1,3 +1,5 @@
+import {assertSiteConfiguration} from '../lib/site-mode';
+import {checkLockedRequest,accessFailure} from '../lib/locked-request-access';
 import {dataUpdateResponse} from '../lib/data-update-access';
 import {runUpdateStep} from '../lib/premium-data-update';
 import {PREMIUM_EXPORT_PATH,premiumExportResponse} from '../lib/premium-data-replication';
@@ -42,15 +44,22 @@ interface ExecutionContext {
 // const imageConfig: ImageConfig = { dangerouslyAllowSVG: true };
 
 const worker = {
-  async scheduled(_event:unknown,_env:Env,ctx:ExecutionContext){ctx.waitUntil(runUpdateStep().catch(e=>console.error('premium_schedule_failed',e instanceof Error?e.message:'UPDATE_FAILED')))},
+  async scheduled(_event:unknown,_env:Env,ctx:ExecutionContext){assertSiteConfiguration();ctx.waitUntil(runUpdateStep().catch(e=>console.error('premium_schedule_failed',e instanceof Error?e.message:'UPDATE_FAILED')))},
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+    try{assertSiteConfiguration();}catch(error){return accessFailure(error);}
     const url = new URL(request.url);
+    const boundaryPath=url.pathname.replace(/\/+$/,'')||'/';
+    if(boundaryPath.startsWith('/api/')||boundaryPath==='/admin'){
+      const denied=await checkLockedRequest(request,boundaryPath==='/admin'?'admin':undefined);
+      if(denied)return denied;
+    }
+    if(['/internal/data-update','/internal/etf-backfill','/mcp'].includes(boundaryPath)){
+      const denied=await checkLockedRequest(request,'admin');if(denied)return denied;
+    }
     if(url.pathname===TRUSTED_SYNC_PATH)return trustedSnapshotResponse(request);
     if(url.pathname===PREMIUM_EXPORT_PATH)return premiumExportResponse(request);
     if(url.pathname==='/internal/data-update')return dataUpdateResponse(request);
     if(['/mcp','/internal/etf-backfill'].includes(url.pathname))return etfJobResponse(request);
-    if(locked()&&url.pathname.startsWith('/api/')&&!['/api/member','/api/mode','/api/admin/members','/api/stock','/api/diagnostics','/api/stock-news','/api/data-status','/api/admin/data-update'].includes(url.pathname)){try{const {authenticated}=await import('../lib/membership');const m=await authenticated(request);if(!m.canAnalyze)return Response.json({error:'沒有存取權限'},{status:403,headers:{'Cache-Control':'no-store'}})}catch(e){const {failure}=await import('../lib/membership');return failure(e)}}
-    if(locked()&&url.pathname==='/admin'){try{const {requireAdmin}=await import('../lib/membership');await requireAdmin(request)}catch(e){const {failure}=await import('../lib/membership');return failure(e)}}
     if(request.method==='POST'&&['/api/data-refresh','/api/admin/data-update'].includes(url.pathname)){
       if(url.pathname.includes('/admin/')){try{const {requireAdmin,sameOrigin}=await import('../lib/membership');sameOrigin(request);await requireAdmin(request)}catch(e){const {failure}=await import('../lib/membership');return failure(e)}}
       else if(request.headers.get('origin')!==url.origin)return Response.json({error:'Forbidden'},{status:403});
@@ -59,7 +68,7 @@ const worker = {
     if(request.method==='GET'&&(url.pathname==='/api/institutional-anomaly'||url.pathname==='/api/stock-summary')){
       const started=performance.now();
       const response=await (url.pathname==='/api/stock-summary'?summaryGET:anomalyGET)(request);
-      const headers=new Headers(response.headers);headers.append('Server-Timing',`read;dur=${(performance.now()-started).toFixed(1)}`);
+      const headers=new Headers(response.headers);headers.set('Cache-Control','private, no-store');headers.append('Server-Timing',`read;dur=${(performance.now()-started).toFixed(1)}`);
       return new Response(response.body,{status:response.status,headers});
     }
 

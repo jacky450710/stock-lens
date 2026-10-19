@@ -1,3 +1,4 @@
+import {withLockedApi} from '@/lib/locked-request-access';
 import {intradayRetry,INTRADAY_RETRY_CONFIG,INTRADAY_SAFE_HOLD,INTRADAY_CACHE_MS,intradaySource,intradayFailure,intradayErrorMessage,fugle429FallbackEnabled,yahooRateLimited} from '@/lib/intraday-source-policy';
 import {tryFugle60m} from '@/lib/server-fugle-60m';
 import {hourlyIndicators} from '@/lib/cdp-resonance';
@@ -29,7 +30,7 @@ async function refresh(symbol:string,market:string){
   const old=await readSnapshot(key);assertIntradayPublication(next,old);await writeSnapshot(key,next,next.dataDate);const completed=next.bars.filter(b=>!b.provisional&&b.completeness==='complete');console.info('intraday_yahoo_success',{symbol,httpStatus:response.status,bars:next.bars.length,completedBars:completed.length,dataDate:next.dataDate,source:next.source,cachePublished:true,ma60:hourlyIndicators(completed).ma.MA60.at(-1)??null});return next;
  })().catch(async e=>{if(!e.retry){const retry=intradayFailure(e);await writeSnapshot(retry.status==='source_timeout'?providerKey:'intraday:retry:'+symbol,retry,null).catch(()=>{});e.retry=retry;}throw e;}).finally(()=>pending.delete(symbol));pending.set(symbol,task);return task;
 }
-export async function GET(req:Request){
+async function GETImpl(req:Request){
  const u=new URL(req.url),symbol=u.searchParams.get('id')||'',stock=catalog.stocks.find(s=>s.id===symbol),headers={'Cache-Control':'private, no-store'};
  if(!stock)return Response.json({error:'股號格式錯誤'},{status:400,headers});
  try{
@@ -52,3 +53,5 @@ export async function GET(req:Request){
   catch(e:any){const retry=e.retry||await cooldown(symbol);console.error('intraday_source_unavailable',{symbol,errorCode:retry?.errorCode||'INTRADAY_UPSTREAM_UNAVAILABLE',httpStatus:retry?.httpStatus??null});const state={nextRetryAt:retry?.nextRetryAt||null,sourceStatus:retry?.status||'source_unavailable',errorCode:retry?.errorCode||null,providerHttpStatus:retry?.httpStatus??null,source:trusted?.source||retry?.source||'Yahoo Finance 5m OHLCV'};return Response.json(trusted?{...trusted,...state,stale:true,refreshFailed:true}:{symbol,bars:[],status:'unavailable',...state,autoRetry:false,error:intradayErrorMessage(state)},{status:trusted?200:503,headers});}
  }catch(e){if(locked()){const m=await import('@/lib/membership');if(e instanceof m.AccessError)return m.failure(e);}return Response.json({error:'分時資料暫時無法取得',sourceStatus:'backend_error',errorCode:'INTRADAY_BACKEND_ERROR'},{status:503,headers});}
 }
+
+export const GET=withLockedApi(GETImpl);

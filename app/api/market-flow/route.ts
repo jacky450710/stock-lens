@@ -1,3 +1,4 @@
+import {withLockedApi} from '@/lib/locked-request-access';
 import {completeOfficialPrices} from '@/lib/official-daily';
 import {readClassifiedFlow} from '@/lib/classified-flow-cache';
 import { memberToken, supabaseFailure } from "@/lib/supabase-server";
@@ -413,9 +414,11 @@ export async function refreshMarketFlowFromSnapshots(mode:'summary'|'history'='s
       },
     });
  }
-export async function GET(req:Request){try{
+async function GETImpl(req:Request){try{
  await memberToken(req);const mode=new URL(req.url).searchParams.get('mode')==='history'?'history':'summary';
  const stored=await readClassifiedFlow(mode);
  if(!stored?.data?.rows?.length)return Response.json({error:'最近可信行情正在補齊',updatePending:true},{status:503,headers:{'Cache-Control':'no-store'}});
  return Response.json({...stored.data,cacheStatus:'snapshot',snapshotUpdatedAt:new Date(stored.updatedAt).toISOString(),updatePending:new URL(req.url).searchParams.has('refresh')},{headers:{'Cache-Control':'private, max-age=10, stale-while-revalidate=60'}});
  }catch(e){return supabaseFailure(e)}}
+
+export const GET=withLockedApi(GETImpl);

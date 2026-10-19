@@ -1,3 +1,4 @@
+import {withLockedApi} from '@/lib/locked-request-access';
 import {classificationFor,classificationSnapshot} from '@/lib/classification-snapshot';
 import {env} from 'cloudflare:workers';
 import {readFullHeatmap,heatmapReadStatus} from '@/lib/heatmap-snapshot-reader';
@@ -96,7 +97,7 @@ export async function refreshHeatmapFromSnapshot(options:{publish?:boolean}={}){
  if(options.publish===false)return {snapshotKey,data};
  await writeSnapshot(snapshotKey,data,data.dataDate);return data;
 }
-export async function GET(req:Request){try{
+async function GETImpl(req:Request){try{
  await memberToken(req);const url=new URL(req.url),service=url.searchParams.has('protocol');
  const reader=service?await verifyHeatmapReader(req):null;
  let data:any=null,upstreamUnavailable=false;
@@ -107,3 +108,5 @@ export async function GET(req:Request){try{
  if(reader)return signedHeatmap(result,reader);
  return Response.json(result,{headers:{'Cache-Control':'private, max-age=10, stale-while-revalidate=60'}});
  }catch(e){if(e instanceof Error&&e.message==='HEATMAP_READER_UNAUTHORIZED')return Response.json({error:'Forbidden'},{status:403,headers:{'Cache-Control':'no-store'}});return supabaseFailure(e)}}
+
+export const GET=withLockedApi(GETImpl);

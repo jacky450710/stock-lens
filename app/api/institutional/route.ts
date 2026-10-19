@@ -1,9 +1,10 @@
+import {withLockedApi} from '@/lib/locked-request-access';
 import { NextRequest, NextResponse } from 'next/server';
 import { fetchInstitutionalWithFallback } from '@/lib/market-data';
 
 export const dynamic = 'force-dynamic';
 
-export async function GET(req: NextRequest) {
+async function GETImpl(req: NextRequest) {
   const symbol = (req.nextUrl.searchParams.get('symbol') ?? '').trim();
   const market = (req.nextUrl.searchParams.get('market') ?? 'TWSE') as 'TWSE' | 'TPEx';
 
@@ -36,3 +37,5 @@ export async function GET(req: NextRequest) {
     }, { status: 502 });
   }
 }
+
+export const GET=withLockedApi(GETImpl);
