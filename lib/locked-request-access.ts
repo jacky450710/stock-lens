@@ -1,3 +1,4 @@
+import {v2CapabilityDenied} from './locked-v2-isolation';
 import {assertSiteConfiguration,SiteConfigurationError} from './site-mode';
 import {authenticated,assertMemberStockAccess,AccessError} from './membership';
 import {readSnapshot} from './server-snapshot';
@@ -37,7 +38,7 @@ export async function checkLockedRequest(request:Request,policy?:ApiAccess):Prom
   const member=await authenticated(request,{provisionAdmin:false});
   if(access==='admin'){
    if(member.role!=='admin'||member.status==='suspended')throw new AccessError('沒有管理權限',403);
-   return null;
+   return v2CapabilityDenied(path);
   }
   if(access==='stock'){
    const symbol=url.searchParams.get('id')||url.searchParams.get('symbol')||'';
@@ -45,11 +46,11 @@ export async function checkLockedRequest(request:Request,policy?:ApiAccess):Prom
     const snapshot=await readSnapshot<any>('stock:'+symbol);
     const date=snapshot?.data?.bars?.at(-1)?.date||snapshot?.dataDate||null;
     await assertMemberStockAccess(member,symbol,date);
-    return null;
+    return v2CapabilityDenied(path);
    }
   }
   if(!member.canAnalyze)throw new AccessError('沒有存取權限',member.status==='trial'&&member.remaining===0?402:403);
-  return null;
+  return v2CapabilityDenied(path);
  }catch(error){return accessFailure(error);}
 }
 /** Route-local boundary remains effective when handlers are invoked without Worker. */

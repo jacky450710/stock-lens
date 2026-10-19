@@ -28,7 +28,7 @@ async function refusal(work,status){const before=total(),network=upstream.length
 test('three-state parser is exact; runtime/public variables cannot change build identity',()=>{
  for(const v of [undefined,null,'','LOCKED','Locked',' locked','locked ','lockd',0,{}])assert.equal(mode.parseSiteMode(v),'invalid');
  assert.equal(mode.parseSiteMode('locked'),'locked');assert.equal(mode.parseSiteMode('unlocked'),'unlocked');
- assert.match(readFileSync('lib/deployment-identity.ts','utf8'),/DEPLOYMENT_IDENTITY = 'premium-locked' as const/);
+ assert.match(readFileSync('lib/deployment-identity.ts','utf8'),/DEPLOYMENT_IDENTITY = 'premium-locked-v2' as const/);
  for(const v of [undefined,'','unlocked','LOCKED','locked ']){env.STOCK_LENS_MODE=v;env.NEXT_PUBLIC_STOCK_LENS_MODE='locked';env.DEPLOYMENT_IDENTITY='unlocked';assert.throws(()=>mode.locked(),/SITE_MODE_CONFIGURATION_INVALID/);}
  env.STOCK_LENS_MODE='locked';assert.equal(mode.locked(),true);
 });
@@ -91,12 +91,12 @@ test('one remaining credit admits exactly one of concurrent different-stock anal
  // Exhausted members may still read the previously authorized symbol/date.
  const cookie=(await member.createSession(m.id)).split(';')[0];
  db.prepare('INSERT INTO data_snapshots(key,payload,data_date,updated_at) VALUES (?,?,?,?)').run('stock:'+winner,JSON.stringify({bars:[{date:'2026-10-16'}]}),'2026-10-16',Date.now());
- assert.equal(await access.checkLockedRequest(request('/api/intraday?id='+winner,cookie)),null);
+ assert.equal((await access.checkLockedRequest(request('/api/intraday?id='+winner,cookie))).status,503); // entitled, but V2 market not yet configured
 });
 test('unknown APIs are denied, and protected success responses cannot be publicly cached',async()=>{
  await refusal(()=>access.checkLockedRequest(request('/api/new-unreviewed-route',regularCookie)),403);
  const handler=access.withLockedApi(async()=>new Response('synthetic',{headers:{'Cache-Control':'public, max-age=300'}}));
- const r=await handler(request('/api/search',regularCookie));assert.equal(r.status,200);assert.equal(r.headers.get('Cache-Control'),'private, no-store');
+ const r=await handler(request('/api/member',regularCookie));assert.equal(r.status,200);assert.equal(r.headers.get('Cache-Control'),'private, no-store');
 });
 function files(dir){return readdirSync(dir,{withFileTypes:true}).flatMap(e=>e.isDirectory()?files(dir+'/'+e.name):[dir+'/'+e.name]);}
 test('every actual API method has route-local wrapper and explicit registry entry',()=>{

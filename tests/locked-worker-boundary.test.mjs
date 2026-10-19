@@ -27,20 +27,22 @@ test('actual Worker rejects invalid modes before router, services, background wo
  }}finally{env.DB=original;env.STOCK_LENS_MODE='locked';}
 });
 test('actual Worker denies anonymous APIs, direct Admin and writer/job shortcuts with zero effects',async()=>{
- for(const path of ['/api/stock?id=2330','/api/intraday?id=2330','/api/market-heatmap?refresh=1','/api/market-flow?refresh=1','/api/institutional-anomaly?refresh=1&twseDate=2026-10-16','/api/stock-summary?id=2330','/api/data-refresh','/api/admin/data-update','/admin','/admin/','/internal/data-update','/internal/etf-backfill','/mcp'])await deny(req(path),401);
+ for(const path of ['/api/stock?id=2330','/api/intraday?id=2330','/api/market-heatmap?refresh=1','/api/market-flow?refresh=1','/api/institutional-anomaly?refresh=1&twseDate=2026-10-16','/api/stock-summary?id=2330','/api/data-refresh','/api/admin/data-update','/admin','/admin/','/internal/data-update','/internal/etf-backfill','/mcp'])await deny(req(path),path.startsWith('/internal/')||path==='/mcp'?503:401);
 });
 test('regular members and forged admin headers cannot start any privileged background job',async()=>{
- for(const path of ['/api/data-refresh','/api/admin/data-update','/internal/data-update','/internal/etf-backfill','/mcp'])await deny(req(path,cookie,'POST',{'x-role':'admin'}),403);
+ for(const path of ['/api/data-refresh','/api/admin/data-update','/internal/data-update','/internal/etf-backfill','/mcp'])await deny(req(path,cookie,'POST',{'x-role':'admin'}),path.startsWith('/internal/')||path==='/mcp'?503:403);
  await deny(req('/admin',cookie,'GET',{'x-role':'admin'}),403);
  for(const path of ['/api/market-heatmap?refresh=1','/api/market-flow?refresh=1','/api/institutional-anomaly?refresh=1&twseDate=2026-10-16'])await deny(req(path,cookie),403);
 });
 test('public auth/mode entry can reach router only with valid Locked configuration',async()=>{
  const before=routes;for(const path of ['/api/member','/api/mode'])assert.equal((await worker.fetch(req(path),env,ctx)).status,200);assert.equal(routes,before+2);
 });
-test('existing service signature guards remain mandatory for direct sync/export requests',async()=>{
+test('V2 disables direct sync/export even before existing signature guards',async()=>{
  const before={writes:total(),fetches,background};
  for(const path of ['/internal/trusted-market-snapshot','/internal/premium-data-export']){
-  const response=await worker.fetch(req(path),env,ctx);assert.equal(response.status,403);
+  const response=await worker.fetch(req(path),env,ctx);assert.equal(response.status,503);
  }
  assert.deepEqual({writes:total(),fetches,background},before);
 });
+
+test('V2 scheduled entry is a no-op without any D1 access, network or background work',async()=>{const before={writes:total(),routes,fetches,background};await worker.scheduled({},env,ctx);assert.deepEqual({writes:total(),routes,fetches,background},before);});

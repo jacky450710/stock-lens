@@ -1,4 +1,5 @@
 import {env} from 'cloudflare:workers';
+import {assertV2Environment} from './locked-v2-isolation';
 import {DEPLOYMENT_IDENTITY} from './deployment-identity';
 export type SiteMode = 'locked' | 'unlocked' | 'invalid';
 export function parseSiteMode(value:unknown):SiteMode {
@@ -10,7 +11,8 @@ export class SiteConfigurationError extends Error {
 }
 export function assertSiteConfiguration(): 'locked' {
  const mode=parseSiteMode((env as any).STOCK_LENS_MODE);
- if(DEPLOYMENT_IDENTITY!=='premium-locked'||mode!=='locked')throw new SiteConfigurationError();
+ if(DEPLOYMENT_IDENTITY!=='premium-locked-v2'||mode!=='locked')throw new SiteConfigurationError();
+ assertV2Environment(env);
  return mode;
 }
 /** Compatibility for existing guards: invalid never means unlocked. */
