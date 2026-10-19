@@ -11,7 +11,7 @@ export class SiteConfigurationError extends Error {
 }
 export function assertSiteConfiguration(): 'locked' {
  const mode=parseSiteMode((env as any).STOCK_LENS_MODE);
- if(DEPLOYMENT_IDENTITY!=='premium-locked-v2'||mode!=='locked')throw new SiteConfigurationError();
+ if(String(DEPLOYMENT_IDENTITY)!=='premium-locked-v2'||mode!=='locked')throw new SiteConfigurationError();
  assertV2Environment(env);
  return mode;
 }

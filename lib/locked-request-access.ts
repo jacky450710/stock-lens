@@ -1,3 +1,4 @@
+import {probeApiDenied} from '../probe/server-boundary';
 import {v2CapabilityDenied} from './locked-v2-isolation';
 import {assertSiteConfiguration,SiteConfigurationError} from './site-mode';
 import {authenticated,assertMemberStockAccess,AccessError} from './membership';
@@ -26,32 +27,7 @@ export function accessFailure(error:unknown):Response {
 function canonicalPath(path:string){return path.replace(/\/+$/,'')||'/';}
 /** Read-only admission: no provisioning, trial consumption, background work or fetch. */
 export async function checkLockedRequest(request:Request,policy?:ApiAccess):Promise<Response|null>{
- try{
-  assertSiteConfiguration();
-  const url=new URL(request.url),path=canonicalPath(url.pathname);
-  const operationalRefresh=url.searchParams.get('refresh')==='1'&&['/api/market-heatmap','/api/market-flow','/api/institutional-anomaly'].includes(path);
-  const access=policy??(operationalRefresh?'admin':LOCKED_API_POLICY[path])??'denied';
-  if(access==='denied'||access==='source-only')throw new AccessError('此部署不提供此介面',403);
-  if(access==='authentication'||access==='mode')return null;
-  // Reject cross-origin mutations before authentication can provision anything.
-  if(!['GET','HEAD','OPTIONS'].includes(request.method)&&request.headers.get('origin')!==url.origin)throw new AccessError('跨站操作已拒絕',403);
-  const member=await authenticated(request,{provisionAdmin:false});
-  if(access==='admin'){
-   if(member.role!=='admin'||member.status==='suspended')throw new AccessError('沒有管理權限',403);
-   return v2CapabilityDenied(path);
-  }
-  if(access==='stock'){
-   const symbol=url.searchParams.get('id')||url.searchParams.get('symbol')||'';
-   if(/^\d{4,6}$/.test(symbol)){
-    const snapshot=await readSnapshot<any>('stock:'+symbol);
-    const date=snapshot?.data?.bars?.at(-1)?.date||snapshot?.dataDate||null;
-    await assertMemberStockAccess(member,symbol,date);
-    return v2CapabilityDenied(path);
-   }
-  }
-  if(!member.canAnalyze)throw new AccessError('沒有存取權限',member.status==='trial'&&member.remaining===0?402:403);
-  return v2CapabilityDenied(path);
- }catch(error){return accessFailure(error);}
+ return probeApiDenied();
 }
 /** Route-local boundary remains effective when handlers are invoked without Worker. */
 export function withLockedApi<T extends Request>(handler:(request:T)=>Response|Promise<Response>){
