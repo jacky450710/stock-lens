@@ -1,3 +1,4 @@
+import {withLockedApi} from '@/lib/locked-request-access';
 import { memberToken } from '@/lib/supabase-server';
 import { readClassifiedFlow } from '@/lib/classified-flow-cache';
 import { readStarMap, writeStarMap } from '@/lib/star-map-snapshot';
@@ -5,7 +6,7 @@ import { readSnapshot } from '@/lib/server-snapshot';
 import { CLASSIFICATION_VERSION } from '@/lib/market-themes';
 import { MARKET_RECORD_VERSION } from '@/lib/canonical-market';
 
-export async function GET(req: Request) {
+async function GETImpl(req: Request) {
   try {
     await memberToken(req);
     const started = performance.now();
@@ -27,3 +28,5 @@ export async function GET(req: Request) {
     return Response.json({ error: '完整星圖快照暫時無法讀取' }, { status: 503 });
   }
 }
+
+export const GET=withLockedApi(GETImpl);

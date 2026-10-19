@@ -1,3 +1,17 @@
 import {env} from 'cloudflare:workers';
-// The public data path reads configuration only; it never loads member records.
-export const locked=()=> (env as any).STOCK_LENS_MODE==='locked';
+import {DEPLOYMENT_IDENTITY} from './deployment-identity';
+export type SiteMode = 'locked' | 'unlocked' | 'invalid';
+export function parseSiteMode(value:unknown):SiteMode {
+ return value==='locked'?'locked':value==='unlocked'?'unlocked':'invalid';
+}
+export class SiteConfigurationError extends Error {
+ readonly status=503;
+ constructor(){super('SITE_MODE_CONFIGURATION_INVALID');}
+}
+export function assertSiteConfiguration(): 'locked' {
+ const mode=parseSiteMode((env as any).STOCK_LENS_MODE);
+ if(DEPLOYMENT_IDENTITY!=='premium-locked'||mode!=='locked')throw new SiteConfigurationError();
+ return mode;
+}
+/** Compatibility for existing guards: invalid never means unlocked. */
+export const locked=()=>assertSiteConfiguration()==='locked';

@@ -23,12 +23,13 @@ const built=await build({entryPoints:['app/api/intraday/route.ts'],bundle:true,p
    `export async function readSnapshot(key){return globalThis.__fallback.cache.get(key)||null}
     export async function writeSnapshot(key,data,dataDate){globalThis.__fallback.writes.push(key);globalThis.__fallback.cache.set(key,{data,dataDate,updatedAt:Date.now()})}`:
    a.path.endsWith('membership')?
-   `export class AccessError extends Error{};export async function canReadStock(){globalThis.__fallback.memberChecks++;if(!globalThis.__fallback.memberAllowed)throw new AccessError('denied')};export function failure(){return Response.json({error:'denied'},{status:401})}`:
+   `// Unit-only admission stub; actual guards are covered by locked-fail-closed.test.mjs.
+    export class AccessError extends Error{constructor(message){super(message);this.status=401}};export async function authenticated(){if(!globalThis.__fallback.memberAllowed)throw new AccessError('denied');return {role:'member',status:'trial',remaining:5,canAnalyze:true}};export async function assertMemberStockAccess(m){return m};export async function canReadStock(){globalThis.__fallback.memberChecks++;if(!globalThis.__fallback.memberAllowed)throw new AccessError('denied')};export function failure(){return Response.json({error:'denied'},{status:401})}`:
    `export async function readSourceIntraday(){globalThis.__fallback.upstreamCalls++;return globalThis.__fallback.upstream}`
   }));
  }}]});
 async function setup(vars={}){
- globalThis.__fallback={env:{STOCK_LENS_MODE:'unlocked',FUGLE_API_KEY:'synthetic-test-placeholder',INTRADAY_FUGLE_FALLBACK:'1',INTRADAY_FUGLE_CONTRACT:'lots-start-regular-v1',...vars},cache:new Map(),writes:[],waits:[],upstreamCalls:0,memberAllowed:false,memberChecks:0};
+ globalThis.__fallback={env:{STOCK_LENS_MODE:'locked',FUGLE_API_KEY:'synthetic-test-placeholder',INTRADAY_FUGLE_FALLBACK:'1',INTRADAY_FUGLE_CONTRACT:'lots-start-regular-v1',...vars},cache:new Map(),writes:[],waits:[],upstreamCalls:0,memberAllowed:true,memberChecks:0};
  const route=await import('data:text/javascript;base64,'+Buffer.from(built.outputFiles[0].text).toString('base64')+'#'+crypto.randomUUID());
  return {route,state:globalThis.__fallback};
 }
@@ -137,7 +138,7 @@ test('older fallback cannot overwrite a newer trusted snapshot',async()=>{
  },async()=>{const p=payload();p.data=p.data.slice(0,-5);return Response.json(p);});
 });
 test('Locked guard and protected upstream remain before local provider fallback',async()=>{
- await withMock({STOCK_LENS_MODE:'locked'},async route=>assert.equal((await route.GET(request())).status,401),async()=>assert.fail('unauthorized provider access'));
+ await withMock({STOCK_LENS_MODE:'locked'},async(route,state)=>{state.memberAllowed=false;assert.equal((await route.GET(request())).status,401)},async()=>assert.fail('unauthorized provider access'));
  await withMock({PREMIUM_DATA_UPSTREAM:'protected-channel'},async(route,state)=>{
   state.upstream=f.normalizeFugle60m(payload(),'2330','上市');assert.equal((await route.GET(request())).status,200);assert.equal(state.upstreamCalls,1);
  },async()=>assert.fail('do not bypass upstream'));

@@ -1,3 +1,4 @@
+import {withLockedApi} from '@/lib/locked-request-access';
 import {completeOfficialPrices} from '@/lib/official-daily';
 import {officialPriceHistory} from '@/lib/official-price-history';
 import {detailSnapshot,refreshDetail,persistedHistory} from '@/lib/v2-data';
@@ -73,7 +74,7 @@ async function stockFailure(e:unknown){
  console.error('stock_data_failed',e instanceof Error?e.name:'unknown');
  return Response.json({error:'行情資料暫時無法取得，請稍後重試。',status:'DATA_UNAVAILABLE'},{status:503,headers:{'Cache-Control':'no-store'}});
 }
-export async function POST(req:Request){
+async function POSTImpl(req:Request){
  try{
  const u=new URL(req.url),id=u.searchParams.get('id')||'';
  if(!/^\d{4,6}$/.test(id))return Response.json({error:'INVALID_SYMBOL'},{status:400});
@@ -95,7 +96,7 @@ export async function POST(req:Request){
  return Response.json(data,{headers:{'Cache-Control':locked()?'private, no-store':'no-store'}});
  }catch(e){return stockFailure(e)}
 }
-export async function GET(req:Request){
+async function GETImpl(req:Request){
  const u=new URL(req.url),id=u.searchParams.get('id')||'';
  if(!/^\d{4,6}$/.test(id))return Response.json({error:'INVALID_SYMBOL'},{status:400});
  try{
@@ -107,3 +108,6 @@ export async function GET(req:Request){
   return Response.json({error:'請從網站搜尋列送出分析。'},{status:405,headers:{Allow:'POST'}});
  }catch(e){return stockFailure(e)}
 }
+
+export const GET=withLockedApi(GETImpl);
+export const POST=withLockedApi(POSTImpl);
