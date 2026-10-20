@@ -25,5 +25,5 @@ export async function readCompatibleSnapshot(base:string,key:string,date:string,
     cursor=page.nextCursor;
   }
   if(rows.length!==total||chain!==root) throw Error('READER_CHECKSUM_INVALID');
-  return {data:{market:'上市',source:options.fixture?'LOCAL FIXTURE — NOT OFFICIAL':'TWSE',tradeDate:date,rows,completeness:metadata.completeness},dataDate:date,updatedAt:publishedAt,generation:version};
+  return {data:{market:'上市',source:options.fixture?'LOCAL FIXTURE — NOT OFFICIAL':'TWSE',tradeDate:date,rows,completeness:metadata.completeness},dataDate:date,updatedAt:publishedAt,generation:version,rootHash:root};
 }

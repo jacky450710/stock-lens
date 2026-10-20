@@ -3,6 +3,8 @@ import {boundedText,canonical,HttpError,LIMITS} from './format';
 import {createJob,getJob,publicJob,stepJob} from './jobs';
 import {readPage} from './reader';
 import type {Env} from './types';
+import {testScheduleTick} from './test-scheduler';
+import {checkTpex} from './tpex-check';
 export default {
   async fetch(req:Request,env:Env):Promise<Response> {
     try {
@@ -11,7 +13,9 @@ export default {
       const body=['POST','PUT'].includes(req.method)?await boundedText(req.body):'';
       await authenticate(req,body,env,admin?'admin':'reader');
       let data:unknown;
-      if(req.method==='POST'&&url.pathname==='/admin/jobs') data=await createJob(env,JSON.parse(body),local);
+      if(req.method==='POST'&&url.pathname==='/admin/source-check/tpex') data=await checkTpex(env,JSON.parse(body));
+      else if(req.method==='POST'&&url.pathname==='/admin/test-scheduler/tick') data=await testScheduleTick(env);
+      else if(req.method==='POST'&&url.pathname==='/admin/jobs') data=await createJob(env,JSON.parse(body),local);
       else if(req.method==='POST'&&/^\/admin\/jobs\/[a-f0-9]{64}\/step$/.test(url.pathname)) {
         const input=body?JSON.parse(body):{}; data=await stepJob(env,url.pathname.split('/')[3],input.batchSize??LIMITS.batch);
       } else if(req.method==='GET'&&/^\/admin\/jobs\/[a-f0-9]{64}$/.test(url.pathname)) {
@@ -24,4 +28,5 @@ export default {
       return Response.json({error:code},{status,headers:{'cache-control':'no-store'}});
     }
   },
+  async scheduled(_event:unknown,env:Env){return testScheduleTick(env);},
 };

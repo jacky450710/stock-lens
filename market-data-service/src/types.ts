@@ -14,6 +14,8 @@ export interface Env {
   MARKET_DB: Database;
   SERVICE_ENABLED?: string; ALLOW_FIXTURES?: string; ALLOW_OFFICIAL_FETCH?: string;
   ADMIN_KEY?: string; READER_KEY?: string;
+  TEST_SCHEDULE_ENABLED?: string;
+  TEST_SCHEDULE_UNTIL?: string;
 }
 export type Provenance = 'official' | 'fixture';
 export type Job = {

@@ -1,0 +1,21 @@
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "stock-lens-market-data-remote-refuse-default",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-04-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "vars": {"SERVICE_ENABLED":"0","ALLOW_FIXTURES":"0","ALLOW_OFFICIAL_FETCH":"0","TEST_SCHEDULE_ENABLED":"0"},
+  "triggers": {"crons":[]},
+  "env": {
+    "test": {
+      "account_id":"f3daff96c8ef17ca3dc70c3ef051546e",
+      "name":"stock-lens-market-data-test",
+      "workers_dev":true,
+      "preview_urls":false,
+      "vars":{"SERVICE_ENABLED":"0","ALLOW_FIXTURES":"0","ALLOW_OFFICIAL_FETCH":"0","TEST_SCHEDULE_ENABLED":"0"},
+      "triggers":{"crons":[]},
+      "d1_databases":[{"binding":"MARKET_DB","database_name":"stock-lens-market-test","database_id":"bdcfcca3-b13e-4fd4-95aa-62d370a53565","migrations_dir":"migrations"}]
+    }
+  }
+}

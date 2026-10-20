@@ -62,7 +62,7 @@ export class Meter implements Database {
   async batch(_statements:Statement[]):Promise<D1Result[]> {throw Error('USE_FENCED_BATCH');}
 }
 
-export async function stepJob(env:Env,id:string,batch=LIMITS.batch,hooks?:{afterWrite?:()=>void}) {
+export async function stepJob(env:Env,id:string,batch:number=LIMITS.batch,hooks?:{afterWrite?:()=>void}) {
   if(!Number.isInteger(batch)||batch<1||batch>LIMITS.maxBatch) throw new HttpError(400,'BATCH_LIMIT');
   const db=new Meter(env.MARKET_DB), started=performance.now(), now=Math.floor(Date.now()/1000), token=crypto.randomUUID();
   let job=await getJob(db,id);
