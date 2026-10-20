@@ -62,7 +62,7 @@ test('market BFF never touches local D1; Source errors/invalid data do not charg
  Object.defineProperty(globalThis.__v2env,'DB',{get(){throw Error('UNEXPECTED_LOCAL_D1_ACCESS')}});
  const bars=[];for(let i=0;i<60;i++){const d=new Date(Date.UTC(2026,6,1+i));bars.push({date:d.toISOString().slice(0,10),open:100,high:102,low:99,close:101,volume:1000});}
  let sourceMode='unavailable',sourceCalls=0;
- globalThis.fetch=async(url,init)=>{if(new URL(url).hostname==='hjlsuzqnomxfqpskposg.supabase.co')return s.handle(new Request(url,init));sourceCalls++;assert.equal(new URL(url).origin,p.MARKET_READER_ORIGIN);if(sourceMode==='unavailable')return new Response('{}',{status:503});const u=new URL(url),symbol=u.searchParams.get('symbol'),data={id:symbol,market:'上市',bars,analysis:sourceMode==='incomplete'?null:{synthetic:true}},text=JSON.stringify({protocol:p.MARKET_READER_VERSION,sourceSiteId:p.MARKET_READER_SOURCE_ID,clientSiteId:SITE,resource:'stock',symbol,effectiveDate:bars.at(-1).date,data});return new Response(text,{headers:{'X-Market-Reader-Signature':await p.readerMac(readSecret,init.headers['X-Market-Reader-Nonce']+'\n'+text)}});};
+ globalThis.fetch=async(url,init)=>{if(new URL(url).hostname==='hjlsuzqnomxfqpskposg.supabase.co')return s.handle(new Request(url,init));sourceCalls++;assert.equal(new URL(url).origin,p.MARKET_READER_ORIGIN);if(sourceMode==='unavailable')return new Response('{}',{status:503});const u=new URL(url),symbol=u.searchParams.get('symbol'),resource=u.searchParams.get('resource'),date=resource==='quote'?'2026-10-19':bars.at(-1).date,data=resource==='quote'?{id:symbol,market:'上市',price:101,tradeDate:date}:{id:symbol,market:'上市',bars,analysis:sourceMode==='incomplete'?null:{synthetic:true}},text=JSON.stringify({protocol:p.MARKET_READER_VERSION,sourceSiteId:p.MARKET_READER_SOURCE_ID,clientSiteId:SITE,resource,symbol,effectiveDate:date,entitlementDate:bars.at(-1).date,data});return new Response(text,{headers:{'X-Market-Reader-Signature':await p.readerMac(readSecret,init.headers['X-Market-Reader-Nonce']+'\n'+text)}});};
  const req=id=>new Request(ORIGIN+'/api/stock?id='+id,{method:'POST',headers:{origin:ORIGIN,cookie:'stock_lens_session='+a.token}});
  const request=req;
  const guard=await loadRuntime('lib/locked-request-access.ts',true),route=guard.withLockedApi(()=>{throw Error('ORIGINAL_D1_HANDLER_MUST_NOT_RUN')});
@@ -72,5 +72,9 @@ test('market BFF never touches local D1; Source errors/invalid data do not charg
  sourceMode='valid';for(let i=0;i<2;i++){const result=await route(request('2317'));assert.equal(result.status,200,await result.text());}
  assert.equal((await s.pg.query('select count(*)::integer as n from locked_v2.member_analyses where charged=1')).rows[0].n,1);
  assert.equal((await send(s,'read_session',{tokenHash:a.tokenHash})).body.data.remaining,4);
+ await s.pg.query('update locked_v2.members set credits=1 where id=$1',[a.member.id]);
+ const authorizedQuote=await route(new Request(ORIGIN+'/api/quote?id=2317',{headers:{cookie:'stock_lens_session='+a.token}}));assert.equal(authorizedQuote.status,200,await authorizedQuote.text());
+ assert.equal((await send(s,'read_session',{tokenHash:a.tokenHash})).body.data.remaining,0);
+
  const before=sourceCalls;assert.equal((await route(new Request(ORIGIN+'/api/stock?id=2330',{method:'POST',headers:{origin:ORIGIN}}))).status,401);assert.equal(sourceCalls,before);
  }finally{globalThis.fetch=old;await s.pg.close()}});

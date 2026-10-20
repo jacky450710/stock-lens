@@ -7,7 +7,7 @@ import {taipeiDate} from './live-market';
 import {latestCompletedDate} from './data-integrity';
 import {assertIntradayPublication} from './intraday-candles';
 import {canReadStock,finishAnalysis} from './membership';
-import {MARKET_READER_SOURCE_ID,MARKET_READER_CLIENT_ID,MARKET_READER_ORIGIN,MARKET_READER_PATH,MARKET_READER_VERSION,readerMac,macEqual,readerRequestText,MarketReaderError,readerError,type MarketResource} from './market-reader-protocol';
+import {MARKET_READER_SOURCE_ID,MARKET_READER_CLIENT_ID,MARKET_READER_ORIGIN,MARKET_READER_PATH,MARKET_READER_VERSION,readerMac,macEqual,readerRequestText,MarketReaderError,readerError,symbolResource,type MarketResource} from './market-reader-protocol';
 const cache=new Map<string,{at:number;value:any}>(),pending=new Map<string,Promise<any>>(),cooldown=new Map<string,number>();
 export function assertMarketReaderConfigured(){const vars=marketReaderEnvironment() as any;
  if(hosting.project_id!==MARKET_READER_CLIENT_ID||vars.LOCKED_V2_MARKET_READS_ENABLED!=='1')throw new MarketReaderError('MARKET_READER_DISABLED');
@@ -15,14 +15,14 @@ export function assertMarketReaderConfigured(){const vars=marketReaderEnvironmen
  if(typeof vars.LOCKED_V2_READER_SECRET!=='string'||vars.LOCKED_V2_READER_SECRET.length<32)throw new MarketReaderError('MARKET_READER_CREDENTIAL_MISSING');
  if(typeof vars.LOCKED_V2_READER_DISPATCH_TOKEN!=='string'||!vars.LOCKED_V2_READER_DISPATCH_TOKEN)throw new MarketReaderError('MARKET_READER_TRANSPORT_NOT_AUTHORIZED');
 }
-export async function readLockedMarket(resource:MarketResource,symbol=''){
- assertMarketReaderConfigured();const vars=marketReaderEnvironment() as any,key=resource+':'+symbol,hit=cache.get(key);
+export async function readLockedMarket(resource:MarketResource,symbol='',options:Record<string,string>={}){
+ assertMarketReaderConfigured();const vars=marketReaderEnvironment() as any,optionKey=JSON.stringify(Object.entries(options).sort()),key=resource+':'+symbol+':'+optionKey,hit=cache.get(key);
  if(hit&&Date.now()-hit.at<10000)return hit.value;
  if(pending.has(key))return pending.get(key)!;
  if((cooldown.get(key)||0)>Date.now())throw new MarketReaderError('MARKET_READER_COOLDOWN');
  if(pending.size>=4)throw new MarketReaderError('MARKET_READER_BUSY');
  const task=(async()=>{try{
-  const url=new URL(vars.LOCKED_V2_MARKET_READER_URL);url.searchParams.set('resource',resource);if(symbol)url.searchParams.set('symbol',symbol);
+  const url=new URL(vars.LOCKED_V2_MARKET_READER_URL);url.searchParams.set('resource',resource);if(symbol)url.searchParams.set('symbol',symbol);for(const [key,value]of Object.entries(options).sort()){if(!['kind','etf','period'].includes(key)||resource!=='etf')throw new MarketReaderError('MARKET_READER_REQUEST_INVALID',400);url.searchParams.set(key,value);}
   const time=String(Date.now()),nonce=crypto.randomUUID();let response:Response;
   try{response=await fetch(url,{method:'GET',redirect:'manual',signal:AbortSignal.timeout(6000),headers:{'Accept':'application/json','OAI-Sites-Authorization':'Bearer '+vars.LOCKED_V2_READER_DISPATCH_TOKEN,'X-Market-Reader-Client':MARKET_READER_CLIENT_ID,'X-Market-Reader-Time':time,'X-Market-Reader-Nonce':nonce,'X-Market-Reader-Signature':await readerMac(vars.LOCKED_V2_READER_SECRET,readerRequestText(time,nonce,url.pathname+url.search))}});}
   catch(e){throw new MarketReaderError((e as Error)?.name==='TimeoutError'||(e as Error)?.name==='AbortError'?'MARKET_READER_TIMEOUT':'MARKET_READER_NETWORK_ERROR');}
@@ -36,23 +36,28 @@ export async function readLockedMarket(resource:MarketResource,symbol=''){
 }
 export function marketResource(request:Request):MarketResource|null{
  const url=new URL(request.url),path=url.pathname;
- const resources:Record<string,MarketResource>={'/api/search':'search','/api/market-heatmap':'heatmap','/api/data-status':'status','/api/market-flow':url.searchParams.get('mode')==='history'?'flow-history':'flow-summary','/api/star-map':'star-map','/api/stock-summary':'stock','/api/stock':'stock','/api/intraday':'intraday','/api/quote':'quote'};
+ const resources:Record<string,MarketResource>={'/api/search':'search','/api/market-heatmap':'heatmap','/api/data-status':'status','/api/market-flow':url.searchParams.get('mode')==='history'?'flow-history':'flow-summary','/api/star-map':'star-map','/api/stock-summary':'stock','/api/stock':'stock','/api/intraday':'intraday','/api/quote':'quote','/api/stock-news':'news','/api/peer-pe':'peer-pe','/api/institutional-anomaly':url.searchParams.get('symbol')?'anomaly-stock':'anomalies','/api/etf-flow':'etf','/api/institutional':'institutional','/api/diagnostics':'diagnostics'};
  if(path==='/api/stock'&&request.method==='GET')return url.searchParams.get('history')==='1'?'history':url.searchParams.get('secondary')==='1'?'secondary':null;
  return resources[path]||null;
 }
 export async function lockedMarketResponse(request:Request,member:any){try{
  const url=new URL(request.url),resource=marketResource(request),symbol=url.searchParams.get('id')||url.searchParams.get('symbol')||'';
  if(!resource)throw new MarketReaderError('MARKET_READER_RESOURCE_NOT_ENABLED');
+ if(url.pathname==='/api/institutional'&&url.searchParams.has('market')&&url.searchParams.get('market')!==(catalog.stocks.find(s=>s.id===symbol)?.market==='上櫃'?'TPEx':'TWSE'))throw new MarketReaderError('MARKET_READER_MARKET_INVALID',400);
  if(request.method!=='GET'&&!(url.pathname==='/api/stock'&&request.method==='POST'))throw new MarketReaderError('MARKET_READER_METHOD_REJECTED',405);
- if(['stock','secondary','intraday','quote','history'].includes(resource)&&!/^\d{4,6}$/.test(symbol))throw new MarketReaderError('MARKET_READER_SYMBOL_INVALID',400);
- const result=await readLockedMarket(resource,symbol),data=result.data;
- if(['stock','secondary','intraday','quote','history'].includes(resource)){
-  const date=result.effectiveDate;if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||date>(resource==='intraday'||resource==='quote'?taipeiDate():latestCompletedDate()))throw new MarketReaderError('MARKET_READER_DATE_INVALID');
+ if((symbolResource(resource)||resource==='etf'&&symbol)&&!/^\d{4,6}$/.test(symbol))throw new MarketReaderError('MARKET_READER_SYMBOL_INVALID',400);
+ const options=resource==='etf'?Object.fromEntries(['kind','etf','period'].filter(k=>url.searchParams.has(k)).map(k=>[k,url.searchParams.get(k)!])):{};
+ const result=await readLockedMarket(resource,symbol,options),data=result.data;
+ if(symbolResource(resource)||resource==='etf'&&symbol){
+  const date=result.effectiveDate,entitlementDate=result.entitlementDate;
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(entitlementDate)||entitlementDate>latestCompletedDate())throw new MarketReaderError('MARKET_READER_ENTITLEMENT_DATE_INVALID');
+  if(['stock','secondary','intraday','quote','history'].includes(resource)&&(!/^\d{4}-\d{2}-\d{2}$/.test(date)||date>(resource==='intraday'||resource==='quote'?taipeiDate():latestCompletedDate())))throw new MarketReaderError('MARKET_READER_DATE_INVALID');
+  if(['stock','secondary','history','diagnostics'].includes(resource)&&date!==entitlementDate)throw new MarketReaderError('MARKET_READER_ENTITLEMENT_DATE_INVALID');
   if(['stock','secondary'].includes(resource)){if(data.id!==symbol||data.market!==catalog.stocks.find(s=>s.id===symbol)?.market||data.datasets?.rawPrice?.validation?.valid===false||data.datasets?.rawPrice?.validation?.publicationFailed||!Array.isArray(data.bars)||data.bars.length<60||data.bars.at(-1).date!==date)throw new MarketReaderError('MARKET_READER_STOCK_INVALID');assertDataset('rawPrice',data.bars,{symbol,market:data.market});}
   if(resource==='history'){if(data.symbol!==symbol)throw new MarketReaderError('MARKET_READER_SYMBOL_INVALID');assertDataset('rawPrice',data.raw,{symbol});if(data.adjusted?.length)assertDataset('adjustedPrice',data,{symbol,raw:data.raw});}
   if(resource==='intraday'){assertIntradayPublication(data);if(data.symbol!==symbol||data.market!==catalog.stocks.find(s=>s.id===symbol)?.market)throw new MarketReaderError('MARKET_READER_SYMBOL_INVALID');}
   if(resource==='quote'&&(data.id!==symbol||!Number.isFinite(data.price)||data.price<=0||data.tradeDate!==date))throw new MarketReaderError('MARKET_READER_QUOTE_INVALID');
-  await canReadStock(request,symbol,date);
+  await canReadStock(request,symbol,entitlementDate);
   // Only a complete successful primary analysis may consume a credit.
   if(url.pathname==='/api/stock'&&request.method==='POST'&&url.searchParams.get('detailRefresh')!=='1'){
    if(!data.analysis)throw new MarketReaderError('MARKET_READER_ANALYSIS_INCOMPLETE');await finishAnalysis(member.id,symbol,date,request);
