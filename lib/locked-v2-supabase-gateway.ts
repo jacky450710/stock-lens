@@ -1,6 +1,6 @@
 /**
  * Locked V2 server-only membership gateway.
- * This module is intentionally NOT wired into production routes yet.
+ * All membership routes use this server-only transport; no automatic retries.
  * It fails closed until an isolated Supabase Edge Function has been deployed
  * with matching per-Site authentication and explicit server-only config.
  * Never import it in client-side components.
@@ -8,10 +8,11 @@
 import {env} from 'cloudflare:workers';
 
 export type MemberOperation =
-  | 'register' | 'login_lookup' | 'create_session' | 'read_session'
+  | 'register' | 'login' | 'read_session' | 'can_read' | 'start_analysis' | 'admin_list'
   | 'logout' | 'member_state' | 'finish_analysis'
   | 'recent_analyses' | 'admin_action' | 'verify_email';
 
+export class MemberGatewayError extends Error{constructor(public code:string,public status:number){super(code);}}
 export class MemberGatewayUnavailable extends Error {
   constructor(message='獨立會員服務尚未完成安全配置') { super(message); }
 }
@@ -33,8 +34,8 @@ export async function callMembershipGateway<T>(
   const endpoint=cfg.LOCKED_V2_MEMBER_GATEWAY_URL;
   const siteId=cfg.LOCKED_V2_SITE_ID;
   const secret=cfg.LOCKED_V2_GATEWAY_SECRET;
-  const gatewayJwt=cfg.LOCKED_V2_GATEWAY_JWT;
-  if (!endpoint || !siteId || !secret || secret.length < 32 || !gatewayJwt)
+
+  if (!endpoint || !siteId || !secret || secret.length < 32)
     throw new MemberGatewayUnavailable();
   let url: URL;
   try { url=new URL(endpoint); } catch { throw new MemberGatewayUnavailable(); }
@@ -50,10 +51,10 @@ export async function callMembershipGateway<T>(
   let response: Response;
   try {
     response=await fetch(url.toString(),{
+      redirect:'manual',
       method:'POST',
       headers:{
         'Content-Type':'application/json',
-        'Authorization':`Bearer ${gatewayJwt}`,
         'Cache-Control':'no-store',
         'X-Stock-Lens-Site':siteId,
         'X-Stock-Lens-Time':String(timestamp),
@@ -66,8 +67,8 @@ export async function callMembershipGateway<T>(
   } catch {
     throw new MemberGatewayUnavailable();
   }
-  if(!response.ok) throw new MemberGatewayUnavailable();
-  const result=await response.json() as {ok?:boolean; data?:T};
+  const result=await response.json() as {ok?:boolean; data?:T; error?:string};
+  if(!response.ok) { const allowed=['LOGIN_REQUIRED','INVALID_LOGIN','RATE_LIMITED','ADMIN_REQUIRED','MEMBER_NOT_ENTITLED','TRIAL_QUOTA_EXHAUSTED','INVALID_CREDENTIALS','EMAIL_REGISTERED','IDEMPOTENCY_CONFLICT','INVALID_ADMIN_ACTION','INVALID_QUOTA','INVALID_EXPIRY','CANNOT_DISABLE_SELF'];if(allowed.includes(result.error||''))throw new MemberGatewayError(result.error!,response.status);throw new MemberGatewayUnavailable(); }
   if(result?.ok!==true) throw new MemberGatewayUnavailable();
   return result.data as T;
 }

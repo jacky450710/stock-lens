@@ -1,11 +1,11 @@
 import {assertSiteConfiguration,SiteConfigurationError,marketReadsEnabled} from './site-mode';
-import {authenticated,assertMemberStockAccess,AccessError} from './membership';
+import {authenticated,assertMemberStockAccess,AccessError,failure} from './membership';
 import {readSnapshot} from './server-snapshot';
 
 export type ApiAccess = 'authentication' | 'mode' | 'member' | 'stock' | 'admin' | 'source-only' | 'denied';
 /** Exhaustive policy registry. New routes are denied until explicitly reviewed. */
 export const LOCKED_API_POLICY:Readonly<Record<string,ApiAccess>>=Object.freeze({
- '/api/member':'authentication','/api/mode':'mode',
+ '/api/member-postgres':'authentication','/api/member':'authentication','/api/mode':'mode',
  '/api/search':'member','/api/data-status':'member',
  '/api/market-heatmap':'member','/api/market-flow':'member','/api/star-map':'member',
  '/api/stock':'stock','/api/intraday':'stock','/api/quote':'stock',
@@ -18,9 +18,8 @@ export const LOCKED_API_POLICY:Readonly<Record<string,ApiAccess>>=Object.freeze(
  '/api/trusted-stock-data':'source-only',
 });
 export function accessFailure(error:unknown):Response {
- const status=error instanceof SiteConfigurationError?503:error instanceof AccessError?error.status:503;
- const message=error instanceof SiteConfigurationError?error.message:error instanceof AccessError?error.message:'ACCESS_CHECK_UNAVAILABLE';
- return Response.json({error:message},{status,headers:{'Cache-Control':'private, no-store'}});
+ if(!(error instanceof SiteConfigurationError))return failure(error);
+ return Response.json({error:error.message},{status:503,headers:{'Cache-Control':'private, no-store'}});
 }
 function canonicalPath(path:string){return path.replace(/\/+$/,'')||'/';}
 /** Read-only admission: no provisioning, trial consumption, background work or fetch. */

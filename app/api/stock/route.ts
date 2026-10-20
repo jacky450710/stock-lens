@@ -92,7 +92,7 @@ async function POSTImpl(req:Request){
  let data=await response.json();
  try{data=await attachReadyInstitutional(data)}catch{data={...data,anomalyStatus:'REQUEST_FAILED'}}
  data=await detailSnapshot(data);
- if(member){if(!data.bars?.length||!data.analysis)throw new membership!.AccessError('行情分析未完成，未扣除試用次數',503);await membership!.finishAnalysis(member.id,id,data.bars.at(-1).date)}
+ if(member){if(!data.bars?.length||!data.analysis)throw new membership!.AccessError('行情分析未完成，未扣除試用次數',503);await membership!.finishAnalysis(member.id,id,data.bars.at(-1).date,req)}
  return Response.json(data,{headers:{'Cache-Control':locked()?'private, no-store':'no-store'}});
  }catch(e){return stockFailure(e)}
 }

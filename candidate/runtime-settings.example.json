@@ -1,14 +1,20 @@
 {
   "targetSiteId": "appgprj_6ad569d4c89c8191a573bd4568f3bcda",
-  "nonSecretDefaults": {
+  "nonSecretSettings": {
     "STOCK_LENS_MODE": "locked",
+    "LOCKED_V2_MEMBER_BACKEND": "supabase",
+    "LOCKED_V2_SITE_ID": "appgprj_6ad569d4c89c8191a573bd4568f3bcda",
+    "LOCKED_V2_MEMBER_GATEWAY_URL": "https://hjlsuzqnomxfqpskposg.supabase.co/functions/v1/locked-v2-member-gateway",
     "LOCKED_V2_MARKET_READS_ENABLED": "0"
   },
-  "futureReaderUrl": "https://stock-lens-v2-premium-preview-jacky.jacky-peggy-6679.chatgpt.site",
-  "newClientSecretNames": ["PREMIUM_DATA_DISPATCH_TOKEN", "PREMIUM_DATA_SYNC_KEY"],
-  "newAdminAccountSetting": "MEMBERSHIP_ADMIN_MEMBER_ID",
-  "copyExistingSecrets": false,
-  "applySettingsAutomatically": false,
-  "sourceClientGrantVerified": false,
-  "databaseIsolationVerified": false
+  "secretNamesOnly": [
+    "LOCKED_V2_GATEWAY_SECRET"
+  ],
+  "edgeSecretNamesOnly": [
+    "LOCKED_V2_GATEWAY_SECRET",
+    "MEMBERSHIP_ADMIN_MEMBER_ID"
+  ],
+  "secretValuesIncluded": false,
+  "reuseProductionSecrets": false,
+  "emailVerificationEnabled": false
 }
