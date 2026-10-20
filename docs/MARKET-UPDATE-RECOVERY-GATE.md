@@ -7,8 +7,11 @@ market/member writes. Diagnostic opt-in stays 0; Source v24 remains write-frozen
 
 At approximately 17:32 Taiwan time, one TWSE request for 2026-10-20 returned
 HTTP 200 application/json, 1383 raw rows. Existing independent service validation
-produced 1243 OHLCV-valid canonical records, 9 nontraded exclusions and 131 records
-outside its canonical scope. The service reports partial because a dated previous
+produced 1243 OHLCV-valid canonical records, 9 official-OHLC-unavailable exclusions and 131 records
+rejected by its numeric-only canonical symbol rule. The excluded securities include
+legitimate funds, REITs, ETNs and preferred-name/code patterns. Two of the nine
+OHLC-unavailable rows (2321, 3018) have nonzero volume, so they must not be labelled
+non-traded. The service reports partial because a dated previous
 reference is required. No database was written.
 
 The previous reference file was not present locally. One necessary official
@@ -104,3 +107,27 @@ Before requesting ONE formal cutover approval, present all of:
 
 Formal Writer, existing snapshot writes and schedules still require the owner's
 explicit approval after this evidence exists. No such operation is performed here.
+
+
+## Subsequent isolated execution (no Sites changes)
+
+The owner has now confirmed the independent test D1 exists and returns a Time
+Travel bookmark using Wrangler 4.151.2 on Windows. This is owner-supplied remote
+evidence, not a completed restore. Do not ask the owner to repeat login/existence
+checks. Codex Cloudflare access remains blocked separately.
+
+Independent candidate branch `feature/market-official-local-recovery` adds a
+Windows/Linux local runner around the existing Worker, HMAC, fenced Writer and
+Reader. Saved official TWSE 2026-10-20 data was actually persisted to isolated
+disk SQLite and reopened: 1243 records, immutable publication, complete Reader
+row/root verification. Resume used zero source calls and zero job steps. The
+existing encrypted backup/isolated restore passed against that real local data
+(25 chunks / 809971 SQL bytes). This is local SQLite evidence only, and the
+exercise key was ephemeral, not a retained operational backup. Full details are
+in `market-data-service/LOCAL-OFFICIAL-RECOVERY.md` on that independent branch.
+
+Neither Source v24 nor Locked v5 was deployed or changed. The independent service
+is still TWSE-only and partial. It does not resolve production instrument-master
+coverage, TPEx network access, production backup/restore, Reader transport grants,
+or automatic updates. Existing PR #8/#9/#10 fixes remain candidates; do not claim
+normal updates, force-update or schedules are restored.
