@@ -1,0 +1,30 @@
+// @ts-expect-error Baseline lacks generated Workers module declarations; the host supplies this runtime module.
+import {env as rawEnv} from 'cloudflare:workers';
+import {SOURCE_READER_SQL} from './source-reader-sql';
+
+const blocked=():never=>{throw Error('SOURCE_READER_CAPABILITY_DENIED');};
+const dynamicSelects=[
+ /^SELECT etf_code,payload FROM etf_holdings_reports WHERE etf_code IN \(\?(?:,\?){0,79}\) ORDER BY data_date DESC$/,
+ /^SELECT key FROM data_snapshots WHERE key IN \(\?(?:,\?){0,79}\)$/,
+ /^SELECT v\.symbol,v\.trade_date,v\.payload FROM valuation_snapshots v WHERE v\.symbol IN \(\?(?:,\?){0,79}\) AND v\.trade_date=\(SELECT MAX\(p\.trade_date\) FROM valuation_snapshots p WHERE p\.symbol=v\.symbol AND p\.trade_date<=\?\)$/,
+];
+/** Applied by the Source-only build to every project cloudflare:workers import. */
+export function readerDatabase(binding:any):any{
+ if(!binding)return undefined;
+ return Object.freeze({prepare(sql:string){
+  if(typeof sql!=='string'||!SOURCE_READER_SQL.has(sql)&&!dynamicSelects.some(p=>p.test(sql)))return blocked();
+  const wrap=(statement:any):any=>Object.freeze({
+   bind(...args:unknown[]){return wrap(statement.bind(...args));},
+   first(...args:unknown[]){return statement.first(...args);},
+   all(...args:unknown[]){return statement.all(...args);},
+   run:blocked,raw:blocked,
+  });
+  return wrap(binding.prepare(sql));
+ },batch:blocked,exec:blocked,dump:blocked,withSession:blocked});
+}
+const runtimeKeys=new Set(['STOCK_LENS_MODE','DATA_JOB_OWNER_PRIVATE','MARKET_READER_V2_ENABLED','MARKET_READER_V2_SECRET','PREMIUM_DATA_UPSTREAM','PREMIUM_READONLY_INSPECT_ENABLED']);
+export const env=new Proxy({} as Record<string,unknown>,{get(_target,key){
+ if(key==='DB')return readerDatabase((rawEnv as any).DB);
+ return typeof key==='string'&&runtimeKeys.has(key)?(rawEnv as any)[key]:undefined;
+}});
+export const waitUntil=blocked;

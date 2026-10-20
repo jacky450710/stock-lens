@@ -1,4 +1,5 @@
 import {marketReaderEnvironment} from './site-mode';
+import {claimReaderNonce} from './market-reader-replay';
 import hosting from '../.openai/hosting.json';
 import catalog from './data/stocks.json';
 import {readSnapshot} from './server-snapshot';
@@ -72,6 +73,9 @@ export async function marketReaderResponse(request:Request){try{
  const resource=url.searchParams.get('resource'),symbol=url.searchParams.get('symbol')||'';
  if(!resourceValid(resource)||(symbolResource(resource)||resource==='etf'&&symbol)&&!catalog.stocks.some(s=>s.id===symbol)||!symbolResource(resource)&&resource!=='etf'&&symbol)throw new MarketReaderError('MARKET_READER_REQUEST_INVALID',400);
  if(resource!=='etf'&&['kind','etf','period'].some(k=>url.searchParams.has(k)))throw new MarketReaderError('MARKET_READER_REQUEST_INVALID',400);
+ if(new Set(url.searchParams.keys()).size!==[...url.searchParams.keys()].length)throw new MarketReaderError('MARKET_READER_REQUEST_INVALID',400);
+ const claim=claimReaderNonce(client,nonce,Number(time));
+ if(claim!=='accepted')throw new MarketReaderError(claim==='replay'?'MARKET_READER_REPLAY_REJECTED':'MARKET_READER_RATE_LIMITED',claim==='replay'?403:429);
  const result=await publishedMarketResource(resource,symbol,url.searchParams);
  const entitlementDate=symbol?(await readSnapshot<any>('stock:'+symbol))?.data?.bars?.at(-1)?.date||null:null;
  const text=JSON.stringify({protocol:MARKET_READER_VERSION,sourceSiteId:MARKET_READER_SOURCE_ID,clientSiteId:MARKET_READER_CLIENT_ID,resource,symbol,entitlementDate,...result});

@@ -41,3 +41,33 @@ Source tests: auth/default disabled, wrong client/signature/timestamp, signed re
 Locked tests: config fail-closed, exact Source/client, no cookie forwarding, dedup/cache/cooldown, 401/403/429/503/network/timeout/untrusted response; PGlite-backed actual member guards and charging prove no local D1 handler, no charge for Source failure/invalid analysis, one charge for repeated successful same-stock/day, anonymous denial before Source fetch. All data in these tests are synthetic, not official data repair evidence.
 
 Both production builds passed locally. Typecheck retains the baseline errors; fresh exact Locked baseline comparison has zero added diagnostics (96 unique diagnostics each after file/line normalization). No claim of remote repair or production data verification follows from local tests.
+
+## PR #13 conditional deployment boundary
+
+The Source production candidate has only the exact HMAC Reader path. All other
+paths (including historical diagnostics and static assets) pass the Worker and
+are rejected; scheduled remains inert. The build redirects project Workers env
+imports to a read-only capability: exact reviewed public-market SELECTs only,
+no mutation/batch/session escape, no member tables and no unrelated runtime keys.
+The packaged Worker is audited, hashed and tied to the saved production version.
+No migrations, new storage or jobs are packaged.
+
+Nonce replay rejection is bounded to 4096 entries per isolate, with the signed
+30-second validity window; unexpired entries are not evicted to make room. It
+cannot guarantee globally single-use nonces across isolates/restarts without a
+shared atomic store. No persistent store was added or written for replay defense.
+
+Sites exposes one Site-wide platform service-access credential, not independent
+per-Reader transport credentials. Do not rotate it merely to add this Reader or
+use an old Locked V1/Writer/sync credential. Under the owner's conditional grant,
+only after the actual deployed Source version has the above reachable-route and
+capability boundary may its supported platform gate credential be stored as a
+Locked V2 server Secret, alongside a new exact-client HMAC Secret. The platform
+credential's scope itself is Site-wide. A future Source Writer/admin restoration
+must have independent authorization; restoring routes protected only by that
+platform credential would invalidate the approved Reader isolation.
+
+Locked membership stays on its existing PostgreSQL gateway. Test source reads
+with authenticated GETs (status and stock-summary), not successful analysis POSTs
+that legitimately consume a credit. Production tests must be reported separately
+from synthetic tests; network policy denials are not Source HTTP failures.

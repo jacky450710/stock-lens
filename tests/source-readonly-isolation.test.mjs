@@ -2,9 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {build} from 'esbuild';
 import {readFile} from 'node:fs/promises';
+import {resolve} from 'node:path';
 async function load(entry='worker/index.ts',spy=false){
  const result=await build({entryPoints:[entry],bundle:true,platform:'node',format:'esm',write:false,plugins:[{name:'isolation',setup(b){
-  b.onResolve({filter:/^cloudflare:workers$/},()=>({path:'runtime',namespace:'mock'}));
+  b.onResolve({filter:/^cloudflare:workers$/},args=>args.importer.endsWith('/source-reader-runtime.ts')?{path:'runtime',namespace:'mock'}:{path:resolve('lib/source-reader-runtime.ts')});
   if(spy)b.onResolve({filter:/market-readonly-inspection$/},()=>({path:'inspection',namespace:'mock'}));
   b.onLoad({filter:/.*/,namespace:'mock'},({path})=>({contents:path==='runtime'?'export const env=globalThis.__isolationEnv; export function waitUntil(){throw Error("UNEXPECTED_BACKGROUND")}':'export async function readonlyMarketInspection(req){globalThis.__inspectionCalls++;return Response.json({allowed:true});}',loader:'js'}));
  }}]});
@@ -26,19 +27,19 @@ test('real entry rejects every legacy HTTP family before binding access, upstrea
   assert.deepEqual(Object.keys(worker).sort(),['fetch','scheduled']);assert.equal(network,0);
  }finally{globalThis.fetch=old}
 });
-test('entry allows precisely four fixed-date inspections; rejects wrong dates, modes, methods, operations, duplicates and Origin',async()=>{
+test('Reader-only entry rejects all historical inspections regardless of inspection flag, date or Origin',async()=>{
  globalThis.__isolationEnv={...base};globalThis.__inspectionCalls=0;const {default:worker}=await load('worker/index.ts',true);
- for(const url of urls)assert.equal((await worker.fetch(new Request(url))).status,200);
- assert.equal(globalThis.__inspectionCalls,4);
+ for(const url of urls)assert.equal((await worker.fetch(new Request(url))).status,503);
+ assert.equal(globalThis.__inspectionCalls,0);
  for(const url of [urls[0]+'&date=2026-10-12',urls[1].replace('2026-10-12','2026-10-13'),urls[2].replace('2026-10-14','2026-10-15'),urls[0]+'&dataset=inventory',urls[0]+'&refresh=1',urls[0].replace('inspect-readonly','inspect'),urls[0].replace('dataset=inventory','dataset=members')])assert.equal((await worker.fetch(new Request(url))).status,503);
  for(const method of ['POST','PUT','DELETE'])assert.equal((await worker.fetch(new Request(urls[0],{method}))).status,503);
- assert.equal((await worker.fetch(new Request(urls[0],{headers:{origin:'https://foreign.invalid'}}))).status,403);
+ assert.equal((await worker.fetch(new Request(urls[0],{headers:{origin:'https://foreign.invalid'}}))).status,503);
  for(const mode of [undefined,'','locked','Unlocked']){globalThis.__isolationEnv.STOCK_LENS_MODE=mode;assert.equal((await worker.fetch(new Request(urls[0]))).status,503);}
- assert.equal(globalThis.__inspectionCalls,4);
+ assert.equal(globalThis.__inspectionCalls,0);
 });
 test('default-disabled real entry performs no binding access or external request',async()=>{
  const old=fetch;globalThis.fetch=()=>{throw Error('UNEXPECTED_FETCH')};globalThis.__isolationEnv={...base,PREMIUM_READONLY_INSPECT_ENABLED:'0'};Object.defineProperty(globalThis.__isolationEnv,'DB',{get(){throw Error('UNEXPECTED_DB')}});
- try{const {default:worker}=await load();for(const url of urls){const r=await worker.fetch(new Request(url));assert.equal(r.status,503);assert.equal((await r.json()).error,'READONLY_INSPECTION_DISABLED');}}finally{globalThis.fetch=old}
+ try{const {default:worker}=await load();for(const url of urls){const r=await worker.fetch(new Request(url));assert.equal(r.status,503);assert.equal((await r.json()).error,'SOURCE_READONLY_DIAGNOSTIC_MODE');}}finally{globalThis.fetch=old}
 });
 test('D1 capability rejects every mutation/multi-statement/member read before raw binding is called',async()=>{
  let calls=0;const binding={prepare(sql){calls++;return {bind(){return this},first(){return {count:1}},all(){return {results:[]}}}}};
@@ -84,8 +85,19 @@ test('real Worker exposes the default-off signed Reader while all update entries
   const body=await response.text(),data=JSON.parse(body);assert.equal(data.data.id,'2330');assert.equal(data.data.bars.length,60);assert.equal(data.data.needsRevalidation,false);
   assert.equal(data.effectiveDate,bars.at(-1).date);assert.equal(data.clientSiteId,p.MARKET_READER_CLIENT_ID);
   assert(p.macEqual(response.headers.get('X-Market-Reader-Signature'),await p.readerMac(secret,req.headers.get('X-Market-Reader-Nonce')+'\n'+body)));assert(!body.includes(secret));
+  const beforeReplay=reads;const replay=await worker.fetch(req);assert.equal(replay.status,403);assert.equal((await replay.json()).errorCode,'MARKET_READER_REPLAY_REJECTED');assert.equal(reads,beforeReplay);
   const after=reads;assert(after>0);
   for(const path of ['/api/data-refresh','/api/admin/data-update','/internal/data-update?operation=step','/internal/premium-data','/api/member'])assert.equal((await worker.fetch(new Request(origin+path,{method:'POST'}))).status,503);
   await worker.scheduled();assert.equal(reads,after);assert.equal(network,0);
  }finally{globalThis.fetch=previous}
+});
+
+test('Source runtime capability denies direct binding writes and sensitive reads even from transitive libraries',async()=>{
+ let calls=0;globalThis.__isolationEnv={DB:{prepare(){calls++;return {bind(){return this},first(){return {count:1}},all(){return {results:[]}}}}},FUGLE_API_KEY:'synthetic-must-not-be-visible',PREMIUM_DATA_SYNC_KEY:'synthetic-must-not-be-visible',STOCK_LENS_MODE:'unlocked'};
+ const {env,readerDatabase,waitUntil}=await load('lib/source-reader-runtime.ts');
+ assert.equal(env.FUGLE_API_KEY,undefined);assert.equal(env.PREMIUM_DATA_SYNC_KEY,undefined);assert.equal(env.STOCK_LENS_MODE,'unlocked');assert.throws(()=>waitUntil(Promise.resolve()),/CAPABILITY_DENIED/);
+ const db=readerDatabase(globalThis.__isolationEnv.DB);
+ for(const sql of ['SELECT * FROM members','SELECT * FROM email_accounts','SELECT * FROM email_sessions','SELECT 1; DELETE FROM data_snapshots','INSERT INTO data_snapshots VALUES (?)','UPDATE data_snapshots SET payload=?','DELETE FROM data_snapshots','PRAGMA user_version=1'])assert.throws(()=>db.prepare(sql),/CAPABILITY_DENIED/);
+ for(const method of ['batch','exec','withSession','dump'])assert.throws(()=>db[method]([]),/CAPABILITY_DENIED/);
+ assert.equal(calls,0);const statement=db.prepare('SELECT COUNT(*) AS count FROM data_snapshots');assert.equal(statement.first().count,1);assert.throws(()=>statement.run(),/CAPABILITY_DENIED/);assert.equal(calls,1);
 });

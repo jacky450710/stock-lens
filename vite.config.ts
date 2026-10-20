@@ -2,6 +2,7 @@ import vinext from "vinext";
 import { defineConfig } from "vite";
 import hostingConfig from "./.openai/hosting.json";
 import { sites } from "./build/sites-vite-plugin";
+import {resolve} from 'node:path';
 
 const SITE_CREATOR_PLACEHOLDER_DATABASE_ID =
   "00000000-0000-4000-8000-000000000000";
@@ -14,6 +15,8 @@ const isCodexSeatbeltSandbox = process.env.CODEX_SANDBOX === "seatbelt";
 const localBindingConfig = {
   main: "./worker/index.ts",
   compatibility_flags: ["nodejs_compat"],
+  // Every request passes through the Reader-only Worker, including asset paths.
+  assets: {run_worker_first: true},
   d1_databases: d1
     ? [
         {
@@ -52,6 +55,9 @@ export default defineConfig(async () => {
         : {}),
     },
     plugins: [
+      {name:'source-readonly-runtime-capability',enforce:'pre' as const,resolveId(source:string,importer:string|undefined){
+        if(source==='cloudflare:workers'&&importer?.startsWith(process.cwd()+'/')&&!importer.includes('/node_modules/')&&!importer.endsWith('/source-reader-runtime.ts'))return resolve('lib/source-reader-runtime.ts');
+      }},
       vinext(),
       sites(),
       cloudflare({
