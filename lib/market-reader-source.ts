@@ -80,5 +80,5 @@ export async function marketReaderResponse(request:Request){try{
  const entitlementDate=symbol?(await readSnapshot<any>('stock:'+symbol))?.data?.bars?.at(-1)?.date||null:null;
  const text=JSON.stringify({protocol:MARKET_READER_VERSION,sourceSiteId:MARKET_READER_SOURCE_ID,clientSiteId:MARKET_READER_CLIENT_ID,resource,symbol,entitlementDate,...result});
  if(new TextEncoder().encode(text).byteLength>6000000)throw new MarketReaderError('MARKET_READER_RESPONSE_TOO_LARGE');
- return new Response(text,{headers:{'Content-Type':'application/json','Cache-Control':'private, no-store','X-Market-Reader-Signature':await readerMac(secret,nonce+'\n'+text)}});
+ return new Response(text,{headers:{'Content-Type':'application/json; charset=utf-8','X-Content-Type-Options':'nosniff','Cache-Control':'private, no-store','X-Market-Reader-Signature':await readerMac(secret,nonce+'\n'+text)}});
  }catch(error){return readerError(error);}}

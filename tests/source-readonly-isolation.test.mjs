@@ -39,7 +39,7 @@ test('Reader-only entry rejects all historical inspections regardless of inspect
 });
 test('default-disabled real entry performs no binding access or external request',async()=>{
  const old=fetch;globalThis.fetch=()=>{throw Error('UNEXPECTED_FETCH')};globalThis.__isolationEnv={...base,PREMIUM_READONLY_INSPECT_ENABLED:'0'};Object.defineProperty(globalThis.__isolationEnv,'DB',{get(){throw Error('UNEXPECTED_DB')}});
- try{const {default:worker}=await load();for(const url of urls){const r=await worker.fetch(new Request(url));assert.equal(r.status,503);assert.equal((await r.json()).error,'SOURCE_READONLY_DIAGNOSTIC_MODE');}}finally{globalThis.fetch=old}
+ try{const {default:worker}=await load();for(const url of urls){const r=await worker.fetch(new Request(url));assert.equal(r.status,503);assert.equal((await r.json()).errorCode,'SOURCE_READONLY_DIAGNOSTIC_MODE');}}finally{globalThis.fetch=old}
 });
 test('D1 capability rejects every mutation/multi-statement/member read before raw binding is called',async()=>{
  let calls=0;const binding={prepare(sql){calls++;return {bind(){return this},first(){return {count:1}},all(){return {results:[]}}}}};
