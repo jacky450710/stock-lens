@@ -5,24 +5,23 @@ export type SiteMode = 'locked' | 'unlocked' | 'invalid';
 export function parseSiteMode(value:unknown):SiteMode {
  return value==='locked'?'locked':value==='unlocked'?'unlocked':'invalid';
 }
+export type SiteConfigurationCode = 'SITE_MODE_CONFIGURATION_INVALID'|'SITE_DEPLOYMENT_ID_INVALID'|'SITE_MEMBER_BACKEND_INVALID'|'SITE_MEMBER_SITE_INVALID'|'SITE_MEMBER_ENDPOINT_INVALID'|'SITE_GATEWAY_SECRET_MISSING'|'SITE_GATEWAY_SECRET_TOO_SHORT';
 export class SiteConfigurationError extends Error {
  readonly status=503;
- constructor(){super('SITE_MODE_CONFIGURATION_INVALID');}
+ constructor(code:SiteConfigurationCode='SITE_MODE_CONFIGURATION_INVALID'){super(code);}
 }
 export function assertSiteConfiguration(): 'locked' {
- const mode=parseSiteMode((env as any).STOCK_LENS_MODE);
- const runtime=env as unknown as Record<string,string|undefined>;
- // Explicit opt-in: the old D1 path remains unchanged. Supabase requires the
- // isolated Site identity, a private gateway URL and server-only credentials.
- const d1Ready=false; // No D1 membership fallback in the V2 PostgreSQL release.
- const supabaseReady=runtime.LOCKED_V2_MEMBER_BACKEND==='supabase'
-   &&runtime.LOCKED_V2_SITE_ID===LOCKED_V2_SITE_ID
-   &&runtime.LOCKED_V2_MEMBER_GATEWAY_URL==='https://hjlsuzqnomxfqpskposg.supabase.co/functions/v1/locked-v2-member-gateway'
-   &&!!runtime.LOCKED_V2_GATEWAY_SECRET
-   &&runtime.LOCKED_V2_GATEWAY_SECRET.length>=32;
- if(DEPLOYMENT_IDENTITY!=='premium-locked-v2-candidate'||mode!=='locked'||hosting.project_id!==LOCKED_V2_SITE_ID||!(d1Ready||supabaseReady))
-   throw new SiteConfigurationError();
- return mode;
+ const runtime=env as unknown as Record<string,unknown>;
+ let error:SiteConfigurationCode|undefined;
+ if(DEPLOYMENT_IDENTITY!=='premium-locked-v2-candidate'||hosting.project_id!==LOCKED_V2_SITE_ID)error='SITE_DEPLOYMENT_ID_INVALID';
+ else if(parseSiteMode(runtime.STOCK_LENS_MODE)!=='locked')error='SITE_MODE_CONFIGURATION_INVALID';
+ else if(runtime.LOCKED_V2_MEMBER_BACKEND!=='supabase')error='SITE_MEMBER_BACKEND_INVALID';
+ else if(runtime.LOCKED_V2_SITE_ID!==LOCKED_V2_SITE_ID)error='SITE_MEMBER_SITE_INVALID';
+ else if(runtime.LOCKED_V2_MEMBER_GATEWAY_URL!=='https://hjlsuzqnomxfqpskposg.supabase.co/functions/v1/locked-v2-member-gateway')error='SITE_MEMBER_ENDPOINT_INVALID';
+ else if(typeof runtime.LOCKED_V2_GATEWAY_SECRET!=='string'||!runtime.LOCKED_V2_GATEWAY_SECRET)error='SITE_GATEWAY_SECRET_MISSING';
+ else if(runtime.LOCKED_V2_GATEWAY_SECRET.length<32)error='SITE_GATEWAY_SECRET_TOO_SHORT';
+ if(error){console.error('LOCKED_V2_CONFIGURATION_REJECTED',{code:error});throw new SiteConfigurationError(error);}
+ return 'locked';
 }
 /** Compatibility for existing guards: invalid never means unlocked. */
 export const locked=()=>assertSiteConfiguration()==='locked';
