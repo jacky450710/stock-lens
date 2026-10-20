@@ -3,24 +3,37 @@ import {marketReaderEnvironment} from '../lib/site-mode';
 import {marketReaderResponse} from '../lib/market-reader-source';
 import {MARKET_READER_PATH} from '../lib/market-reader-protocol';
 import {jsonUtf8} from '../lib/json-response';
+import {productMarketResource,productMarketResponse} from '../lib/source-product-reader';
+import handler from 'vinext/server/app-router-entry';
 
-// Dedicated read-only entrypoint. Never dispatch the product router or jobs.
+// Product UI plus published-only reads. Never dispatch legacy API routes/jobs.
 // The published-snapshot Reader has its own default-off switch and exact-client
 // HMAC authorization; the Sites private service gate remains required outside it.
-export const SOURCE_READONLY_DIAGNOSTIC_BUILD = true;
 const SOURCE='appgprj_6ac7d3e5dd448191a733e606cae4b7b2';
 const denied=()=>jsonUtf8({error:'資料寫入與管理功能維持停用',errorCode:'SOURCE_READONLY_DIAGNOSTIC_MODE',writesEnabled:false,autoRetry:false},{status:503,headers:{'Cache-Control':'private, no-store'}});
 const worker={
   // Scheduled delivery is deliberately inert, even if sent by an old schedule.
   async scheduled(){return;},
-  async fetch(request:Request){
+  async fetch(request:Request,bindings:any,ctx:any){
     const url=new URL(request.url),vars=marketReaderEnvironment() as any;
     if(hosting.project_id!==SOURCE||vars.DATA_JOB_OWNER_PRIVATE!=='1'||vars.STOCK_LENS_MODE!=='unlocked')return denied();
     // Authenticate before any snapshot read. No provider fetch, refresh, quota
     // mutation or writer dispatch is allowed through this endpoint.
     if(url.pathname===MARKET_READER_PATH)return marketReaderResponse(request);
-    // Historical diagnostics, product/member/admin routes and every updater
-    // remain unreachable even if a caller possesses the platform gate token.
+    if(url.pathname==='/api/mode'&&['GET','HEAD'].includes(request.method))return jsonUtf8({mode:'unlocked'},{headers:{'Cache-Control':'private, no-store'}});
+    if(productMarketResource(url))return productMarketResponse(request);
+    // Only the existing homepage is dispatched into the application router.
+    // No server action, member/admin page, internal route or legacy API can pass.
+    if(['GET','HEAD'].includes(request.method)){
+      if(url.pathname==='/'){
+        const response=await handler.fetch(request,{ASSETS:bindings.ASSETS},ctx);
+        const headers=new Headers(response.headers);headers.set('Cache-Control','private, no-store');
+        return new Response(request.method==='HEAD'?null:response.body,{status:response.status,headers});
+      }
+      if(/^\/assets\/[A-Za-z0-9_-]+\.(?:js|css|woff2?)$/.test(url.pathname)||['/favicon.svg','/manifest.webmanifest','/sw.js','/icons/icon-192.png','/icons/icon-512.png','/icons/apple-touch-icon.png'].includes(url.pathname))return bindings.ASSETS.fetch(request);
+    }
+    // Historical diagnostics, membership/admin and every updater stay closed,
+    // including callers possessing the broad platform transport credential.
     return denied();
   },
 };
