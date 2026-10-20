@@ -1,5 +1,6 @@
 import {assertSiteConfiguration} from '../lib/site-mode';
 import {checkLockedRequest,accessFailure} from '../lib/locked-request-access';
+import {jsonUtf8} from '../lib/json-response';
 /** Cloudflare Worker entry point for the vinext-starter template. */
 import { handleImageOptimization, DEFAULT_DEVICE_SIZES, DEFAULT_IMAGE_SIZES } from "vinext/server/image-optimization";
 import handler from "vinext/server/app-router-entry";
@@ -38,7 +39,7 @@ const worker = {
       const denied=await checkLockedRequest(request,boundaryPath==='/admin'?'admin':undefined);
       if(denied)return denied;
     }
-    if(boundaryPath.startsWith('/internal/')||boundaryPath==='/mcp'||['/api/admin/data-update','/api/admin/writer-diagnostics','/api/data-refresh','/api/consistency-audit'].includes(boundaryPath))return Response.json({error:'LOCKED_V2_OPERATION_DISABLED'},{status:503,headers:{'Cache-Control':'private, no-store'}});
+    if(boundaryPath.startsWith('/internal/')||boundaryPath==='/mcp'||['/api/admin/data-update','/api/admin/writer-diagnostics','/api/data-refresh','/api/consistency-audit'].includes(boundaryPath))return jsonUtf8({error:'此測試站不提供資料更新',errorCode:'LOCKED_V2_OPERATION_DISABLED',autoRetry:false},{status:503,headers:{'Cache-Control':'private, no-store'}});
 
     if (url.pathname === "/_vinext/image") {
       const allowedWidths = [...DEFAULT_DEVICE_SIZES, ...DEFAULT_IMAGE_SIZES];

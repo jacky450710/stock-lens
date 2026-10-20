@@ -2,6 +2,7 @@ import {assertSiteConfiguration,SiteConfigurationError,marketReadsEnabled} from 
 import {authenticated,AccessError,failure} from './membership';
 import {assertMarketReaderConfigured,lockedMarketResponse} from './locked-v2-market-reader';
 import {MarketReaderError,readerError} from './market-reader-protocol';
+import {jsonUtf8} from './json-response';
 const admissions=new WeakMap<Request,any>();
 
 export type ApiAccess = 'authentication' | 'mode' | 'member' | 'stock' | 'admin' | 'source-only' | 'denied';
@@ -22,7 +23,7 @@ export const LOCKED_API_POLICY:Readonly<Record<string,ApiAccess>>=Object.freeze(
 export function accessFailure(error:unknown):Response {
  if(error instanceof MarketReaderError)return readerError(error);
  if(!(error instanceof SiteConfigurationError))return failure(error);
- return Response.json({error:error.message},{status:503,headers:{'Cache-Control':'private, no-store'}});
+ return jsonUtf8({error:error.message,errorCode:error.message,autoRetry:false},{status:503,headers:{'Cache-Control':'private, no-store'}});
 }
 function canonicalPath(path:string){return path.replace(/\/+$/,'')||'/';}
 /** Read-only admission: no provisioning, trial consumption, background work or fetch. */
@@ -32,19 +33,19 @@ export async function checkLockedRequest(request:Request,policy?:ApiAccess):Prom
   const url=new URL(request.url),path=canonicalPath(url.pathname);
   const operationalRefresh=url.searchParams.get('refresh')==='1'&&['/api/market-heatmap','/api/market-flow','/api/institutional-anomaly'].includes(path);
   const access=policy??(operationalRefresh?'admin':LOCKED_API_POLICY[path])??'denied';
-  if(access==='denied'||access==='source-only')throw new AccessError('此部署不提供此介面',403);
+  if(access==='denied'||access==='source-only')throw new AccessError('此部署不提供此介面',403,'LOCKED_API_DISABLED');
   if(access==='authentication'||access==='mode')return null;
   // Reject cross-origin mutations before authentication can provision anything.
-  if(!['GET','HEAD','OPTIONS'].includes(request.method)&&request.headers.get('origin')!==url.origin)throw new AccessError('跨站操作已拒絕',403);
+  if(!['GET','HEAD','OPTIONS'].includes(request.method)&&request.headers.get('origin')!==url.origin)throw new AccessError('跨站操作已拒絕',403,'MEMBER_CSRF_REJECTED');
   const member=await authenticated(request,{provisionAdmin:false});
   if(access==='admin'){
-   if(member.role!=='admin'||member.status==='suspended')throw new AccessError('沒有管理權限',403);
-   if(path!=='/api/admin/members'&&path!=='/admin')throw new AccessError('第二版尚未啟用管理性資料更新',503);
+   if(member.role!=='admin'||member.status==='suspended')throw new AccessError('沒有管理權限',403,'ADMIN_REQUIRED');
+   if(path!=='/api/admin/members'&&path!=='/admin')throw new AccessError('第二版尚未啟用管理性資料更新',503,'LOCKED_V2_OPERATION_DISABLED');
    return null;
   }
-  if(!marketReadsEnabled())throw new AccessError('第二版可信資料讀取尚未授權',503);
+  if(!marketReadsEnabled())throw new AccessError('第二版可信資料讀取尚未授權',503,'MARKET_READER_DISABLED');
   assertMarketReaderConfigured();
-  if(member.status==='suspended')throw new AccessError('會員已停用',403);
+  if(member.status==='suspended')throw new AccessError('會員已停用',403,'MEMBER_NOT_ENTITLED');
   admissions.set(request,member);
   if(access==='stock'){
    const symbol=url.searchParams.get('id')||url.searchParams.get('symbol')||'';
@@ -65,6 +66,7 @@ export function withLockedApi<T extends Request>(handler:(request:T)=>Response|P
   try{
    const member=admissions.get(request);
    const response=member?await lockedMarketResponse(request,member):await handler(request),headers=new Headers(response.headers);
+   if(headers.get('Content-Type')?.toLowerCase().startsWith('application/json'))headers.set('Content-Type','application/json; charset=utf-8');
    headers.set('Cache-Control','private, no-store');
    return new Response(response.body,{status:response.status,statusText:response.statusText,headers});
   }catch(error){return accessFailure(error);}
