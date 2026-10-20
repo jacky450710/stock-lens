@@ -1,3 +1,4 @@
+import {sourceReadonlyDatabase} from './source-readonly-database';
 import {env} from 'cloudflare:workers';
 import {assertPublication,guardedSnapshot} from './publication-gate';
 import {assertSnapshotIntegrity} from './data-integrity';
@@ -6,7 +7,7 @@ type StoredSnapshot={payload:string;data_date:string|null;updated_at:number};
 type StoredChunk={payload:string};
 // At most 48 KB UTF-8 per parameter, including non-ASCII Chinese text.
 const chunkSize=16_000;
-function db(){return (env as any).DB as D1Database|undefined}
+function db(){return sourceReadonlyDatabase((env as any).DB) as D1Database|undefined}
 export async function snapshotKeys(prefix:string,limit=2000):Promise<string[]>{
  const binding=db();if(!binding)return [];
  const result=await binding.prepare('SELECT key FROM data_snapshots WHERE key >= ? AND key < ? ORDER BY key LIMIT ?').bind(prefix,prefix+'\uffff',limit).all<{key:string}>();

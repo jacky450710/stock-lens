@@ -1,4 +1,4 @@
-# Source-only read-only inspection publication — owner approval pending
+# Source-only read-only inspection publication — approved isolation build
 
 This extends the existing GET `/internal/data-update` inspection operation. It
 adds no route, Writer execution, lease, checkpoint, spool, D1 audit write,
@@ -75,3 +75,40 @@ uses a Site-wide token, whose Source path can invoke Writer operations. No
 supported per-client read-only gate credential was found. Do not copy/rotate the
 old token or enable V2 market reads. A platform-provided scoped private channel
 or a separately approved supported read/write authorization separation is needed.
+
+## Approved isolation revision (2026-10-20)
+
+The diagnostic build replaces `worker/index.ts` with a compile-time diagnostic
+entrypoint. It does not dispatch Vinext, any product API, member provisioning,
+Writer, manual admin operation, ETF job, Source sync, or cache refresh. All HTTP
+requests except the four exact GETs above return 503. This intentionally makes
+the ordinary Source application unavailable during diagnosis; it does not claim
+normal market service has been restored. The old client needsRevalidation refresh
+submission is also removed. Existing browser tabs cannot bypass the server gate.
+
+Scheduled events are inert; no queue/DO/workflow handlers are exported. No new
+schedule is installed and the existing automation stays paused. Import-time and
+HTTP denial tests use poison bindings and upstream functions. The diagnostic
+reader and snapshot store additionally wrap D1 in a fixed SELECT allowlist;
+mutation SQL, multi-statements, member-table queries, batch/exec/session/raw/run
+capabilities are rejected before reaching the real binding. Do not introduce any
+new entrypoint or loosen this capability on this diagnostic branch.
+
+The built hosting identity and existing DB binding are retained. The publication
+archive must contain no SQL/database files or migration/trigger/service/R2/KV
+configuration; use only a verified local artifact, not a remote rebuild. Secrets
+and audience are never supplied or replaced by the artifact. No database code is
+executed during deployment initialization. No tests touch production data.
+
+After deployment, opt in using only the ordinary inspection flag. If Codex's
+proxy cannot connect, the owner must open each of the four exact URLs once and
+return only sanitized diagnostic results. Do not retry TPEx. Once collected,
+set the flag to 0 and publish that configuration; verify the Runtime returns
+READONLY_INSPECTION_DISABLED. A saved environment revision alone is not proof of
+Runtime application. The disabled diagnostic build continues blocking every
+Writer: disabling inspection must NEVER restore the product Writer automatically.
+
+Rollback to old v23 code is a separately controlled action: old v23 contains the
+previous automatic update routes. Do not automatically restore them after these
+checks, and never describe code rollback as database recovery. No Writer or
+snapshot publication is authorized by this inspection.

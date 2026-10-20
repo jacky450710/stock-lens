@@ -1,3 +1,4 @@
+import {sourceReadonlyDatabase} from './source-readonly-database';
 import hosting from '../.openai/hosting.json';
 import {marketReaderEnvironment} from './site-mode';
 import {readSnapshot,snapshotKeys} from './server-snapshot';
@@ -18,7 +19,7 @@ export async function readonlyMarketInspection(request:Request){const started=pe
  if(hosting.project_id!==source||vars.DATA_JOB_OWNER_PRIVATE!=='1'||vars.STOCK_LENS_MODE!=='unlocked'||vars.PREMIUM_DATA_UPSTREAM||vars.PREMIUM_READONLY_INSPECT_ENABLED!=='1')return Response.json({error:'READONLY_INSPECTION_DISABLED'},{status:503,headers:{'Cache-Control':'private, no-store'}});
  if(request.method!=='GET'||[...url.searchParams.keys()].some(k=>!['operation','dataset','date'].includes(k)))return Response.json({error:'READONLY_INSPECTION_REQUEST_INVALID'},{status:400});
  const dataset=url.searchParams.get('dataset')||'inventory',date=url.searchParams.get('date');let result:any;
- const db=vars.DB as ReadonlyDatabase;if(!db)throw Error('READONLY_INSPECTION_DB_UNAVAILABLE');
+ const db=sourceReadonlyDatabase(vars.DB) as ReadonlyDatabase;if(!db)throw Error('READONLY_INSPECTION_DB_UNAVAILABLE');
  if(dataset==='inventory'){
   const tables=[];for(const table of ['data_snapshots','data_snapshot_chunks','market_snapshot_jobs','trusted_market_snapshot_records']){const count=await db.prepare('SELECT COUNT(*) AS count FROM '+table).first();tables.push({table,count:Number(count?.count)});}
   const snapshots=[];

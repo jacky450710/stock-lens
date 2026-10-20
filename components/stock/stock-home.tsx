@@ -117,7 +117,7 @@ export function StockHome({memberNavigation=false}:{memberNavigation?:boolean}){
   const read=async(refresh:boolean)=>{return stockQuery(stockRequestKey(id,refresh?'stock-refresh':'stock',undefined,requestScope),'/api/stock?id='+encodeURIComponent(id),{method:'POST',cache:'no-store'},0,isTrustedStockPayload)};
   try{
    let j=await read(force);if(sequence!==requestSequence.current)return;rememberStock(j,memberNavigation);setData(j);setBusy(false);
-   if(force||j.needsRevalidation){void fetch('/api/data-refresh',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}).catch(()=>{});setRefreshMessage('目前資料截至 '+(j.priceDataDate||j.bars?.at(-1)?.date)+'，背景更新中。')}
+   if(force||j.needsRevalidation){setRefreshMessage('目前資料截至 '+(j.priceDataDate||j.bars?.at(-1)?.date)+'；Source 唯讀診斷中，背景更新已停用。')}
    // Deferred dataset refresh is performed by the bounded background updater;
    // never wait for valuation/revenue/ETF/adjustment ETL before rendering.
    if(!j.needsRevalidation&&!force)setRefreshMessage('可信行情資料日 '+(j.priceDataDate||j.bars?.at(-1)?.date));
