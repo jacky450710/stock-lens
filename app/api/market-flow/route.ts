@@ -148,11 +148,12 @@ function streak(
   }
   return count * sign;
 }
-export async function refreshMarketFlowFromSnapshots(mode:'summary'|'history'='summary',options:{publish?:boolean}={}){
+export async function refreshMarketFlowFromSnapshots(mode:'summary'|'history'='summary',options:{publish?:boolean;snapshotReader?:(key:string)=>Promise<any>;keysReader?:(prefix:string,limit:number)=>Promise<string[]>}={}){
+ const readPublished=options.snapshotReader||readSnapshot,readKeys=options.keysReader||snapshotKeys;
  if(mode==='history')throw Error('LEGACY_HISTORICAL_REPLAY_DISABLED');
  const snapshotKey=`market-flow:${mode}:${CLASSIFICATION_VERSION}:${MARKET_RECORD_VERSION}:freshness-v2:anomaly-v1:leaders-v2`;
-    const priceKeys=await snapshotKeys('official-price-day:',1000),institutionKeys=await snapshotKeys('institutional-history:market:',1000);
-    const latest=async(prefix:string)=>{const keys=(prefix.startsWith('official')?priceKeys:institutionKeys).filter(k=>k.startsWith(prefix)).sort().reverse();for(const key of keys){const snap=await readSnapshot<any>(key);if(snap?.data?.rows?.length)return snap.data;}return null;};
+    const priceKeys=await readKeys('official-price-day:',1000),institutionKeys=await readKeys('institutional-history:market:',1000);
+    const latest=async(prefix:string)=>{const keys=(prefix.startsWith('official')?priceKeys:institutionKeys).filter(k=>k.startsWith(prefix)).sort().reverse();for(const key of keys){const snap=await readPublished(key);if(snap?.data?.rows?.length)return snap.data;}return null;};
     const [twDaily,tpDaily,twInstitution,tpInstitution]=await Promise.all([latest('official-price-day:TWSE:'),latest('official-price-day:TPEx:'),latest('institutional-history:market:TWSE:'),latest('institutional-history:market:TPEx:')]);
     if(!twDaily&&!tpDaily)throw Error('TRUSTED_MARKET_NOT_READY');
     const marketDate=[twDaily?.tradeDate,tpDaily?.tradeDate].filter(Boolean).sort().at(-1),latestInstitutional={date:[twInstitution?.tradeDate,tpInstitution?.tradeDate].filter(Boolean).sort().at(-1)||null};
@@ -174,7 +175,7 @@ export async function refreshMarketFlowFromSnapshots(mode:'summary'|'history'='s
     );
     const rawDays:any[]=[];
     for(const key of institutionKeys.filter(k=>k.startsWith('institutional-history:market:TWSE:')).sort().reverse()){
-     const saved=(await readSnapshot<any>(key))?.data;if(saved?.status==='READY'&&saved.rows?.length)rawDays.push({date:saved.tradeDate.replaceAll('-',''),rows:saved.rows});
+     const saved=(await readPublished(key))?.data;if(saved?.status==='READY'&&saved.rows?.length)rawDays.push({date:saved.tradeDate.replaceAll('-',''),rows:saved.rows});
      if(rawDays.length>=(mode==='history'?20:1))break;
     }
     const history=rawDays.map(d=>new Map<string,InvestorDay>(d.rows.map((r:any)=>[r.id,{foreign:r.foreign,trust:r.trust}]))),historyDates=rawDays.map(d=>d.date);
@@ -295,7 +296,7 @@ export async function refreshMarketFlowFromSnapshots(mode:'summary'|'history'='s
     const replay:any[]=[];
     for(const day of rawDays.slice(0,mode==="history"?20:1).reverse()){
       const date=`${day.date.slice(0,4)}-${day.date.slice(4,6)}-${day.date.slice(6,8)}`;
-      const prices=(await readSnapshot<any>("official-price-day:TWSE:"+date))?.data?.rows||[];
+      const prices=(await readPublished("official-price-day:TWSE:"+date))?.data?.rows||[];
       const twPm=new Map<string,any>(prices.map((p:any)=>[p.symbol,p]));
       replay.push({
         date: `${day.date.slice(0, 4)}-${day.date.slice(4, 6)}-${day.date.slice(6, 8)}`,
@@ -403,7 +404,7 @@ export async function refreshMarketFlowFromSnapshots(mode:'summary'|'history'='s
       cacheStatus: "refreshed",
     };
     if(options.publish===false)return {snapshotKey,data};
-    const previous=await readSnapshot<any>(snapshotKey,true);
+    const previous=await readPublished(snapshotKey,true);
     if(mode==='history'&&previous?.data?.historyComplete&&!data.historyComplete)return Response.json({...previous.data,historyRefreshPending:true},{headers:{'X-History-Retained':'1'}});
     await writeSnapshot(snapshotKey, data, data.date);
     if (mode === "history") await writeStarMap(data);

@@ -1,3 +1,4 @@
+import {readonlyMarketInspection} from './market-readonly-inspection';
 import {env} from 'cloudflare:workers';
 import {writerVerification} from './premium-writer-verification';
 import {locked} from './site-mode';
@@ -13,7 +14,7 @@ export async function dataUpdateResponse(req:Request){
   const visitor=!!(req.headers.get('oai-authenticated-user-id')||req.headers.get('cookie')||req.headers.get('origin'));
   if(visitor&&locked())await requireAdmin(req);
   if(req.headers.get('origin'))sameOrigin(req);
-  if(req.method==='GET'){const url=new URL(req.url);return Response.json(url.searchParams.get('operation')==='inspect'?await writerVerification('inspect',url.searchParams.get('dataset')||''):await updateStatus(true),{headers:{'Cache-Control':'no-store'}});}
+  if(req.method==='GET'){const url=new URL(req.url);if(url.searchParams.get('operation')==='inspect-readonly')return readonlyMarketInspection(req);return Response.json(url.searchParams.get('operation')==='inspect'?await writerVerification('inspect',url.searchParams.get('dataset')||''):await updateStatus(true),{headers:{'Cache-Control':'no-store'}});}
   if(req.method!=='POST')return new Response(null,{status:405});
   if(Number(req.headers.get('content-length')||0)>4096)return Response.json({error:'REQUEST_TOO_LARGE'},{status:413});
   const text=await req.text();if(new TextEncoder().encode(text).byteLength>4096)return Response.json({error:'REQUEST_TOO_LARGE'},{status:413});const b:any=JSON.parse(text);if(b.dataset&&!UPDATE_DATASETS.includes(b.dataset))return Response.json({error:'INVALID_DATASET'},{status:400});
