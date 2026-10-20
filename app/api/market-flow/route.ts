@@ -1,3 +1,5 @@
+import {checksum} from '@/lib/premium-batch-writer';
+import {derivedMarketInput} from '@/lib/derived-market-input';
 import {completeOfficialPrices} from '@/lib/official-daily';
 import {readClassifiedFlow} from '@/lib/classified-flow-cache';
 import { memberToken, supabaseFailure } from "@/lib/supabase-server";
@@ -153,8 +155,10 @@ export async function refreshMarketFlowFromSnapshots(mode:'summary'|'history'='s
  if(mode==='history')throw Error('LEGACY_HISTORICAL_REPLAY_DISABLED');
  const snapshotKey=`market-flow:${mode}:${CLASSIFICATION_VERSION}:${MARKET_RECORD_VERSION}:freshness-v2:anomaly-v1:leaders-v2`;
     const priceKeys=await readKeys('official-price-day:',1000),institutionKeys=await readKeys('institutional-history:market:',1000);
-    const latest=async(prefix:string)=>{const keys=(prefix.startsWith('official')?priceKeys:institutionKeys).filter(k=>k.startsWith(prefix)).sort().reverse();for(const key of keys){const snap=await readPublished(key);if(snap?.data?.rows?.length)return snap.data;}return null;};
-    const [twDaily,tpDaily,twInstitution,tpInstitution]=await Promise.all([latest('official-price-day:TWSE:'),latest('official-price-day:TPEx:'),latest('institutional-history:market:TWSE:'),latest('institutional-history:market:TPEx:')]);
+    const latest=async(prefix:string)=>{const keys=(prefix.startsWith('official')?priceKeys:institutionKeys).filter(k=>k.startsWith(prefix)).sort().reverse();for(const key of keys){const snap=await readPublished(key);if(snap?.data?.rows?.length)return {...snap.data,_derivedProvenance:{key,dataDate:snap.dataDate||null,generationSha256:snap.generation?await checksum(snap.generation):null}};}return null;};
+    const [twInput,tpInput,twInstitution,tpInstitution]=await Promise.all([latest('official-price-day:TWSE:'),latest('official-price-day:TPEx:'),latest('institutional-history:market:TWSE:'),latest('institutional-history:market:TPEx:')]);
+    const twSelection=derivedMarketInput(twInput,'TWSE'),tpSelection=derivedMarketInput(tpInput,'TPEx');
+    const twDaily=twInput?{...twInput,rows:twSelection.rows}:null,tpDaily=tpInput?{...tpInput,rows:tpSelection.rows}:null;
     if(!twDaily&&!tpDaily)throw Error('TRUSTED_MARKET_NOT_READY');
     const marketDate=[twDaily?.tradeDate,tpDaily?.tradeDate].filter(Boolean).sort().at(-1),latestInstitutional={date:[twInstitution?.tradeDate,tpInstitution?.tradeDate].filter(Boolean).sort().at(-1)||null};
     const sourceDate=twInstitution?.tradeDate?.replaceAll('-','')||'',twCompanies:any[]=[],tpexCompanies:any[]=[],t86={data:twInstitution?.rows||[]};
@@ -300,7 +304,7 @@ export async function refreshMarketFlowFromSnapshots(mode:'summary'|'history'='s
       const twPm=new Map<string,any>(prices.map((p:any)=>[p.symbol,p]));
       replay.push({
         date: `${day.date.slice(0, 4)}-${day.date.slice(4, 6)}-${day.date.slice(6, 8)}`,
-        rows: day.rows
+        rows: day.rows.filter((r:any)=>/^[1-9]\d{3}$/.test(r.id))
           .map((r) => {
             const c: any = twCm.get(r.id),
               p: any = twPm.get(r.id),
@@ -350,12 +354,13 @@ export async function refreshMarketFlowFromSnapshots(mode:'summary'|'history'='s
     const data = {
       replay,
       leadersVersion:2,
+      inputEvidence:[twSelection.evidence,tpSelection.evidence],
       classificationVersion:CLASSIFICATION_VERSION,
       twseInstitutionalDate:twInstitution?.tradeDate||null,
       sectorFrames,
       date: marketDate,
       marketDate,
-      completeness:twDaily?.tradeDate===marketDate&&tpDaily?.tradeDate===marketDate?'complete':'partial',
+      completeness:twDaily?.tradeDate===marketDate&&tpDaily?.tradeDate===marketDate&&[twInput,tpInput].every(p=>!['partial','unavailable','invalid'].includes(p.completeness))?'complete':'partial',
       marketCoverage:{TWSE:twDaily?.tradeDate||null,TPEx:tpDaily?.tradeDate||null},
       institutionalDate: latestInstitutional.date,
       checkedAt: new Date().toISOString(),

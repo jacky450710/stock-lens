@@ -23,12 +23,11 @@ export async function readonlyMarketInspection(request:Request){const started=pe
  if(dataset==='inventory'){
   const tables=[];for(const table of ['data_snapshots','data_snapshot_chunks','market_snapshot_jobs','trusted_market_snapshot_records']){const count=await db.prepare('SELECT COUNT(*) AS count FROM '+table).first();tables.push({table,count:Number(count?.count)});}
   const snapshots=[];
-  for(const market of ['TWSE','TPEx']){const prefix='official-price-day:'+market+':',meta=await db.prepare('SELECT key,data_date,updated_at FROM data_snapshots WHERE key>=? AND key<? ORDER BY data_date DESC LIMIT 1').bind(prefix,prefix+'\uffff').first();
+  for(const market of ['TWSE','TPEx']){const prefix='official-price-day:'+market+':',meta=await db.prepare("SELECT key,data_date,updated_at,length(CAST(payload AS BLOB)) AS stored_bytes,CASE WHEN substr(payload,1,8)='@chunks:' THEN substr(payload,1,512) ELSE NULL END AS chunk_pointer FROM data_snapshots WHERE key>=? AND key<? ORDER BY data_date DESC LIMIT 1").bind(prefix,prefix+'\uffff').first();
    if(!meta){snapshots.push({market,status:'missing'});continue;}
-   const snap=await readSnapshot<any>(meta.key,true);if(!snap)throw Error('READONLY_INSPECTION_SNAPSHOT_MISSING');
-   const bytes=JSON.stringify(snap.data);if(new TextEncoder().encode(bytes).byteLength>3000000)throw Error('READONLY_INSPECTION_BYTE_LIMIT');
-   let rejection:string|null=null;try{assertSnapshotIntegrity(meta.key,snap.data,snap.dataDate,null);assertPublication(meta.key,snap.data,snap.dataDate,null);}catch(e){rejection=safeError(e);}
-   snapshots.push({market,key:meta.key,tradeDate:snap.dataDate,source:snap.data.source,recordCount:Array.isArray(snap.data.rows)?snap.data.rows.length:null,updatedAt:snap.updatedAt,generationSha256:await checksum(snap.generation),contentSha256:await checksum(bytes),validation:rejection?'rejected':'passed',completeness:snap.data.completeness||'unspecified',stale:!!snap.dataDate&&snap.dataDate<latestCompletedDate(),rejection});
+   // Metadata only: never read payload/chunk contents or call readSnapshot.
+   const summary={market,key:meta.key,tradeDate:meta.data_date,updatedAt:Number(meta.updated_at),chunkPointer:meta.chunk_pointer||null,storedBytes:Number(meta.stored_bytes)||0};
+   snapshots.push({...summary,status:'metadata-only',validation:'unverified',recordCount:null,version:meta.chunk_pointer||String(meta.updated_at),summarySha256:await checksum(JSON.stringify(summary)),hashScope:'metadata-not-snapshot-content',stale:!!meta.data_date&&meta.data_date<latestCompletedDate(),rejection:'CONTENT_NOT_INSPECTED'});
   }
   result={tables,snapshots,consistency:'unverified',backup:false};
  }else if(dataset==='price:TPEx'||dataset==='institutional:TPEx'){
@@ -50,7 +49,7 @@ export async function readonlyMarketInspection(request:Request){const started=pe
   let rejection:string|null=!rowCountValid?'WRITER_ROW_COUNT_INVALID':bytes>WRITER_CONFIG.maxCandidateBytes?'WRITER_CANDIDATE_TOO_LARGE':null;
   if(!rejection)try{assertSnapshotIntegrity(prepared.snapshotKey,data,data.date,null);assertPublication(prepared.snapshotKey,data,data.date,null);}catch(e){rejection=safeError(e);}
   const prior=await db.prepare('SELECT payload FROM market_snapshot_jobs WHERE id=?').bind('premium-update-v24:derived:market').first();let old:any=null;try{old=JSON.parse(prior?.payload||'null');}catch{}
-  result={dataset,scope:'current-candidate-not-historical',snapshotKey:prepared.snapshotKey,effectiveDate:data.date,completeness:data.completeness,rowField,receivedCount:count,expectedMin:1,expectedMax:WRITER_CONFIG.maxRows,inputBytes:bytes,byteLimit:WRITER_CONFIG.maxCandidateBytes,rejection,snapshotReads:reads,keyQueries:keyReads,historical:{lastError:old?.lastError||null,originalCount:old?.validationEvidence?.receivedCount??null,inputPreserved:false}};
+  result={dataset,scope:'current-candidate-not-historical',snapshotKey:prepared.snapshotKey,effectiveDate:data.date,completeness:data.completeness,rowField,receivedCount:count,expectedMin:1,expectedMax:WRITER_CONFIG.maxRows,inputBytes:bytes,byteLimit:WRITER_CONFIG.maxCandidateBytes,inputEvidence:data.inputEvidence||null,rejection,snapshotReads:reads,keyQueries:keyReads,historical:{lastError:old?.lastError||null,originalCount:old?.validationEvidence?.receivedCount??null,inputPreserved:false}};
  }else return Response.json({error:'READONLY_INSPECTION_DATASET_INVALID'},{status:400});
  return Response.json({...result,persisted:false,wallTimeMs:performance.now()-started},{headers:{'Cache-Control':'private, no-store'}});
  }catch(e){return Response.json({error:safeError(e),persisted:false},{status:503,headers:{'Cache-Control':'private, no-store'}});}}

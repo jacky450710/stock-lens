@@ -1,3 +1,4 @@
+import {TPEX_PUBLISHED_INSTITUTIONAL} from './tpex-official-published';
 import {finalizeInstitutionalHistory} from './institutional-market-history';
 import {parseTpex} from './institutional';
 import {readSnapshot,writeSnapshot,snapshotKeys} from './server-snapshot';
@@ -26,7 +27,7 @@ export function normalizeTpexDay(date:string,raw:any){
  if(!rows.length||rows.some(r=>r.date!==date))throw Error('TPEX_HISTORY_EMPTY_OR_MIXED_DATE');
  const ids=new Set(rows.map(r=>r.id));if(ids.size!==rows.length)throw Error('TPEX_DUPLICATE_SYMBOL');
  const quarantine=table.data.filter((r:any[])=>/^[1-9]\d{3}$/.test(String(r[0]))&&!ids.has(String(r[0]))).map((r:any[])=>({symbol:r[0],reason:'INVALID_ROW_OR_ACCOUNTING',raw:r}));
- const day={market:'TPEx',tradeDate:date,status:'READY',source:tpexHistoryURL(date).toString(),fetchedAt:new Date().toISOString(),recordCount:rows.length,rows,quarantine};
+ const day={market:'TPEx',tradeDate:date,status:'READY',source:raw._publishedCsvSource===TPEX_PUBLISHED_INSTITUTIONAL?TPEX_PUBLISHED_INSTITUTIONAL:tpexHistoryURL(date).toString(),fetchedAt:new Date().toISOString(),recordCount:rows.length,rows,quarantine};
  return day;
 }
 export async function storeTpexDay(date:string,raw:any){

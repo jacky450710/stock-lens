@@ -1,3 +1,4 @@
+import {publishedTpexCsv,publishedTpexPrices} from './tpex-official-published';
 import {fetchOfficialJson} from './official-fetch';
 import {disclosureDate} from './fundamental-normalization';
 import {parseTwseMiIndex,parseTpexDaily,type ParsedDailyMarket} from './market-daily';
@@ -22,7 +23,16 @@ export async function officialDay(market:string,date:string,options:{persist?:bo
   const task=(async()=>{
     const hit=await readSnapshot<any>(key);if(hit?.data?.rows?.length&&(date<latestCompletedDate()||Date.now()-hit.updatedAt<3600000))return hit.data.rows;
     const url=otc?`https://www.tpex.org.tw/www/zh-tw/afterTrading/dailyQuotes?date=${date.replaceAll('-','/')}&response=json`:`https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?date=${date.replaceAll('-','')}&type=ALLBUT0999&response=json`;
-    const r=await fetchOfficialJson(url,{headers:{Accept:'application/json','User-Agent':'StockLensV2/2.0'},redirect:'manual',signal:AbortSignal.timeout(10000)});
+    let r:Response;
+    try{r=await fetchOfficialJson(url,{headers:{Accept:'application/json','User-Agent':'StockLensV2/2.0'},redirect:'manual',signal:AbortSignal.timeout(10000)});}
+    catch(e){
+      // Only the confirmed official error-page redirect qualifies. No retry on
+      // auth, rate limits, network errors or timeouts. Latest CSV must match date.
+      if(!otc||!(e instanceof Error)||e.message!=='OFFICIAL_REDIRECT_ERROR_PAGE')throw e;
+      const rows=publishedTpexPrices(await publishedTpexCsv('price'),date).map(p=>priceIntegrity({...p,previousClose:null,previousTradeDate:null,change:null,changePercent:null},{tradeDate:date}));
+      if(options.persist!==false)await writeSnapshot(key,{market:'上櫃',rows,source:'TPEx 官方公開 CSV',tradeDate:date},date);
+      return rows as ParsedDailyMarket[];
+    }
     if(!r.ok)throw Error('OFFICIAL_PRICE_HTTP_'+r.status);
     const payload:any=JSON.parse(await boundedText(r,2_000_000));if(!otc&&/沒有符合條件的資料/.test(String(payload?.stat))&&(!payload.data||payload.data.length===0)&&(!payload.tables||payload.tables.every((t:any)=>!t.data?.length)))throw Error('OFFICIAL_CONFIRMED_NO_SESSION');if(otc&&payload?.stat==='ok'&&disclosureDate(payload?.date)===date&&Array.isArray(payload.tables)&&payload.tables.every((t:any)=>Array.isArray(t.data)&&!t.data.length))throw Error('OFFICIAL_CONFIRMED_NO_SESSION');const parsed=otc?parseTpexPriceTable(payload,date):parseTwseMiIndex(payload,date);
     const rows=parsed.flatMap(p=>{try{return [priceIntegrity({...p,previousClose:null,previousTradeDate:null,change:null,changePercent:null},{tradeDate:date})]}catch{return []}});
@@ -40,7 +50,7 @@ export async function completeOfficialPrices(rows:ParsedDailyMarket[],market:str
   for(let back=1;back<=12&&needed.size;back++){
     const d=new Date(date+'T00:00:00Z');d.setUTCDate(d.getUTCDate()-back);if([0,6].includes(d.getUTCDay()))continue;
     const requested=d.toISOString().slice(0,10);
-    try{for(const r of await fetchDay(requested)){if(needed.has(r.symbol)&&r.close!==null&&r.close>0&&r.tradeDate===requested){previous.set(r.symbol,r);needed.delete(r.symbol)}}}catch(e){if(/HTTP|SCHEMA|FIELDS|DATE_MISMATCH/.test(String(e)))break}
+    try{for(const r of await fetchDay(requested)){if(needed.has(r.symbol)&&r.close!==null&&r.close>0&&r.tradeDate===requested){previous.set(r.symbol,r);needed.delete(r.symbol)}}}catch(e){if(/HTTP|SCHEMA|FIELDS|DATE_MISMATCH|DATE_UNAVAILABLE|TPEX_CSV|TPEX_PUBLISHED/.test(String(e)))break}
   }
   return rows.flatMap(r=>{try{const p=previous.get(r.symbol);return [priceIntegrity({...r,market,previousClose:p?.close??null,previousTradeDate:p?.tradeDate??null,previousSource:p?.source??null,previousOfficialRecord:p?Object.fromEntries(['symbol','market','tradeDate','date','open','high','low','close','volume','turnoverValue','previousClose','previousTradeDate','change','changePct','changePercent','source'].map(k=>[k,(p as any)[k]])):null,integrityIssues:r.previousClose!==null&&p&&Math.abs(r.previousClose-p.close!)>1e-6?['OFFICIAL_REFERENCE_DIFFERS_FROM_PREVIOUS_CLOSE']:[]},{tradeDate:date})]}catch{return []}}) as ParsedDailyMarket[];
 }

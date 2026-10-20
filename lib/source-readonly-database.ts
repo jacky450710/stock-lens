@@ -1,7 +1,7 @@
 /** Diagnostic-build capability: no raw binding, mutation method or arbitrary SQL escapes. */
 const allowed = new Set([
   ...['data_snapshots','data_snapshot_chunks','market_snapshot_jobs','trusted_market_snapshot_records'].map(table=>'SELECT COUNT(*) AS count FROM '+table),
-  'SELECT key,data_date,updated_at FROM data_snapshots WHERE key>=? AND key<? ORDER BY data_date DESC LIMIT 1',
+  "SELECT key,data_date,updated_at,length(CAST(payload AS BLOB)) AS stored_bytes,CASE WHEN substr(payload,1,8)='@chunks:' THEN substr(payload,1,512) ELSE NULL END AS chunk_pointer FROM data_snapshots WHERE key>=? AND key<? ORDER BY data_date DESC LIMIT 1",
   'SELECT payload,data_date,updated_at FROM data_snapshots WHERE key=?',
   'SELECT payload FROM data_snapshot_chunks WHERE key=? ORDER BY chunk_index',
   'SELECT key FROM data_snapshots WHERE key >= ? AND key < ? ORDER BY key LIMIT ?',
