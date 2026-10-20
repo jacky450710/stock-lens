@@ -59,3 +59,33 @@ test('diagnostic packaging hook never copies SQL migrations or declares new stor
  assert(!plugin.includes('drizzleSource'));assert(!/cp\([^\n]*drizzle/.test(plugin));
  assert.deepEqual(manifest,{d1:'DB',r2:null,project_id:'appgprj_6ac7d3e5dd448191a733e606cae4b7b2'});
 });
+
+test('real Worker exposes the default-off signed Reader while all update entries remain closed',async()=>{
+ const previous=fetch;let reads=0,network=0;
+ globalThis.fetch=()=>{network++;throw Error('UNEXPECTED_PROVIDER')};
+ const secret='synthetic-reader-entry-test-not-a-runtime-credential';
+ const bars=Array.from({length:60},(_,i)=>({date:new Date(Date.UTC(2026,6,1+i)).toISOString().slice(0,10),open:100,high:102,low:99,close:101,volume:1000}));
+ const stock={id:'2330',name:'Synthetic fixture',market:'上市',bars,analysis:{synthetic:true},source:'TWSE synthetic fixture'};
+ globalThis.__isolationEnv={...base,PREMIUM_READONLY_INSPECT_ENABLED:'0',MARKET_READER_V2_ENABLED:'0',MARKET_READER_V2_SECRET:secret,DB:{prepare(sql){
+  reads++;assert.match(sql,/^SELECT\b/);assert.doesNotMatch(sql,/\b(members|email_accounts|email_sessions|member_analyses)\b/);
+  let args=[];return {bind(...v){args=v;return this},async first(){return args[0]==='stock:2330'?{payload:JSON.stringify(stock),data_date:bars.at(-1).date,updated_at:1}:null},async all(){return {results:[]}}};
+ },batch(){throw Error('UNEXPECTED_WRITE')},exec(){throw Error('UNEXPECTED_WRITE')}}};
+ try{
+  const {default:worker}=await load(),p=await load('lib/market-reader-protocol.ts');
+  const signed=async(resource,extra={})=>{const url=origin+p.MARKET_READER_PATH+'?resource='+resource+(resource==='stock'?'&symbol=2330':''),time=String(Date.now()),nonce=crypto.randomUUID();return new Request(url,{headers:{'X-Market-Reader-Client':p.MARKET_READER_CLIENT_ID,'X-Market-Reader-Time':time,'X-Market-Reader-Nonce':nonce,'X-Market-Reader-Signature':await p.readerMac(secret,p.readerRequestText(time,nonce,new URL(url).pathname+new URL(url).search)),...extra}})};
+  let response=await worker.fetch(await signed('stock'));assert.equal(response.status,503);assert.equal((await response.json()).errorCode,'MARKET_READER_DISABLED');assert.equal(reads,0);
+  globalThis.__isolationEnv.MARKET_READER_V2_ENABLED='1';
+  for(const extra of [{},{'X-Market-Reader-Client':'wrong-site'},{'X-Market-Reader-Signature':'forged'}]){
+   const req=Object.keys(extra).length?await signed('stock',extra):new Request(origin+p.MARKET_READER_PATH+'?resource=stock&symbol=2330');
+   assert.equal((await worker.fetch(req)).status,403);assert.equal(reads,0);
+  }
+  assert.equal((await worker.fetch(new Request(origin+p.MARKET_READER_PATH,{method:'POST'}))).status,405);assert.equal(reads,0);
+  const req=await signed('stock');response=await worker.fetch(req);assert.equal(response.status,200);
+  const body=await response.text(),data=JSON.parse(body);assert.equal(data.data.id,'2330');assert.equal(data.data.bars.length,60);assert.equal(data.data.needsRevalidation,false);
+  assert.equal(data.effectiveDate,bars.at(-1).date);assert.equal(data.clientSiteId,p.MARKET_READER_CLIENT_ID);
+  assert(p.macEqual(response.headers.get('X-Market-Reader-Signature'),await p.readerMac(secret,req.headers.get('X-Market-Reader-Nonce')+'\n'+body)));assert(!body.includes(secret));
+  const after=reads;assert(after>0);
+  for(const path of ['/api/data-refresh','/api/admin/data-update','/internal/data-update?operation=step','/internal/premium-data','/api/member'])assert.equal((await worker.fetch(new Request(origin+path,{method:'POST'}))).status,503);
+  await worker.scheduled();assert.equal(reads,after);assert.equal(network,0);
+ }finally{globalThis.fetch=previous}
+});
