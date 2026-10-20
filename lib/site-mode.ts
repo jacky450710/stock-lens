@@ -28,3 +28,6 @@ export const locked=()=>assertSiteConfiguration()==='locked';
 
 /** Owner-controlled opt-in; absence never authorizes market APIs. */
 export function marketReadsEnabled(){return (env as any).LOCKED_V2_MARKET_READS_ENABLED==='1';}
+
+/** Server runtime configuration access for the dedicated market Reader. */
+export function marketReaderEnvironment(){return env as unknown as Record<string,unknown>;}

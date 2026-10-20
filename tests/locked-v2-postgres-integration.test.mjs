@@ -54,3 +54,23 @@ test('Site actual /api/member + guards use PostgreSQL only; secure cookie, Origi
  const admin=await guard.checkLockedRequest(new Request(ORIGIN+'/api/admin/members',{headers:{cookie:tokenCookie,'x-admin-role':'admin'}}));assert.equal(admin.status,403);
  delete globalThis.__v2env.STOCK_LENS_MODE;const before=calls;assert.equal((await route.POST(request('login'))).status,503);assert.equal(calls,before);
  }finally{globalThis.fetch=old;await s.pg.close()}});
+
+test('market BFF never touches local D1; Source errors/invalid data do not charge, valid retries deduplicate',async()=>{const s=await setup(),old=fetch;try{
+ const a=await signup(s,'reader-synthetic@example.invalid');
+ const p=await loadRuntime('lib/market-reader-protocol.ts',true),readSecret='synthetic-independent-reader-secret-32-characters';
+ globalThis.__v2env={STOCK_LENS_MODE:'locked',LOCKED_V2_MEMBER_BACKEND:'supabase',LOCKED_V2_SITE_ID:SITE,LOCKED_V2_GATEWAY_SECRET:SECRET,LOCKED_V2_MEMBER_GATEWAY_URL:'https://hjlsuzqnomxfqpskposg.supabase.co/functions/v1/locked-v2-member-gateway',LOCKED_V2_MARKET_READS_ENABLED:'1',LOCKED_V2_MARKET_READER_URL:p.MARKET_READER_ORIGIN+p.MARKET_READER_PATH,LOCKED_V2_READER_SECRET:readSecret,LOCKED_V2_READER_DISPATCH_TOKEN:'synthetic-transport'};
+ Object.defineProperty(globalThis.__v2env,'DB',{get(){throw Error('UNEXPECTED_LOCAL_D1_ACCESS')}});
+ const bars=[];for(let i=0;i<60;i++){const d=new Date(Date.UTC(2026,6,1+i));bars.push({date:d.toISOString().slice(0,10),open:100,high:102,low:99,close:101,volume:1000});}
+ let sourceMode='unavailable',sourceCalls=0;
+ globalThis.fetch=async(url,init)=>{if(new URL(url).hostname==='hjlsuzqnomxfqpskposg.supabase.co')return s.handle(new Request(url,init));sourceCalls++;assert.equal(new URL(url).origin,p.MARKET_READER_ORIGIN);if(sourceMode==='unavailable')return new Response('{}',{status:503});const u=new URL(url),symbol=u.searchParams.get('symbol'),data={id:symbol,market:'上市',bars,analysis:sourceMode==='incomplete'?null:{synthetic:true}},text=JSON.stringify({protocol:p.MARKET_READER_VERSION,sourceSiteId:p.MARKET_READER_SOURCE_ID,clientSiteId:SITE,resource:'stock',symbol,effectiveDate:bars.at(-1).date,data});return new Response(text,{headers:{'X-Market-Reader-Signature':await p.readerMac(readSecret,init.headers['X-Market-Reader-Nonce']+'\n'+text)}});};
+ const req=id=>new Request(ORIGIN+'/api/stock?id='+id,{method:'POST',headers:{origin:ORIGIN,cookie:'stock_lens_session='+a.token}});
+ const request=req;
+ const guard=await loadRuntime('lib/locked-request-access.ts',true),route=guard.withLockedApi(()=>{throw Error('ORIGINAL_D1_HANDLER_MUST_NOT_RUN')});
+ const first=await route(request('2330'));assert.equal(first.status,503,await first.text());assert.equal(sourceCalls,1);
+ sourceMode='incomplete';const incomplete=await route(request('2454'));assert.equal(incomplete.status,503,await incomplete.text());
+ assert.equal((await s.pg.query('select count(*)::integer as n from locked_v2.member_analyses')).rows[0].n,0);
+ sourceMode='valid';for(let i=0;i<2;i++){const result=await route(request('2317'));assert.equal(result.status,200,await result.text());}
+ assert.equal((await s.pg.query('select count(*)::integer as n from locked_v2.member_analyses where charged=1')).rows[0].n,1);
+ assert.equal((await send(s,'read_session',{tokenHash:a.tokenHash})).body.data.remaining,4);
+ const before=sourceCalls;assert.equal((await route(new Request(ORIGIN+'/api/stock?id=2330',{method:'POST',headers:{origin:ORIGIN}}))).status,401);assert.equal(sourceCalls,before);
+ }finally{globalThis.fetch=old;await s.pg.close()}});

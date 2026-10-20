@@ -1,6 +1,8 @@
 import {assertSiteConfiguration,SiteConfigurationError,marketReadsEnabled} from './site-mode';
-import {authenticated,assertMemberStockAccess,AccessError,failure} from './membership';
-import {readSnapshot} from './server-snapshot';
+import {authenticated,AccessError,failure} from './membership';
+import {assertMarketReaderConfigured,lockedMarketResponse} from './locked-v2-market-reader';
+import {MarketReaderError,readerError} from './market-reader-protocol';
+const admissions=new WeakMap<Request,any>();
 
 export type ApiAccess = 'authentication' | 'mode' | 'member' | 'stock' | 'admin' | 'source-only' | 'denied';
 /** Exhaustive policy registry. New routes are denied until explicitly reviewed. */
@@ -18,6 +20,7 @@ export const LOCKED_API_POLICY:Readonly<Record<string,ApiAccess>>=Object.freeze(
  '/api/trusted-stock-data':'source-only',
 });
 export function accessFailure(error:unknown):Response {
+ if(error instanceof MarketReaderError)return readerError(error);
  if(!(error instanceof SiteConfigurationError))return failure(error);
  return Response.json({error:error.message},{status:503,headers:{'Cache-Control':'private, no-store'}});
 }
@@ -40,12 +43,14 @@ export async function checkLockedRequest(request:Request,policy?:ApiAccess):Prom
    return null;
   }
   if(!marketReadsEnabled())throw new AccessError('第二版可信資料讀取尚未授權',503);
+  assertMarketReaderConfigured();
+  if(member.status==='suspended')throw new AccessError('會員已停用',403);
+  admissions.set(request,member);
   if(access==='stock'){
    const symbol=url.searchParams.get('id')||url.searchParams.get('symbol')||'';
    if(/^\d{4,6}$/.test(symbol)){
-    const snapshot=await readSnapshot<any>('stock:'+symbol);
-    const date=snapshot?.data?.bars?.at(-1)?.date||snapshot?.dataDate||null;
-    await assertMemberStockAccess(member,symbol,date);
+    // The authorized Source supplies the trade date; no obsolete local D1 lookup.
+    // Entitlement is rechecked against that date before releasing data or charging.
     return null;
    }
   }
@@ -58,7 +63,8 @@ export function withLockedApi<T extends Request>(handler:(request:T)=>Response|P
  return async(request:T):Promise<Response>=>{
   const denied=await checkLockedRequest(request);if(denied)return denied;
   try{
-   const response=await handler(request),headers=new Headers(response.headers);
+   const member=admissions.get(request);
+   const response=member?await lockedMarketResponse(request,member):await handler(request),headers=new Headers(response.headers);
    headers.set('Cache-Control','private, no-store');
    return new Response(response.body,{status:response.status,statusText:response.statusText,headers});
   }catch(error){return accessFailure(error);}
