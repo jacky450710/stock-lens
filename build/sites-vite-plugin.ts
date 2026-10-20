@@ -1,4 +1,4 @@
-import { access, cp, mkdir, rm, readFile } from "node:fs/promises";
+import { access, cp, mkdir, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 import type { Plugin } from "vite";
 
@@ -35,8 +35,8 @@ export function sites(): Plugin {
       if (await exists(hostingConfig)) {
         await cp(hostingConfig, resolve(outputDirectory, "hosting.json"));
       }
-      const hosting = JSON.parse(await readFile(hostingConfig, "utf8"));
-      if (hosting.d1 && await exists(drizzleSource)) {
+      // Candidate migrations are reviewed and applied separately after isolation proof.
+      if (false && await exists(drizzleSource)) {
         await cp(drizzleSource, resolve(outputDirectory, "drizzle"), {
           recursive: true,
         });

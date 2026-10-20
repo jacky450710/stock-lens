@@ -18,7 +18,7 @@ const localBindingConfig = {
     ? [
         {
           binding: d1,
-          database_name: "stock-lens-premium-locked-v2-local-only",
+          database_name: "locked-v2-candidate-local-only",
           database_id: SITE_CREATOR_PLACEHOLDER_DATABASE_ID,
         },
       ]

@@ -1,0 +1,9 @@
+-- Applied on isolated Supabase project hjlsuzqnomxfqpskposg only.
+-- Migration: 20261019230633_locked_v2_atomic_analysis_function.
+-- Function: locked_v2.record_analysis(text,text,text,text,bigint)
+-- It locks the member row (FOR UPDATE), checks entitlement and remaining credit,
+-- writes analysis_history and inserts member_analyses with a unique member/stock/date key.
+-- The function is SECURITY INVOKER and execute is REVOKED from PUBLIC, anon,
+-- authenticated and service_role. Must only be invoked via a reviewed trusted
+-- server role / gateway, never directly from the browser.
+-- Do not assume the app is wired to this function yet.

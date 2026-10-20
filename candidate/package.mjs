@@ -1,0 +1,6 @@
+import {readFileSync,mkdirSync,writeFileSync} from 'node:fs';import {execFileSync} from 'node:child_process';import {resolve,join} from 'node:path';import {createHash} from 'node:crypto';import assert from 'node:assert/strict';
+execFileSync(process.execPath,['candidate/preflight.mjs'],{stdio:'inherit'});
+assert.equal(execFileSync('git',['status','--porcelain'],{encoding:'utf8'}).trim(),'','Commit before packaging');
+const commit=execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim(),out=resolve(process.argv[2]||'work/postgres-candidate');mkdirSync(out,{recursive:true});
+const file=join(out,'stock-lens-locked-v2-postgres.tar.gz');execFileSync('tar',['-czf',file,'.openai/hosting.json','dist/server','dist/client']);const names=execFileSync('tar',['-tf',file],{encoding:'utf8'}).split('\n');assert(!names.some(n=>n.endsWith('.sql')||n.includes('/drizzle/')));
+const manifest={commit,site:'appgprj_6ad569d4c89c8191a573bd4568f3bcda',memberProject:'hjlsuzqnomxfqpskposg',d1Bindings:0,automaticMigrations:0,deployed:false,marketReadsEnabled:false,sha256:createHash('sha256').update(readFileSync(file)).digest('hex')};writeFileSync(join(out,'manifest.json'),JSON.stringify(manifest,null,2)+'\n');console.log(JSON.stringify(manifest));

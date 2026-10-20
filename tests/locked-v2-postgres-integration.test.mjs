@@ -1,0 +1,56 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';import {build} from 'esbuild';
+import {PGlite} from '@electric-sql/pglite';
+import {loadRuntime} from './v2-runtime.mjs';
+const BASE=readFileSync('tests/fixtures/locked-v2-postgres-baseline.sql','utf8');
+const MIGRATION=readFileSync('supabase/migrations/20261020001521_locked_v2_gateway_service.sql','utf8');
+const SITE='appgprj_6ad569d4c89c8191a573bd4568f3bcda',ORIGIN='https://isolated.example';
+const SECRET='synthetic-only-test-key-not-a-runtime-secret';
+const built=await build({entryPoints:['supabase/functions/locked-v2-member-gateway/handler.ts'],bundle:true,format:'esm',platform:'node',write:false});
+const {createGateway}=await import('data:text/javascript;base64,'+Buffer.from(built.outputFiles[0].text).toString('base64'));
+async function setup(){const pg=new PGlite();await pg.exec(BASE);await pg.exec(MIGRATION);await pg.query("select set_config('request.jwt.claims','{\"role\":\"service_role\"}',false)");const rpc=async(op,p)=>{try{return (await pg.query('select public.locked_v2_gateway($1,$2,$3) as data',[SITE,op,p])).rows[0].data}catch(e){throw Object.assign(Error('RPC_FAILURE'),{safeCode:e.message.includes('duplicate key')?'EMAIL_REGISTERED':e.message})}};const cfg={secret:SECRET};return {pg,rpc,cfg,handle:createGateway(()=>cfg,rpc)}}
+async function signed(op,p,overrides={}){const time=String(Date.now()),nonce=crypto.randomUUID(),body=JSON.stringify({operation:op,payload:p}),key=await crypto.subtle.importKey('raw',new TextEncoder().encode(SECRET),{name:'HMAC',hash:'SHA-256'},false,['sign']);const sig=Buffer.from(await crypto.subtle.sign('HMAC',key,new TextEncoder().encode(`${SITE}\n${time}\n${nonce}\n${body}`))).toString('hex');return new Request('https://gateway.example',{method:'POST',body,headers:{'x-stock-lens-site':SITE,'x-stock-lens-time':time,'x-stock-lens-nonce':nonce,'x-stock-lens-signature':sig,...overrides}});}
+const sha=async s=>Buffer.from(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s))).toString('hex');
+async function send(s,op,p){const r=await s.handle(await signed(op,p));return {r,body:await r.json()};}
+async function signup(s,email='synthetic@example.invalid'){const a=await send(s,'register',{email,password:'Synthetic-password-2026'});assert.equal(a.r.status,200,JSON.stringify(a.body));return {...a.body.data,tokenHash:await sha(a.body.data.token)};}
+test('real PostgreSQL + Gateway: registration/session/login/logout, history and five atomic credits',async()=>{const s=await setup();try{
+ const a=await signup(s);assert.equal(a.member.remaining,5);assert.equal(a.member.role,'member');assert(!JSON.stringify(a).includes('passwordHash'));
+ const args={tokenHash:a.tokenHash,stockId:'2330',tradeDate:'2026-10-19'};const first=await send(s,'finish_analysis',args);assert.equal(first.body.data.remaining,4);
+ const repeat=await send(s,'finish_analysis',args);assert.equal(repeat.body.data.remaining,4);
+ const many=await Promise.all(['2454','2317','2327','6488','3017','3324'].map(stockId=>send(s,'finish_analysis',{...args,stockId})));assert.equal(many.filter(x=>x.r.status===200).length,4);assert.equal(many.filter(x=>x.r.status===402).length,2);
+ assert.equal((await s.pg.query('select count(*)::integer as n from locked_v2.member_analyses where charged=1')).rows[0].n,5);
+ assert.equal((await send(s,'finish_analysis',args)).r.status,200);
+ assert.equal((await send(s,'login',{email:a.member.email,password:'wrong-password-xx'})).r.status,401);
+ const b=await send(s,'login',{email:a.member.email,password:'Synthetic-password-2026'});assert.equal(b.r.status,200);assert.equal(b.body.data.member.remaining,0);
+ assert.equal((await send(s,'logout',{tokenHash:a.tokenHash})).r.status,200);
+ assert.equal((await send(s,'read_session',{tokenHash:a.tokenHash})).r.status,401);
+ const hash=await sha(b.body.data.token);await s.pg.query('update locked_v2.email_sessions set expires_at=1 where token_hash=$1',[hash]);assert.equal((await send(s,'read_session',{tokenHash:hash})).r.status,401);
+ }finally{await s.pg.close()}});
+test('HMAC, Audience, timestamp, nonce replay, fake session and member Admin denial',async()=>{const s=await setup();try{
+ const a=await signup(s);const p={tokenHash:a.tokenHash};
+ assert.equal((await send(s,'admin_list',p)).r.status,403);
+ const request=await signed('read_session',p);assert.equal((await s.handle(request.clone())).status,200);assert.equal((await s.handle(request)).status,409);
+ for(const headers of [{'x-stock-lens-site':'wrong-site'},{'x-stock-lens-signature':'0'.repeat(64)},{'x-stock-lens-time':'1000000000000'}])assert.equal((await s.handle(await signed('read_session',p,headers))).status,401);
+ assert.equal((await send(s,'read_session',{tokenHash:'0'.repeat(64),memberId:a.member.id,role:'admin'})).r.status,401);
+ const before=(await s.pg.query('select count(*) as n from locked_v2.analysis_history')).rows[0].n;
+ await send(s,'finish_analysis',{tokenHash:'0'.repeat(64),stockId:'2330',tradeDate:'2026-10-19'});assert.equal((await s.pg.query('select count(*) as n from locked_v2.analysis_history')).rows[0].n,before);
+ for(let i=0;i<11;i++){const b=await send(s,'login',{email:'no-user@example.invalid',password:'no-password-xx'});assert.equal(b.r.status,i<10?401:429);}
+ const admin=await signup(s,'admin-synthetic@example.invalid');s.cfg.adminUuid=admin.member.id;
+ assert.equal((await send(s,'read_session',{tokenHash:admin.tokenHash})).body.data.role,'admin');
+ const action={tokenHash:admin.tokenHash,memberId:a.member.id,action:'add_quota',delta:2,note:'synthetic test',operationId:crypto.randomUUID()};
+ assert.equal((await send(s,'admin_action',action)).body.data.member.remaining,7);assert.equal((await send(s,'admin_action',action)).body.data.member.remaining,7);
+ assert.equal((await send(s,'admin_list',{tokenHash:admin.tokenHash})).r.status,200);
+ await s.pg.query("select set_config('request.jwt.claims','{\"role\":\"anon\"}',false)");await assert.rejects(()=>s.rpc('session',p),/RPC_FAILURE/);
+ }finally{await s.pg.close()}});
+test('Site actual /api/member + guards use PostgreSQL only; secure cookie, Origin, config fail-closed',async()=>{const s=await setup();const old=globalThis.fetch;try{
+ globalThis.__v2env={STOCK_LENS_MODE:'locked',LOCKED_V2_MEMBER_BACKEND:'supabase',LOCKED_V2_SITE_ID:SITE,LOCKED_V2_GATEWAY_SECRET:SECRET,LOCKED_V2_MEMBER_GATEWAY_URL:'https://hjlsuzqnomxfqpskposg.supabase.co/functions/v1/locked-v2-member-gateway',LOCKED_V2_MARKET_READS_ENABLED:'0'};
+ let calls=0;globalThis.fetch=async(url,init)=>{assert.equal(new URL(url).hostname,'hjlsuzqnomxfqpskposg.supabase.co');calls++;return s.handle(new Request(url,init))};
+ const route=await loadRuntime('app/api/member/route.ts',true),guard=await loadRuntime('lib/locked-request-access.ts',true);
+ const request=(action,origin=ORIGIN)=>new Request(ORIGIN+'/api/member',{method:'POST',headers:{Origin:origin},body:JSON.stringify({action,email:'site-synthetic@example.invalid',password:'Synthetic-password-2026',passwordConfirm:'Synthetic-password-2026'})});
+ assert.equal((await route.POST(request('signup','https://evil.example'))).status,403);assert.equal(calls,0);
+ const r=await route.POST(request('signup'));assert.equal(r.status,200);const cookie=r.headers.get('set-cookie');assert.match(cookie,/HttpOnly; Secure; SameSite=Strict/);
+ const tokenCookie=cookie.split(';')[0];const state=await route.GET(new Request(ORIGIN+'/api/member',{headers:{cookie:tokenCookie}}));assert.equal(state.status,200);assert.equal((await state.json()).member.remaining,5);
+ const anon=await guard.checkLockedRequest(new Request(ORIGIN+'/api/stock?id=2330'));assert.equal(anon.status,401);
+ const data=await guard.checkLockedRequest(new Request(ORIGIN+'/api/stock?id=2330',{headers:{cookie:tokenCookie}}));assert.equal(data.status,503);
+ const admin=await guard.checkLockedRequest(new Request(ORIGIN+'/api/admin/members',{headers:{cookie:tokenCookie,'x-admin-role':'admin'}}));assert.equal(admin.status,403);
+ delete globalThis.__v2env.STOCK_LENS_MODE;const before=calls;assert.equal((await route.POST(request('login'))).status,503);assert.equal(calls,before);
+ }finally{globalThis.fetch=old;await s.pg.close()}});

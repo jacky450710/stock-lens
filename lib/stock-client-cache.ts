@@ -9,7 +9,7 @@ function put(key:string,data:any,persist=false){
  const old=cache.get(key);if(!isTrustedStockPayload(data)||old?.data.priceDataDate&&data.priceDataDate&&data.priceDataDate<old.data.priceDataDate)return;
  const entry={at:Date.now(),data};cache.set(key,entry);
  if(cache.size>30)cache.delete(cache.keys().next().value!);
- if(persist&&!data.previewOnly&&typeof sessionStorage!=='undefined')try{sessionStorage.setItem('stock-lens-public-cache:'+key,JSON.stringify(entry));}catch{}
+ if(persist&&typeof sessionStorage!=='undefined')try{sessionStorage.setItem('stock-lens-public-cache:'+key,JSON.stringify(entry));}catch{}
 }
 function get(key:string,persist=false){
  let hit=cache.get(key);if(!hit&&persist&&typeof sessionStorage!=='undefined')try{const item=JSON.parse(sessionStorage.getItem('stock-lens-public-cache:'+key)||'null');if(item&&Date.now()-item.at<24*3600000&&isTrustedStockPayload(item.data)){hit=item;cache.set(key,item);}}catch{}
