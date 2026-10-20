@@ -15,7 +15,7 @@ const safeError=(e:unknown)=>e instanceof Error&&/^[A-Z][A-Z0-9_: =.-]{2,100}$/.
  */
 export async function readonlyMarketInspection(request:Request){const started=performance.now();try{
  const vars=marketReaderEnvironment() as any,url=new URL(request.url);
- if(hosting.project_id!==source||vars.DATA_JOB_OWNER_PRIVATE!=='1'||vars.PREMIUM_DATA_UPSTREAM||vars.PREMIUM_READONLY_INSPECT_ENABLED!=='1')return Response.json({error:'READONLY_INSPECTION_DISABLED'},{status:503,headers:{'Cache-Control':'private, no-store'}});
+ if(hosting.project_id!==source||vars.DATA_JOB_OWNER_PRIVATE!=='1'||vars.STOCK_LENS_MODE!=='unlocked'||vars.PREMIUM_DATA_UPSTREAM||vars.PREMIUM_READONLY_INSPECT_ENABLED!=='1')return Response.json({error:'READONLY_INSPECTION_DISABLED'},{status:503,headers:{'Cache-Control':'private, no-store'}});
  if(request.method!=='GET'||[...url.searchParams.keys()].some(k=>!['operation','dataset','date'].includes(k)))return Response.json({error:'READONLY_INSPECTION_REQUEST_INVALID'},{status:400});
  const dataset=url.searchParams.get('dataset')||'inventory',date=url.searchParams.get('date');let result:any;
  const db=vars.DB as ReadonlyDatabase;if(!db)throw Error('READONLY_INSPECTION_DB_UNAVAILABLE');

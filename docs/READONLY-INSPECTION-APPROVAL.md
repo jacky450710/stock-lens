@@ -9,7 +9,9 @@ The current Source is v23 / `8f2276a4461745c0848946de0313b253ef77deac`,
 configuration revision 7, project `appgprj_6ac7d3e5dd448191a733e606cae4b7b2`.
 Its existing custom policy has one allowed account and no external visitors or
 groups. Confirm the operator still has that access before publication. This
-operation inherits the existing owner-private update boundary; it does not
+operation requires exact Source runtime mode `unlocked` and rejects any other
+mode before legacy membership lookup/provisioning. Existing Origin checks are
+preserved. It inherits the existing owner-private update boundary; it does not
 establish a new V2 service grant or prove header-forgery protection for exports.
 
 ## Minimal requested formal operation
