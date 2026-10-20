@@ -109,12 +109,14 @@ export async function stepJob(env:Env,id:string,batch=LIMITS.batch,hooks?:{after
       hooks?.afterWrite?.(); // Unit-test injection only; never reachable from HTTP input/config.
       const excluded=job.excluded_items+result.excluded, filtered=job.filtered_items+result.filtered;
       const priorMetadata=await db.prepare('SELECT metadata FROM quote_versions WHERE id=?').bind(job.version_id).first<{metadata:string}>();
-      const exclusions=[...(JSON.parse(priorMetadata!.metadata).exclusions||[]),...result.exclusions];
+      const previousMetadata=JSON.parse(priorMetadata!.metadata);
+      const exclusions=[...(previousMetadata.exclusions||[]),...result.exclusions];
+      const filteredSecurities=[...(previousMetadata.filteredSecurities||[]),...result.filteredSecurities];
       const done=end===job.total_items;
       if(done && (!ordinal||ordinal+excluded+filtered!==job.total_items)) throw Error('FINAL_ROW_COUNT_INVALID');
       const updates=[{sql:'UPDATE jobs SET cursor=?,processed_items=?,excluded_items=?,filtered_items=?,chain=?,stage=?,last_error=NULL WHERE id=? AND lease_token=? AND lease_until>unixepoch()',args:[end,ordinal,excluded,filtered,chain,done?'verify':'write',id,token],changes:1}];
-      if(done) updates.push({sql:'UPDATE quote_versions SET status=\'sealed\',record_count=?,root_hash=?,metadata=? WHERE id=? AND status=\'staging\' AND EXISTS(SELECT 1 FROM jobs WHERE id=? AND lease_token=? AND lease_until>unixepoch())',args:[ordinal,chain,canonical({dataset:'TWSE daily',schemaVersion:1,integrityVersion:'integrity-v1',sourceRecordCount:job.total_items,excludedUnpriced:excluded,exclusions,filteredOutsideCanonicalSymbolScope:filtered,completeness:'partial',missing:['dated trusted previous reference',...(excluded?['official OHLC unavailable for excluded securities']:[])],volumeUnit:'shares',turnoverUnit:'TWD'}),job.version_id,id,token],changes:1});
-      else updates.push({sql:'UPDATE quote_versions SET metadata=? WHERE id=? AND status=\'staging\' AND EXISTS(SELECT 1 FROM jobs WHERE id=? AND lease_token=? AND lease_until>unixepoch())',args:[canonical({dataset:'TWSE daily',schemaVersion:1,exclusions}),job.version_id,id,token],changes:1});
+      if(done) updates.push({sql:'UPDATE quote_versions SET status=\'sealed\',record_count=?,root_hash=?,metadata=? WHERE id=? AND status=\'staging\' AND EXISTS(SELECT 1 FROM jobs WHERE id=? AND lease_token=? AND lease_until>unixepoch())',args:[ordinal,chain,canonical({dataset:'TWSE daily',schemaVersion:1,integrityVersion:'integrity-v1',sourceRecordCount:job.total_items,excludedUnpriced:excluded,exclusions,filteredSecurities,filteredOutsideCanonicalSymbolScope:filtered,completeness:'partial',missing:['dated trusted previous reference',...(excluded?['official OHLC unavailable for excluded securities']:[])],volumeUnit:'shares',turnoverUnit:'TWD'}),job.version_id,id,token],changes:1});
+      else updates.push({sql:'UPDATE quote_versions SET metadata=? WHERE id=? AND status=\'staging\' AND EXISTS(SELECT 1 FROM jobs WHERE id=? AND lease_token=? AND lease_until>unixepoch())',args:[canonical({dataset:'TWSE daily',schemaVersion:1,exclusions,filteredSecurities}),job.version_id,id,token],changes:1});
       const changed=await mutate(updates);
       if(changed[0].meta.changes!==1) throw new HttpError(409,'LEASE_LOST');
     } else if(stage==='verify') {

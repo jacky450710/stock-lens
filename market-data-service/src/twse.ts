@@ -2,6 +2,7 @@ import {parseTwseMiIndex} from '../../lib/market-daily';
 import {assertSnapshotIntegrity, latestCompletedDate, priceIntegrity, validDate} from '../../lib/data-integrity';
 import {normalizeTradeDate} from '../../lib/canonical-market';
 import {boundedText, HttpError, LIMITS} from './format';
+import {excludedSymbolEvidence} from './security-scope';
 
 export const twseUrl=(date:string)=>`https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?date=${date.replaceAll('-','')}&type=ALLBUT0999&response=json`;
 export function checkDate(date:string) {
@@ -19,7 +20,7 @@ export function validateRows(fields:string[],raw:unknown[][],date:string,fixture
   const rows=parseTwseMiIndex({stat:'OK',date:date.replaceAll('-',''),tables:[{fields,data:raw}]},date);
   let excluded=0; const exclusions:{symbol:string;reason:string}[]=[];
   const valid=rows.flatMap(row=>{
-    // Explicitly non-traded records are not fabricated into OHLC bars.
+    // Missing OHLC is not necessarily non-traded (odd-lot turnover can exist).
     if([row.open,row.high,row.low,row.close].every(v=>v===null)&&row.volume!==null&&row.volume>=0&&row.turnoverValue!==null&&row.turnoverValue>=0) {
       excluded++; exclusions.push({symbol:row.symbol,reason:'OFFICIAL_OHLC_UNAVAILABLE'}); return [];
     }
@@ -30,7 +31,9 @@ export function validateRows(fields:string[],raw:unknown[][],date:string,fixture
     return [normalized];
   });
   if(valid.length) assertSnapshotIntegrity(`official-price-day:TWSE:${date}`,{rows:valid},date,null);
-  return {rows:valid,excluded,exclusions,filtered:raw.length-rows.length};
+  const filteredSecurities=excludedSymbolEvidence(fields,raw);
+  if(filteredSecurities.length!==raw.length-rows.length) throw Error('SYMBOL_SCOPE_ACCOUNTING_INVALID');
+  return {rows:valid,excluded,exclusions,filtered:raw.length-rows.length,filteredSecurities};
 }
 // Injection is only a unit-test seam; HTTP input cannot select a URL, timeout or fetcher.
 export async function fetchOfficialDay(date:string,options:{fetch?:typeof fetch;timeoutMs?:number}={}) {

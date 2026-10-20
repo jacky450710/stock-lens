@@ -23,7 +23,7 @@ try {
     count+=result.rows.length;excluded+=result.excluded;filtered+=result.filtered;
   }
   if(!count||count+excluded+filtered!==table.data.length) throw Error('ROW_COUNT_INVALID');
-  report={...report,status:'pass',effectiveDate:date,rawCount:table.data.length,validOHLCVCount:count,excludedNonTraded:excluded,filteredOutsideCanonicalScope:filtered,completeness:'partial',missing:['dated trusted previous reference']};
+  report={...report,status:'pass',effectiveDate:date,rawCount:table.data.length,validOHLCVCount:count,excludedOHLCUnavailable:excluded,filteredUnsupportedSymbol:filtered,completeness:'partial',missing:['dated trusted previous reference'],marketComplete:false};
 } catch(error){report={...report,error:error.message};}
 writeFileSync('.local/official-report.json',JSON.stringify(report,null,2),{mode:0o600});
 console.log(JSON.stringify(report,null,2));
