@@ -257,3 +257,74 @@ successful empty object/array query envelopes, empty SQL, internal-only SQL, une
 and refusal of invalid backup receipts. Native Windows DPAPI and the actual
 remote export/deployment remain to be verified on the owner's machine. Worker
 code/config is unchanged by this repair; previous Worker builds were not rerun.
+
+## Continue after successful backup + migrations (do NOT repeat them)
+
+Owner has completed backup, isolated restore, DPAPI and both migrations with exit
+code 0. Keep `.local/remote-test/migration-receipt.json` in place. It is used to
+check the completed operation, not to request another migration or backup. If
+missing/mismatched, the continuation stops; it never executes a migration.
+
+New one-entry continuation (two additional files only):
+`scripts/complete-remote-test.mjs` and `scripts/secure-test-input.mjs`.
+The fd22bb2 scripts already installed are reused; do not reinstall dependencies,
+repeat login, schema queries, backup or migration. Update the two new files and
+`src/daily-update.ts`, `src/index.ts`, `src/types.ts` from the pinned delivery
+commit so the actual deployed Worker includes the new bounded-update candidate.
+For a ZIP checkout use the five pinned raw URLs in the delivery message. For a
+Git checkout on this branch, `git pull --ff-only` is enough.
+
+From the existing market-data-service directory:
+
+```powershell
+node scripts/complete-remote-test.mjs --env test
+```
+
+Read two new independent test keys from your password manager at hidden native
+terminal prompts (once each; no PowerShell execution-policy change). They are bulk-configured on the exact test Worker via stdin, never
+chat/argv/env/files. The entry performs only:
+
+1. Disabled deployment of the fixed test Worker; no migration.
+2. New test Secrets configuration, then enabled deployment.
+3. Capture the actual Wrangler URL/version, rather than asking you to find it.
+4. Anonymous Reader and Reader-to-Admin requests must return 401; otherwise the
+   test service is disabled before any official fetch.
+5. One explicit real TWSE 2026-10-20 job, bounded 25-row HTTP steps, verified
+   published Reader root/count/date, then idempotent resume verification.
+6. One runtime TPEx price CSV check; only if valid, one institutional CSV check.
+   A rejected source is recorded as unavailable, not retried or published.
+7. Print the actual URL/version/date/count/checksum and save a safe receipt in
+   `.local/remote-test/deployment-completion.json`. No raw quote payload or key.
+
+It stops on a failure without login/retry/restore/migration. If a later stage
+fails, the already verified TWSE milestone is preserved in the receipt and safe
+output. Cron is not enabled. Windows native execution and remote results cannot
+be claimed before this command actually succeeds on the owner's machine.
+
+### Normal-update candidate now in the independent Worker
+
+`POST /admin/update-day` requires Admin HMAC and enabled official reads. It accepts
+only the latest completed date; no historical replay, user-selected provider or
+all-market loop. Each request advances at most one fenced 25-row job step. Existing
+published versions are never overwritten. Failed/resource-exceeded jobs are not
+silently replaced. This is the backend candidate for a controlled force-update
+BFF, **not permission to expose Admin credentials to a browser or Reader**.
+
+The daily scheduler reuses that same step only with `DAILY_UPDATE_ENABLED=1`, on
+weekdays in the 16:00–19:59 Asia/Taipei window. Missing flags stay closed. Actual
+exchange holidays/publication failures are rejected by the official adapter;
+there is no invented zero-price snapshot. The first service still publishes TWSE
+only and reports partial; TPEx runtime inspection is not TPEx persistence.
+No daily flag or Cron is enabled by the continuation. Real daily Cron, TPEx
+publication and application cutover need actual remote evidence first.
+
+### Production approval boundary
+
+No old Sites DB or member data is read/written, no Source key is copied, and
+LOCKED_V2_MARKET_READS_ENABLED stays unchanged. The independent test backup/restore
+is not recovery evidence for Sites Source. Source Writer, Source Cron and Source
+Reader scope changes still require the owner's consolidated approval. The
+independent single-day Reader is not a replacement for the full Premium stock
+history/intraday/institutional/ETF contract; those cannot be fabricated from one
+TWSE day. Until transport and full dataset coverage are verified, neither app
+may be advertised as restored or switched to this service.

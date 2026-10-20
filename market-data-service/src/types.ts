@@ -16,6 +16,7 @@ export interface Env {
   ADMIN_KEY?: string; READER_KEY?: string;
   TEST_SCHEDULE_ENABLED?: string;
   TEST_SCHEDULE_UNTIL?: string;
+  DAILY_UPDATE_ENABLED?: string;
 }
 export type Provenance = 'official' | 'fixture';
 export type Job = {
