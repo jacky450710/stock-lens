@@ -35,7 +35,7 @@ export async function publishedMarketResource(resource:MarketResource,symbol:str
  if(resource==='etf'){
   const kind=options.get('kind')||'passive',selected=options.get('etf')||undefined,period=options.get('period')||undefined;
   if(!['active','passive'].includes(kind)||selected&&!/^00\d{2,4}[A-Z]?$/.test(selected)||period&&!/^\d{4}-\d{2}-\d{2} → \d{4}-\d{2}-\d{2}$/.test(period))throw new MarketReaderError('MARKET_READER_REQUEST_INVALID',400);
-  const data=await readEtf(kind as 'active'|'passive',selected,symbol||undefined,period);if(!data)throw new MarketReaderError('MARKET_READER_SNAPSHOT_MISSING');return {data,effectiveDate:null,snapshotUpdatedAt:null};
+  const data=await readEtf(kind as 'active'|'passive',selected,symbol||undefined,period,false,{readOnly:true});if(!data)throw new MarketReaderError('MARKET_READER_SNAPSHOT_MISSING');return {data,effectiveDate:null,snapshotUpdatedAt:null};
  }
  const saved=await readSnapshot<any>(key,true);
  if(resource==='heatmap'){const data=await readFullHeatmap(saved);if(!data?.stocks?.length)throw new MarketReaderError('MARKET_READER_SNAPSHOT_MISSING');return {data,effectiveDate:data.dataDate,snapshotUpdatedAt:data.fetchedAt};}

@@ -4,7 +4,7 @@ import {ETF_PRIORITY_CODES} from './etf-production-universe';
 
 /** Read existing verified D1 holdings only. No provider fetch/backfill on stock click. */
 export async function readDecisionEtf(symbol:string,marketDate:string|null){
- return decisionEtfFromHoldings(await readEtf('passive',undefined,symbol),symbol,marketDate);
+ return decisionEtfFromHoldings(await readEtf('passive',undefined,symbol,undefined,false,{readOnly:true}),symbol,marketDate);
 }
 /** One verified diff per ETF for a full-universe audit, rather than per stock.
  * Uses the same holdings validator/corporate-action adjustment as stockResonance.
