@@ -37,8 +37,9 @@ Use branch `feature/market-remote-test-deployment`. A ZIP of that GitHub branch
 also works; Git is not needed to run these commands. Preflight is offline and
 checks the exact account, Worker and D1, no extra resources, flags all 0, Cron
 empty, no routes/domains/build hooks. It does not repeat your D1 identity query.
-The operation wrapper always supplies the exact config and `--env test`; it uses
-the repository's Wrangler and existing normal OAuth credential storage.
+The operation wrapper always supplies the exact config and `--env test`. It uses
+Wrangler **4.151.2** through Node -> npm exec (offline/cached package), preserving
+existing OAuth credential storage; it does not silently select repository 4.92.0.
 Stop on any error; no step retries itself.
 
 ## 2. Backup the independent test D1, then explicitly migrate
@@ -187,3 +188,72 @@ offline bundle were run. No Cloudflare API attempt was repeated. Windows native
 DPAPI, interactive key prompts, remote migrations/deployment/Reader and real Cron
 remain **owner execution required**, not passed. No actual Worker URL exists from
 this task until Wrangler reports a successful deployment.
+
+
+## PR #12 backup repair — continue in the existing Windows folder
+
+Do not repeat login, Node installation, preflight, build or the manual D1 query.
+The prior generic error discarded the failing stage and exit details. That old
+message cannot establish whether the failure was runtime startup, auth, schema
+query or export; an empty result alone is not evidence of an export failure.
+
+Only two runtime files need updating: `scripts/remote-test-ops.mjs` and
+`scripts/remote-backup-runtime.mjs` (new). If this is a Git checkout on the PR #12
+branch, `git pull --ff-only` updates them. For the existing downloaded ZIP folder,
+use the two pinned raw-file URLs and checksums supplied in the delivery message;
+no complete project download or npm reinstall is required.
+
+Then run:
+
+```powershell
+Set-Location 'C:\StockLens\stock-lens-feature-market-remote-test-deployment\market-data-service'
+node scripts/remote-test-ops.mjs backup --env test
+```
+
+The wrapper verifies the actual CLI version offline, then reports only operation
+stage, exit code, signal and a safe error class. It captures Wrangler export output
+so signed download URLs and raw error bodies are not printed/saved. The official
+export confirmation is acknowledged by the explicit backup action on this fixed
+test target; export can temporarily pause test-D1 queries. No D1 data is written.
+No automatic retry or package download is performed. If the pinned version is
+not in the existing npm cache, it reports PINNED_WRANGLER_NOT_CACHED and stops;
+this does not mean OAuth expired, and no login should be repeated.
+
+A successful `results: []` is valid before migration. The official export command
+must still succeed and create its real output file. A real zero-byte SQL file
+(or one containing only D1 internal metadata) can restore an empty logical user
+schema. No fake table, SELECT, migration or fabricated export file is generated.
+Schema is rechecked after export; unexpected/missing user objects stop the run.
+DPAPI uses terminating PowerShell errors, requires nonempty ciphertext, decrypts
+and verifies the exact SQL hash, including the legitimate zero-byte case.
+
+Success receipt requires all of:
+- protocol `stock-lens-test-backup-v2`
+- exportVerified, schemaUnchanged, dpapiReadback: true
+- localRestore: pass
+- exact test account/database, current receipt and matching encrypted-file hash
+
+An empty test database additionally reports `emptyUserSchema: true`, `counts: {}`.
+It does not claim a remote Time Travel restore or a physical Sites D1 backup.
+Old/incomplete receipts never authorize migration.
+
+Only after backup exits with code 0 and the verified receipt, proceed (stop on
+any failure):
+
+```powershell
+node scripts/remote-test-ops.mjs migrate --env test
+node scripts/remote-test-ops.mjs deploy-disabled --env test
+node scripts/remote-test-ops.mjs secrets --env test
+node scripts/remote-test-ops.mjs enable --env test
+```
+
+If backup still fails, share only the `remote_test_operation_failed` JSON
+(stage/exitCode/errorClass), not raw logs, cookies, signed URLs or credentials.
+This is the minimum new evidence required to identify the actual Windows
+failure; do not repeat the earlier manual query.
+
+Eight focused local tests cover sanitized failures, Windows argument boundaries,
+successful empty object/array query envelopes, empty SQL, internal-only SQL, unexpected/missing schema, index reconstruction
+and refusal of invalid backup receipts. Native Windows DPAPI and the actual
+remote export/deployment remain to be verified on the owner's machine. Worker
+code/config is unchanged by this repair; previous Worker builds were not rerun.
