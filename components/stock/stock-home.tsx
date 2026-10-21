@@ -114,7 +114,7 @@ export function StockHome({memberNavigation=false}:{memberNavigation?:boolean}){
   if(force){refreshLock.current=true;setRefreshingStock(true);setRefreshMessage('正在重新讀取最近可信資料，未啟動背景更新')}else{setBusy(true);const hit=cachedStock(id,memberNavigation);setData((old:any)=>old?.id===id?old:hit);setSummary(hit);setLiveQuote(null);setSelectedId(id)}
   setError('');setLimitState(null);setHoverIndex(null);
   void stockSummary(id,force).then(j=>{if(sequence===requestSequence.current){setSummary(j);setBusy(false)}}).catch(()=>{});
-  const read=async(refresh:boolean)=>{return stockQuery(stockRequestKey(id,refresh?'stock-refresh':'stock',undefined,requestScope),'/api/stock?id='+encodeURIComponent(id),{method:'POST',cache:'no-store'},0,isTrustedStockPayload)};
+  const read=async(refresh:boolean)=>{return stockQuery(stockRequestKey(id,refresh?'stock-refresh':'stock',undefined,requestScope),'/api/stock?id='+encodeURIComponent(id),{method:memberNavigation?'POST':'GET',cache:'no-store'},0,isTrustedStockPayload)};
   try{
    let j=await read(force);if(sequence!==requestSequence.current)return;rememberStock(j,memberNavigation);setData(j);setBusy(false);
    if(force||j.needsRevalidation){setRefreshMessage('目前資料截至 '+(j.priceDataDate||j.bars?.at(-1)?.date)+'；行情寫入及背景更新仍暫停。')}

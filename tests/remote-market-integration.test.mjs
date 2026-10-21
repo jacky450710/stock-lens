@@ -60,3 +60,23 @@ test('verified cache expires after 15 minutes; failed refresh is not cached as s
  globalThis.fetch=async()=>{calls++;return calls===1?Response.json(f.page):new Response(null,{status:401})};
  try{await m.remoteMarketPublication();now+=14*60_000;await m.remoteMarketPublication();assert.equal(calls,1);now+=2*60_000;await assert.rejects(()=>m.remoteMarketPublication(),e=>e.code==='REMOTE_AUTH_FAILED');assert.equal(calls,2);await assert.rejects(()=>m.remoteMarketPublication(),e=>e.code==='REMOTE_AUTH_FAILED');assert.equal(calls,2);}finally{Date.now=oldNow;globalThis.fetch=old;}
 });
+
+test('Unlocked full analysis uses read-only GET; Locked retains the authenticated quota POST',async()=>{
+ const {readFile}=await import('node:fs/promises');const source=await readFile('components/stock/stock-home.tsx','utf8');assert.match(source,/method:memberNavigation\?'POST':'GET'/);
+ globalThis.__remoteEnv={};const m=await load('lib/remote-market-reader.ts'),f=await fixture(m);let writes=0;
+ const bars=Array.from({length:60},(_,i)=>({date:new Date(Date.UTC(2026,6,1+i)).toISOString().slice(0,10),open:100,high:110,low:98,close:105,volume:1000}));
+ Object.assign(globalThis.__remoteEnv,flags(f),{DB:{prepare(sql){assert.match(sql,/^SELECT/);let args=[];return {bind(...v){args=v;return this},async first(){return args[0]==='stock:2330'?{payload:JSON.stringify({id:'2330',name:'測試',market:'上市',bars,analysis:{retained:true}}),data_date:bars.at(-1).date,updated_at:1}:null},async all(){return {results:[]}},run(){writes++;throw Error('WRITE_FORBIDDEN')}}},batch(){writes++;throw Error('WRITE_FORBIDDEN')}}});
+ const old=fetch;globalThis.fetch=async()=>Response.json(f.page);
+ try{const product=await load('lib/source-product-reader.ts');const response=await product.productMarketResponse(new Request('https://source.invalid/api/stock?id=2330'));assert.equal(response.status,200);const data=await response.json();assert.equal(data.bars.length,60);assert.equal(data.latestPriceDate,date);assert.equal(data.latestOfficialQuote.price,105);assert.equal(data.technicalDataDate,bars.at(-1).date);assert.equal(writes,0);
+ const crossOrigin=await product.productMarketResponse(new Request('https://source.invalid/api/stock?id=2330',{method:'POST',headers:{origin:'https://evil.invalid'}}));assert.equal(crossOrigin.status,403);assert.equal(writes,0);
+ }finally{globalThis.fetch=old;}
+});
+
+test('Remote heatmap rebuilds only retained TPEx; keeps TWSE 1243 validation upstream and never writes',async()=>{
+ globalThis.__remoteEnv={};const m=await load('lib/remote-market-reader.ts'),f=await fixture(m);const queries=[];let writes=0,calls=0;
+ Object.assign(globalThis.__remoteEnv,flags(f),{DB:{prepare(sql){assert.match(sql,/^SELECT/);let args=[];return {bind(...v){args=v;return this},async first(){queries.push({sql,args});return null},async all(){queries.push({sql,args});return {results:[]}},run(){writes++;throw Error('WRITE_FORBIDDEN')}}},batch(){writes++;throw Error('WRITE_FORBIDDEN')}}});
+ const old=fetch;globalThis.fetch=async()=>{calls++;return Response.json(f.page)};
+ try{const source=await load('lib/market-reader-source.ts');const out=await source.publishedMarketResource('heatmap','');assert.equal(out.data.marketDates.TWSE,date);assert.equal(out.data.marketCoverage.TWSE.completeness,'partial');assert.equal(out.data.remoteMarket.rootHash,f.config.root);assert.equal(out.data.stocks.length,2);assert.equal(calls,1);assert.equal(writes,0);
+ assert(!queries.some(q=>q.args.some(v=>typeof v==='string'&&v.startsWith('official-price-day:TWSE:'))));assert(!queries.some(q=>q.args.includes('v2:official:TWSE:profile')&&q.sql.includes('SELECT payload')));assert(queries.some(q=>q.args.includes('official-price-day:TPEx:')));
+ }finally{globalThis.fetch=old;}
+});

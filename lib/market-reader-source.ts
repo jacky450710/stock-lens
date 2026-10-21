@@ -51,8 +51,21 @@ export async function publishedMarketResource(resource:MarketResource,symbol:str
  }
  const saved=await readSnapshot<any>(key,true);
  if(resource==='heatmap'){
-  let data=await readFullHeatmap(saved);
-  if(remoteMarketEnabled())try{const p=await remoteMarketPublication();data=remoteHeatmapView(data,p!);}catch(e){if(!data?.stocks?.length)throw e;data={...data,remoteMarket:{enabled:true,status:'unavailable',errorCode:e instanceof RemoteMarketError?e.code:'REMOTE_UNAVAILABLE',autoRetry:false},upstreamUnavailable:true};}
+  let data:any;
+  if(remoteMarketEnabled()){
+   // Do not rebuild old TWSE history immediately before replacing its response
+   // with a fully verified immutable TWSE publication. TPEx retains exactly the
+   // original SELECT-only validation path. Read both inputs concurrently.
+   const [remote,retained]=await Promise.all([
+    remoteMarketPublication().then(value=>({value,error:null}),error=>({value:null,error})),
+    readFullHeatmap(saved,{markets:['TPEx']}),
+   ]);
+   if(remote.error){
+    data=await readFullHeatmap(saved);
+    if(!data?.stocks?.length)throw remote.error;
+    data={...data,remoteMarket:{enabled:true,status:'unavailable',errorCode:remote.error instanceof RemoteMarketError?remote.error.code:'REMOTE_UNAVAILABLE',autoRetry:false},upstreamUnavailable:true};
+   }else data=remoteHeatmapView(retained,remote.value!);
+  }else data=await readFullHeatmap(saved);
   if(!data?.stocks?.length)throw new MarketReaderError('MARKET_READER_SNAPSHOT_MISSING');return {data,effectiveDate:data.dataDate,snapshotUpdatedAt:data.fetchedAt};
  }
  if(!saved)throw new MarketReaderError('MARKET_READER_SNAPSHOT_MISSING');

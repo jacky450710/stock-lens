@@ -50,7 +50,10 @@ export function resolveStockData(input:any,overrides:{history?:any;news?:any;quo
  const rawValidation=validateDataset('rawPrice',bars,context),historyValidation={...rawValidation,complete:rawValidation.valid&&bars.length>=60,ratio:Math.min(1,bars.length/60)};
  const history=quality('rawPrice',bars,bars.length>0,historyValidation,bars.at(-1)?.date||null,issues,historyValidation.ratio);
  let quote:any=null;
- if(overrides.quote?.id===id)try{const q=validateLiveQuote(overrides.quote);if(q.tradeDate>(bars.at(-1)?.date||'')||q.canonical&&q.tradeDate===bars.at(-1)?.date)quote=q;}catch{}
+ // Published latest-day quotes and asynchronous summaries share one display
+ // model. A stale summary must not hide a newer verified daily quote; neither
+ // candidate is appended to historical bars or used to recompute indicators.
+ for(const candidate of [data.latestOfficialQuote,overrides.quote])if(candidate?.id===id)try{const q=validateLiveQuote(candidate);if((q.tradeDate>(bars.at(-1)?.date||'')||q.canonical&&q.tradeDate===bars.at(-1)?.date)&&(!quote||q.tradeDate>=quote.tradeDate))quote=q;}catch{}
  const daily=quote?{...quote,date:quote.tradeDate,close:quote.price}:bars.at(-1)||null;
  const quoteValidation=quote?{...rawValidation,valid:true,complete:!quote.changeUnavailable&&!quote.failed,ratio:quote.changeUnavailable?.5:1,reason:null}:rawValidation;
  const resolvedQuoteData=quality('rawPrice',daily,!!daily,quoteValidation,daily?.date||null,issues);
