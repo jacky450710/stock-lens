@@ -60,6 +60,9 @@ export async function publishedMarketResource(resource:MarketResource,symbol:str
  if(['stock','secondary','history','diagnostics'].includes(resource)){
   if(data.id!==symbol||data.bars?.length<60)throw new MarketReaderError('MARKET_READER_STOCK_INVALID');
   assertDataset('rawPrice',data.bars,{symbol,market:data.market});
+  // Overlap independent read-only I/O with existing detail reads. Capture both
+  // outcomes so an early failure cannot create an unhandled rejection.
+  const remotePending=remoteMarketEnabled()&&data.market==='上市'&&['stock','secondary'].includes(resource)?remoteMarketPublication().then(value=>({value,error:null}),error=>({value:null,error})):null;
   let detail=await detailSnapshot(data);
   if(detail.datasets?.rawPrice?.validation?.valid===false||detail.datasets?.rawPrice?.validation?.publicationFailed)throw new MarketReaderError('MARKET_READER_STOCK_INVALID');
   if(resource==='diagnostics'){
@@ -68,7 +71,7 @@ export async function publishedMarketResource(resource:MarketResource,symbol:str
    return {data,effectiveDate:data.latestRawDate,snapshotUpdatedAt:saved.updatedAt};
   }
   if(resource==='history')return {data:{symbol,raw:data.bars,adjusted:detail.adjustedBars,adjustmentStatus:detail.adjustedBars?'VALIDATED':'BUILDING',adjustmentVersion:detail.adjustmentVersion,latestDataDate:data.bars.at(-1).date},effectiveDate:data.bars.at(-1).date,snapshotUpdatedAt:saved.updatedAt};
-  if(remoteMarketEnabled()&&data.market==='上市')detail=attachRemoteStock(detail,(await remoteMarketPublication())!);
+  if(remotePending){const remote=await remotePending;if(remote.error)throw remote.error;detail=attachRemoteStock(detail,remote.value!);}
   // Retain actual history dates. The latest official daily quote has its own date;
   // it is not appended to history or used to synthesize adjusted/intraday bars.
   return {data:{...detail,needsRevalidation:false,needsInstitutionalRefresh:false,needsRevenueRefresh:false,needsNewsRefresh:false,cacheStatus:'source-published',readOnlySource:true},effectiveDate:data.bars.at(-1).date,snapshotUpdatedAt:saved.updatedAt};

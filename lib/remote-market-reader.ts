@@ -35,7 +35,8 @@ export type RemotePublication={date:string;generation:string;rootHash:string;upd
 /** Explicit date/root/count pin, bounded GET pagination, zero retries. */
 export async function fetchRemotePublication(config:{key:string;date:string;root:string;count:number},request:typeof fetch=fetch):Promise<RemotePublication>{
  if(!validDate(config.date)||config.date>latestCompletedDate()||!/^[a-f0-9]{64}$/.test(config.root)||!Number.isSafeInteger(config.count)||config.count<1||config.count>MAX_ROWS||!/^[\x21-\x7e]{32,256}$/.test(config.key))throw new RemoteMarketError('REMOTE_CONFIGURATION_INVALID');
- const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),8000);
+ // Stay inside the existing Locked -> Source six-second request budget.
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),4000);
  const rows:any[]=[],seen=new Set<string>();let cursor:number|null=0,generation='',updatedAt='',metadata:any=null,chain='0'.repeat(64),totalBytes=0;
  try{
   for(let pageIndex=0;cursor!==null;pageIndex++){
@@ -61,6 +62,7 @@ export async function fetchRemotePublication(config:{key:string;date:string;root
    if(rows.length>config.count||page.nextCursor!==null&&(page.nextCursor!==rows.length||!Number.isSafeInteger(page.nextCursor)))throw new RemoteMarketError('REMOTE_CURSOR_INVALID');
    cursor=page.nextCursor;
   }
+  if(controller.signal.aborted)throw new RemoteMarketError('REMOTE_TIMEOUT');
   if(rows.length!==config.count||chain!==config.root)throw new RemoteMarketError('REMOTE_ROOT_INVALID');
   return {date:config.date,generation,rootHash:chain,updatedAt,recordCount:rows.length,sourceRecordCount:metadata.sourceRecordCount,completeness:'partial',volumeUnit:'shares',turnoverUnit:'TWD',rows};
  }catch(error){if(controller.signal.aborted)throw new RemoteMarketError('REMOTE_TIMEOUT');if(error instanceof RemoteMarketError)throw error;throw new RemoteMarketError(error instanceof TypeError?'REMOTE_NETWORK_ERROR':'REMOTE_RESPONSE_INVALID');}
@@ -77,6 +79,6 @@ export async function remoteMarketPublication():Promise<RemotePublication|null>{
  if(cached?.scope===scope)return cached.value; // immutable, explicitly pinned
  if(cooldown?.scope===scope&&Date.now()<cooldown.until)throw cooldown.error;
  if(pending?.scope===scope)return pending.task;
- const task=fetchRemotePublication(config).then(value=>{cached={scope,value};return value;}).catch(error=>{const safe=error instanceof RemoteMarketError?error:new RemoteMarketError('REMOTE_UNAVAILABLE');cooldown={scope,until:Date.now()+(safe.httpStatus===429?300000:60000),error:safe};throw safe;}).finally(()=>{if(pending?.task===task)pending=null;});pending={scope,task};return task;
+ const task=fetchRemotePublication(config).then(value=>{cached={scope,value};console.info(JSON.stringify({event:'market_remote_publication_verified',date:value.date,recordCount:value.recordCount,rootHash:value.rootHash,completeness:value.completeness}));return value;}).catch(error=>{const safe=error instanceof RemoteMarketError?error:new RemoteMarketError('REMOTE_UNAVAILABLE');cooldown={scope,until:Date.now()+(safe.httpStatus===429?300000:60000),error:safe};console.warn(JSON.stringify({event:'market_remote_publication_rejected',errorCode:safe.code,httpStatus:safe.httpStatus}));throw safe;}).finally(()=>{if(pending?.task===task)pending=null;});pending={scope,task};return task;
 }
 export function remotePublicationSummary(p:RemotePublication){const {rows,...metadata}=p;return {...metadata,protocol:REMOTE_MARKET_PROTOCOL,market:'TWSE',verified:true,source:REMOTE_MARKET_ORIGIN};}

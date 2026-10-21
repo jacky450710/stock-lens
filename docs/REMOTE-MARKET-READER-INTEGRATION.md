@@ -37,7 +37,7 @@ Validate exact official provenance, date, pinned root/count, immutable generatio
 publication timestamp, metadata, shares/TWD units, OHLCV, symbol uniqueness, ordinal,
 page cursor, each row SHA-256 and final root. Never infer a dated previous close
 from an undated change. Reject HTML, redirects, 401/403/429, corrupt JSON and
-same-length mutation. Eight-second total timeout; no automatic retry. Stop on the
+same-length mutation. Four-second total timeout (inside the existing six-second Locked Reader budget); no automatic retry. Stock detail and remote reads overlap. Log only accepted date/count/root or safe rejection code/status, never rows/keys. Stop on the
 first failure. 429 cooldown five minutes; other failures one minute.
 
 Max 2000 rows, 20 pages, 100 rows/page, 220KB/page and 2MB total. First verified
