@@ -22,7 +22,7 @@ export function readerDatabase(binding:any):any{
   return wrap(binding.prepare(sql));
  },batch:blocked,exec:blocked,dump:blocked,withSession:blocked});
 }
-const runtimeKeys=new Set(['STOCK_LENS_MODE','DATA_JOB_OWNER_PRIVATE','MARKET_READER_V2_ENABLED','MARKET_READER_V2_SECRET','PREMIUM_DATA_UPSTREAM','PREMIUM_READONLY_INSPECT_ENABLED']);
+const runtimeKeys=new Set(['STOCK_LENS_MODE','DATA_JOB_OWNER_PRIVATE','MARKET_READER_V2_ENABLED','MARKET_READER_V2_SECRET','PREMIUM_DATA_UPSTREAM','PREMIUM_READONLY_INSPECT_ENABLED','MARKET_REMOTE_READS_ENABLED','MARKET_REMOTE_READER_KEY','MARKET_REMOTE_TWSE_DATE','MARKET_REMOTE_TWSE_ROOT','MARKET_REMOTE_TWSE_COUNT']);
 export const env=new Proxy({} as Record<string,unknown>,{get(_target,key){
  if(key==='DB')return readerDatabase((rawEnv as any).DB);
  return typeof key==='string'&&runtimeKeys.has(key)?(rawEnv as any)[key]:undefined;

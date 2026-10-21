@@ -2,6 +2,7 @@ import catalog from './data/stocks.json';
 import {publishedMarketResource} from './market-reader-source';
 import {MarketReaderError,readerError,symbolResource,type MarketResource} from './market-reader-protocol';
 import {jsonUtf8} from './json-response';
+import {RemoteMarketError} from './remote-market-reader';
 
 /** Browser reads use the same published-only implementation as the signed BFF.
  * No legacy API handler, provider, refresh, member or Writer dispatch is used. */
@@ -28,6 +29,6 @@ export async function productMarketResponse(request:Request){try{
  if((symbolResource(resource)||resource==='etf'&&symbol)&&!catalog.stocks.some(s=>s.id===symbol))throw new MarketReaderError('MARKET_READER_SYMBOL_INVALID',400);
  if(url.pathname==='/api/institutional'&&url.searchParams.has('market')&&url.searchParams.get('market')!==(catalog.stocks.find(s=>s.id===symbol)?.market==='上櫃'?'TPEx':'TWSE'))throw new MarketReaderError('MARKET_READER_MARKET_INVALID',400);
  const result=await publishedMarketResource(resource,symbol,url.searchParams);
- const data=url.pathname==='/api/stock-summary'?{id:result.data.id,name:result.data.name,market:result.data.market,source:result.data.source,bars:result.data.bars.slice(-2),priceDataDate:result.effectiveDate}:result.data;
+ const data=url.pathname==='/api/stock-summary'?{id:result.data.id,name:result.data.name,market:result.data.market,source:result.data.source,bars:result.data.bars.slice(-2),priceDataDate:result.effectiveDate,quote:result.data.latestOfficialQuote,latestPriceDate:result.data.latestPriceDate,remoteMarket:result.data.remoteMarket}:result.data;
  return jsonUtf8(data,{headers:{'Cache-Control':'private, no-store','X-Stock-Lens-Read-Only':'published-only'}});
- }catch(error){return readerError(error);}}
+ }catch(error){return readerError(error instanceof RemoteMarketError?new MarketReaderError(error.code,503,error.httpStatus):error);}}
