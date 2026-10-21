@@ -1,4 +1,5 @@
 'use client';
+import {ViewportDock} from './viewport-dock';
 import {stockQuery} from '@/lib/stock-client-cache';
 
 import {anomalyDescription,anomalyTooltip,scoreTooltip} from '@/lib/anomaly-display';
@@ -412,15 +413,15 @@ export function MarketHub({
             </div>
           </div>
         )}
-        <div className="hub-source">
+        <details className="hub-source"><summary>資料狀態</summary><p>
           {tab === "today" && heatmap
             ? `${heatmap.source}；共 ${heatmap.count} 檔一般個股，方塊大小僅依成交值。低可信度分類統一列入「其他／待分類」。`
             : flow
               ? `${flow.source}；共解析 ${flow.count} 檔一般個股，已排除 ETF／ETN。未取得資料不填 0；當日未發布時保留最近有效交易日。`
               : "資料以來源最新完整交易日為準。"}
-        </div>
+        </p></details>
       </section>
-      <nav className="mobile-dock" style={{gridTemplateColumns:`repeat(${isTrialEmbed||memberNavigation?5:4},minmax(0,1fr))`}} aria-label="主要功能">
+      <ViewportDock><nav className="mobile-dock" style={{gridTemplateColumns:`repeat(${isTrialEmbed||memberNavigation?5:4},minmax(0,1fr))`}} aria-label="主要功能">
         {(isTrialEmbed||memberNavigation ? [...tabs, ["account", "我的", UserRound] as const] : tabs).map(([id, label, Icon]) => (
           <button
             key={id}
@@ -431,7 +432,7 @@ export function MarketHub({
             <span>{label}</span>
           </button>
         ))}
-      </nav>
+      </nav></ViewportDock>
     </>
   );
 }
