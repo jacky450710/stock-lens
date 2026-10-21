@@ -3,7 +3,7 @@ import catalog from './data/stocks.json';
 import hosting from '../.openai/hosting.json';
 import {boundedText} from './premium-batch-writer';
 import {assertDataset} from './dataset-validation';
-import {taipeiDate} from './live-market';
+import {taipeiDate,validateLiveQuote} from './live-market';
 import {latestCompletedDate} from './data-integrity';
 import {assertIntradayPublication} from './intraday-candles';
 import {canReadStock,finishAnalysis} from './membership';
@@ -54,6 +54,10 @@ export async function lockedMarketResponse(request:Request,member:any){try{
   if(['stock','secondary','intraday','quote','history'].includes(resource)&&(!/^\d{4}-\d{2}-\d{2}$/.test(date)||date>(resource==='intraday'||resource==='quote'?taipeiDate():latestCompletedDate())))throw new MarketReaderError('MARKET_READER_DATE_INVALID');
   if(['stock','secondary','history','diagnostics'].includes(resource)&&date!==entitlementDate)throw new MarketReaderError('MARKET_READER_ENTITLEMENT_DATE_INVALID');
   if(['stock','secondary'].includes(resource)){if(data.id!==symbol||data.market!==catalog.stocks.find(s=>s.id===symbol)?.market||data.datasets?.rawPrice?.validation?.valid===false||data.datasets?.rawPrice?.validation?.publicationFailed||!Array.isArray(data.bars)||data.bars.length<60||data.bars.at(-1).date!==date)throw new MarketReaderError('MARKET_READER_STOCK_INVALID');assertDataset('rawPrice',data.bars,{symbol,market:data.market});}
+  if(['stock','secondary'].includes(resource)&&data.remoteMarket?.verified){
+   let quote:any;try{quote=validateLiveQuote(data.latestOfficialQuote);}catch{throw new MarketReaderError('MARKET_READER_REMOTE_QUOTE_INVALID');}
+   if(quote.id!==symbol||quote.market!==data.market||!quote.canonical||quote.quoteType!=='official-daily'||quote.tradeDate!==data.latestPriceDate||quote.tradeDate!==data.remoteMarket.date||quote.tradeDate>latestCompletedDate()||quote.tradeDate<date||data.technicalDataDate!==date||data.remoteMarket.protocol!=='stock-lens-market-reader-v1'||data.remoteMarket.completeness!=='partial'||!/^[a-f0-9]{64}$/.test(data.remoteMarket.rootHash||''))throw new MarketReaderError('MARKET_READER_REMOTE_QUOTE_INVALID');
+  }
   if(resource==='history'){if(data.symbol!==symbol)throw new MarketReaderError('MARKET_READER_SYMBOL_INVALID');assertDataset('rawPrice',data.raw,{symbol});if(data.adjusted?.length)assertDataset('adjustedPrice',data,{symbol,raw:data.raw});}
   if(resource==='intraday'){assertIntradayPublication(data);if(data.symbol!==symbol||data.market!==catalog.stocks.find(s=>s.id===symbol)?.market)throw new MarketReaderError('MARKET_READER_SYMBOL_INVALID');}
   if(resource==='quote'&&(data.id!==symbol||!Number.isFinite(data.price)||data.price<=0||data.tradeDate!==date))throw new MarketReaderError('MARKET_READER_QUOTE_INVALID');
@@ -63,6 +67,6 @@ export async function lockedMarketResponse(request:Request,member:any){try{
    if(!data.analysis)throw new MarketReaderError('MARKET_READER_ANALYSIS_INCOMPLETE');await finishAnalysis(member.id,symbol,date,request);
   }
  }
- if(url.pathname==='/api/stock-summary')return Response.json({id:data.id,name:data.name,market:data.market,source:data.source,bars:data.bars.slice(-2),priceDataDate:result.effectiveDate},{headers:{'Cache-Control':'private, no-store'}});
+ if(url.pathname==='/api/stock-summary')return Response.json({id:data.id,name:data.name,market:data.market,source:data.source,bars:data.bars.slice(-2),priceDataDate:result.effectiveDate,quote:data.latestOfficialQuote,latestPriceDate:data.latestPriceDate,remoteMarket:data.remoteMarket},{headers:{'Cache-Control':'private, no-store'}});
  return Response.json(data,{headers:{'Cache-Control':'private, no-store'}});
  }catch(e){if(e instanceof MarketReaderError)return readerError(e);const {failure}=await import('./membership');return failure(e);}}
