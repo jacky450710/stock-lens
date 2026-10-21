@@ -1,3 +1,4 @@
+import catalog from './data/stocks.json';
 import {classificationFor} from './classification-snapshot';
 import {INDUSTRY_FILTERS,matchesIndustry,TAXONOMY_VERSION} from './industry-classification';
 export const HEATMAP_UNIVERSE_VERSION='premium-heatmap-v26';
@@ -8,7 +9,9 @@ export const heatmapMarket=(market:unknown)=>market==='TWSE'||market==='上市'?
 export function heatmapPreferences(value:any){return {limit:([50,100,200,'all'] as unknown[]).includes(value?.limit)?value.limit as HeatmapLimit:100 as HeatmapLimit,market:(['all','TWSE','TPEx'] as unknown[]).includes(value?.market)?value.market as HeatmapMarket:'all' as HeatmapMarket};}
 export function heatmapClassification(row:any){
  const saved=row.classificationVersion===TAXONOMY_VERSION&&row.symbol&&row.sourceReferences?.length&&row.industryInformationStatus!=='unavailable';
- return saved?row:classificationFor(row.symbol);
+ const reviewed=classificationFor(row.symbol);
+ // A partial stored classification must not erase the current cited product/theme evidence.
+ return reviewed.classificationStatus==='verified'?reviewed:saved?row:reviewed;
 }
 export function prepareHeatmapUniverse(rows:any[]){
  const unique=new Map<string,any>();
@@ -37,4 +40,16 @@ export function heatmapDateNotice(stocks:any[],market:HeatmapMarket){
  const chosen=market==='all'?['TWSE','TPEx']:[market],labels=chosen.map(m=>(m==='TWSE'?'上市':'上櫃')+' '+((dates[m]||[]).join('／')||'尚無可信資料'));
  const allDates=chosen.flatMap(m=>dates[m]||[]),mixed=new Set(allDates).size>1,partial=chosen.some(m=>!dates[m]?.length);
  return {dates,mixed,partial,label:labels.join('｜'),warning:mixed?'不同交易日的分市場觀察池，非同日完整市場排行。':partial?'目前僅有部分市場可信資料，未以缺值補零。':null};
+}
+
+/** Classification identities only: missing quotes never become fabricated heatmap rows. */
+export function heatmapIndustryAvailability(universe:any[],filter:string,market:HeatmapMarket){
+ if(filter==='all')return null;
+ const matches=catalog.stocks.filter(s=>!s.id.startsWith('0')&&matchesIndustry(classificationFor(s.id),filter));
+ const selected=matches.filter(s=>market==='all'||heatmapMarket(s.market)===market);
+ const available=new Set(universe.filter(s=>market==='all'||s.market===market).map(s=>s.symbol));
+ const missing=selected.filter(s=>!available.has(s.id));
+ const otherMarket=matches.length-selected.length;
+ return {reviewedCount:matches.length,selectedMarketCount:selected.length,missingQuoteCount:missing.length,otherMarketCount:otherMarket,
+  message:!matches.length?'此分類的公司業務證據尚待補齊，不能判定真正為 0 檔。':!selected.length?'已覆核公司屬於其他市場；目前保留所選市場範圍。':missing.length?`此分類已覆核 ${selected.length} 檔，其中 ${missing.length} 檔尚缺所選市場的可信行情。`:null};
 }

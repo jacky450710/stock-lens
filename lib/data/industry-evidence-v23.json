@@ -1,13 +1,14 @@
 {
-  "version": "premium-v2.3-industry-1",
-  "verifiedAt": "2026-10-09",
+  "version": "premium-v2.3-industry-3",
+  "verifiedAt": "2026-10-21",
   "companies": {
     "6805": {
       "primaryIndustry": "精密樞紐／轉軸",
       "subIndustry": "精密轉軸",
       "secondaryIndustries": [
         "散熱／熱管理",
-        "液冷散熱零組件"
+        "液冷散熱零組件",
+        "水冷快接頭 QD"
       ],
       "products": [
         "摺疊裝置轉軸",
@@ -22,7 +23,7 @@
         "水冷快接頭",
         "摺疊裝置"
       ],
-      "verifiedAt": "2026-10-09",
+      "verifiedAt": "2026-10-21",
       "sourceReferences": [
         {
           "url": "https://www.fositek.com/zh-tw/ProductTechnology/ApplicationField",
@@ -54,6 +55,16 @@
             "theme:AI 伺服器",
             "theme:AI 液冷",
             "theme:水冷快接頭"
+          ]
+        },
+        {
+          "url": "https://www.fositek.com/Portals/0/zh-tw/FileUpload/企業責任/2024富世達永續報告書.pdf?ran=001",
+          "title": "富世達 2024 永續報告書，第 4 頁，AI 伺服器滑軌與水冷快接頭",
+          "kind": "company-report",
+          "claims": [
+            "secondary:水冷快接頭 QD",
+            "theme:水冷快接頭",
+            "theme:AI 伺服器"
           ]
         }
       ]
@@ -499,16 +510,20 @@
     "3363": {
       "primaryIndustry": "光通訊零組件",
       "subIndustry": "光纖被動元件",
-      "secondaryIndustries": [],
+      "secondaryIndustries": [
+        "矽光子",
+        "CPO"
+      ],
       "products": [
         "光纖被動元件",
         "矽光子被動元件"
       ],
       "businessDescription": "提供光纖通信及矽光子被動元件。",
       "themes": [
-        "矽光子"
+        "矽光子",
+        "CPO"
       ],
-      "verifiedAt": "2026-10-09",
+      "verifiedAt": "2026-10-21",
       "sourceReferences": [
         {
           "url": "https://www.foci-cpo.com/zh-tw/",
@@ -519,6 +534,17 @@
             "products",
             "businessDescription",
             "theme:矽光子"
+          ]
+        },
+        {
+          "url": "https://www.foci-cpo.com/ReLFACon_news",
+          "title": "上詮 ReLFACon 光纖陣列連接器與矽光子 CPO 應用，2023-01-18",
+          "kind": "company-product",
+          "claims": [
+            "secondary:矽光子",
+            "secondary:CPO",
+            "theme:矽光子",
+            "theme:CPO"
           ]
         }
       ]
@@ -725,6 +751,40 @@
             "businessDescription",
             "products",
             "secondary:IC 設計"
+          ]
+        }
+      ]
+    },
+    "6442": {
+      "primaryIndustry": "光通訊零組件",
+      "subIndustry": "光被動元件與光通訊模組",
+      "secondaryIndustries": [
+        "矽光子",
+        "CPO"
+      ],
+      "products": [
+        "光被動元件",
+        "光通訊模組"
+      ],
+      "businessDescription": "提供光通訊元件與模組；年報揭露矽光子 CPO 技術開發與光纖被動連接應用。題材歸屬不代表產品量產或營收占比。",
+      "themes": [
+        "矽光子",
+        "CPO"
+      ],
+      "verifiedAt": "2026-10-21",
+      "sourceReferences": [
+        {
+          "url": "https://www.ezconn.com/download/03260526110r694911?open=0",
+          "title": "光聖 2025 年報，2026-03-28，第 82–96 頁業務與 CPO 技術開發",
+          "kind": "company-report",
+          "claims": [
+            "primaryIndustry",
+            "businessDescription",
+            "products",
+            "secondary:矽光子",
+            "secondary:CPO",
+            "theme:矽光子",
+            "theme:CPO"
           ]
         }
       ]

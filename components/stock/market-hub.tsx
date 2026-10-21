@@ -176,7 +176,7 @@ export function MarketHub({
     setHistoryLoading(true);
     try {
       const j = await request(
-          `/api/market-flow?mode=history${force ? "&refresh=1" : ""}`,
+          '/api/market-flow?mode=history',
         ),
         latest = flowRef.current,
         next = {
@@ -208,11 +208,9 @@ export function MarketHub({
     void (async () => {
       const stockRefresh = onRefreshStock?.();
       try {
-        // The heatmap is derived from the market-flow snapshot. Refresh the
-        // official TWSE/TPEx source first so it can never rebuild from the
-        // previous trading day's snapshot during a forced refresh.
-        const sourceUpdated = await load(true);
-        if (sourceUpdated) await loadHeatmap(true);
+        // Read published snapshots only. Official updates require a separately authorized job.
+        const sourceUpdated = await load(false);
+        if (sourceUpdated) await loadHeatmap(false);
         if (tab === "waterfall") await loadHistory(true);
         if (tab === "ranking") { await loadAnomalySnapshot(true); window.dispatchEvent(new Event("stock-lens-anomaly-updated")); }
       } finally {
@@ -318,7 +316,7 @@ export function MarketHub({
             </div>
             <div className="hub-refresh">
               <button disabled={refreshing} onClick={() => refreshFn.current()}>
-                {refreshing ? "更新中…" : "↻ 強制重新整理"}
+                {refreshing ? "讀取中…" : "↻ 重新讀取快照"}
               </button>
               {flow && (
                 <small>
@@ -380,6 +378,7 @@ export function MarketHub({
             rows={rows}
             anomalies={flow?.anomalies || []}
             anomalyCoverage={flow?.anomalyCoverage}
+            institutionalDate={flow?.institutionalDate||null}
             historyDays={flow?.historyDays || 1}
             onPick={onAnalyze}
           />
@@ -442,12 +441,14 @@ function Ranking({
   anomalies,
   anomalyCoverage,
   historyDays,
+  institutionalDate,
   onPick,
 }: {
   rows: any[];
   anomalies: any[];
   anomalyCoverage?: any;
   historyDays: number;
+  institutionalDate?:string|null;
   onPick: (id: string) => void;
 }) {
   const [rankingView, setRankingView] = useState("institution");
@@ -518,6 +519,7 @@ function Ranking({
         />
       ) : (
         <>
+          <p className="rank-data-status">法人資料日 {institutionalDate||"未取得"}｜重新讀取不會啟動官方更新。</p>
           <div className="rank-tabs">
             {(
               [
@@ -631,7 +633,7 @@ let anomalySnapshotCheckedAt = 0;
 let anomalySnapshotRequest: Promise<any> | null = null;
 function loadAnomalySnapshot(force = false) {
   if (!force && anomalySnapshotCache && Date.now() - anomalySnapshotCheckedAt < 60_000) return Promise.resolve(anomalySnapshotCache);
-  if (!anomalySnapshotRequest) anomalySnapshotRequest = fetch(`/api/institutional-anomaly${force ? '?refresh=1' : ''}`, {cache: force ? 'no-store' : 'default'})
+  if (!anomalySnapshotRequest) anomalySnapshotRequest = fetch('/api/institutional-anomaly', {cache: force ? 'no-store' : 'default'})
     .then(async response => {
       if (!response.ok) throw new Error('法人異常資料暫時無法取得，請稍後重試');
       const data = await response.json();
