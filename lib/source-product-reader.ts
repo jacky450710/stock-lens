@@ -31,4 +31,8 @@ export async function productMarketResponse(request:Request){try{
  const result=await publishedMarketResource(resource,symbol,url.searchParams);
  const data=url.pathname==='/api/stock-summary'?{id:result.data.id,name:result.data.name,market:result.data.market,source:result.data.source,bars:result.data.bars.slice(-2),priceDataDate:result.effectiveDate,quote:result.data.latestOfficialQuote,latestPriceDate:result.data.latestPriceDate,remoteMarket:result.data.remoteMarket}:result.data;
  return jsonUtf8(data,{headers:{'Cache-Control':'private, no-store','X-Stock-Lens-Read-Only':'published-only'}});
- }catch(error){return readerError(error instanceof RemoteMarketError?new MarketReaderError(error.code,503,error.httpStatus):error);}}
+ }catch(error){const response=readerError(error instanceof RemoteMarketError?new MarketReaderError(error.code,503,error.httpStatus):error);
+ // Only internally constructed numeric timing/status metadata; never echo an
+ // upstream body, error.message, request headers or authentication material.
+ if(error instanceof RemoteMarketError&&error.timing)return jsonUtf8({...await response.json(),readerTiming:error.timing},{status:response.status,headers:response.headers});
+ return response;}}

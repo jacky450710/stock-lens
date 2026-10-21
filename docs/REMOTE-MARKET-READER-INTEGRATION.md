@@ -42,7 +42,7 @@ first failure. 429 cooldown five minutes; other failures one minute.
 
 Max 2000 rows, 20 pages, 100 rows/page, 220KB/page and 2MB total. First verified
 1243-row load is 13 GETs; concurrent requests share an isolate-local promise.
-A successful explicitly pinned immutable version is retained in isolate memory;
+A successful explicitly pinned immutable version is retained for 15 minutes in isolate memory;
 no D1/R2/KV persistent cache. Cache scope includes date/root/count and a hash of the
 key, so configuration/key changes invalidate authorization reuse. Across isolates,
 there is no global exactly-once guarantee; the service's 120 Reader requests/minute
@@ -114,3 +114,41 @@ existing /admin/update-day candidate and disabled daily scheduler are retained;
 this integration neither enables them nor puts an Admin key into either Reader.
 The current Source force-refresh still rereads snapshots and must not be reported
 as a live Writer. Independent test D1 backup/restore is not Sites Source recovery.
+
+## REMOTE_TIMEOUT correction (2026-10-21)
+
+The deployed v29 owner request returned REMOTE_TIMEOUT, with upstreamStatus null.
+That establishes the total deadline expired, not a bad key, CONNECT 403, or a
+hash mismatch. Native recent logs returned no usable page progress. Cutover was
+rolled back (flag 0, Revision 14) before changing code.
+
+The former implementation serialized 13 HTTP requests and both per-row digest
+and chained root digest under one four-second budget. In a bounded local
+350ms/page experiment of the exact v29 code, that path timed out at 4001ms;
+the corrected path completed in 1906ms. These are synthetic latency results,
+not production timing or proof that network latency alone caused the owner error.
+
+The first page must pass full validation before pinning the generation and
+requesting at most three pages together. Responses are verified in ordinal order;
+only independent per-row hashes run in parallel, and the final chained root
+remains sequential and mandatory. Short first pages use the existing adaptive
+cursor path. Unexpected later cursors/short pages fail closed. Maximum request
+count, bytes, page count and four-second total deadline remain unchanged. No
+retry, speculative extra pages, partial cache fill or persistent write is added.
+Only full verified results enter the 15-minute cache. Concurrent API requests
+join the same isolate-local promise. Cache hit/join/expiry states are recorded.
+
+One bounded timing event records requested/completed pages, per-page cursor,
+HTTP status, network/body time, total summed network time, JSON parse time,
+verification time, wall time and the deadline. Network sum overlaps when requests
+are concurrent; it is not elapsed wall time. Verification includes integrity and
+hash operations. No URLs, headers, signatures, keys, payloads or member identifiers
+are logged. Existing browser error responses also include this safe numeric
+readerTiming so an owner can report the actual failed stage when native logs
+are unavailable; no new diagnostic endpoint is created.
+
+Deploy with the Source cutover disabled first. Only then enable the same approved
+TWSE date/count/root once, publish configuration, and perform one controlled
+read. On failure set the flag to 0 and republish the saved version; preserve all
+old trusted snapshots. Locked v8 continues using the same Source HMAC interface
+without a remote key or membership change. No background warm-up is assumed.
