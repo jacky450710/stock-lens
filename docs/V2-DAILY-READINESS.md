@@ -132,3 +132,16 @@ Source formal D1 backup/restore is still unverified; its Writer/Cron stay blocke
 T86 persistence, TPEx publication and their daily schedules are not completed by
 this TWSE price-job candidate. Do not redate rankings, streaks, anomaly or ETF
 flows before those datasets have their own published history and validated joins.
+
+
+## Owner feedback follow-up: theme coverage and stale ranking (2026-10-21)
+
+Owner accepted packaging/testing on Source v33, but did not accept CPO, silicon photonics, water-cooling connectors, or ranking freshness. This is not approval for Writer, Cron, Source credential expansion, or Locked deployment.
+
+- CPO had no reviewed company entry; the optical fine selectors did not match silicon-photonics theme-only entries. Added explicit secondary-business and theme claims for 6442 (EZconn 2025 annual report, published 2026-03-28) and 3363 (FOCI ReLFACon product disclosure, 2023-01-18). This is documented development/application exposure, not a production-volume or revenue claim.
+- 6805 already matches the existing QD fine/theme selectors in the retained official TWSE input. Its reported browser zero is not proven to have a single root cause. Canonical connector aliases and current cited local evidence now survive incomplete stored classifications. Added Fositek's own 2024 sustainability report, p.4, for the connector application. No speculative name matching.
+- Retained 2026-10-20 official input replay through the actual remoteHeatmapView/prepareHeatmapUniverse graph: 1383 source rows, 1243 validated rows, 1240 catalog-mapped rows, 1088 heatmap-eligible rows. CPO/silicon photonics: 6442 on TWSE; QD: 6805; packaging/testing: 3711/2449/6239. This is offline replay, not fresh remote publication or browser acceptance. 3363 is TPEx: no TWSE quote is invented for it.
+- Empty selections distinguish unreviewed business coverage, other-market companies, and missing trusted quotes. Other unaudited categories remain explicitly incomplete; this change does not claim the taxonomy is exhaustive.
+- The common page refresh previously requested refresh=1, a path intentionally denied by the Source Writer boundary. Snapshot refresh now uses only existing read endpoints and displays the independent institutionalDate, not a quote date. Official ranking updates are still not enabled. No T86 publication, persistence, Writer/Cron change or new role/credential is performed.
+
+Both branches: 9 focused UI/classification tests pass; builds pass; TypeScript existing baseline remains Source 142 / Locked 139, zero new errors (coordinates and missing D1 ambient-type suggestion normalized). Source built-artifact guard passes; Writer blocked and scheduled inert. React review: derived availability is memoized; no new effects, polling, credentials, browser writes or UI-specific theme state. Actual mobile rendering still needs owner-browser acceptance; no screenshot was fabricated. Locked stays on live v8 pending Source acceptance.
