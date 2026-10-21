@@ -3,6 +3,7 @@ import catalog from './data/stocks.json';
 import hosting from '../.openai/hosting.json';
 import {boundedText} from './premium-batch-writer';
 import {assertDataset} from './dataset-validation';
+import {assertReaderHistory} from './reader-history-validation';
 import {taipeiDate,validateLiveQuote} from './live-market';
 import {latestCompletedDate} from './data-integrity';
 import {assertIntradayPublication} from './intraday-candles';
@@ -57,8 +58,9 @@ export async function lockedMarketResponse(request:Request,member:any){try{
   if(['stock','secondary'].includes(resource)&&data.remoteMarket?.verified){
    let quote:any;try{quote=validateLiveQuote(data.latestOfficialQuote);}catch{throw new MarketReaderError('MARKET_READER_REMOTE_QUOTE_INVALID');}
    if(quote.id!==symbol||quote.market!==data.market||!quote.canonical||quote.quoteType!=='official-daily'||quote.tradeDate!==data.latestPriceDate||quote.tradeDate!==data.remoteMarket.date||quote.tradeDate>latestCompletedDate()||quote.tradeDate<date||data.technicalDataDate!==date||data.remoteMarket.protocol!=='stock-lens-market-reader-v1'||data.remoteMarket.completeness!=='partial'||!/^[a-f0-9]{64}$/.test(data.remoteMarket.rootHash||''))throw new MarketReaderError('MARKET_READER_REMOTE_QUOTE_INVALID');
+   if(quote.tradeDate===date&&(['open','high','low','volume'].some(k=>data.bars.at(-1)[k]!==quote[k])||data.bars.at(-1).close!==quote.price))throw new MarketReaderError('MARKET_READER_REMOTE_QUOTE_INVALID');
   }
-  if(resource==='history'){if(data.symbol!==symbol)throw new MarketReaderError('MARKET_READER_SYMBOL_INVALID');assertDataset('rawPrice',data.raw,{symbol});if(data.adjusted?.length)assertDataset('adjustedPrice',data,{symbol,raw:data.raw});}
+  if(resource==='history'){if(data.symbol!==symbol)throw new MarketReaderError('MARKET_READER_SYMBOL_INVALID');try{assertReaderHistory(data,symbol);}catch(error){throw new MarketReaderError(error instanceof Error&&/^MARKET_READER_[A-Z_]+$/.test(error.message)?error.message:'MARKET_READER_HISTORY_INVALID');}}
   if(resource==='intraday'){assertIntradayPublication(data);if(data.symbol!==symbol||data.market!==catalog.stocks.find(s=>s.id===symbol)?.market)throw new MarketReaderError('MARKET_READER_SYMBOL_INVALID');}
   if(resource==='quote'&&(data.id!==symbol||!Number.isFinite(data.price)||data.price<=0||data.tradeDate!==date))throw new MarketReaderError('MARKET_READER_QUOTE_INVALID');
   await canReadStock(request,symbol,entitlementDate);
