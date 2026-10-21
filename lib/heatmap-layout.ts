@@ -1,4 +1,4 @@
-export type HeatmapStock={symbol:string;name:string;turnoverValue:number;changePercent:number;primarySector:string;theme?:string;tags?:string[];classificationConfidence:string};
+export type HeatmapStock={symbol:string;name:string;turnoverValue:number;changePercent:number|null;tradeDate?:string;dataDate?:string;primarySector:string;theme?:string;tags?:string[];classificationConfidence:string};
 export type Rect<T>={item:T;x:number;y:number;width:number;height:number};
 export function binaryTreemap<T>(items:{item:T;weight:number}[],x:number,y:number,width:number,height:number):Rect<T>[]{
  if(!items.length||width<=0||height<=0)return[];if(items.length===1)return[{item:items[0].item,x,y,width,height}];
