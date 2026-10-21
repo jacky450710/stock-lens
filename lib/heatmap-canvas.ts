@@ -1,7 +1,8 @@
 import type {heatmapLayout} from './heatmap-layout';
 import {fitHeatmapLabel,type TileText} from './heatmap-labels';
 const labelsByLayout = new WeakMap<object,WeakMap<object,Map<string,TileText>>>();
-export const heatmapTone=(v:number)=>v<=-5?'down-5':v<=-3?'down-3':v<0?'down-1':v===0?'flat':v<3?'up-1':v<5?'up-3':'up-5';
+export const heatmapTone=(v:number|null)=>v===null?'unknown':v<=-5?'down-5':v<=-3?'down-3':v<0?'down-1':v===0?'flat':v<3?'up-1':v<5?'up-3':'up-5';
+export const heatmapChangeLabel=(v:number|null)=>v===null?'前收未驗證':(v>0?'+':'')+v.toFixed(2)+'%';
 export function heatmapAmount(v:number){return v>=1e8?(v/1e8).toLocaleString('zh-TW',{maximumFractionDigits:v>=1e10?0:2})+'億':v>=1e4?(v/1e4).toLocaleString('zh-TW',{maximumFractionDigits:2})+'萬':v.toLocaleString('zh-TW',{maximumFractionDigits:0})+'元';}
 type Layout=ReturnType<typeof heatmapLayout>;
 export function heatmapHit(layout:Layout,x:number,y:number){for(const group of layout.groups)if(x>=group.x&&x<=group.x+group.width&&y>=group.y&&y<=group.y+group.height)return group.tiles.find(r=>x>=r.x&&x<=r.x+r.width&&y>=r.y&&y<=r.y+r.height)?.item||null;return null;}
