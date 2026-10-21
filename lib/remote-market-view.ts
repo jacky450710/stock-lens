@@ -19,7 +19,7 @@ export function attachRemoteStock(data:any,publication:RemotePublication){
  const quote=remoteDailyQuote(publication,data.id);
  if(technicalDate===publication.date&&((['open','high','low','volume'] as const).some(k=>last[k]!==quote[k])||last.close!==quote.price))throw new RemoteMarketError('REMOTE_HISTORY_CONFLICT');
  return {...data,latestOfficialQuote:quote,latestPriceDate:publication.date,technicalDataDate:technicalDate,
-  remoteMarket:{...remotePublicationSummary(publication),historyIntegrated:false,historyDate:technicalDate,historyGap:technicalDate<publication.date,indicatorState:technicalDate<publication.date?'historical-only':'aligned',missing:technicalDate<publication.date?['INTERVENING_TRADING_HISTORY_NOT_VERIFIED']:[]}};
+  remoteMarket:{...remotePublicationSummary(publication),historyIntegrated:!!data.historyReadThrough?.verified,historyPersistence:data.historyReadThrough?.persistence||'stored',storedHistoryDate:data.historyReadThrough?.storedThrough||technicalDate,historyDate:technicalDate,historyGap:technicalDate<publication.date,indicatorState:technicalDate<publication.date?'historical-only':'aligned',missing:technicalDate<publication.date?['INTERVENING_TRADING_HISTORY_NOT_VERIFIED']:[]}};
 }
 /** In-memory presentation overlay only. Never persist/replace the Sites snapshot. */
 export function remoteHeatmapView(base:any,publication:RemotePublication){
@@ -38,5 +38,5 @@ export function remoteHeatmapView(base:any,publication:RemotePublication){
  const marketCoverage={...base?.marketCoverage,TWSE:{date:publication.date,count:stocks.length,rejectedCount:rejected,completeness:'partial',source:'TWSE 官方已發布快照',changeUnavailableCount:stocks.filter(s=>s.changeUnavailable).length,recordCount:publication.recordCount}};
  const marketDates={...base?.marketDates,TWSE:publication.date},dates=Object.values(marketDates).filter((d):d is string=>typeof d==='string');
  return {...base,stocks:all,count:all.length,source:'TWSE／TPEx 已發布可信快照（分市場日期；partial）',dataDate:dates.sort().at(-1),marketDates,marketCoverage,mixedDates:new Set(dates).size>1,marketTurnover:all.reduce((n,s)=>n+s.turnoverValue,0),fetchedAt:publication.updatedAt,
-  remoteMarket:{...summary,applied:true,retainedSnapshotDate:previousDate,previousSnapshotOverwritten:false,missing:['DATED_PREVIOUS_CLOSE_UNAVAILABLE','TPEx_NOT_PUBLISHED_BY_REMOTE_SERVICE']}};
+  remoteMarket:{...summary,applied:true,retainedSnapshotDate:previousDate,previousSnapshotOverwritten:false,missing:[...(stocks.some(s=>s.changeUnavailable)?['DATED_PREVIOUS_CLOSE_UNAVAILABLE']:[]),'TPEx_NOT_PUBLISHED_BY_REMOTE_SERVICE']}};
 }
