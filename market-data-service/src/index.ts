@@ -1,6 +1,8 @@
 import {authenticate} from './auth';
 import {boundedText,canonical,HttpError,LIMITS} from './format';
 import {createJob,getJob,publicJob,stepJob} from './jobs';
+import {publishedStockHistory,signedHistoryResponse} from './stock-history-reader';
+import {latestPublication} from './latest-reader';
 import {readPage} from './reader';
 import type {Env} from './types';
 import {testScheduleTick} from './test-scheduler';
@@ -11,10 +13,14 @@ export default {
     try {
       if(env.SERVICE_ENABLED!=='1') throw new HttpError(503,'SERVICE_DISABLED');
       const url=new URL(req.url), local=['localhost','127.0.0.1','[::1]'].includes(url.hostname), admin=url.pathname.startsWith('/admin/');
-      const body=['POST','PUT'].includes(req.method)?await boundedText(req.body):'';
-      await authenticate(req,body,env,admin?'admin':'reader');
+      const body=['POST','PUT'].includes(req.method)&&req.body?await boundedText(req.body):'';
+      if(url.pathname==='/update/day'&&req.method!=='POST')throw new HttpError(405,'METHOD_NOT_ALLOWED');
+      await authenticate(req,body,env,url.pathname==='/update/day'?'updater':admin?'admin':'reader');
       let data:unknown;
-      if(req.method==='POST'&&url.pathname==='/admin/update-day') data=await dailyUpdateStep(env,body?JSON.parse(body):{});
+      if(req.method==='GET'&&url.pathname==='/v1/stock-history')return signedHistoryResponse(await publishedStockHistory(env,url),req,env);
+      else if(req.method==='GET'&&url.pathname==='/v1/latest') data=await latestPublication(env,url);
+      else if(req.method==='POST'&&url.pathname==='/update/day') data=await dailyUpdateStep(env,body?JSON.parse(body):{});
+      else if(req.method==='POST'&&url.pathname==='/admin/update-day') data=await dailyUpdateStep(env,body?JSON.parse(body):{});
       else if(req.method==='POST'&&url.pathname==='/admin/source-check/tpex') data=await checkTpex(env,JSON.parse(body));
       else if(req.method==='POST'&&url.pathname==='/admin/test-scheduler/tick') data=await testScheduleTick(env);
       else if(req.method==='POST'&&url.pathname==='/admin/jobs') data=await createJob(env,JSON.parse(body),local);

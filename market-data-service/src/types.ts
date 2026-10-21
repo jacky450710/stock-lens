@@ -13,7 +13,7 @@ export interface Database { prepare(sql: string): Statement; batch(statements: S
 export interface Env {
   MARKET_DB: Database;
   SERVICE_ENABLED?: string; ALLOW_FIXTURES?: string; ALLOW_OFFICIAL_FETCH?: string;
-  ADMIN_KEY?: string; READER_KEY?: string;
+  ADMIN_KEY?: string; READER_KEY?: string; UPDATER_KEY?: string;
   TEST_SCHEDULE_ENABLED?: string;
   TEST_SCHEDULE_UNTIL?: string;
   DAILY_UPDATE_ENABLED?: string;

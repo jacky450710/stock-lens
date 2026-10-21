@@ -10,6 +10,7 @@ export function checkDate(date:string) {
 }
 export function extractDay(payload:any,date:string,fixture=false) {
   checkDate(date);
+  if(typeof payload?.stat==='string'&&/很抱歉|沒有符合條件|查無資料|尚無資料/.test(payload.stat)&&(!payload.tables?.some((t:any)=>t.data?.length)))throw Error('OFFICIAL_NOT_YET_PUBLISHED');
   if(payload?.stat!=='OK'||normalizeTradeDate(String(payload.date||''))!==date) throw Error('OFFICIAL_DATE_OR_STATUS_INVALID');
   const table=[...(Array.isArray(payload.tables)?payload.tables:[]),{fields:payload.fields9,data:payload.data9}].find(t=>Array.isArray(t.fields)&&['證券代號','收盤價','成交金額'].every(f=>t.fields.includes(f)));
   if(!table||!Array.isArray(table.data)||table.data.length<(fixture?1:1000)||table.data.length>LIMITS.maxRows||!table.data.every((r:unknown)=>Array.isArray(r))) throw Error('OFFICIAL_ROW_COUNT_OR_SCHEMA_INVALID');
@@ -28,7 +29,7 @@ export function validateRows(fields:string[],raw:unknown[][],date:string,fixture
     const {raw:_raw,...data}=row;
     // No dated trusted previous session in Phase 1: existing gate clears inferred changes.
     const normalized=priceIntegrity({...data,source:fixture?'LOCAL FIXTURE — NOT OFFICIAL':data.source},{market:'上市',tradeDate:date});
-    return [normalized];
+    return [{...normalized,officialReference:{signedChange:data.change,undatedPreviousClose:data.previousClose,verifiedDate:null}}];
   });
   if(valid.length) assertSnapshotIntegrity(`official-price-day:TWSE:${date}`,{rows:valid},date,null);
   const filteredSecurities=excludedSymbolEvidence(fields,raw);

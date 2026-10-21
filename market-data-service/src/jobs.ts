@@ -62,7 +62,7 @@ export class Meter implements Database {
   async batch(_statements:Statement[]):Promise<D1Result[]> {throw Error('USE_FENCED_BATCH');}
 }
 
-export async function stepJob(env:Env,id:string,batch:number=LIMITS.batch,hooks?:{afterWrite?:()=>void}) {
+export async function stepJob(env:Env,id:string,batch:number=LIMITS.batch,hooks?:{afterWrite?:()=>void},retryPolicy={attempts:3,baseSeconds:30,maxSeconds:300}) {
   if(!Number.isInteger(batch)||batch<1||batch>LIMITS.maxBatch) throw new HttpError(400,'BATCH_LIMIT');
   const db=new Meter(env.MARKET_DB), started=performance.now(), now=Math.floor(Date.now()/1000), token=crypto.randomUUID();
   let job=await getJob(db,id);
@@ -81,9 +81,9 @@ export async function stepJob(env:Env,id:string,batch:number=LIMITS.batch,hooks?
     if(stage==='fetch') {
       if(env.ALLOW_OFFICIAL_FETCH!=='1') throw new HttpError(403,'OFFICIAL_FETCH_DISABLED');
       const retry=await db.prepare('SELECT fetch_attempts,next_attempt_at FROM jobs WHERE id=?').bind(id).first<{fetch_attempts:number;next_attempt_at:number}>();
-      if(retry!.fetch_attempts>=3) throw new HttpError(409,'FETCH_RETRY_EXHAUSTED');
+      if(retry!.fetch_attempts>=retryPolicy.attempts) throw new HttpError(409,'FETCH_RETRY_EXHAUSTED');
       if(retry!.next_attempt_at>now) throw new HttpError(429,'FETCH_BACKOFF');
-      await updateJob('fetch_attempts=fetch_attempts+1,next_attempt_at=?',[now+30*2**retry!.fetch_attempts]);
+      await updateJob('fetch_attempts=fetch_attempts+1,next_attempt_at=?',[now+Math.min(retryPolicy.maxSeconds,retryPolicy.baseSeconds*2**retry!.fetch_attempts)]);
       const fetched=await fetchOfficialDay(job.trade_date);
       await updateJob("raw_json=?,total_items=?,stage='write'",[canonical(fetched.table),fetched.table.data.length]);
     } else if(stage==='write') {
@@ -148,7 +148,7 @@ export async function stepJob(env:Env,id:string,batch:number=LIMITS.batch,hooks?
     if(error instanceof HttpError&&error.message==='LEASE_LOST') throw error;
     const message=error instanceof Error?error.message:'STEP_FAILED';
     const resource=/1102|exceeded resource|resource_exceeded/i.test(message);
-    const transient=/^OFFICIAL_HTTP_(429|5\d\d)$|^OFFICIAL_(TIMEOUT|NETWORK_ERROR)$|simulated interruption/i.test(message);
+    const transient=/^OFFICIAL_HTTP_(429|5\d\d)$|^OFFICIAL_(TIMEOUT|NETWORK_ERROR|NOT_YET_PUBLISHED)$|simulated interruption/i.test(message);
     // Do not persist provider bodies, SQL strings, tokens, or stack traces.
     const safe=resource?'RESOURCE_EXCEEDED':/^[A-Z0-9_]+$/.test(message)?message:transient?'TRANSIENT_SOURCE_OR_INTERRUPTION':'STEP_FAILED';
     const resumable=transient||['OFFICIAL_FETCH_DISABLED','FETCH_BACKOFF'].includes(message);
