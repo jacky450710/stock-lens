@@ -1,3 +1,5 @@
+import {engineStep} from './daily-engine';
+import {datasetPage,engineStatus} from './dataset-reader';
 import {authenticate} from './auth';
 import {boundedText,canonical,HttpError,LIMITS} from './format';
 import {createJob,getJob,publicJob,stepJob} from './jobs';
@@ -14,10 +16,13 @@ export default {
       if(env.SERVICE_ENABLED!=='1') throw new HttpError(503,'SERVICE_DISABLED');
       const url=new URL(req.url), local=['localhost','127.0.0.1','[::1]'].includes(url.hostname), admin=url.pathname.startsWith('/admin/');
       const body=['POST','PUT'].includes(req.method)&&req.body?await boundedText(req.body):'';
-      if(url.pathname==='/update/day'&&req.method!=='POST')throw new HttpError(405,'METHOD_NOT_ALLOWED');
-      await authenticate(req,body,env,url.pathname==='/update/day'?'updater':admin?'admin':'reader');
+      if(['/update/day','/update/run'].includes(url.pathname)&&req.method!=='POST')throw new HttpError(405,'METHOD_NOT_ALLOWED');
+      await authenticate(req,body,env,['/update/day','/update/run'].includes(url.pathname)?'updater':admin?'admin':'reader');
       let data:unknown;
-      if(req.method==='GET'&&url.pathname==='/v1/stock-history')return signedHistoryResponse(await publishedStockHistory(env,url),req,env);
+      if(req.method==='POST'&&url.pathname==='/update/run')data=await engineStep(env,body?JSON.parse(body):{});
+      else if(req.method==='GET'&&url.pathname==='/v1/dataset')data=await datasetPage(env,url);
+      else if(req.method==='GET'&&url.pathname==='/v1/update-status')data=await engineStatus(env);
+      else if(req.method==='GET'&&url.pathname==='/v1/stock-history')return signedHistoryResponse(await publishedStockHistory(env,url),req,env);
       else if(req.method==='GET'&&url.pathname==='/v1/latest') data=await latestPublication(env,url);
       else if(req.method==='POST'&&url.pathname==='/update/day') data=await dailyUpdateStep(env,body?JSON.parse(body):{});
       else if(req.method==='POST'&&url.pathname==='/admin/update-day') data=await dailyUpdateStep(env,body?JSON.parse(body):{});
@@ -36,5 +41,5 @@ export default {
       return Response.json({error:code},{status,headers:{'cache-control':'no-store'}});
     }
   },
-  async scheduled(_event:unknown,env:Env){return env.DAILY_UPDATE_ENABLED==='1'?dailyUpdateStep(env,{scheduled:true}):testScheduleTick(env);},
+  async scheduled(_event:unknown,env:Env){if(env.ENGINE_SCHEDULE_ENABLED==='1'){const result=await engineStep(env,{scheduled:true});const r=result as any;console.log(JSON.stringify({event:'daily_engine_tick',dataset:r.dataset??null,date:r.date,status:r.status??r.job?.stage,jobId:r.jobId??r.job?.id??null,errorCode:r.errorCode??r.job?.last_error??null,steps:r.steps}));return result;}return env.DAILY_UPDATE_ENABLED==='1'?dailyUpdateStep(env,{scheduled:true}):testScheduleTick(env);},
 };

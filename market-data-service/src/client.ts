@@ -1,7 +1,7 @@
 // Server-only integration boundary. Never ship READER_KEY to a browser.
 import {canonical,chainNext,EMPTY_CHAIN,LIMITS,sha256} from './format';
 import {signingMessage} from './auth';
-export async function signedHeaders(key:string,role:'admin'|'reader',method:string,path:string,body='') {
+export async function signedHeaders(key:string,role:'admin'|'reader'|'updater',method:string,path:string,body='') {
   const timestamp=String(Math.floor(Date.now()/1000)), nonce=crypto.randomUUID();
   const k=await crypto.subtle.importKey('raw',new TextEncoder().encode(key),{name:'HMAC',hash:'SHA-256'},false,['sign']);
   const signature=new Uint8Array(await crypto.subtle.sign('HMAC',k,new TextEncoder().encode(signingMessage(method,path,timestamp,nonce,await sha256(body)))));

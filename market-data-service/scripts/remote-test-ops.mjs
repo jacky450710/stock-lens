@@ -1,11 +1,11 @@
 // Owner-run Windows operations. No login/token inspection, no Sites commands.
 // Every mutation is a separately selected action; nothing runs on import.
 import {spawnSync} from 'node:child_process';
-import {readFileSync,writeFileSync,mkdirSync,unlinkSync} from 'node:fs';
+import {readFileSync,writeFileSync,mkdirSync,unlinkSync,readdirSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {createHash} from 'node:crypto';
 import {checkRemoteTest,readRemoteTest} from './remote-test-policy.mjs';
-import {inspectDatabase,MARKET_TABLES} from './backup.mjs';
+import {inspectDatabase,MARKET_TABLES,CORE_MARKET_TABLES} from './backup.mjs';
 import {npmEntry,wranglerInvocation,requireProcessSuccess,parseReadonlyQuery,restoreExport,assertBackupReceipt,WRANGLER_VERSION} from './remote-backup-runtime.mjs';
 process.chdir(resolve(import.meta.dirname,'..'));
 const action=process.argv[2];
@@ -36,9 +36,9 @@ function wrangler(args,{capture=false,configPath=config,stage,interactive=false}
  return output;
 }
 const jsonQuery=(sql,stage)=>{const output=wrangler(['d1','execute','MARKET_DB','--remote','--json','--command',sql],{capture:true,stage});try{return parseReadonlyQuery(output);}catch(error){console.error(JSON.stringify({event:'remote_test_operation_failed',stage,exitCode:0,errorClass:error.message}));throw error;}};
-const tablesAllowed=new Set(['jobs','publications','quote_versions','quotes','transaction_guards','request_nonces','access_windows','d1_migrations']);
+const tablesAllowed=new Set([...MARKET_TABLES,'d1_migrations']);
 const receiptPath=directory+'/backup-receipt.json';
-const migrationsHash=()=>hash(['0001_market.sql','0002_transaction_guards.sql'].map(name=>readFileSync('migrations/'+name)).join('\n'));
+const migrationsHash=()=>hash(readdirSync('migrations').filter(n=>/^\d+.*\.sql$/.test(n)).sort().map(name=>readFileSync('migrations/'+name)).join('\n'));
 function currentBackup(){
  const r=JSON.parse(readFileSync(receiptPath,'utf8'));
  if(!/^before-\d+\.dpapi$/.test(r.file))throw Error('FRESH_VERIFIED_TEST_BACKUP_REQUIRED');
@@ -57,7 +57,7 @@ if(action==='backup'){
  wrangler(['d1','export','MARKET_DB','--remote','--skip-confirmation','--output',sqlPath],{capture:true,stage:'export'});
  let sql;try{sql=readFileSync(sqlPath);}catch{throw Error('OFFICIAL_EXPORT_FILE_MISSING_STOP');}
  const {counts,emptyUserSchema,backupSql}=restoreExport(sql,schema,restorePath);
- const inventory=MARKET_TABLES.every(name=>names.includes(name))?inspectDatabase(restorePath):null;
+ const inventory=CORE_MARKET_TABLES.every(name=>names.includes(name))?inspectDatabase(restorePath):null;
  const schemaAfter=jsonQuery(schemaSql,'schema-after').flatMap(r=>r.results);
  if(JSON.stringify(schemaAfter)!==JSON.stringify(schema))throw Error('EXPORT_SCHEMA_CHANGED_STOP');
  if(names.length){const remote=jsonQuery(names.map(name=>`SELECT '${name}' AS tableName,COUNT(*) AS n FROM "${name}"`).join(' UNION ALL '),'counts-after').flatMap(r=>r.results||[]);if(remote.some(r=>counts[r.tableName]!==r.n)||remote.length!==names.length)throw Error('EXPORT_COUNT_MISMATCH_STOP');}

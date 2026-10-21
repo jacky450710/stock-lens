@@ -17,6 +17,7 @@ export interface Env {
   TEST_SCHEDULE_ENABLED?: string;
   TEST_SCHEDULE_UNTIL?: string;
   DAILY_UPDATE_ENABLED?: string;
+  DATASET_ENGINE_ENABLED?: string; ENGINE_SCHEDULE_ENABLED?: string;
 }
 export type Provenance = 'official' | 'fixture';
 export type Job = {
