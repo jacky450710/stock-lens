@@ -178,3 +178,13 @@ html[data-theme=dark]{--visual-foreign:#ac9aff;--visual-trust:#4dd6c8;--visual-d
 @media(max-width:760px){.heatmap-v26 .heatmap-title>div:last-child{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}.heatmap-v26 .heatmap-refresh{grid-row:auto;justify-self:start}.heatmap-v26 .heatmap-title small{grid-column:auto}}
 
 .heatmap-v26 .heatmap-more-filters{margin:8px 12px}.heatmap-v26 .heatmap-more-filters .taxonomy-filter-label{margin:8px 0}
+
+/* Shared mobile layout: portal docking stays relative to this document viewport. */
+body{padding-bottom:calc(100px + env(safe-area-inset-bottom,0px))}
+.mobile-dock{position:fixed;inset:auto 12px max(8px,env(safe-area-inset-bottom,0px));transform:none;margin-inline:auto;width:min(560px,calc(100% - 24px));height:68px;z-index:100;background:var(--card);color:var(--foreground)}
+.market-date-line{margin:6px 0;line-height:1.6;font-variant-numeric:tabular-nums}.market-date-line small{color:var(--muted-foreground)}
+.market-data-status{padding:0 14px 8px}.market-data-status details,.stock-data-status{font-size:12px;color:var(--muted-foreground)}
+.market-data-status summary,.stock-data-status summary{cursor:pointer;min-height:36px;display:flex;align-items:center}.market-data-status dl,.stock-data-status dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px}.market-data-status dd,.stock-data-status dd{margin:4px 0}.stock-data-status{margin-bottom:12px}.stock-data-tools{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px}.stock-data-tools button{min-height:44px;padding:8px 12px;border:1px solid var(--border);background:var(--card);color:var(--foreground);border-radius:8px}
+.chart-tools{flex-wrap:wrap;row-gap:8px}.chart-tools .range{display:flex;gap:4px;flex-wrap:wrap}.chart-tools button,.chart-viewport-tools button{min-height:44px;min-width:44px}.chart-ma-values{display:grid!important;grid-template-columns:repeat(4,minmax(0,1fr));width:100%;gap:8px 12px!important;padding:8px 0;font-size:13px!important;font-variant-numeric:tabular-nums}.chart-ma-values>span{display:flex;flex-direction:column;gap:3px;min-width:0}.chart-ma-values b{font-size:14px;font-weight:600;margin-left:0}.chart-ma-values .chart-selected-date{grid-column:1/-1;color:var(--muted-foreground)}
+.chart-viewport-tools{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:8px 0}.three-grid .panel{margin-block:8px}.three-grid .mini-chart{display:block;margin:8px 0}.stock-tab-panel .panel-head{position:static}
+@media(max-width:430px){.chart-ma-values{grid-template-columns:repeat(2,minmax(0,1fr))}.mobile-dock{font-size:12px}.mobile-dock button{min-height:44px}.mobile-dock button span{font-size:11px}.chart-tools{padding:8px 12px}}

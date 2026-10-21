@@ -29,7 +29,8 @@ export function intradayFailure(error:unknown,now=Date.now()){
  else if(message==='INTRADAY_PROVIDER_ERROR'){status='source_unavailable';errorCode='YAHOO_PROVIDER_ERROR';}
  return {...intradayRetry(httpStatus,null,now),status,errorCode,httpStatus};
 }
-export function intradayErrorMessage(value:{status?:number;sourceStatus?:string|null;message?:string;name?:string}){
+export function intradayErrorMessage(value:{status?:number;sourceStatus?:string|null;message?:string;name?:string;errorCode?:string}){
+ if(value.errorCode==='MARKET_READER_INTRADAY_NOT_PUBLISHED'||value.message==='60 分 K 尚無已發布可信資料，來源取數尚未啟用。')return '60 分 K 尚無已發布可信資料，來源取數尚未啟用。';
  if((value.status===401||value.status===403)&&!value.sourceStatus)return value.message||'請先登入並確認存取權限。';
  if(value.name==='SyntaxError'&&!value.sourceStatus)return '60 分資料服務回應無法解析，請稍後再試。';
  if(value.message==='資料驗證未通過，保留最近有效資料')return '60 分資料格式驗證未通過，保留最近可信資料。';

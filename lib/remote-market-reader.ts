@@ -18,7 +18,7 @@ export function remoteCanonical(value:unknown):string{
  throw new RemoteMarketError('REMOTE_NON_CANONICAL_VALUE');
 }
 export async function remoteSha(text:string){return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text))),v=>v.toString(16).padStart(2,'0')).join('');}
-async function headers(key:string,path:string){
+export async function remoteReaderHeaders(key:string,path:string){
  const stamp=String(Math.floor(Date.now()/1000)),nonce=crypto.randomUUID();
  const message=['GET',path,stamp,nonce,await remoteSha('')].join('\n');
  const k=await crypto.subtle.importKey('raw',new TextEncoder().encode(key),{name:'HMAC',hash:'SHA-256'},false,['sign']);
@@ -48,7 +48,7 @@ export async function fetchRemotePublication(config:{key:string;date:string;root
   const path='/v1/snapshot?'+new URLSearchParams({key:'official-price-day:TWSE:'+config.date,cursor:String(cursor),...(generation?{version:generation}:{})});
   const timing={cursor,status:null as number|null,networkMs:0,parseMs:0};pages.push(timing);const mark=performance.now();
   try{
-   const response=await request(REMOTE_MARKET_ORIGIN+path,{method:'GET',headers:await headers(config.key,path),redirect:'manual',signal:controller.signal});timing.status=response.status;
+   const response=await request(REMOTE_MARKET_ORIGIN+path,{method:'GET',headers:await remoteReaderHeaders(config.key,path),redirect:'manual',signal:controller.signal});timing.status=response.status;
    if(!response.ok){await response.body?.cancel();throw new RemoteMarketError(response.status===429?'REMOTE_RATE_LIMITED':response.status===401||response.status===403?'REMOTE_AUTH_FAILED':response.status>=300&&response.status<400?'REMOTE_REDIRECT_REJECTED':'REMOTE_HTTP_ERROR',response.status);}
    if(!/application\/json/i.test(response.headers.get('content-type')||'')){await response.body?.cancel();throw new RemoteMarketError('REMOTE_CONTENT_TYPE_INVALID');}
    const result=await boundedPage(response);timing.parseMs=Math.round(result.parseMs);parseMs+=timing.parseMs;checkDeadline();return {...result,cursor};

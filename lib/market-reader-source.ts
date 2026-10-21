@@ -18,13 +18,16 @@ import {readInstitutionalStock} from './institutional-reader';
 import {readEtf} from './etf-holdings';
 import {updateStatus} from './premium-data-update';
 import {assertDataset} from './dataset-validation';
-import {assertIntradayPublication} from './intraday-candles';
 import {remoteMarketEnabled,remoteMarketPublication,remotePublicationSummary,RemoteMarketError} from './remote-market-reader';
 import {attachRemoteStock,remoteDailyQuote,remoteHeatmapView} from './remote-market-view';
+import {publishedIntraday} from './published-intraday-reader';
+import {latestPublishedMarket,extendPublishedStockHistory} from './latest-published-market';
+// @ts-expect-error Hosting supplies Workers bindings; baseline has no module declaration.
+import {env as readerEnv} from 'cloudflare:workers';
 import {readDatedReferences,datedReadsEnabled} from './dated-market-reader';
 import {assertReaderHistory} from './reader-history-validation';
 import {referencedPublication,extendPinnedHistory,verifiedHistoryDate} from './dated-market-enrichment';
-async function datedPublication(){const original=await remoteMarketPublication();if(!original)return null;const refs=await readDatedReferences(original);return {publication:await referencedPublication(original,refs),refs};}
+async function datedPublication(){const original=await remoteMarketPublication();if(!original)return null;const refs=await readDatedReferences(original),base=await referencedPublication(original,refs);const publication=(readerEnv as any).MARKET_REMOTE_LATEST_ENABLED==='1'?await latestPublishedMarket((readerEnv as any).MARKET_REMOTE_READER_KEY,base):base;return {publication,base,refs};}
 import {MARKET_READER_SOURCE_ID,MARKET_READER_CLIENT_ID,MARKET_READER_PATH,MARKET_READER_VERSION,resourceValid,symbolResource,readerMac,macEqual,readerRequestText,MarketReaderError,readerError,type MarketResource} from './market-reader-protocol';
 /** SELECT-only published data plus optional pinned official dated reference GET; no writes or background tasks. */
 export async function publishedMarketResource(resource:MarketResource,symbol:string,options:URLSearchParams=new URLSearchParams()){
@@ -35,7 +38,7 @@ export async function publishedMarketResource(resource:MarketResource,symbol:str
  if(resource==='search')return {data:{stocks:catalog.stocks,partial:false,source:'source-controlled stock catalog'},effectiveDate:null,snapshotUpdatedAt:null};
  if(resource==='status'){
   const data=await updateStatus();let remoteMarket:any={enabled:remoteMarketEnabled(),status:'disabled'};
-  if(remoteMarketEnabled())try{const p=await remoteMarketPublication();remoteMarket={enabled:true,status:'verified',...remotePublicationSummary(p!)};}catch(e){remoteMarket={enabled:true,status:'unavailable',errorCode:e instanceof RemoteMarketError?e.code:'REMOTE_UNAVAILABLE',autoRetry:false};}
+  if(remoteMarketEnabled())try{const context=await datedPublication();remoteMarket={enabled:true,status:'verified',...remotePublicationSummary(context!.publication)};}catch(e){remoteMarket={enabled:true,status:'unavailable',errorCode:e instanceof RemoteMarketError?e.code:'REMOTE_UNAVAILABLE',autoRetry:false};}
   return {data:{...data,remoteMarket},effectiveDate:null,snapshotUpdatedAt:null};
  }
  if(resource==='quote'&&remoteMarketEnabled()&&catalog.stocks.find(s=>s.id===symbol)?.market==='上市'){
@@ -54,6 +57,7 @@ export async function publishedMarketResource(resource:MarketResource,symbol:str
   const data=await readEtf(kind as 'active'|'passive',selected,symbol||undefined,period,false,{readOnly:true});if(!data)throw new MarketReaderError('MARKET_READER_SNAPSHOT_MISSING');return {data,effectiveDate:null,snapshotUpdatedAt:null};
  }
  const saved=await readSnapshot<any>(key,true);
+ if(resource==='intraday'){const data=await publishedIntraday(symbol,catalog.stocks.find(s=>s.id===symbol)!.market,saved?.data);return {data,effectiveDate:data.dataDate,snapshotUpdatedAt:saved?.updatedAt||Date.parse(data.fetchedAt)};}
  if(resource==='heatmap'){
   let data:any;
   if(remoteMarketEnabled()){
@@ -82,7 +86,7 @@ export async function publishedMarketResource(resource:MarketResource,symbol:str
   const remotePending=remoteMarketEnabled()&&data.market==='上市'&&['stock','secondary','history','diagnostics'].includes(resource)?datedPublication().then(value=>({value,error:null}),error=>({value:null,error})):null;
   let detail=await detailSnapshot(data);
   if(detail.datasets?.rawPrice?.validation?.valid===false||detail.datasets?.rawPrice?.validation?.publicationFailed)throw new MarketReaderError('MARKET_READER_STOCK_INVALID');
-  if(remotePending){const remote=await remotePending;if(remote.error)throw remote.error;const context=remote.value!;if(datedReadsEnabled()&&!context.refs)throw new RemoteMarketError('DATED_REFERENCE_UNAVAILABLE');detail=await extendPinnedHistory(detail,context.publication,context.refs);detail=attachRemoteStock(detail,context.publication);if(datedReadsEnabled()&&detail.bars.at(-1).date<context.publication.date)detail={...detail,analysis:null,analysisReadiness:'historical-only'};}
+  if(remotePending){const remote=await remotePending;if(remote.error)throw remote.error;const context=remote.value!;if(datedReadsEnabled()&&!context.refs)throw new RemoteMarketError('DATED_REFERENCE_UNAVAILABLE');detail=await extendPinnedHistory(detail,context.base,context.refs);if(context.publication.date>context.base.date)detail=await extendPublishedStockHistory(detail,context.publication,(readerEnv as any).MARKET_REMOTE_READER_KEY);detail=attachRemoteStock(detail,context.publication);if(datedReadsEnabled()&&detail.bars.at(-1).date<context.publication.date)detail={...detail,analysis:null,analysisReadiness:'historical-only'};}
   if(resource==='diagnostics'){
    const intraday=await readSnapshot<any>('intraday60:'+symbol),ds=detail.datasets,ready=(key:string)=>!!ds[key]?.value;
    const data={symbol,dataFlow:stockDataDiagnostics(detail,intraday?.data),decisionOverview:decisionOverview(detail),decisionState:decisionEngine(detail),rawPriceReady:ready('rawPrice'),adjustedPriceReady:!!detail.adjustedBars,valuationReady:ready('valuation'),revenueReady:ready('revenue'),companyProfileReady:ready('companyProfile'),institutionalReady:ready('institutional'),institutionalHistoryDays:detail.institutionalHistoryDays||0,newsReady:!!detail.news?.length,newsCount:detail.news?.length||0,latestRawDate:ds.rawPrice?.dataDate||null,storedRawDate:saved.data.bars.at(-1).date,historyReadThrough:detail.historyReadThrough||null,latestAdjustedDate:detail.adjustedBars?.at(-1)?.date||null,valuationDate:ds.valuation?.dataDate||null,revenueMonth:ds.revenue?.dataDate||null,cacheStatus:'snapshot',sources:Object.fromEntries(Object.entries(ds).map(([k,v]:any)=>[k,v.source])),lastError:Object.fromEntries(Object.entries(ds).filter(([,v]:any)=>v.errorReason).map(([k,v]:any)=>[k,v.errorReason])),datasets:Object.fromEntries(Object.entries(ds).map(([k,v]:any)=>[k,{status:v.status,source:v.source,dataDate:v.dataDate,stale:v.stale,errorReason:v.errorReason,validation:v.validation}]))};
@@ -98,7 +102,6 @@ export async function publishedMarketResource(resource:MarketResource,symbol:str
   // Stored snapshots, adjusted prices and intraday bars are never overwritten.
   return {data:{...detail,needsRevalidation:false,needsInstitutionalRefresh:false,needsRevenueRefresh:false,needsNewsRefresh:false,cacheStatus:detail.historyReadThrough?.verified?'verified-read-through':'source-published',readOnlySource:true},effectiveDate:detail.bars.at(-1).date,snapshotUpdatedAt:saved.updatedAt};
  }
- if(resource==='intraday'){assertIntradayPublication(data);if(data.symbol!==symbol)throw new MarketReaderError('MARKET_READER_SYMBOL_INVALID');}
  if(resource==='quote'&&(data.id!==symbol||!Number.isFinite(data.price)||data.price<=0))throw new MarketReaderError('MARKET_READER_QUOTE_INVALID');
  return {data,effectiveDate:saved.dataDate,snapshotUpdatedAt:saved.updatedAt};
 }
@@ -124,7 +127,7 @@ export async function marketReaderResponse(request:Request){try{
   if(['stock','secondary','history','diagnostics'].includes(resource))entitlementDate=result.effectiveDate;
   else{
    const base=(await readSnapshot<any>('stock:'+symbol))?.data;entitlementDate=base?.bars?.at(-1)?.date||null;
-   if(datedReadsEnabled()&&base?.market==='上市'){const context=await datedPublication();if(!context?.refs)throw new RemoteMarketError('DATED_REFERENCE_UNAVAILABLE');entitlementDate=await verifiedHistoryDate(base,context.publication,context.refs);}
+   if(datedReadsEnabled()&&base?.market==='上市'){const context=await datedPublication();if(!context?.refs)throw new RemoteMarketError('DATED_REFERENCE_UNAVAILABLE');entitlementDate=await verifiedHistoryDate(base,context.base,context.refs);if(context.publication.date>context.base.date){const verified=await extendPublishedStockHistory(await extendPinnedHistory(base,context.base,context.refs),context.publication,(readerEnv as any).MARKET_REMOTE_READER_KEY);entitlementDate=verified.bars.at(-1).date;}}
   }
  }
  const text=JSON.stringify({protocol:MARKET_READER_VERSION,sourceSiteId:MARKET_READER_SOURCE_ID,clientSiteId:MARKET_READER_CLIENT_ID,resource,symbol,entitlementDate,...result});

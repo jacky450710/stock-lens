@@ -573,6 +573,161 @@
           ]
         }
       ]
+    },
+    "3711": {
+      "primaryIndustry": "封裝測試",
+      "subIndustry": "半導體封裝與測試",
+      "secondaryIndustries": [
+        "先進封裝"
+      ],
+      "themes": [
+        "先進封裝"
+      ],
+      "products": [
+        "封裝與測試服務"
+      ],
+      "businessDescription": "半導體封裝、測試與系統級封裝服務。",
+      "verifiedAt": "2026-10-21",
+      "sourceReferences": [
+        {
+          "url": "https://ase.aseglobal.com/about-ase/",
+          "title": "公司官方業務與服務說明",
+          "kind": "company-business",
+          "claims": [
+            "primaryIndustry",
+            "subIndustry",
+            "businessDescription",
+            "products",
+            "secondary:先進封裝",
+            "theme:先進封裝"
+          ]
+        }
+      ]
+    },
+    "2449": {
+      "primaryIndustry": "封裝測試",
+      "subIndustry": "晶圓針測與 IC 成品測試",
+      "secondaryIndustries": [],
+      "themes": [],
+      "products": [
+        "晶圓針測",
+        "IC 成品測試",
+        "預燒測試"
+      ],
+      "businessDescription": "晶圓針測、IC 成品測試及預燒測試服務；不據此推定為封裝製造或 ASIC 設計。",
+      "verifiedAt": "2026-10-21",
+      "sourceReferences": [
+        {
+          "url": "https://www.kyec.com.tw/",
+          "title": "公司官方業務與服務說明",
+          "kind": "company-business",
+          "claims": [
+            "primaryIndustry",
+            "subIndustry",
+            "businessDescription",
+            "products"
+          ]
+        }
+      ]
+    },
+    "6239": {
+      "primaryIndustry": "封裝測試",
+      "subIndustry": "記憶體與邏輯封裝測試",
+      "secondaryIndustries": [],
+      "themes": [],
+      "products": [
+        "封裝與測試服務"
+      ],
+      "businessDescription": "提供晶片針測、封裝及測試的一站式服務；不據此推定為記憶體晶片製造商。",
+      "verifiedAt": "2026-10-21",
+      "sourceReferences": [
+        {
+          "url": "https://www.pti.com.tw/zh/about/about",
+          "title": "公司官方業務與服務說明",
+          "kind": "company-business",
+          "claims": [
+            "primaryIndustry",
+            "subIndustry",
+            "businessDescription",
+            "products"
+          ]
+        }
+      ]
+    },
+    "6488": {
+      "primaryIndustry": "半導體材料",
+      "subIndustry": "半導體矽晶圓",
+      "secondaryIndustries": [],
+      "themes": [],
+      "products": [
+        "半導體矽晶圓"
+      ],
+      "businessDescription": "研發與製造半導體矽晶圓與晶棒。",
+      "verifiedAt": "2026-10-21",
+      "sourceReferences": [
+        {
+          "url": "https://www.sas-globalwafers.com/en/corporate-en/",
+          "title": "公司官方業務及投資人說明",
+          "kind": "company-business",
+          "claims": [
+            "primaryIndustry",
+            "subIndustry",
+            "businessDescription",
+            "products"
+          ]
+        }
+      ]
+    },
+    "2454": {
+      "primaryIndustry": "IC 設計",
+      "subIndustry": "無晶圓廠系統單晶片設計",
+      "secondaryIndustries": [],
+      "themes": [],
+      "products": [
+        "無晶圓廠系統單晶片設計"
+      ],
+      "businessDescription": "無晶圓廠半導體與系統單晶片設計。",
+      "verifiedAt": "2026-10-21",
+      "sourceReferences": [
+        {
+          "url": "https://corp.mediatek.com/investor-relations/investor-relation-news/monthly-sales-revenue-january-2025",
+          "title": "公司官方業務及投資人說明",
+          "kind": "company-business",
+          "claims": [
+            "primaryIndustry",
+            "subIndustry",
+            "businessDescription",
+            "products"
+          ]
+        }
+      ]
+    },
+    "3443": {
+      "primaryIndustry": "ASIC",
+      "subIndustry": "客製化積體電路設計服務",
+      "secondaryIndustries": [
+        "IC 設計"
+      ],
+      "themes": [],
+      "products": [
+        "客製化積體電路設計服務"
+      ],
+      "businessDescription": "客製化 IC 設計到量產解決方案。",
+      "verifiedAt": "2026-10-21",
+      "sourceReferences": [
+        {
+          "url": "https://www.guc-asic.com/public/tw/news/all/PR_TC_20240708",
+          "title": "公司官方業務及投資人說明",
+          "kind": "company-business",
+          "claims": [
+            "primaryIndustry",
+            "subIndustry",
+            "businessDescription",
+            "products",
+            "secondary:IC 設計"
+          ]
+        }
+      ]
     }
   }
 }

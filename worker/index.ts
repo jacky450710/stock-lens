@@ -17,8 +17,8 @@ const worker={
   async fetch(request:Request,bindings:any,ctx:any){
     const url=new URL(request.url),vars=marketReaderEnvironment() as any;
     if(hosting.project_id!==SOURCE||vars.DATA_JOB_OWNER_PRIVATE!=='1'||vars.STOCK_LENS_MODE!=='unlocked')return denied();
-    // Authenticate before any snapshot read. No provider fetch, refresh, quota
-    // mutation or writer dispatch is allowed through this endpoint.
+    // Authenticate before any read. Default is published-only; separately gated
+    // read-through capabilities never dispatch quota mutations or Writers.
     if(url.pathname===MARKET_READER_PATH)return marketReaderResponse(request);
     if(url.pathname==='/api/mode'&&['GET','HEAD'].includes(request.method))return jsonUtf8({mode:'unlocked'},{headers:{'Cache-Control':'private, no-store'}});
     if(productMarketResource(url))return productMarketResponse(request);
