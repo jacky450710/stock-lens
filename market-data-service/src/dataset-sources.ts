@@ -1,5 +1,5 @@
 import {fetchInstitutionalDay} from './institutional-day';
-import {publishedTpexCsv,publishedTpexPrices,publishedTpexInstitutional,TPEX_PUBLISHED_PRICE,TPEX_PUBLISHED_INSTITUTIONAL} from './adapters/tpex-official-published';
+import {publishedTpexCsvReport,publishedTpexPrices,publishedTpexInstitutional,TPEX_PUBLISHED_PRICE,TPEX_PUBLISHED_INSTITUTIONAL} from './adapters/tpex-official-published';
 import {parseTpex} from '../../lib/institutional';
 import {priceIntegrity} from '../../lib/data-integrity';
 import {HttpError} from './format';
@@ -22,7 +22,7 @@ export function validateTpexInstitutional(text:string,date:string):DatasetInput{
 }
 export async function fetchDataset(dataset:Exclude<Dataset,'TWSE:price'>,date:string):Promise<DatasetInput>{
  if(dataset==='TWSE:institutional'){const r=await fetchInstitutionalDay(date);return {rows:r.rows,metadata:{source:'https://www.twse.com.tw/rwd/zh/fund/T86',sourceRecordCount:r.sourceRecordCount,unit:'shares',completeness:r.completeness}};}
- const text=await publishedTpexCsv(dataset==='TPEx:price'?'price':'institutional');
+ const report=await publishedTpexCsvReport(dataset==='TPEx:price'?'price':'institutional'),text=report.text;
  if(dataset==='TPEx:institutional')return validateTpexInstitutional(text,date);
  const parsed=publishedTpexPrices(text,date),rows:any[]=[],excluded:string[]=[];
  if(parsed.length<500||parsed.length>2000)throw new HttpError(422,'TPEX_PRICE_COUNT_INVALID');
@@ -31,5 +31,5 @@ export async function fetchDataset(dataset:Exclude<Dataset,'TWSE:price'>,date:st
   rows.push({...priceIntegrity(row,{market:'上櫃',tradeDate:date}),officialReference:{signedChange:row.change,undatedPreviousClose:row.previousClose,verifiedDate:null}});
  }
  if(rows.length+excluded.length!==parsed.length)throw new HttpError(422,'TPEX_PRICE_ROW_LOSS');
- return {rows,metadata:{source:TPEX_PUBLISHED_PRICE,sourceRecordCount:parsed.length,excludedUnpriced:excluded.length,volumeUnit:'shares',turnoverUnit:'TWD',completeness:'partial'}};
+ return {rows,metadata:{source:report.source,session:report.session,sourceRecordCount:parsed.length,excludedUnpriced:excluded.length,volumeUnit:'shares',turnoverUnit:'TWD',completeness:'partial'}};
 }

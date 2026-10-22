@@ -30,5 +30,13 @@
     "officialOrigin": "https://www.twse.com.tw",
     "endpoint": "/rwd/zh/fund/T86",
     "evidence": "retained official HTTP 200 payload; offline replay is not remote deployment"
+  },
+  {
+    "file": "twse-official-20261022.json.gz",
+    "date": "2026-10-22",
+    "sha256": "8e1631c081785f31ff11db61cdaf9b7312dae44450c2d31ddfe79eedd9648885",
+    "officialOrigin": "https://www.twse.com.tw",
+    "endpoint": "/exchangeReport/MI_INDEX",
+    "evidence": "actual HTTP 200 exact dated official payload on 2026-10-22; offline replay is not remote publication"
   }
 ]

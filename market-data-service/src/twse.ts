@@ -43,10 +43,17 @@ export async function fetchOfficialDay(date:string,options:{fetch?:typeof fetch;
   const controller=new AbortController(), timer=setTimeout(()=>controller.abort(),options.timeoutMs??LIMITS.timeoutMs);
   let response:Response|undefined;
   try {
-    let url=twseUrl(date);
+    let url=twseUrl(date),requests=1;
     response=await request(url,{redirect:'manual',signal:controller.signal,headers:{accept:'application/json'}});
+    // Two documented official paths, one shared deadline and at most two HTTP calls.
+    // A 429/403, redirect to an error page or invalid payload never triggers fallback.
+    if(response.status>=500&&response.status<=599){
+      await response.body?.cancel();url=twseUrl(date).replace('/rwd/zh/afterTrading/MI_INDEX','/exchangeReport/MI_INDEX');requests++;
+      response=await request(url,{redirect:'manual',signal:controller.signal,headers:{accept:'application/json'}});
+    }
     if([301,302,303,307,308].includes(response.status)) {
-      const location=response.headers.get('location');
+      if(requests>=2)throw Error('OFFICIAL_REDIRECT_LIMIT');
+      requests++;const location=response.headers.get('location');
       let next:URL;
       try { if(!location) throw Error(); next=new URL(location,url); }
       catch { throw Error('OFFICIAL_REDIRECT_REJECTED'); }
@@ -60,7 +67,7 @@ export async function fetchOfficialDay(date:string,options:{fetch?:typeof fetch;
     const text=await boundedText(response.body);
     let payload:any;
     try {payload=JSON.parse(text);} catch {throw Error('OFFICIAL_JSON_INVALID');}
-    return {table:extractDay(payload,date),httpStatus:response.status,source:twseUrl(date)};
+    return {table:extractDay(payload,date),httpStatus:response.status,source:url};
   } catch(error) {
     if(controller.signal.aborted) throw Error('OFFICIAL_TIMEOUT');
     if(error instanceof TypeError) throw Error('OFFICIAL_NETWORK_ERROR');

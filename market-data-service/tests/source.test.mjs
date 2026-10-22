@@ -51,10 +51,10 @@ for(const status of [429,500,503]) test(`HTTP ${status}: backoff, maximum three 
       assert.equal(state.fetch_attempts,i+1);assert.equal(state.stage,'fetch');assert.equal(state.last_error,'OFFICIAL_HTTP_'+status);
       assert.ok(state.next_attempt_at>=Math.floor(Date.now()/1000)+30*2**i-2);
       await assert.rejects(jobs.stepJob(env,job.id),new RegExp(i===2?'FETCH_RETRY_EXHAUSTED':'FETCH_BACKOFF'));
-      assert.equal(calls,i+1);
+      assert.equal(calls,(i+1)*(status>=500?2:1));
     }
     assert.equal((await jobs.getJob(db,job.id)).stage,'failed');
-    assert.equal((await jobs.stepJob(env,job.id)).skipped,true);assert.equal(calls,3);
+    assert.equal((await jobs.stepJob(env,job.id)).skipped,true);assert.equal(calls,3*(status>=500?2:1));
     assert.equal(sqlite.prepare('SELECT COUNT(*) n FROM quotes').get().n,0);
     assert.equal(sqlite.prepare('SELECT COUNT(*) n FROM publications').get().n,0);
   } finally {globalThis.fetch=original;sqlite.close();}
@@ -85,4 +85,10 @@ for(const code of ['OFFICIAL_TIMEOUT','OFFICIAL_NETWORK_ERROR']) test(`${code}: 
     assert.equal((await jobs.getJob(db,job.id)).stage,'failed');
     assert.equal((await jobs.stepJob(env,job.id)).skipped,true);assert.equal(calls,3);
   } finally {globalThis.fetch=original;sqlite.close();}
+});
+
+test('one bounded official legacy fallback on 5xx, exact date and provenance; never bypass rate-limit/auth/invalid payload',async()=>{
+ let calls=[];const r=await twse.fetchOfficialDay(date,{fetch:async url=>{calls.push(String(url));return calls.length===1?new Response(null,{status:503}):response();}});assert.equal(calls.length,2);assert(new URL(calls[1]).pathname==='/exchangeReport/MI_INDEX');assert.equal(r.source,calls[1]);
+ for(const status of [401,403,429]){let n=0;await assert.rejects(twse.fetchOfficialDay(date,{fetch:async()=>{n++;return new Response(null,{status});}}),new RegExp('OFFICIAL_HTTP_'+status));assert.equal(n,1);}
+ let n=0;await assert.rejects(twse.fetchOfficialDay(date,{fetch:async()=>{n++;return n===1?new Response(null,{status:503}):new Response(null,{status:302,headers:{location:twse.twseUrl(date)}});}}),/OFFICIAL_REDIRECT_LIMIT/);assert.equal(n,2);
 });
