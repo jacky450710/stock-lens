@@ -27,7 +27,7 @@ export async function officialHistoryReadthrough(symbol:string,through:string,re
     // A silently discarded malformed row must never become a successful history.
     if(rows.length!==value.data.length)throw Error('OFFICIAL_HISTORY_ROW_LOSS');
     const seen=new Set<string>();for(const row of rows){if(seen.has(row.date)||!Number.isSafeInteger(row.volume)||row.volume<0)throw Error('OFFICIAL_HISTORY_INVALID');seen.add(row.date);}
-    return rows.filter(row=>row.date<=through);
+    return rows.filter((row:any)=>row.date<=through);
    }));all.push(...results.flat());
   }
   const rows=all.sort((a,b)=>a.date.localeCompare(b.date));

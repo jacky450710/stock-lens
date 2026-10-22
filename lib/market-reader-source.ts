@@ -132,7 +132,7 @@ export async function publishedMarketResource(resource:MarketResource,symbol:str
   const context=await datedPublication(),quote=remoteDailyQuote(context!.publication,symbol);
   try{
    const bars=await officialHistoryReadthrough(symbol,quote.tradeDate),last=bars.at(-1)!;
-   if(['open','high','low','volume'].some(k=>last[k]!==quote[k])||last.close!==quote.price)throw Error('OFFICIAL_HISTORY_QUOTE_CONFLICT');
+   if((['open','high','low','volume'] as const).some(k=>last[k]!==quote[k])||last.close!==quote.price)throw Error('OFFICIAL_HISTORY_QUOTE_CONFLICT');
    const stock=catalog.stocks.find(s=>s.id===symbol)!;
    resolved={data:{id:symbol,name:stock.name,market:stock.market,source:'TWSE 官方月成交行情',bars,historyFallback:'official-monthly-read-through',historyReadThrough:{verified:true,to:quote.tradeDate,persistence:'response-only'}},dataDate:quote.tradeDate,updatedAt:Date.now(),generation:'response-only'};
   }catch(e){const code=e instanceof Error&&/^OFFICIAL_HISTORY_[A-Z0-9_]+$/.test(e.message)?e.message:'OFFICIAL_HISTORY_UNAVAILABLE';throw new MarketReaderError(code);}
