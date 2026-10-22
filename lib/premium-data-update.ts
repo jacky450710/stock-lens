@@ -125,7 +125,7 @@ export async function runUpdateStep(dataset?:UpdateDataset,startDate?:string,opt
    if(!result.nextCursor){state.completedWatermark=result.watermark;state.passWatermark=null;}state.replicationCursor=result.nextCursor;state.effectiveTradeDate=[result.effectiveTradeDate,state.effectiveTradeDate].filter(Boolean).sort().at(-1);state.status=result.nextCursor?'partial':'complete';state.completeness=result.nextCursor?'partial':'complete';state.source='Premium trusted published snapshots';
   }
   state={...state,lastSuccessAt:Date.now(),lastError:null,nextRetryAt:null,attempts:0,lastResult:result};
- }catch(e){const reason=e instanceof Error?e.message:String(e),resource=resourceExceeded(e),transient=retryableSourceError(e)||/DISCLOSURE_PENDING|PREMIUM_SYNC_VERSION_CHANGED/.test(reason),dependency=/DERIVED_/.test(reason);
+ }catch(e){const message=e instanceof Error?e.message:String(e),reason=message==='OFFICIAL_CONFIRMED_NO_SESSION'?'OFFICIAL_DISCLOSURE_PENDING':message,resource=resourceExceeded(e),transient=retryableSourceError(e)||/DISCLOSURE_PENDING|PREMIUM_SYNC_VERSION_CHANGED/.test(reason),dependency=/DERIVED_/.test(reason);
   if(chosen==='replication'&&reason==='PREMIUM_SYNC_VERSION_CHANGED'){state.replicationCursor=null;state.passWatermark=null;}
   state={...state,status:resource?'resource_exceeded':dependency?'blocked_dependency':transient?'retry':'blocked_validation',lastError:reason.slice(0,500),attempts:(state.attempts||0)+1,
    ...(reason==='WRITER_ROW_COUNT_INVALID'&&(e as any)?.validationEvidence?{validationEvidence:(e as any).validationEvidence}:{})};

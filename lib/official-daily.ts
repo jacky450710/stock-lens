@@ -28,13 +28,13 @@ export function parseTpexPriceTable(payload:any,date:string){
   if(['Code','Close','Open','High','Low','TradingShares'].some(k=>cols[k as keyof typeof cols]<0))throw Error('TPEX_PRICE_FIELDS_UNVERIFIED');
   return parseTpexDaily(table.data.map((r:any[])=>({...Object.fromEntries(Object.entries(cols).map(([k,i])=>[k,i<0?null:r[i]])),Date:date})));
 }
-export async function officialDay(market:string,date:string,options:{persist?:boolean}={}):Promise<ParsedDailyMarket[]>{
+export async function officialDay(market:string,date:string,options:{persist?:boolean;forceOfficial?:boolean}={}):Promise<ParsedDailyMarket[]>{
   if(!validDate(date))throw Error('PRICE_DATE_INVALID');
   const otc=market==='上櫃',key=`official-price-day:${otc?'TPEx':'TWSE'}:${date}`;
-  const requestKey=key+(options.persist===false?':spool':'');
+  const requestKey=key+(options.persist===false?':spool':'')+(options.forceOfficial?':official-check':'');
   if(pending.has(requestKey))return pending.get(requestKey)!;
   const task=(async()=>{
-    const hit=await readSnapshot<any>(key);if(hit?.data?.rows?.length&&(date<latestCompletedDate()||Date.now()-hit.updatedAt<3600000))return hit.data.rows;
+    const hit=await readSnapshot<any>(key);if(!options.forceOfficial&&hit?.data?.rows?.length&&(date<latestCompletedDate()||Date.now()-hit.updatedAt<3600000))return hit.data.rows;
     const url=otc?`https://www.tpex.org.tw/www/zh-tw/afterTrading/dailyQuotes?date=${date.replaceAll('-','/')}&response=json`:`https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?date=${date.replaceAll('-','')}&type=ALLBUT0999&response=json`;
     let r:Response;
     try{r=await fetchOfficialJson(url,{headers:{Accept:'application/json','User-Agent':'StockLensV2/2.0'},redirect:'manual',signal:AbortSignal.timeout(10000)});}
