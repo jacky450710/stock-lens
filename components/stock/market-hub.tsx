@@ -1,4 +1,5 @@
 'use client';
+import {requestNativeMarketUpdate,nativeUpdateMessage,NATIVE_UPDATE_STATUS,NATIVE_PUBLICATION_CHANGED} from '@/lib/native-market-refresh-client';
 import {ViewportDock} from './viewport-dock';
 import {stockQuery} from '@/lib/stock-client-cache';
 
@@ -55,6 +56,8 @@ export function MarketHub({
     [watch, setWatch] = useState<string[]>([]),
     [refreshing, setRefreshing] = useState(false),
     [historyLoading, setHistoryLoading] = useState(false);
+  const [nativeUpdateStatus,setNativeUpdateStatus]=useState('');
+  useEffect(()=>{const status=(event:Event)=>setNativeUpdateStatus(nativeUpdateMessage((event as CustomEvent).detail));const published=()=>{void load(false);void loadHeatmap(false);};window.addEventListener(NATIVE_UPDATE_STATUS,status);window.addEventListener(NATIVE_PUBLICATION_CHANGED,published);if(!memberNavigation)void requestNativeMarketUpdate();return()=>{window.removeEventListener(NATIVE_UPDATE_STATUS,status);window.removeEventListener(NATIVE_PUBLICATION_CHANGED,published);};},[memberNavigation]);
   const loading = useRef(false),
     historyBusy = useRef(false),
     lastCheck = useRef(0),
@@ -208,7 +211,8 @@ export function MarketHub({
     void (async () => {
       const stockRefresh = onRefreshStock?.();
       try {
-        // Read published snapshots only. Official updates require a separately authorized job.
+        // Owner-authorized Source updates use the same bounded native controller.
+        if(!memberNavigation)await requestNativeMarketUpdate(true);
         const sourceUpdated = await load(false);
         if (sourceUpdated) await loadHeatmap(false);
         if (tab === "waterfall") await loadHistory(true);
@@ -314,9 +318,9 @@ export function MarketHub({
                       : "⭐ 我的自選股"}
               </h2>
             </div>
-            <div className="hub-refresh">
+            <div className="hub-refresh">{nativeUpdateStatus&&<span role="status">{nativeUpdateStatus}</span>}
               <button disabled={refreshing} onClick={() => refreshFn.current()}>
-                {refreshing ? "讀取中…" : "↻ 重新讀取快照"}
+                {refreshing ? "更新中…" : memberNavigation?"↻ 重新讀取行情":"↻ 檢查官方更新"}
               </button>
               {flow && (
                 <small>
