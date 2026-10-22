@@ -34,3 +34,6 @@ test('Source quote, summary, heatmap and status use one official format for all 
  const map=(await source.publishedMarketResource('heatmap','')).data;assert.equal(map.marketDates.TWSE,'2026-10-22');assert(map.stocks.some(r=>r.symbol==='2330'));const status=(await source.publishedMarketResource('status','')).data;assert(status.officialOnline.some(s=>s.tradeDate==='2026-10-22'));assert.equal(status.remoteMarket.enabled,false);assert.equal(sqlite.prepare('SELECT total_changes() n').get().n,before);
  }finally{globalThis.__v2env.DB.prepare=originalPrepare;globalThis.fetch=official;}
 });
+test('a failed institutional market retains its independently dated trusted fallback without relabeling it as the new day',async()=>{
+ globalThis.fetch=official;const fresh=await loadRuntime('lib/official-online-market.ts',true);let requested;const view=await fresh.onlineFlow(null,false,async markets=>{requested=markets;return {rows:[{id:'8086',market:'上櫃',institutionalDate:'2026-10-14',date:'2026-10-14',foreign:1,trust:2,dealer:3,total:6}],tpexDate:'2026-10-14',institutionalDate:'2026-10-14'};});assert.deepEqual(requested,['TPEx']);assert.equal(view.twseInstitutionalDate,'2026-10-22');assert.equal(view.tpexDate,'2026-10-14');assert.equal(view.rows.find(r=>r.market==='上櫃').institutionalDate,'2026-10-14');assert.equal(view.completeness,'partial');
+});

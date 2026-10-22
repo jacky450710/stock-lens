@@ -92,7 +92,7 @@ export async function publishedMarketResource(resource:MarketResource,symbol:str
   if(!data.stocks?.length)throw new MarketReaderError('MARKET_READER_SNAPSHOT_MISSING');return {data,effectiveDate:data.dataDate,snapshotUpdatedAt:data.fetchedAt};
  }
  if(resource==='flow-summary'||resource==='flow-history'){
-  const live=await onlineFlow(null,fresh);if(live.rows?.length)return {data:live,effectiveDate:live.institutionalDate,snapshotUpdatedAt:live.onlineSources?.[0]?.lastSuccessAt||null};
+  const live=await onlineFlow(null,fresh,markets=>nativeInstitutionalView(null,markets));if(live.rows?.length)return {data:live,effectiveDate:live.institutionalDate,snapshotUpdatedAt:live.onlineSources?.[0]?.lastSuccessAt||null};
  }
  const saved=['stock','secondary','history','diagnostics'].includes(resource)?await publishedStockSnapshot(symbol):await readSnapshot<any>(key,true);
  if(resource==='intraday'){const data=await publishedIntraday(symbol,catalog.stocks.find(s=>s.id===symbol)!.market,saved?.data);return {data,effectiveDate:data.dataDate,snapshotUpdatedAt:saved?.updatedAt||Date.parse(data.fetchedAt)};}

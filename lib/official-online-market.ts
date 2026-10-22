@@ -96,10 +96,10 @@ export function onlineHeatmap(base:any,sets:any[]){
  for(const result of sets){const p:Publication=result.publication;if(!p||dates[p.market]>p.date)continue;const label=p.market==='TWSE'?'上市':'上櫃';const fresh=p.rows.flatMap(r=>{const entry=stockIndex.get(r.symbol);if(!entry||entry.market!==label||r.symbol.startsWith('0'))return [];const record=canonicalMarketRecord({...r,fetchedAt:p.fetchedAt},{symbol:r.symbol,tradeDate:p.date});if(record.status==='invalid')return [];return [{...classificationFor(r.symbol),...record,dataDate:p.date,market:label,referenceStatus:r.changeUnavailable?'unavailable':'verified',officialOnline:{verified:true,rootHash:p.rootHash,protocol:OFFICIAL_ONLINE_VERSION}}];});stocks=[...stocks.filter(s=>s.market!==p.market&&s.market!==label),...fresh];dates[p.market]=p.date;coverage[p.market]={date:p.date,count:fresh.length,recordCount:p.recordCount,completeness:'partial',source:p.source};}
  return {...base,stocks:stocks.sort((a,b)=>b.turnoverValue-a.turnoverValue),count:stocks.length,dataDate:Object.values(dates).filter(Boolean).sort().at(-1)||null,marketDates:dates,marketCoverage:coverage,marketTurnover:stocks.reduce((n,s)=>n+s.turnoverValue,0),onlineSources:sets.map(s=>s.online),fetchedAt:new Date().toISOString(),mixedDates:new Set(Object.values(dates).filter(Boolean)).size>1};
 }
-export async function onlineFlow(base:any,force=false){
+export async function onlineFlow(base:any,force=false,fallback?:(markets:Market[])=>Promise<any>){
  const results=await Promise.all((['TWSE','TPEx'] as const).map(async market=>{
   const [day,price]=await Promise.all([officialOnline('institutional',market,force),officialOnline('price',market,false)]);return {market,day,price};}));
- let data=base;for(const {market,day,price} of results){const p=day.publication;if(!p)continue;data=institutionalFlowView(data,{dataset:market+':institutional',...p,generation:p.rootHash} as any,price.publication as any);}
+ const missing=results.filter(r=>!r.day.publication).map(r=>r.market);let data=base||(missing.length&&fallback?await fallback(missing):null);for(const {market,day,price} of results){const p=day.publication;if(!p)continue;data=institutionalFlowView(data,{dataset:market+':institutional',...p,generation:p.rootHash} as any,price.publication as any);}
  return {...data,onlineSources:results.map(r=>r.day.online)};
 }
 const histories=new Map<string,{at:number;task:Promise<any[]>}>();

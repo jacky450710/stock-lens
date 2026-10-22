@@ -35,9 +35,9 @@ export async function nativeHistory(data:any,quote:any){
  const last=bars.at(-1);if(last.date!==quote.tradeDate||['open','high','low','volume'].some(k=>last[k]!==quote[k])||last.close!==quote.price)throw Error('NATIVE_HISTORY_QUOTE_CONFLICT');
  const analysis=analyze(bars,data.id);return {...data,bars,analysis,priceDataDate:quote.tradeDate,technicalDataDate:quote.tradeDate,historyReadError:null,remoteReadError:null,rawPriceStale:false,historyReadThrough:{verified:true,to:quote.tradeDate,storedThrough:after,persistence:'response-only'},datasets:{...data.datasets,rawPrice:{...data.datasets.rawPrice,value:bars,dataDate:quote.tradeDate,validation:validateDataset('rawPrice',bars,{symbol:data.id,market:data.market})},technical:{...data.datasets.technical,value:analysis,dataDate:quote.tradeDate}}};
 }
-export async function nativeInstitutionalView(saved:any){
+export async function nativeInstitutionalView(saved:any,markets:readonly ('TWSE'|'TPEx')[]=['TWSE','TPEx']){
  let view=saved;
- for(const market of ['TWSE','TPEx'] as const){
+ for(const market of markets){
   const meta=(await metadata('institutional-history:market:'+market+':'))[0];if(!meta||!validDate(meta.data_date))continue;
   const day=(await readSnapshot<any>(meta.key,true))?.data;
   if(!day||day.status!=='READY'||day.tradeDate!==meta.data_date||day.market!==market||!validateDataset('institutional',day).valid)continue;
