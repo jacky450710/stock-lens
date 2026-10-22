@@ -179,7 +179,7 @@ export async function publishedMarketResource(resource:MarketResource,symbol:str
   return {data:{...detail,needsRevalidation:false,needsInstitutionalRefresh:false,needsRevenueRefresh:false,needsNewsRefresh:false,cacheStatus:detail.historyReadThrough?.verified?'verified-read-through':'source-published',readOnlySource:true},effectiveDate:detail.bars.at(-1).date,snapshotUpdatedAt:resolved.updatedAt};
  }
  if(resource==='quote'&&(data.id!==symbol||!Number.isFinite(data.price)||data.price<=0))throw new MarketReaderError('MARKET_READER_QUOTE_INVALID');
- return {data,effectiveDate:saved.dataDate,snapshotUpdatedAt:resolved.updatedAt};
+ return {data,effectiveDate:resolved.dataDate,snapshotUpdatedAt:resolved.updatedAt};
 }
 export async function marketReaderResponse(request:Request){try{
  const vars=marketReaderEnvironment() as any,url=new URL(request.url);
