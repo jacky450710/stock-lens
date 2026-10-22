@@ -7,7 +7,7 @@ import {createHash} from 'node:crypto';
 import {build} from 'esbuild';
 import {pathToFileURL} from 'node:url';
 import {checkRemoteTest,readRemoteTest} from './remote-test-policy.mjs';
-import {npmEntry,wranglerInvocation,requireProcessSuccess} from './remote-backup-runtime.mjs';
+import {ensurePinnedWrangler,wranglerInvocation,requireProcessSuccess,nestedFailure} from './remote-backup-runtime.mjs';
 import {hiddenTestKey} from './secure-test-input.mjs';
 process.chdir(resolve(import.meta.dirname,'..'));
 if(process.argv.slice(2).join(' ')!=='--env test')throw Error('EXPLICIT_TEST_ENV_REQUIRED');
@@ -22,13 +22,9 @@ let stage='deploy-disabled';const state={account:policy.account,databaseId:polic
 const save=()=>writeFileSync(directory+'/deployment-completion.json',JSON.stringify(state,null,2),{mode:0o600});
 const environment={...process.env,CLOUDFLARE_ACCOUNT_ID:policy.account,WRANGLER_SEND_METRICS:'false',WRANGLER_WRITE_LOGS:'false',FORCE_COLOR:'0',NO_COLOR:'1'};
 function child(file,args,body){
- const result=spawnSync(process.execPath,[resolve(file),...args],{input:body,encoding:'utf8',maxBuffer:16000000,timeout:900000,env:environment,windowsHide:true});
+ const result=spawnSync(process.execPath,[resolve(file),...args],{input:body,encoding:'utf8',maxBuffer:16000000,timeout:900000,env:environment,windowsHide:true,shell:false});
  try{return requireProcessSuccess(result,stage);}catch(error){
-  for(const line of String(result.stderr||'').split(/\r?\n/)){try{
-   const r=JSON.parse(line);
-   if(r.event==='remote_test_operation_failed'&&/^[a-z-]{1,80}$/.test(r.stage)&&/^[A-Z0-9_]+$/.test(r.errorClass))error.diagnostic={stage:r.stage,exitCode:Number.isInteger(r.exitCode)?r.exitCode:null,errorClass:r.errorClass};
-   else if(/^[A-Z0-9_]+$/.test(r.error||''))error.diagnostic={stage,exitCode:result.status,errorClass:r.error};
-  }catch{}}
+  error.diagnostic=nestedFailure(result.stderr)||error.diagnostic;
   error.diagnostic??={stage,errorClass:'CHILD_OPERATION_FAILED'};throw error;
  }
 }
@@ -42,7 +38,7 @@ try{
  operate('deploy-disabled');
  stage='configure-new-test-secrets';
  const secretInput=JSON.stringify({ADMIN_KEY:keys.admin,READER_KEY:keys.reader});
- const result=spawnSync(process.execPath,wranglerInvocation(npmEntry(),['secret','bulk','--config',resolve('wrangler.remote-test.jsonc'),'--env','test']),{input:secretInput,encoding:'utf8',maxBuffer:16000000,timeout:300000,env:environment,windowsHide:true});
+ const result=spawnSync(process.execPath,wranglerInvocation(ensurePinnedWrangler(),['secret','bulk','--config',resolve('wrangler.remote-test.jsonc'),'--env','test']),{input:secretInput,encoding:'utf8',maxBuffer:16000000,timeout:300000,env:environment,windowsHide:true,shell:false});
  requireProcessSuccess(result,stage);console.log(JSON.stringify({stage,status:'pass',secretValuesPrinted:false}));
  stage='enable-test-service';operate('enable');
  if(!state.url||!/^https:\/\/stock-lens-market-data-test\.[a-z0-9-]+\.workers\.dev\/?$/.test(state.url))throw Error('ACTUAL_WORKER_URL_NOT_REPORTED_STOP');

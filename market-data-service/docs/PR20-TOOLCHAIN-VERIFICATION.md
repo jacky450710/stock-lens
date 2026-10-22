@@ -42,3 +42,11 @@ which does not prove Actions is disabled. No permission settings were changed.
 
 No new ZIP or instructions to rerun Windows diagnostics were sent to the owner.
 CI backup/deployment custody and approval gates are documented in CI-ROLLOUT.md.
+
+Hosted CI run 39729376444 passed on both Ubuntu and Windows for the initial repair;
+Windows executed native DPAPI synthetic-SQL roundtrip and isolated restore.
+A final call-site audit also updated the legacy `complete-remote-test.mjs`
+continuation to use the pinned resolver and preserve structured nested errors.
+Only its affected toolchain suite was rerun locally: 7 cases, 6 pass, 1 native
+Windows skip. The final PR CI reruns the matrix for the resulting commit.
+No legacy completion, key rotation or remote operation was actually executed.

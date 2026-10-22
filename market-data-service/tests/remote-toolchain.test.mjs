@@ -57,3 +57,12 @@ test('Windows DPAPI roundtrip verifies synthetic SQL and isolated restore', {ski
   }finally{rmSync(dir,{recursive:true,force:true});}
  }
 });
+
+test('every remote continuation uses the pinned resolver, including legacy completion',()=>{
+ for(const name of ['remote-test-ops.mjs','run-daily-engine-test.mjs','complete-remote-test.mjs']){
+  const script=readFileSync(new URL('../scripts/'+name,import.meta.url),'utf8');
+  assert.ok(script.includes('ensurePinnedWrangler()'),name);
+  assert.ok(!/wranglerInvocation\(npmEntry\(/.test(script),name);
+  assert.ok(script.includes('shell:false'),name);
+ }
+});
