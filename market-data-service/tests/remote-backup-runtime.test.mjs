@@ -18,9 +18,9 @@ test('child failures retain stage/exit/spawn classification and never return raw
 });
 test('Windows argv preserves spaces and SQL as separate arguments without .cmd or shell quoting',()=>{
  const sql="SELECT name FROM sqlite_schema WHERE name NOT GLOB '_cf_*'";
- const args=wranglerInvocation('C:\\Program Files\\nodejs\\node_modules\\npm\\bin\\npm-cli.js',['d1','execute','MARKET_DB','--command',sql]);
- assert.equal(args[0],'C:\\Program Files\\nodejs\\node_modules\\npm\\bin\\npm-cli.js');
- assert.ok(args.includes('--package=wrangler@4.151.2'));assert.ok(args.includes('--offline'));assert.equal(args.at(-1),sql);
+ const args=wranglerInvocation('C:\\Program Files\\tooling\\node_modules\\wrangler\\bin\\wrangler.js',['d1','execute','MARKET_DB','--command',sql]);
+ assert.equal(args[0],'C:\\Program Files\\tooling\\node_modules\\wrangler\\bin\\wrangler.js');
+ assert.ok(!args.includes('exec'));assert.ok(!args.some(a=>a.endsWith('.cmd')));assert.equal(args.at(-1),sql);
 });
 test('successful empty D1 query supports object/array envelopes but refuses missing success or reported writes',()=>{
  const result={success:true,results:[],meta:{rows_written:0,changed_db:false,size_after:12288}};

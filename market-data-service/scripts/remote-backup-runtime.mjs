@@ -1,5 +1,5 @@
 import {spawnSync} from 'node:child_process';
-import {existsSync} from 'node:fs';
+import {existsSync,readFileSync} from 'node:fs';
 import {dirname,resolve} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import {createHash} from 'node:crypto';
@@ -13,6 +13,24 @@ export function npmEntry(execPath=process.execPath,find=spawnSync,exists=existsS
   if(result.status===0)for(const path of result.stdout.trim().split(/\r?\n/))candidates.push(resolve(dirname(path),'node_modules/npm/bin/npm-cli.js'));
  }
  const entry=candidates.find(exists);if(!entry)throw Error('NPM_ENTRY_NOT_FOUND_NO_REMOTE_ACTION');return entry;
+}
+// Parse JSON without ever retaining messages, URLs, notes, headers or stack traces.
+export function cloudflareFailure(output){
+ let value;try{value=JSON.parse(String(output));}catch{return null;}
+ const envelopes=Array.isArray(value)?value:[value];
+ const failures=envelopes.filter(v=>v&&typeof v==='object'&&(v.success===false||v.error||v.errors?.length));
+ if(!failures.length)return null;
+ const codes=[];
+ for(const v of failures)for(const e of [...(Array.isArray(v.errors)?v.errors:[]),v.error].filter(Boolean)){
+  codes.push(e.code);
+  // Wrangler's JSON-friendly fatal errors can put [code: N] inside error text.
+  // Extract only this fixed numeric marker, never return the text itself.
+  const text=typeof e==='string'?e:typeof e.text==='string'?e.text:'';
+  if(text.length<=65536)for(const match of text.matchAll(/\[code: (\d{1,8})\]/g))codes.push(Number(match[1]));
+ }
+ const apiCodes=[...new Set(codes.filter(n=>Number.isSafeInteger(n)&&n>=0&&n<=99999999))].slice(0,8);
+ const statuses=failures.map(v=>v.status??v.statusCode).filter(n=>Number.isInteger(n)&&n>=400&&n<=599);
+ return {errorClass:apiCodes.length?'CLOUDFLARE_API_ERROR':'WRANGLER_JSON_ERROR',apiCodes,httpStatus:statuses[0]??null};
 }
 export function safeFailure(result,stage,{elapsedMs}={}){
  const raw=String(result.stderr||'')+'\n'+String(result.stdout||'');
@@ -32,16 +50,19 @@ export function safeFailure(result,stage,{elapsedMs}={}){
  else if(/ENOTFOUND|EAI_AGAIN/i.test(raw))errorClass='DNS_ERROR';
  else if(/ECONNRESET|ECONNREFUSED|fetch failed/i.test(raw))errorClass='NETWORK_ERROR';
  else if(/cancelled|canceled|not exporting/i.test(raw))errorClass='OPERATION_CANCELLED';
+ const api=cloudflareFailure(result.stdout)||cloudflareFailure(result.stderr);
+ if(api&&errorClass==='WRANGLER_EXIT_NONZERO')errorClass=api.errorClass;
  const signals=new Set(['SIGTERM','SIGKILL','SIGINT','SIGABRT','SIGSEGV','SIGILL','SIGBUS','SIGFPE','SIGTRAP']);
  return {event:'remote_test_operation_failed',stage,exitCode:Number.isInteger(result.status)?result.status:null,
   exitCodeHex:Number.isInteger(result.status)?'0x'+(result.status>>>0).toString(16).padStart(8,'0').toUpperCase():null,
   signal:signals.has(result.signal)?result.signal:null,errorClass,
+  apiCodes:api?.apiCodes??[],httpStatus:api?.httpStatus??null,
   stdoutBytes:Buffer.byteLength(result.stdout||''),stderrBytes:Buffer.byteLength(result.stderr||''),
   elapsedMs:Number.isFinite(elapsedMs)&&elapsedMs>=0?Math.round(elapsedMs):null,
   platform:process.platform,arch:process.arch,nodeVersion:process.version};
 }
 export function requireProcessSuccess(result,stage,timing){
- if(result.status!==0||result.error){const error=new Error('REMOTE_TEST_OPERATION_STOPPED');error.diagnostic=safeFailure(result,stage,timing);throw error;}
+ if(result.status!==0||result.error||cloudflareFailure(result.stdout)){const error=new Error('REMOTE_TEST_OPERATION_STOPPED');error.diagnostic=safeFailure(result,stage,timing);throw error;}
  return result.stdout||'';
 }
 // Accept only the numeric/ASCII diagnostic emitted by our child, never its raw output.
@@ -51,6 +72,8 @@ export function nestedFailure(stderr){
   if(d?.event!=='remote_test_operation_failed'||!/^[a-z0-9_-]{1,80}$/.test(d.stage)||!/^[A-Z0-9_]{1,80}$/.test(d.errorClass))continue;
   const safe=safeFailure({status:Number.isInteger(d.exitCode)?d.exitCode:null,signal:d.signal},d.stage,{elapsedMs:d.elapsedMs});
   safe.errorClass=d.errorClass;
+  safe.apiCodes=Array.isArray(d.apiCodes)?d.apiCodes.filter(n=>Number.isSafeInteger(n)&&n>=0&&n<=99999999).slice(0,8):[];
+  safe.httpStatus=Number.isInteger(d.httpStatus)&&d.httpStatus>=400&&d.httpStatus<=599?d.httpStatus:null;
   for(const k of ['stdoutBytes','stderrBytes'])safe[k]=Number.isSafeInteger(d[k])&&d[k]>=0?d[k]:null;
   for(const [k,pattern] of [['platform',/^(win32|linux|darwin)$/],['arch',/^(x64|arm64|ia32)$/],['nodeVersion',/^v\d+\.\d+\.\d+$/]])safe[k]=pattern.test(d[k]||'')?d[k]:null;
   return safe;
@@ -79,10 +102,26 @@ export function parseReadonlyQuery(output){
  if(results.some(r=>r.meta?.changed_db===true||Number(r.meta?.rows_written||0)>0||r.changed_db===true||Number(r.rows_written||0)>0))throw Error('UNEXPECTED_READONLY_WRITE_REPORTED');
  return results;
 }
-export function wranglerInvocation(npm,args){
- // Node -> npm CLI -> pinned cached Wrangler. No .cmd/shell quoting, project
- // Wrangler 4.92 substitution, token arguments or npm registry requests.
- return [npm,'exec','--offline','--yes','--package=wrangler@'+WRANGLER_VERSION,'--','wrangler',...args];
+export const TOOLING_DIR=resolve(import.meta.dirname,'../tooling');
+export function pinnedWranglerEntry(directory=TOOLING_DIR){
+ const pkg=resolve(directory,'node_modules/wrangler/package.json');
+ let manifest;try{manifest=JSON.parse(readFileSync(pkg,'utf8'));}catch{throw Error('PINNED_WRANGLER_INSTALL_REQUIRED');}
+ if(manifest.name!=='wrangler'||manifest.version!==WRANGLER_VERSION||manifest.bin?.wrangler!=='./bin/wrangler.js')throw Error('PINNED_WRANGLER_PACKAGE_MISMATCH');
+ const entry=resolve(dirname(pkg),'bin/wrangler.js');
+ if(!existsSync(entry))throw Error('PINNED_WRANGLER_ENTRY_MISSING');return entry;
+}
+// Explicit local setup only. No remote API, OAuth or key changes; no npx/PATH lookup.
+export function ensurePinnedWrangler(){
+ try{return pinnedWranglerEntry();}catch(e){if(e.message!=='PINNED_WRANGLER_INSTALL_REQUIRED')throw e;}
+ const result=spawnSync(process.execPath,[npmEntry(),'ci','--prefix',TOOLING_DIR,'--no-audit','--no-fund'],
+  {encoding:'utf8',timeout:300000,maxBuffer:16000000,windowsHide:true,shell:false});
+ requireProcessSuccess(result,'toolchain-install');return pinnedWranglerEntry();
+}
+export function wranglerInvocation(entry,args){
+ // Caller supplies only a version-verified CLI file. Node executes it directly;
+ // npm exec cannot substitute the root project's Wrangler 4.92.0.
+ if(!entry||!/[/\\]wrangler[/\\]bin[/\\]wrangler\.js$/.test(entry))throw Error('DIRECT_WRANGLER_ENTRY_REQUIRED');
+ return [entry,...args];
 }
 export function assertBackupReceipt(r,policy,encrypted,{now=Date.now()}={}){
  const age=now-Date.parse(r.createdAt);

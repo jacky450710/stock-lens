@@ -43,3 +43,8 @@ next-env.d.ts
 /work/
 
 *.tsbuildinfo
+
+# Independent remote CLI; root Sites toolchain is intentionally unchanged.
+/market-data-service/tooling/node_modules/
+!/market-data-service/tooling/package.json
+!/market-data-service/tooling/package-lock.json

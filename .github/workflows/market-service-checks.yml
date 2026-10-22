@@ -1,0 +1,38 @@
+name: Market service checks
+on:
+  pull_request:
+    paths: ['market-data-service/**', '.github/workflows/market-service-*.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: market-checks-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  offline:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: market-data-service
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24.19.0'
+      - name: Install locked dependencies (no credentials)
+        run: npm ci --ignore-scripts --no-audit --no-fund --prefix ..
+      - name: Install isolated pinned CLI
+        run: npm ci --no-audit --no-fund --prefix tooling
+      - name: Process, backup, count and CI regression tests
+        run: node --test --test-isolation=none --test-concurrency=1 tests/remote-backup-runtime.test.mjs tests/remote-counts.test.mjs tests/remote-toolchain.test.mjs tests/ci-safety.test.mjs
+      - name: Config and typecheck
+        run: |
+          node scripts/remote-test-policy.mjs --env test
+          node ../node_modules/typescript/bin/tsc -p tsconfig.json
+      - name: Offline bundle (no Wrangler deploy)
+        run: node scripts/build-test-local.mjs

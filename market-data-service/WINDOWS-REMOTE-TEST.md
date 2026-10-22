@@ -1,3 +1,8 @@
+> Current policy: do not rerun this legacy Windows procedure to debug program
+> errors. Preserve completed migrations and `.local`. Use the credential-free
+> Linux/Windows CI and protected cloud preflight described in
+> [CI rollout](docs/CI-ROLLOUT.md). No new ZIP, login, keys or diagnostics requested.
+
 # Windows remote test deployment — existing independent D1 only
 
 This is an owner-run remote procedure, not a claim of completed deployment.
@@ -38,8 +43,11 @@ also works; Git is not needed to run these commands. Preflight is offline and
 checks the exact account, Worker and D1, no extra resources, flags all 0, Cron
 empty, no routes/domains/build hooks. It does not repeat your D1 identity query.
 The operation wrapper always supplies the exact config and `--env test`. It uses
-Wrangler **4.151.2** through Node -> npm exec (offline/cached package), preserving
-existing OAuth credential storage; it does not silently select repository 4.92.0.
+Wrangler **4.151.2** through a directly executed, version-verified CLI in
+`tooling/node_modules/wrangler`. Its separate lockfile avoids the root 4.92.0
+package and PATH/`.cmd`/npm-exec resolution. If missing, the wrapper performs one
+bounded local `npm ci --prefix tooling`; this does not log in, rotate credentials
+or call Cloudflare. Mismatched installations fail closed. OAuth storage is retained.
 Stop on any error; no step retries itself.
 
 ## 2. Backup the independent test D1, then explicitly migrate

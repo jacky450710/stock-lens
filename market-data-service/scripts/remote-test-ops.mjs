@@ -6,26 +6,26 @@ import {resolve} from 'node:path';
 import {createHash} from 'node:crypto';
 import {checkRemoteTest,readRemoteTest} from './remote-test-policy.mjs';
 import {inspectDatabase,MARKET_TABLES,CORE_MARKET_TABLES} from './backup.mjs';
-import {npmEntry,wranglerInvocation,requireProcessSuccess,parseReadonlyQuery,verifyRemoteCounts,restoreExport,assertBackupReceipt,WRANGLER_VERSION} from './remote-backup-runtime.mjs';
+import {ensurePinnedWrangler,wranglerInvocation,requireProcessSuccess,parseReadonlyQuery,verifyRemoteCounts,restoreExport,assertBackupReceipt,WRANGLER_VERSION} from './remote-backup-runtime.mjs';
 process.chdir(resolve(import.meta.dirname,'..'));
 const action=process.argv[2];
 if(!['preflight','backup','migrate','deploy-disabled','secrets','enable','disable','cron-enable','cron-stop'].includes(action)||process.argv.slice(3).join(' ')!=='--env test')throw Error('USAGE_ACTION_EXPLICIT_ENV_TEST');
 const policy=checkRemoteTest(readRemoteTest(),'test'),config=resolve('wrangler.remote-test.jsonc');
 const directory=resolve('.local/remote-test');mkdirSync(directory,{recursive:true,mode:0o700});
 const hash=x=>createHash('sha256').update(x).digest('hex');
-let npm=null,versionConfirmed=false;
+let entry=null,versionConfirmed=false;
 function wrangler(args,{capture=false,configPath=config,stage,interactive=false}={}){
- npm??=npmEntry();stage??=args.slice(0,3).filter(x=>/^[a-z-]+$/.test(x)).join('-')||'wrangler';
+ entry??=ensurePinnedWrangler();stage??=args.slice(0,3).filter(x=>/^[a-z-]+$/.test(x)).join('-')||'wrangler';
  const env={...process.env,CLOUDFLARE_ACCOUNT_ID:policy.account,WRANGLER_SEND_METRICS:'false',WRANGLER_WRITE_LOGS:'false',FORCE_COLOR:'0',NO_COLOR:'1'};
  const run=(parameters,label,inherit=false)=>{
   const started=Date.now();
-  const result=spawnSync(process.execPath,wranglerInvocation(npm,parameters),{stdio:inherit?'inherit':['ignore','pipe','pipe'],encoding:'utf8',maxBuffer:16000000,timeout:300000,env,windowsHide:!inherit});
+  const result=spawnSync(process.execPath,wranglerInvocation(entry,parameters),{stdio:inherit?'inherit':['ignore','pipe','pipe'],encoding:'utf8',maxBuffer:16000000,timeout:300000,env,windowsHide:!inherit,shell:false});
   try{return requireProcessSuccess(result,label,{elapsedMs:Date.now()-started});}catch(error){console.error(JSON.stringify(error.diagnostic));throw Error('WRANGLER_STAGE_FAILED_'+label+'_STOP_NO_RETRY');}
  };
  if(!versionConfirmed){
   const version=run(['--version'],'runtime-version').trim();
   if(version!==WRANGLER_VERSION){console.error(JSON.stringify({stage:'runtime-version',exitCode:0,errorClass:'WRANGLER_VERSION_MISMATCH'}));throw Error('PINNED_WRANGLER_VERSION_REQUIRED');}
-  versionConfirmed=true;console.log(JSON.stringify({event:'wrangler_runtime',version:WRANGLER_VERSION,executor:'npm-exec-offline',credentialValuesRead:false}));
+  versionConfirmed=true;console.log(JSON.stringify({event:'wrangler_runtime',version:WRANGLER_VERSION,executor:'version-verified-node-cli',credentialValuesRead:false}));
  }
  const output=run([...args,'--config',configPath,'--env','test'],stage,interactive);
  console.log(JSON.stringify({event:'wrangler_operation',stage,exitCode:0}));
@@ -64,12 +64,12 @@ if(action==='backup'){
  const countVerification=verifyRemoteCounts(names,counts,jsonQuery,tablesAllowed);
  console.log(JSON.stringify({event:'backup_counts_verified',...countVerification}));
  const protect="$ErrorActionPreference='Stop'; Add-Type -AssemblyName System.Security; [Convert]::ToBase64String([Security.Cryptography.ProtectedData]::Protect([Convert]::FromBase64String([Console]::In.ReadToEnd()),$null,[Security.Cryptography.DataProtectionScope]::CurrentUser))";
- const encrypted=spawnSync('powershell.exe',['-NoProfile','-NonInteractive','-Command',protect],{input:backupSql.toString('base64'),encoding:'utf8',maxBuffer:96000000});
+ const encrypted=spawnSync('powershell.exe',['-NoProfile','-NonInteractive','-Command',protect],{input:backupSql.toString('base64'),encoding:'utf8',maxBuffer:96000000,timeout:120000,windowsHide:true,shell:false});
  try{requireProcessSuccess(encrypted,'dpapi-encrypt');}catch(error){console.error(JSON.stringify(error.diagnostic));throw Error('DPAPI_ENCRYPTION_FAILED_KEEP_LOCAL_SQL_PRIVATE');}
  const blob=encrypted.stdout.trim();
  if(!/^[A-Za-z0-9+/]+={0,2}$/.test(blob)||Buffer.from(blob,'base64').length<32)throw Error('DPAPI_CIPHERTEXT_INVALID');
  const unprotect=protect.replace('::Protect(', '::Unprotect(');
- const checked=spawnSync('powershell.exe',['-NoProfile','-NonInteractive','-Command',unprotect],{input:blob,encoding:'utf8',maxBuffer:96000000});
+ const checked=spawnSync('powershell.exe',['-NoProfile','-NonInteractive','-Command',unprotect],{input:blob,encoding:'utf8',maxBuffer:96000000,timeout:120000,windowsHide:true,shell:false});
  try{requireProcessSuccess(checked,'dpapi-readback');}catch(error){console.error(JSON.stringify(error.diagnostic));throw Error('DPAPI_READBACK_FAILED');}
  if(hash(Buffer.from(checked.stdout.trim(),'base64'))!==hash(backupSql))throw Error('DPAPI_READBACK_FAILED');
  writeFileSync(directory+'/'+file,blob,{mode:0o600,flag:'wx'});
