@@ -1,3 +1,4 @@
+import {readRemoteInstitutional,institutionalFlowView} from './remote-institutional-reader';
 import {marketReaderEnvironment} from './site-mode';
 import {claimReaderNonce} from './market-reader-replay';
 import hosting from '../.openai/hosting.json';
@@ -27,7 +28,18 @@ import {env as readerEnv} from 'cloudflare:workers';
 import {readDatedReferences,datedReadsEnabled} from './dated-market-reader';
 import {assertReaderHistory} from './reader-history-validation';
 import {referencedPublication,extendPinnedHistory,verifiedHistoryDate} from './dated-market-enrichment';
-async function datedPublication(){const original=await remoteMarketPublication();if(!original)return null;const refs=await readDatedReferences(original),base=await referencedPublication(original,refs);const publication=(readerEnv as any).MARKET_REMOTE_LATEST_ENABLED==='1'?await latestPublishedMarket((readerEnv as any).MARKET_REMOTE_READER_KEY,base):base;return {publication,base,refs};}
+async function datedPublication(){
+ if(!remoteMarketEnabled())return null;
+ // Dynamic mode has no dependency on the historical 10/20 pin or 10/19 HTTP fixture.
+ // The legacy pair remains available only when the operator explicitly selects pinned mode.
+ if((readerEnv as any).MARKET_REMOTE_LATEST_ENABLED==='1'){
+  const publication=await latestPublishedMarket((readerEnv as any).MARKET_REMOTE_READER_KEY,null);
+  return {publication,base:publication,refs:null,dynamic:true};
+ }
+ const original=await remoteMarketPublication();if(!original)return null;
+ const refs=await readDatedReferences(original),base=await referencedPublication(original,refs);
+ return {publication:base,base,refs,dynamic:false};
+}
 import {MARKET_READER_SOURCE_ID,MARKET_READER_CLIENT_ID,MARKET_READER_PATH,MARKET_READER_VERSION,resourceValid,symbolResource,readerMac,macEqual,readerRequestText,MarketReaderError,readerError,type MarketResource} from './market-reader-protocol';
 /** SELECT-only published data plus optional pinned official dated reference GET; no writes or background tasks. */
 export async function publishedMarketResource(resource:MarketResource,symbol:string,options:URLSearchParams=new URLSearchParams()){
@@ -76,6 +88,26 @@ export async function publishedMarketResource(resource:MarketResource,symbol:str
   }else data=await readFullHeatmap(saved);
   if(!data?.stocks?.length)throw new MarketReaderError('MARKET_READER_SNAPSHOT_MISSING');return {data,effectiveDate:data.dataDate,snapshotUpdatedAt:data.fetchedAt};
  }
+ if(resource==='flow-summary'||resource==='flow-history'){
+  let data=saved?.data;
+  if(remoteMarketEnabled()&&(readerEnv as any).MARKET_REMOTE_LATEST_ENABLED==='1'){
+   // Independent markets and pricing share one concurrent read wave. A TPEx error
+   // cannot block or discard the verified TWSE publication.
+   const [pricing,...datasets]=await Promise.allSettled([
+    datedPublication(),
+    readRemoteInstitutional((readerEnv as any).MARKET_REMOTE_READER_KEY,'TWSE:institutional'),
+    readRemoteInstitutional((readerEnv as any).MARKET_REMOTE_READER_KEY,'TPEx:institutional'),
+   ]);
+   const prices=pricing.status==='fulfilled'?pricing.value?.publication||null:null;
+   for(let index=0;index<datasets.length;index++){
+    const result=datasets[index],dataset=index===0?'TWSE:institutional':'TPEx:institutional';
+    if(result.status==='fulfilled')data=institutionalFlowView(data,result.value as any,prices);
+    else if(data)data={...data,remoteInstitutionalErrors:{...data.remoteInstitutionalErrors,[dataset]:result.reason instanceof RemoteMarketError?result.reason.code:'REMOTE_INSTITUTIONAL_UNAVAILABLE'}};
+   }
+  }
+  if(!data?.rows?.length)throw new MarketReaderError('MARKET_READER_SNAPSHOT_MISSING');
+  return {data,effectiveDate:data.institutionalDate||saved?.dataDate||null,snapshotUpdatedAt:saved?.updatedAt||null};
+ }
  if(!saved)throw new MarketReaderError('MARKET_READER_SNAPSHOT_MISSING');
  const data=saved.data;
  if(['stock','secondary','history','diagnostics'].includes(resource)){
@@ -86,7 +118,7 @@ export async function publishedMarketResource(resource:MarketResource,symbol:str
   const remotePending=remoteMarketEnabled()&&data.market==='上市'&&['stock','secondary','history','diagnostics'].includes(resource)?datedPublication().then(value=>({value,error:null}),error=>({value:null,error})):null;
   let detail=await detailSnapshot(data);
   if(detail.datasets?.rawPrice?.validation?.valid===false||detail.datasets?.rawPrice?.validation?.publicationFailed)throw new MarketReaderError('MARKET_READER_STOCK_INVALID');
-  if(remotePending){const remote=await remotePending;if(remote.error)throw remote.error;const context=remote.value!;if(datedReadsEnabled()&&!context.refs)throw new RemoteMarketError('DATED_REFERENCE_UNAVAILABLE');detail=await extendPinnedHistory(detail,context.base,context.refs);if(context.publication.date>context.base.date)detail=await extendPublishedStockHistory(detail,context.publication,(readerEnv as any).MARKET_REMOTE_READER_KEY);detail=attachRemoteStock(detail,context.publication);if(datedReadsEnabled()&&detail.bars.at(-1).date<context.publication.date)detail={...detail,analysis:null,analysisReadiness:'historical-only'};}
+  if(remotePending){const remote=await remotePending;if(remote.error)throw remote.error;const context=remote.value!;if(!context.dynamic&&datedReadsEnabled()&&!context.refs)throw new RemoteMarketError('DATED_REFERENCE_UNAVAILABLE');if(!context.dynamic)detail=await extendPinnedHistory(detail,context.base,context.refs);if(context.dynamic||context.publication.date>context.base.date)detail=await extendPublishedStockHistory(detail,context.publication,(readerEnv as any).MARKET_REMOTE_READER_KEY);detail=attachRemoteStock(detail,context.publication);if((context.dynamic||datedReadsEnabled())&&detail.bars.at(-1).date<context.publication.date)detail={...detail,analysis:null,analysisReadiness:'historical-only'};}
   if(resource==='diagnostics'){
    const intraday=await readSnapshot<any>('intraday60:'+symbol),ds=detail.datasets,ready=(key:string)=>!!ds[key]?.value;
    const data={symbol,dataFlow:stockDataDiagnostics(detail,intraday?.data),decisionOverview:decisionOverview(detail),decisionState:decisionEngine(detail),rawPriceReady:ready('rawPrice'),adjustedPriceReady:!!detail.adjustedBars,valuationReady:ready('valuation'),revenueReady:ready('revenue'),companyProfileReady:ready('companyProfile'),institutionalReady:ready('institutional'),institutionalHistoryDays:detail.institutionalHistoryDays||0,newsReady:!!detail.news?.length,newsCount:detail.news?.length||0,latestRawDate:ds.rawPrice?.dataDate||null,storedRawDate:saved.data.bars.at(-1).date,historyReadThrough:detail.historyReadThrough||null,latestAdjustedDate:detail.adjustedBars?.at(-1)?.date||null,valuationDate:ds.valuation?.dataDate||null,revenueMonth:ds.revenue?.dataDate||null,cacheStatus:'snapshot',sources:Object.fromEntries(Object.entries(ds).map(([k,v]:any)=>[k,v.source])),lastError:Object.fromEntries(Object.entries(ds).filter(([,v]:any)=>v.errorReason).map(([k,v]:any)=>[k,v.errorReason])),datasets:Object.fromEntries(Object.entries(ds).map(([k,v]:any)=>[k,{status:v.status,source:v.source,dataDate:v.dataDate,stale:v.stale,errorReason:v.errorReason,validation:v.validation}]))};
@@ -127,7 +159,7 @@ export async function marketReaderResponse(request:Request){try{
   if(['stock','secondary','history','diagnostics'].includes(resource))entitlementDate=result.effectiveDate;
   else{
    const base=(await readSnapshot<any>('stock:'+symbol))?.data;entitlementDate=base?.bars?.at(-1)?.date||null;
-   if(datedReadsEnabled()&&base?.market==='上市'){const context=await datedPublication();if(!context?.refs)throw new RemoteMarketError('DATED_REFERENCE_UNAVAILABLE');entitlementDate=await verifiedHistoryDate(base,context.base,context.refs);if(context.publication.date>context.base.date){const verified=await extendPublishedStockHistory(await extendPinnedHistory(base,context.base,context.refs),context.publication,(readerEnv as any).MARKET_REMOTE_READER_KEY);entitlementDate=verified.bars.at(-1).date;}}
+   if((datedReadsEnabled()||(readerEnv as any).MARKET_REMOTE_LATEST_ENABLED==='1')&&base?.market==='上市'){const context=await datedPublication();if(!context)throw new RemoteMarketError('REMOTE_UNAVAILABLE');if(context.dynamic){const verified=await extendPublishedStockHistory(base,context.publication,(readerEnv as any).MARKET_REMOTE_READER_KEY);entitlementDate=verified.bars.at(-1).date;}else{if(!context.refs)throw new RemoteMarketError('DATED_REFERENCE_UNAVAILABLE');entitlementDate=await verifiedHistoryDate(base,context.base,context.refs);}}
   }
  }
  const text=JSON.stringify({protocol:MARKET_READER_VERSION,sourceSiteId:MARKET_READER_SOURCE_ID,clientSiteId:MARKET_READER_CLIENT_ID,resource,symbol,entitlementDate,...result});

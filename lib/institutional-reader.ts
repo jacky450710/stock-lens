@@ -1,3 +1,6 @@
+// @ts-expect-error Hosting supplies Workers runtime bindings.
+import {env as institutionalEnv} from 'cloudflare:workers';
+import {readRemoteInstitutional} from './remote-institutional-reader';
 import {readInstitutionalHistory,mergeInstitutionalDays} from './institutional-history-store';
 import {marketUniverse} from './institutional-market-history';
 const symbolMarkets=new Map([...marketUniverse('TPEx').map(s=>[s.id,'TPEx'] as const),...marketUniverse('TWSE').map(s=>[s.id,'TWSE'] as const)]);
@@ -27,8 +30,14 @@ export async function readInstitutionalStock(symbol:string){
   const day={date:latest.date,foreign:latest.foreign??null,trust:latest.trust??null,dealer:latest.dealer??null,total:latest.total??null,volume:null,turnoverValue:null};
   days=mergeInstitutionalDays(days,[day]);institutionalTradingDates=[...new Set([...institutionalTradingDates,day.date])].sort();
  }
+ let remoteSource:string|null=null,remoteError:string|null=null;
+ if((institutionalEnv as any).MARKET_REMOTE_READS_ENABLED==='1'&&(institutionalEnv as any).MARKET_REMOTE_LATEST_ENABLED==='1')try{
+  const publication=await readRemoteInstitutional((institutionalEnv as any).MARKET_REMOTE_READER_KEY,market==='TPEx'?'TPEx:institutional':'TWSE:institutional');
+  const row=publication.rows.find(r=>r.id===symbol);
+  if(row&&(!days.length||row.date>days.at(-1).date)){days=mergeInstitutionalDays(days,[{...row,volume:null,turnoverValue:null}]);remoteSource=row.source;}
+ }catch(e){remoteError=e instanceof Error&&/^REMOTE_[A-Z_]+$/.test(e.message)?e.message:'REMOTE_INSTITUTIONAL_UNAVAILABLE';}
  institutionalTradingDates=[...new Set([...institutionalTradingDates,...days.map(d=>d.date)])].sort();
- return {symbol,days,historyDays:days.filter(d=>[d.foreign,d.trust,d.dealer,d.total].every(Number.isFinite)).length,institutionalTradingDates,tradeDate:days.at(-1)?.date??null,source:persisted.source||latest?.source||snapshot?.records?.[0]?.source||'未取得',anomaly:snapshot&&snapshot.tradeDate===days.at(-1)?.date?snapshot.anomaly:null,records:snapshot&&snapshot.tradeDate===days.at(-1)?.date?snapshot.records:[]};
+ return {symbol,days,remoteError,historyDays:days.filter(d=>[d.foreign,d.trust,d.dealer,d.total].every(Number.isFinite)).length,institutionalTradingDates,tradeDate:days.at(-1)?.date??null,source:remoteSource||persisted.source||latest?.source||snapshot?.records?.[0]?.source||'未取得',anomaly:snapshot&&snapshot.tradeDate===days.at(-1)?.date?snapshot.anomaly:null,records:snapshot&&snapshot.tradeDate===days.at(-1)?.date?snapshot.records:[]};
 }
 export async function attachReadyInstitutional(data:any){
  const ready=await readInstitutionalStock(String(data.id));
