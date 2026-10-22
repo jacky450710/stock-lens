@@ -10,7 +10,7 @@ export function productMarketResource(url:URL):MarketResource|null{
  const resources:Record<string,MarketResource>={
   '/api/search':'search','/api/market-heatmap':'heatmap','/api/data-status':'status',
   '/api/market-flow':url.searchParams.get('mode')==='history'?'flow-history':'flow-summary',
-  '/api/star-map':'star-map','/api/stock-summary':'stock',
+  '/api/star-map':'star-map','/api/stock-summary':'summary',
   '/api/stock':url.searchParams.get('history')==='1'?'history':url.searchParams.get('secondary')==='1'?'secondary':'stock',
   '/api/intraday':'intraday','/api/quote':'quote','/api/stock-news':'news',
   '/api/peer-pe':'peer-pe','/api/institutional-anomaly':url.searchParams.get('symbol')?'anomaly-stock':'anomalies',
@@ -29,9 +29,9 @@ export async function productMarketResponse(request:Request){try{
  if((symbolResource(resource)||resource==='etf'&&symbol)&&!catalog.stocks.some(s=>s.id===symbol))throw new MarketReaderError('MARKET_READER_SYMBOL_INVALID',400);
  if(url.pathname==='/api/institutional'&&url.searchParams.has('market')&&url.searchParams.get('market')!==(catalog.stocks.find(s=>s.id===symbol)?.market==='上櫃'?'TPEx':'TWSE'))throw new MarketReaderError('MARKET_READER_MARKET_INVALID',400);
  const result=await publishedMarketResource(resource,symbol,url.searchParams);
- const data=url.pathname==='/api/stock-summary'?{id:result.data.id,name:result.data.name,market:result.data.market,source:result.data.source,bars:result.data.bars.slice(-2),priceDataDate:result.effectiveDate,quote:result.data.latestOfficialQuote,latestPriceDate:result.data.latestPriceDate,remoteMarket:result.data.remoteMarket}:result.data;
+ const data=result.data;
  return jsonUtf8(data,{headers:{'Cache-Control':'private, no-store','X-Stock-Lens-Read-Only':'published-only'}});
- }catch(error){const response=readerError(error instanceof RemoteMarketError?new MarketReaderError(error.code,503,error.httpStatus):error);
+ }catch(error){console.warn(JSON.stringify({event:'stock_product_rejected',path:new URL(request.url).pathname,symbol:/^\d{4,6}$/.test(new URL(request.url).searchParams.get('id')||'')?new URL(request.url).searchParams.get('id'):null,errorCode:error instanceof RemoteMarketError?error.code:error instanceof MarketReaderError?error.code:'MARKET_READER_UNAVAILABLE',httpStatus:error instanceof MarketReaderError?error.status:503}));const response=readerError(error instanceof RemoteMarketError?new MarketReaderError(error.code,503,error.httpStatus):error);
  // Only internally constructed numeric timing/status metadata; never echo an
  // upstream body, error.message, request headers or authentication material.
  if(error instanceof RemoteMarketError&&error.timing)return jsonUtf8({...await response.json(),readerTiming:error.timing},{status:response.status,headers:response.headers});

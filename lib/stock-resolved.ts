@@ -1,3 +1,4 @@
+import {stockAnalysisData} from './stock-analysis-data';
 import {verifiedEps,epsComparableToPe} from './fundamental-normalization';
 import {analyze} from './analysis';
 import {numberOrNull,priceIntegrity,validDate,latestCompletedDate} from './data-integrity';
@@ -29,7 +30,7 @@ export function resolveStockData(input:any,overrides:{history?:any;news?:any;quo
   return {rows:accepted.sort((a,b)=>a.date.localeCompare(b.date)),issues:rejected};
  });
  // Prefer the newest useful series, not a non-null but empty hydrated field.
- candidates.sort((a,b)=>(b.rows.at(-1)?.date||'').localeCompare(a.rows.at(-1)?.date||'')||b.rows.length-a.rows.length);
+ candidates.sort((a,b)=>Number(b.rows.length>=60)-Number(a.rows.length>=60)||(b.rows.at(-1)?.date||'').localeCompare(a.rows.at(-1)?.date||'')||b.rows.length-a.rows.length);
  issues.push(...(candidates[0]?.issues||[]));
  const chosen=candidates[0]?.rows||[],bars=chosen.map((r,i)=>{
   const previous=chosen[i-1],reference=r.previousTradeDate||previous?.date||null;
@@ -92,5 +93,5 @@ export function resolveStockData(input:any,overrides:{history?:any;news?:any;quo
  const resolvedTechnicalData=bars.length?analyze(bars,id):null;
  const resolvedDatasets={rawPrice:resolvedQuoteData,history,adjustedPrice:resolvedAdjustedData,institutional:resolvedInstitutionalData,revenue:resolvedRevenueData,valuation:resolvedValuationData,news:resolvedNewsData};
  for(const [key,resolved]of Object.entries(resolvedDatasets)){if(key==='history')continue;ds[key]={...ds[key],value:key==='rawPrice'?bars:resolved.value,validation:key==='rawPrice'?{...rawValidation,valid:history.validation.valid,publicationFailed:failed('rawPrice')}:resolved.validation,dataDate:resolved.dataDate};}
- return {...data,per:resolvedPer,resolvedVersion:RESOLVED_VERSION,resolvedDatasets,resolvedQuoteData,resolvedPriceSeries:history,resolvedInstitutionalData,resolvedRevenueData,resolvedValuationData,resolvedNewsData,resolvedEtfData,resolvedTechnicalData,resolvedSupportResistance:resolvedTechnicalData?{support:resolvedTechnicalData.support,resistance:resolvedTechnicalData.resistance}:null,datasets:ds,bars,adjustedBars,adjustmentVersion:adjustedValue?.revision,quote,daily,dailyPrice:daily,priceHistory:bars,adjustedPriceHistory:adjustedBars,valuation,revenueHistory:revenue,revenue,newsSnapshot:news,institutionalHistory:days,flowAnalysis:days.length&&institutionalValidation.valid?analyzeFlow(bars,[],resolvedInstitutionalData.source||'',new Date(),days,institutionalValue.calendarDates):flow};
+ return {...data,...stockAnalysisData({...data,bars,quote,valuation,resolvedTechnicalData,datasets:ds}),per:resolvedPer,resolvedVersion:RESOLVED_VERSION,resolvedDatasets,resolvedQuoteData,resolvedPriceSeries:history,resolvedInstitutionalData,resolvedRevenueData,resolvedValuationData,resolvedNewsData,resolvedEtfData,resolvedTechnicalData,resolvedSupportResistance:resolvedTechnicalData?{support:resolvedTechnicalData.support,resistance:resolvedTechnicalData.resistance}:null,datasets:ds,bars,adjustedBars,adjustmentVersion:adjustedValue?.revision,quote,daily,dailyPrice:daily,priceHistory:bars,adjustedPriceHistory:adjustedBars,valuation,revenueHistory:revenue,revenue,newsSnapshot:news,institutionalHistory:days,flowAnalysis:days.length&&institutionalValidation.valid?analyzeFlow(bars,[],resolvedInstitutionalData.source||'',new Date(),days,institutionalValue.calendarDates):flow};
 }

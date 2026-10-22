@@ -82,13 +82,13 @@ export async function refreshDetail(base:any){const id=base.id,key=`v2:detail:${
  const data={datasets:ds,market:base.market,updatedAt:Date.now()};await writeSnapshot(key,data,latest);return data;
  })().finally(()=>inflight.delete(id));inflight.set(id,task);return task}
 export async function detailSnapshot(base:any,options:{sharedRead?:boolean}={}){
- const [saved,fresh,news,storedAdjusted,storedRevenue,etfDecisionFlow]=await Promise.all([readSnapshot<any>(`v2:detail:${base.id}`),attachReadyInstitutional(base).catch(()=>base),readStockNews(base.id),readAdjusted(base.id).catch(()=>[]),readRevenueHistory(base.id).catch(()=>({rows:[],source:null,updatedAt:0})),readDecisionEtf(String(base.id),base.bars?.at(-1)?.date||null).catch(()=>null)]);
+ const [saved,fresh,news,storedAdjusted,storedRevenue,etfDecisionFlow]=await Promise.all([readSnapshot<any>(`v2:detail:${base.id}`),attachReadyInstitutional(base).catch(()=>base),readStockNews(base.id).catch(()=>({news:[],status:'unavailable',stale:true,needsRefresh:false,errorReason:'NEWS_READ_UNAVAILABLE'})),readAdjusted(base.id).catch(()=>[]),readRevenueHistory(base.id).catch(()=>({rows:[],source:null,updatedAt:0})),readDecisionEtf(String(base.id),base.bars?.at(-1)?.date||null).catch(()=>null)]);
  const ds:any={...Object.fromEntries(['rawPrice','adjustedPrice','technical','institutional','valuation','revenue','companyProfile'].map(k=>[k,dataset(null,null,null,'SNAPSHOT_NOT_READY')])),...saved?.data?.datasets};
  const latest=base.bars?.at(-1)?.date||null;
  // The tables are authoritative published stores too, not just v2:detail JSON.
  const [valuationRow,profileRow,officialProfiles]=await Promise.all([
-  binding().prepare('SELECT trade_date,payload FROM valuation_snapshots WHERE symbol=? AND trade_date<=? ORDER BY trade_date DESC LIMIT 1').bind(String(base.id),latestCompletedDate()).first<any>().catch(()=>null),
-  binding().prepare('SELECT payload,source,data_date,updated_at FROM company_profiles WHERE symbol=?').bind(String(base.id)).first<any>().catch(()=>null),
+  Promise.resolve().then(()=>binding().prepare('SELECT trade_date,payload FROM valuation_snapshots WHERE symbol=? AND trade_date<=? ORDER BY trade_date DESC LIMIT 1').bind(String(base.id),latestCompletedDate()).first<any>()).catch(()=>null),
+  Promise.resolve().then(()=>binding().prepare('SELECT payload,source,data_date,updated_at FROM company_profiles WHERE symbol=?').bind(String(base.id)).first<any>()).catch(()=>null),
   ds.companyProfile?.value?Promise.resolve(null):readSnapshot<any[]>(`v2:official:${base.market==='上櫃'?'TPEx':'TWSE'}:profile`)
  ]);
  if(valuationRow)try{const v=hydrateValuation(JSON.parse(valuationRow.payload),valuationRow.trade_date),validation=validateDataset('valuation',v);if(v&&validation.valid&&(!ds.valuation?.value||valuationRow.trade_date>=(ds.valuation.dataDate||'')))ds.valuation={...dataset(v,'validated valuation store',valuationRow.trade_date,null,!!latest&&valuationRow.trade_date<latest),validation};}catch{}
