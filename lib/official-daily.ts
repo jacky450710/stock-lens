@@ -6,6 +6,19 @@ import {priceIntegrity,validDate,latestCompletedDate} from './data-integrity';
 import {readSnapshot,writeSnapshot} from './server-snapshot';
 import {boundedText} from './premium-batch-writer';
 const pending=new Map<string,Promise<ParsedDailyMarket[]>>();
+/** Explicit unpriced exclusions are different from silently dropped malformed OHLCV. */
+export function validatedOfficialPriceRows(parsed:ParsedDailyMarket[],market:string,date:string){
+ const seen=new Set<string>(),rows:ParsedDailyMarket[]=[];
+ for(const p of parsed){
+  if(p.market!==market||p.tradeDate!==date||seen.has(p.symbol))throw Error('OFFICIAL_PRICE_IDENTITY_INVALID');seen.add(p.symbol);
+  if(!Number.isSafeInteger(p.volume)||p.volume!<0||!Number.isFinite(p.turnoverValue)||p.turnoverValue!<0)throw Error('OFFICIAL_PRICE_UNITS_INVALID');
+  if([p.open,p.high,p.low,p.close].every(v=>v===null))continue;
+  try{rows.push(priceIntegrity({...p,previousClose:null,previousTradeDate:null,change:null,changePercent:null},{market,tradeDate:date}));}
+  catch{throw Error('OFFICIAL_PRICE_OHLCV_INVALID');}
+ }
+ if(!rows.length)throw Error('OFFICIAL_PRICE_NO_VALID_DATA');return rows;
+}
+
 export function parseTpexPriceTable(payload:any,date:string){
   if(disclosureDate(payload?.date)!==date)throw Error('TPEX_PRICE_DATE_MISMATCH');
   const table=payload.tables?.find((t:any)=>t.fields?.some((f:string)=>f==='收盤'||f==='收盤價'));
@@ -29,13 +42,13 @@ export async function officialDay(market:string,date:string,options:{persist?:bo
       // Only the confirmed official error-page redirect qualifies. No retry on
       // auth, rate limits, network errors or timeouts. Latest CSV must match date.
       if(!otc||!(e instanceof Error)||e.message!=='OFFICIAL_REDIRECT_ERROR_PAGE')throw e;
-      const rows=publishedTpexPrices(await publishedTpexCsv('price'),date).map(p=>priceIntegrity({...p,previousClose:null,previousTradeDate:null,change:null,changePercent:null},{tradeDate:date}));
+      const rows=validatedOfficialPriceRows(publishedTpexPrices(await publishedTpexCsv('price'),date),'上櫃',date);
       if(options.persist!==false)await writeSnapshot(key,{market:'上櫃',rows,source:'TPEx 官方公開 CSV',tradeDate:date},date);
       return rows as ParsedDailyMarket[];
     }
     if(!r.ok)throw Error('OFFICIAL_PRICE_HTTP_'+r.status);
     const payload:any=JSON.parse(await boundedText(r,2_000_000));if(!otc&&/沒有符合條件的資料/.test(String(payload?.stat))&&(!payload.data||payload.data.length===0)&&(!payload.tables||payload.tables.every((t:any)=>!t.data?.length)))throw Error('OFFICIAL_CONFIRMED_NO_SESSION');if(otc&&payload?.stat==='ok'&&disclosureDate(payload?.date)===date&&Array.isArray(payload.tables)&&payload.tables.every((t:any)=>Array.isArray(t.data)&&!t.data.length))throw Error('OFFICIAL_CONFIRMED_NO_SESSION');const parsed=otc?parseTpexPriceTable(payload,date):parseTwseMiIndex(payload,date);
-    const rows=parsed.flatMap(p=>{try{return [priceIntegrity({...p,previousClose:null,previousTradeDate:null,change:null,changePercent:null},{tradeDate:date})]}catch{return []}});
+    const rows=validatedOfficialPriceRows(parsed,market,date);
     if(!rows.length)throw Error('OFFICIAL_PRICE_NO_VALID_DATA');
     if(options.persist!==false)await writeSnapshot(key,{market:otc?'上櫃':'上市',rows,source:otc?'TPEx':'TWSE',tradeDate:date},date);
     return rows as ParsedDailyMarket[];
