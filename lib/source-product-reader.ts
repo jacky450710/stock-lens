@@ -4,8 +4,8 @@ import {MarketReaderError,readerError,symbolResource,type MarketResource} from '
 import {jsonUtf8} from './json-response';
 import {RemoteMarketError} from './remote-market-reader';
 
-/** Browser reads use the same published-only implementation as the signed BFF.
- * No legacy API handler, provider, refresh, member or Writer dispatch is used. */
+/** Browser reads use the same official-read-through implementation as the signed BFF.
+ * No legacy API handler, member mutation or Writer dispatch is used. */
 export function productMarketResource(url:URL):MarketResource|null{
  const resources:Record<string,MarketResource>={
   '/api/search':'search','/api/market-heatmap':'heatmap','/api/data-status':'status',
@@ -30,7 +30,7 @@ export async function productMarketResponse(request:Request){try{
  if(url.pathname==='/api/institutional'&&url.searchParams.has('market')&&url.searchParams.get('market')!==(catalog.stocks.find(s=>s.id===symbol)?.market==='上櫃'?'TPEx':'TWSE'))throw new MarketReaderError('MARKET_READER_MARKET_INVALID',400);
  const result=await publishedMarketResource(resource,symbol,url.searchParams);
  const data=result.data;
- return jsonUtf8(data,{headers:{'Cache-Control':'private, no-store','X-Stock-Lens-Read-Only':'published-only'}});
+ return jsonUtf8(data,{headers:{'Cache-Control':'private, no-store','X-Stock-Lens-Read-Only':'official-read-through-no-d1-writes'}});
  }catch(error){console.warn(JSON.stringify({event:'stock_product_rejected',path:new URL(request.url).pathname,symbol:/^\d{4,6}$/.test(new URL(request.url).searchParams.get('id')||'')?new URL(request.url).searchParams.get('id'):null,errorCode:error instanceof RemoteMarketError?error.code:error instanceof MarketReaderError?error.code:'MARKET_READER_UNAVAILABLE',httpStatus:error instanceof MarketReaderError?error.status:503}));const response=readerError(error instanceof RemoteMarketError?new MarketReaderError(error.code,503,error.httpStatus):error);
  // Only internally constructed numeric timing/status metadata; never echo an
  // upstream body, error.message, request headers or authentication material.

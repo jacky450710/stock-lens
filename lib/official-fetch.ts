@@ -10,12 +10,12 @@ export async function fetchOfficialJson(url:string,options:RequestInit={}){
  }
 
  if([301,302,303,307,308].includes(response.status)){
-  if(calls>=2){await response.body?.cancel();throw Error('OFFICIAL_REDIRECT_LIMIT');}
-  const location=response.headers.get('location');if(!location)throw Error('OFFICIAL_REDIRECT_MISSING');
+  if(calls>=2){await response.body?.cancel();throw Object.assign(Error('OFFICIAL_REDIRECT_LIMIT'),{httpStatus:response.status});}
+  const location=response.headers.get('location');if(!location)throw Object.assign(Error('OFFICIAL_REDIRECT_MISSING'),{httpStatus:response.status});
   const next=new URL(location,target);
-  let pathname:string;try{pathname=decodeURIComponent(next.pathname);}catch{throw Error('OFFICIAL_REDIRECT_REJECTED');}
-  if(next.origin!==target.origin||/login|captcha|challenge/i.test(pathname))throw Error('OFFICIAL_REDIRECT_REJECTED');
-  if(/(?:^|\/)errors?(?:\/|$|\.)/i.test(pathname))throw Error('OFFICIAL_REDIRECT_ERROR_PAGE');
+  let pathname:string;try{pathname=decodeURIComponent(next.pathname);}catch{throw Object.assign(Error('OFFICIAL_REDIRECT_REJECTED'),{httpStatus:response.status});}
+  if(next.origin!==target.origin||/login|captcha|challenge/i.test(pathname))throw Object.assign(Error('OFFICIAL_REDIRECT_REJECTED'),{httpStatus:response.status});
+  if(/(?:^|\/)errors?(?:\/|$|\.)/i.test(pathname))throw Object.assign(Error('OFFICIAL_REDIRECT_ERROR_PAGE'),{httpStatus:response.status});
   for(const [key,value]of target.searchParams)if(!next.searchParams.has(key))next.searchParams.set(key,value);
   response=await fetch(next,init);
  }

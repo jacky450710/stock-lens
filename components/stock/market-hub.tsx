@@ -213,8 +213,8 @@ export function MarketHub({
       try {
         // Owner-authorized Source updates use the same bounded native controller.
         if(!memberNavigation)await requestNativeMarketUpdate(true);
-        const sourceUpdated = await load(false);
-        if (sourceUpdated) await loadHeatmap(false);
+        const sourceUpdated = await load(true);
+        if (sourceUpdated) await loadHeatmap(true);
         if (tab === "waterfall") await loadHistory(true);
         if (tab === "ranking") { await loadAnomalySnapshot(true); window.dispatchEvent(new Event("stock-lens-anomaly-updated")); }
       } finally {
