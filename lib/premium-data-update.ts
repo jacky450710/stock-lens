@@ -71,7 +71,7 @@ export async function runUpdateStep(dataset?:UpdateDataset,startDate?:string,opt
   if(chosen.startsWith('price:')||chosen.startsWith('institutional:')){
    const market=chosen.split(':')[1] as 'TWSE'|'TPEx',price=chosen.startsWith('price:'),label=market==='TWSE'?'上市':'上櫃';
    state.cursor=startDate||state.cursor||await initialCursor(chosen,targetDate);
-   const finish=()=>{state.effectiveTradeDate=state.cursor;state.lastCheckedDate=state.cursor;state.cursor=nextCalendarDate(state.cursor);state.work=null;state.materializeCursor=0;state.stage='fetch';state.completeness=result?.completeness||'complete';};
+   const finish=()=>{state.effectiveTradeDate=state.cursor;state.lastCheckedDate=state.cursor;state.cursor=nextCalendarDate(state.cursor);state.work=null;state.materializeCursor=0;state.stage='fetch';state.completeness=result?.completeness||(chosen.startsWith('institutional:')?'partial':'complete');};
    if(state.work){
     if(state.work.stage!=='complete'){
      state.work=await stepRowWrite(state.work,price?rows=>completeOfficialPrices(rows,label,async date=>(await readSnapshot<any>(`official-price-day:${market}:${date}`,true))?.data?.rows||[]):undefined,assertLease);
