@@ -2,7 +2,7 @@
 // One explicit run: fresh private backup -> apply only pending additive migration ->
 // deploy with Cron OFF -> bounded official test-day jobs -> authenticated readback.
 import {readFileSync,mkdirSync,writeFileSync,readdirSync} from 'node:fs';import {resolve} from 'node:path';import {spawnSync} from 'node:child_process';import {createHash} from 'node:crypto';import {build} from 'esbuild';import {pathToFileURL} from 'node:url';
-import {hiddenTestKey} from './secure-test-input.mjs';import {checkRemoteTest,readRemoteTest} from './remote-test-policy.mjs';import {npmEntry,wranglerInvocation,requireProcessSuccess} from './remote-backup-runtime.mjs';
+import {hiddenTestKey} from './secure-test-input.mjs';import {checkRemoteTest,readRemoteTest} from './remote-test-policy.mjs';import {npmEntry,wranglerInvocation,requireProcessSuccess,nestedFailure} from './remote-backup-runtime.mjs';
 process.chdir(resolve(import.meta.dirname,'..'));
 if(process.argv.slice(2).join(' ')!=='--env test --ack-isolated-test-write')throw Error('EXPLICIT_ISOLATED_TEST_WRITE_ACK_REQUIRED');
 const policy=checkRemoteTest(readRemoteTest(),'test'),origin='https://stock-lens-market-data-test.jacky450710.workers.dev';
@@ -10,7 +10,7 @@ const directory=resolve('.local/daily-engine-test');mkdirSync(directory,{recursi
 const env={...process.env,CLOUDFLARE_ACCOUNT_ID:policy.account,WRANGLER_SEND_METRICS:'false',WRANGLER_WRITE_LOGS:'false'};
 let stage='secure-key-entry';const receipt={account:policy.account,databaseId:policy.databaseId,origin,cronEnabled:false,sitesChanged:false,formalD1Writes:0,stage,status:'running',rows:[]};
 const save=()=>writeFileSync(directory+'/receipt.json',JSON.stringify(receipt,null,2),{mode:0o600});
-function child(args,body){const r=spawnSync(process.execPath,args,{input:body,encoding:'utf8',timeout:900000,maxBuffer:16000000,env,windowsHide:true});return requireProcessSuccess(r,stage);}
+function child(args,body){const started=Date.now();const r=spawnSync(process.execPath,args,{input:body,encoding:'utf8',timeout:900000,maxBuffer:16000000,env,windowsHide:true});try{return requireProcessSuccess(r,stage,{elapsedMs:Date.now()-started});}catch(e){e.diagnostic=nestedFailure(r.stderr)||e.diagnostic;throw e;}}
 const wrangler=(args,body)=>child(wranglerInvocation(npmEntry(),[...args,'--config',resolve('wrangler.remote-test.jsonc'),'--env','test']),body);
 try{
  const reader=await hiddenTestKey('Existing independent TEST READER_KEY (hidden, unchanged): '),updater=await hiddenTestKey('New independent TEST UPDATER_KEY, save in your password manager (hidden): ');
@@ -49,4 +49,4 @@ try{
   if(count!==total||chain!==root)throw Error('READER_ROOT_INVALID');receipt.rows.push({dataset,date,count,rootHash:root,completeness:'partial'});
  }
  receipt.status='remote-test-readback-complete-or-partial';receipt.stage='complete';receipt.tenTradingDayAcceptance='not-certified';save();console.log(JSON.stringify(receipt,null,2));
-}catch(e){receipt.stage=stage;receipt.status='stopped';receipt.errorCode=/^[A-Z0-9_]+$/.test(e.message)?e.message:'OPERATION_FAILED_STOP_NO_RETRY';save();console.error(JSON.stringify({stage,errorCode:receipt.errorCode,cronEnabled:false,stop:true}));process.exitCode=1;}
+}catch(e){receipt.stage=stage;receipt.status='stopped';receipt.errorCode=/^[A-Z0-9_]+$/.test(e.message)?e.message:'OPERATION_FAILED_STOP_NO_RETRY';if(e.diagnostic)receipt.diagnostic=e.diagnostic;save();console.error(JSON.stringify({stage,errorCode:receipt.errorCode,diagnostic:receipt.diagnostic??null,cronEnabled:false,stop:true}));process.exitCode=1;}

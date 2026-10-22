@@ -23,7 +23,7 @@ git switch feature/market-daily-engine-acceptance
 node scripts/run-daily-engine-test.mjs --env test --ack-isolated-test-write
 ```
 
-For an existing ZIP checkout without Git, `releases/daily-engine-test-update.zip` contains only the 17 changed code/test/doc files plus an installer and checksums (about 42 KB), not a project redownload. Download from the final pinned GitHub commit, expand outside the service, run `Install.ps1 -Target <existing-market-data-service-folder>`, then the same Node command. Installer verifies every file and known pre-change hashes before copying, keeps a local code rollback copy and stops on unexpected local edits. It never touches secrets, data or Cloudflare. The PowerShell installer is prepared but not executed on Windows here.
+For an existing ZIP checkout without Git, `releases/daily-engine-test-update.zip` contains only the 19 changed code/test/doc files plus an installer and checksums (about 50 KB), not a project redownload. Download from the final pinned GitHub commit, expand outside the service, run `Install.ps1 -Target <existing-market-data-service-folder>`, then the same Node command. Installer verifies every file and known pre-change hashes before copying, keeps a local code rollback copy and stops on unexpected local edits. It never touches secrets, data or Cloudflare. The PowerShell installer is prepared but not executed on Windows here.
 
 Run in `market-data-service/`. The script has a hard-coded independent test account, Worker origin and database ID. It asks privately for the existing TEST Reader key and a distinct new TEST updater key you keep in your password manager; never send either through chat. ADMIN_KEY and READER_KEY are not changed. UPDATER_KEY is the only new secret.
 
@@ -55,3 +55,22 @@ Government datasets [11370](https://data.gov.tw/dataset/11370) and [11856](https
 For 2026-10-21, retained official payload SHA-256s: price `7324c8cb60b1e17607bd380292628774c25751b54a7ce98dae154cdf1a04aaab`; T86 `2fb5a876d54dd43b91268753d58eb6ab0b849a7e5594e336b57e803eb08c2f01`.
 
 Actual local persisted/read-back counts: TWSE **1245 partial**, T86 **1235 partial**. 10/20 and 10/21 price publications also accumulated in the same isolated database, without replacing the prior day. Closed/reopened DB and chunk-encrypted SQL/isolated restore verified all schema/index/row hashes and publication roots. Encryption keys in this local test are ephemeral; this is a restore exercise, not a recoverable production backup archive. No remote write, site update or Cron enablement occurred. The last live TWSE remains 10/20, TPEx 10/08, owner-confirmed rankings 10/14.
+
+
+## Windows counts-after fix (PR #20 follow-up)
+
+Owner evidence: Wrangler 4.151.2, schema-before/export/schema-after succeeded; compound UNION ALL counts-after terminated with 3221226505 (`0xC0000409`). This is a Windows process fail-fast status in the launch chain, not a returned D1 SQL syntax error. It does not establish which binary/module failed or whether query load, runtime or local security software caused it. No stack-buffer defect is asserted from this code alone; no Windows reproduction occurred here.
+
+Counts now use one bounded SELECT per allowlisted table, once, sequentially. Each response must have exactly one successful query envelope and one correctly named nonnegative safe-integer count matching the isolated restored export. The full table set must match before querying, including zero-row tables. Missing/duplicate/extra/malformed results, reported writes, failed queries or mismatches stop before DPAPI and before any success receipt/migration. No UNION, query retries or skipped counts.
+
+Failures include the precise `counts-after-<table>` stage, signed/unsigned numeric exit code, hex code, allowed signal, output byte counts, elapsed milliseconds, platform/architecture and Node version. No stdout/stderr text, SQL arguments, environment, URLs, keys or backup content are logged. The outer engine runner preserves only this allowlisted child diagnostic in its existing private receipt and console output. If single-table queries still fail-fast, stop and retain this diagnostic; the root trigger remains unproven. A Windows Application Error/Windows Error Reporting event's application name, module name, exception code and timestamp can distinguish the crashing binary without collecting dumps or credentials. Do not change antivirus/security settings or add retries.
+
+Update only the small existing ZIP package or this Git branch, then from the existing `market-data-service` folder run:
+
+```powershell
+node scripts/run-daily-engine-test.mjs --env test --ack-isolated-test-write
+```
+
+This repeats the backup that did not finish, retains `.local`, old exports and migration receipts, and applies only pending 0003 after every count plus isolated restore and DPAPI readback pass. It does not redo completed 0001/0002. No Sites, formal Writer or formal Cron action is added. Linux regression tests do not establish Windows DPAPI or the remote backup succeeded; owner-local completion is still required.
+
+The replacement ZIP is cumulative: it includes the original candidate payload plus the counts helper and regression tests. It accepts exact file hashes from the prior PR #20 commit as well as earlier supported baselines; unexpected local code edits still stop installation. `.local`, database files, DPAPI archives and migration receipts are never installation targets.

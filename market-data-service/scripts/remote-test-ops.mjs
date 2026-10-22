@@ -6,7 +6,7 @@ import {resolve} from 'node:path';
 import {createHash} from 'node:crypto';
 import {checkRemoteTest,readRemoteTest} from './remote-test-policy.mjs';
 import {inspectDatabase,MARKET_TABLES,CORE_MARKET_TABLES} from './backup.mjs';
-import {npmEntry,wranglerInvocation,requireProcessSuccess,parseReadonlyQuery,restoreExport,assertBackupReceipt,WRANGLER_VERSION} from './remote-backup-runtime.mjs';
+import {npmEntry,wranglerInvocation,requireProcessSuccess,parseReadonlyQuery,verifyRemoteCounts,restoreExport,assertBackupReceipt,WRANGLER_VERSION} from './remote-backup-runtime.mjs';
 process.chdir(resolve(import.meta.dirname,'..'));
 const action=process.argv[2];
 if(!['preflight','backup','migrate','deploy-disabled','secrets','enable','disable','cron-enable','cron-stop'].includes(action)||process.argv.slice(3).join(' ')!=='--env test')throw Error('USAGE_ACTION_EXPLICIT_ENV_TEST');
@@ -18,8 +18,9 @@ function wrangler(args,{capture=false,configPath=config,stage,interactive=false}
  npm??=npmEntry();stage??=args.slice(0,3).filter(x=>/^[a-z-]+$/.test(x)).join('-')||'wrangler';
  const env={...process.env,CLOUDFLARE_ACCOUNT_ID:policy.account,WRANGLER_SEND_METRICS:'false',WRANGLER_WRITE_LOGS:'false',FORCE_COLOR:'0',NO_COLOR:'1'};
  const run=(parameters,label,inherit=false)=>{
+  const started=Date.now();
   const result=spawnSync(process.execPath,wranglerInvocation(npm,parameters),{stdio:inherit?'inherit':['ignore','pipe','pipe'],encoding:'utf8',maxBuffer:16000000,timeout:300000,env,windowsHide:!inherit});
-  try{return requireProcessSuccess(result,label);}catch(error){console.error(JSON.stringify(error.diagnostic));throw Error('WRANGLER_STAGE_FAILED_'+label+'_STOP_NO_RETRY');}
+  try{return requireProcessSuccess(result,label,{elapsedMs:Date.now()-started});}catch(error){console.error(JSON.stringify(error.diagnostic));throw Error('WRANGLER_STAGE_FAILED_'+label+'_STOP_NO_RETRY');}
  };
  if(!versionConfirmed){
   const version=run(['--version'],'runtime-version').trim();
@@ -60,7 +61,8 @@ if(action==='backup'){
  const inventory=CORE_MARKET_TABLES.every(name=>names.includes(name))?inspectDatabase(restorePath):null;
  const schemaAfter=jsonQuery(schemaSql,'schema-after').flatMap(r=>r.results);
  if(JSON.stringify(schemaAfter)!==JSON.stringify(schema))throw Error('EXPORT_SCHEMA_CHANGED_STOP');
- if(names.length){const remote=jsonQuery(names.map(name=>`SELECT '${name}' AS tableName,COUNT(*) AS n FROM "${name}"`).join(' UNION ALL '),'counts-after').flatMap(r=>r.results||[]);if(remote.some(r=>counts[r.tableName]!==r.n)||remote.length!==names.length)throw Error('EXPORT_COUNT_MISMATCH_STOP');}
+ const countVerification=verifyRemoteCounts(names,counts,jsonQuery,tablesAllowed);
+ console.log(JSON.stringify({event:'backup_counts_verified',...countVerification}));
  const protect="$ErrorActionPreference='Stop'; Add-Type -AssemblyName System.Security; [Convert]::ToBase64String([Security.Cryptography.ProtectedData]::Protect([Convert]::FromBase64String([Console]::In.ReadToEnd()),$null,[Security.Cryptography.DataProtectionScope]::CurrentUser))";
  const encrypted=spawnSync('powershell.exe',['-NoProfile','-NonInteractive','-Command',protect],{input:backupSql.toString('base64'),encoding:'utf8',maxBuffer:96000000});
  try{requireProcessSuccess(encrypted,'dpapi-encrypt');}catch(error){console.error(JSON.stringify(error.diagnostic));throw Error('DPAPI_ENCRYPTION_FAILED_KEEP_LOCAL_SQL_PRIVATE');}
@@ -71,7 +73,7 @@ if(action==='backup'){
  try{requireProcessSuccess(checked,'dpapi-readback');}catch(error){console.error(JSON.stringify(error.diagnostic));throw Error('DPAPI_READBACK_FAILED');}
  if(hash(Buffer.from(checked.stdout.trim(),'base64'))!==hash(backupSql))throw Error('DPAPI_READBACK_FAILED');
  writeFileSync(directory+'/'+file,blob,{mode:0o600,flag:'wx'});
- const receipt={protocol:'stock-lens-test-backup-v2',exportVerified:true,schemaUnchanged:true,dpapiReadback:true,emptyUserSchema,wranglerVersion:WRANGLER_VERSION,account:policy.account,databaseId:policy.databaseId,file,createdAt:new Date().toISOString(),sqlSha256:hash(backupSql),sqlBytes:backupSql.length,schemaSha256:hash(JSON.stringify(schema)),encryptedSha256:hash(blob),localRestore:'pass',counts,marketInventory:inventory,remoteTimeTravelRestore:'not run',consistency:'test export; counts cross-checked; no claim of cross-table Sites backup',keyCustody:'Windows CurrentUser DPAPI'};
+ const receipt={protocol:'stock-lens-test-backup-v2',exportVerified:true,schemaUnchanged:true,dpapiReadback:true,emptyUserSchema,wranglerVersion:WRANGLER_VERSION,account:policy.account,databaseId:policy.databaseId,file,createdAt:new Date().toISOString(),sqlSha256:hash(backupSql),sqlBytes:backupSql.length,schemaSha256:hash(JSON.stringify(schema)),encryptedSha256:hash(blob),localRestore:'pass',counts,countVerification,marketInventory:inventory,remoteTimeTravelRestore:'not run',consistency:'test export; counts cross-checked; no claim of cross-table Sites backup',keyCustody:'Windows CurrentUser DPAPI'};
  writeFileSync(receiptPath,JSON.stringify(receipt,null,2),{mode:0o600});unlinkSync(sqlPath);unlinkSync(restorePath);console.log(JSON.stringify(receipt,null,2));
 }
 if(action==='migrate'){
