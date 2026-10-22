@@ -14,6 +14,7 @@ export interface Env {
   MARKET_DB: Database;
   SERVICE_ENABLED?: string; ALLOW_FIXTURES?: string; ALLOW_OFFICIAL_FETCH?: string;
   ADMIN_KEY?: string; READER_KEY?: string; UPDATER_KEY?: string;
+  CI_READER_KEY?: string; CI_UPDATER_KEY?: string; CI_ACCESS_UNTIL?: string;
   TEST_SCHEDULE_ENABLED?: string;
   TEST_SCHEDULE_UNTIL?: string;
   DAILY_UPDATE_ENABLED?: string;

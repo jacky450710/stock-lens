@@ -1,0 +1,108 @@
+name: Protected independent market test release
+on:
+  workflow_dispatch:
+    inputs:
+      trade_date:
+        description: 'Optional YYYY-MM-DD, at most 20 calendar days old; blank = Taipei candidate. Run after 16:00 Taipei on a weekday.'
+        required: false
+        type: string
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: market-test-cloud-operations
+  cancel-in-progress: false
+jobs:
+  approval-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.19.0'
+      - name: Check protected environment contract
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node market-data-service/scripts/ci-cloud-preflight.mjs --check-approval
+  test-release:
+    needs: approval-contract
+    environment: market-test
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    defaults:
+      run:
+        working-directory: market-data-service
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.19.0'
+      - name: Verify independent approval (no admin bypass substitution)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/ci-cloud-preflight.mjs --verify-review
+      - name: Install locked tools
+        run: |
+          npm ci --prefix .. --ignore-scripts --no-audit --no-fund
+          npm ci --prefix tooling --no-audit --no-fund
+      - name: Offline release gates
+        run: |
+          node --test --test-isolation=none --test-concurrency=1 tests/ci-release.test.mjs tests/ci-accept.test.mjs tests/ci-auth.test.mjs
+          node scripts/remote-test-policy.mjs --env test
+          node ../node_modules/typescript/bin/tsc -p tsconfig.json
+          node scripts/build-test-local.mjs
+      - name: Validate release secrets and official check window before any mutation
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_TEST_API_TOKEN }}
+          MARKET_BACKUP_KEY: ${{ secrets.MARKET_BACKUP_KEY }}
+          TRADE_DATE: ${{ inputs.trade_date }}
+        run: node scripts/ci-release.mjs preflight
+      - name: Export, restore, count, hash, encrypt (no remote writes)
+        id: backup
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_TEST_API_TOKEN }}
+          MARKET_BACKUP_KEY: ${{ secrets.MARKET_BACKUP_KEY }}
+        run: node scripts/ci-release.mjs backup
+      - name: Persist encrypted backup before any mutation
+        id: archive
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: market-test-backup
+          path: market-data-service/.local/ci-encrypted/backup.slbk
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+      - name: Remove local cipher to require actual artifact download
+        run: node -e "require('node:fs').rmSync('.local/ci-encrypted/backup.slbk')"
+      - name: Download this run's exact encrypted artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          artifact-ids: ${{ steps.archive.outputs.artifact-id }}
+          path: market-data-service/.local/ci-encrypted
+          merge-multiple: true
+      - name: Decrypt downloaded artifact and independently restore/verify
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_TEST_API_TOKEN }}
+          MARKET_BACKUP_KEY: ${{ secrets.MARKET_BACKUP_KEY }}
+          EXPECTED_CIPHER_SHA: ${{ steps.backup.outputs.cipher_sha256 }}
+        run: node scripts/ci-release.mjs verify
+      - name: Apply only pending 0003 after verified backup
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_TEST_API_TOKEN }}
+          MARKET_BACKUP_KEY: ${{ secrets.MARKET_BACKUP_KEY }}
+          EXPECTED_CIPHER_SHA: ${{ steps.backup.outputs.cipher_sha256 }}
+        run: node scripts/ci-release.mjs migrate
+      - name: Deploy fixed test Worker with Cron disabled
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_TEST_API_TOKEN }}
+          MARKET_BACKUP_KEY: ${{ secrets.MARKET_BACKUP_KEY }}
+          EXPECTED_CIPHER_SHA: ${{ steps.backup.outputs.cipher_sha256 }}
+        run: node scripts/ci-release.mjs deploy
+      - name: Real official TWSE and T86 checkpoints, idempotency and Reader roots
+        env:
+          TRADE_DATE: ${{ inputs.trade_date }}
+        run: node scripts/ci-accept.mjs
+      - name: Erase private runner scratch (artifact contains ciphertext only)
+        if: always()
+        run: node -e "for(const p of ['.local/ci-release','.local/ci-encrypted'])require('node:fs').rmSync(p,{recursive:true,force:true})"

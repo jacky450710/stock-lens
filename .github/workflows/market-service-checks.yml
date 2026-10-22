@@ -29,7 +29,7 @@ jobs:
       - name: Install isolated pinned CLI
         run: npm ci --no-audit --no-fund --prefix tooling
       - name: Process, backup, count and CI regression tests
-        run: node --test --test-isolation=none --test-concurrency=1 tests/remote-backup-runtime.test.mjs tests/remote-counts.test.mjs tests/remote-toolchain.test.mjs tests/ci-safety.test.mjs
+        run: node --test --test-isolation=none --test-concurrency=1 tests/remote-backup-runtime.test.mjs tests/remote-counts.test.mjs tests/remote-toolchain.test.mjs tests/ci-safety.test.mjs tests/ci-release.test.mjs tests/ci-accept.test.mjs tests/ci-auth.test.mjs
       - name: Config and typecheck
         run: |
           node scripts/remote-test-policy.mjs --env test
