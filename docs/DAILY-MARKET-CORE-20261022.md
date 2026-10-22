@@ -1,0 +1,9 @@
+# Daily market core change — 2026-10-22
+
+Code changes: `/update/day` delegates to the same fenced `engineStep` as `/update/run` and scheduled events. No feature flags are synthesized. Explicit backfills retain the engine's 20-calendar-day bound. Scheduled continuation can finish already validated write/verify/publish checkpoints outside the provider fetch window; it cannot start a provider fetch then. Invalid dates return the bounded-date error instead of throwing an unclassified RangeError. Existing lease, immutable publication, 25-row checkpoint and independent-market failure rules remain unchanged.
+
+Retained official HTTP payloads in `tests/official/*.json.gz` are public TWSE price/T86 responses, not database backups or fabricated fixtures. `manifest.json` commits their uncompressed SHA-256. Offline replay publishes price dates 2026-10-19, 20 and 21 and T86 21 to isolated SQLite, exercises both update entry points, verifies Readers, then proves replay performs zero fetches and zero writes. Prices remain partial (20: 1243, 21: 1245); T86 21 has 1235 records. This is not evidence of remote deployment or live automation.
+
+Verification: full service suite 170 pass / 0 fail / 1 skip; typecheck and offline test bundle pass. The existing planner test now permits an empty fixture anchor commit when cloned files already match; no planner or deployment protection was relaxed.
+
+No remote D1, Sites, Secret, Writer or Cron was changed. Migration 0003 is not applied by this change. TPEx CSV HTTP 302 remains unresolved; no alternate endpoint is represented as verified. Official TPEx documentation requests were also unavailable (403); that does not establish an official API outage. The existing Cloudflare test deployment remains the last remotely verified deployment until safe deployment credentials and the pending schema gate are available. Formal Source writes/Cron require separate approval.

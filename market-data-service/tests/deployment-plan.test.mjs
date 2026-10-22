@@ -72,7 +72,7 @@ test('Linux Node and PowerShell entry points use the same offline-only planner; 
   for(const name of ['deployment-plan-policy.mjs','prepare-test-deployment.mjs','prepare-test-deployment.ps1'])cpSync(join(service,'scripts',name),join(localService,'scripts',name));
   symlinkSync(realDependencies(),join(root,'node_modules'),process.platform==='win32'?'junction':'dir');
   git(root,['add','market-data-service/scripts']);
-  git(root,['-c','user.name=Local Plan Test','-c','user.email=offline-test@example.invalid','commit','--quiet','-m','Local-only planner fixture']);
+  git(root,['-c','user.name=Local Plan Test','-c','user.email=offline-test@example.invalid','commit','--quiet','--allow-empty','-m','Local-only planner fixture']);
   const baselineConfig=readFileSync(join(localService,'wrangler.jsonc'),'utf8');
   let builds=0;
   const realPlan=await preparePlan({service:localService,environment:'test'});

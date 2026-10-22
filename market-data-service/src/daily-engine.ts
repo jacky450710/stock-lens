@@ -1,5 +1,6 @@
 import type {Env} from './types';
 import {HttpError,sha256} from './format';
+import {validDate} from '../../lib/data-integrity';
 import {marketSession} from '../../lib/market-session';
 import {createJob,stepJob,getJob} from './jobs';
 import {datasetStep} from './dataset-jobs';
@@ -7,17 +8,28 @@ import {DATASETS,type Dataset} from './dataset-sources';
 /** Dates are candidates, never claimed trading sessions until their official response validates. */
 export function requestedDay(date:unknown,now=new Date()){
  const session=marketSession(now);const target=typeof date==='string'?date:session.candidateDate;
- if(!/^\d{4}-\d{2}-\d{2}$/.test(target)||new Date(target+'T00:00:00Z').toISOString().slice(0,10)!==target||target>session.candidateDate||Date.parse(session.calendarDate)-Date.parse(target)>20*86400000)throw new HttpError(400,'BOUNDED_TRADE_DATE_REQUIRED');
+ if(!validDate(target)||target>session.candidateDate||Date.parse(session.calendarDate)-Date.parse(target)>20*86400000)throw new HttpError(400,'BOUNDED_TRADE_DATE_REQUIRED');
  if([0,6].includes(new Date(target+'T00:00:00Z').getUTCDay()))throw new HttpError(400,'WEEKEND_NOT_CANDIDATE');
  return {target,session};
 }
 export async function engineStep(env:Env,input:{dataset?:Dataset;date?:string;scheduled?:boolean}={}){
  if(env.DATASET_ENGINE_ENABLED!=='1'||env.SERVICE_ENABLED!=='1'||env.ALLOW_FIXTURES!=='0'||env.ALLOW_OFFICIAL_FETCH!=='1')throw new HttpError(503,'DATASET_ENGINE_DISABLED');
  const {target,session}=requestedDay(input.date);let date=target;
- if(!session.canCheckDaily)return {status:'waiting-official-check-window',steps:0,reason:session.reason,date};
  if(input.scheduled&&(env.ENGINE_SCHEDULE_ENABLED!=='1'||!/^\d{10}$/.test(env.TEST_SCHEDULE_UNTIL||'')||Number(env.TEST_SCHEDULE_UNTIL)<=Date.now()/1000))return {status:'schedule-disabled-or-expired',steps:0,date};
  let dataset=input.dataset;
  if(dataset&&!DATASETS.includes(dataset))throw new HttpError(400,'DATASET_INVALID');
+ if(!session.canCheckDaily){
+  // Resume validated checkpoints outside the fetch window, without contacting a provider.
+  if(input.scheduled){
+   const ready=await env.MARKET_DB.prepare(`SELECT dataset,trade_date FROM (
+    SELECT 'TWSE:price' AS dataset,trade_date,lease_until,stage FROM jobs WHERE provenance='official'
+    UNION ALL SELECT dataset,trade_date,lease_until,stage FROM dataset_jobs
+   ) WHERE stage IN ('write','verify','publish') AND lease_until<=unixepoch() AND trade_date<=? AND (? IS NULL OR dataset=?) ORDER BY trade_date,dataset LIMIT 1`).bind(target,dataset||null,dataset||null).first<{dataset:Dataset;trade_date:string}>();
+   if(ready){dataset=ready.dataset;date=ready.trade_date;}
+   else return {status:'waiting-official-check-window',steps:0,reason:session.reason,date};
+  }else return {status:'waiting-official-check-window',steps:0,reason:session.reason,date};
+ }
+
  if(!dataset){
   const turn=await env.MARKET_DB.prepare('INSERT INTO engine_state(id,cursor) VALUES(1,0) ON CONFLICT(id) DO UPDATE SET cursor=(cursor+1)%4 RETURNING cursor').first<{cursor:number}>();
   for(let offset=0;offset<4;offset++){

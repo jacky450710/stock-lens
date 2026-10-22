@@ -1,0 +1,34 @@
+[
+  {
+    "file": "twse-official-20261019.json.gz",
+    "date": "2026-10-19",
+    "sha256": "ed065bae5d32a30f47b53ef10fd455307280c3114c111bff04f41a9976bcc8c2",
+    "officialOrigin": "https://www.twse.com.tw",
+    "endpoint": "/rwd/zh/afterTrading/MI_INDEX",
+    "evidence": "retained official HTTP 200 payload; offline replay is not remote deployment"
+  },
+  {
+    "file": "twse-official-20261020.json.gz",
+    "date": "2026-10-20",
+    "sha256": "959b02b6d28ffc52b9880db20d2df822df7d74ec60820ecf8f54813862e8107f",
+    "officialOrigin": "https://www.twse.com.tw",
+    "endpoint": "/rwd/zh/afterTrading/MI_INDEX",
+    "evidence": "retained official HTTP 200 payload; offline replay is not remote deployment"
+  },
+  {
+    "file": "twse-official-20261021.json.gz",
+    "date": "2026-10-21",
+    "sha256": "7324c8cb60b1e17607bd380292628774c25751b54a7ce98dae154cdf1a04aaab",
+    "officialOrigin": "https://www.twse.com.tw",
+    "endpoint": "/rwd/zh/afterTrading/MI_INDEX",
+    "evidence": "retained official HTTP 200 payload; offline replay is not remote deployment"
+  },
+  {
+    "file": "twse-t86-official-20261021.json.gz",
+    "date": "2026-10-21",
+    "sha256": "2fb5a876d54dd43b91268753d58eb6ab0b849a7e5594e336b57e803eb08c2f01",
+    "officialOrigin": "https://www.twse.com.tw",
+    "endpoint": "/rwd/zh/fund/T86",
+    "evidence": "retained official HTTP 200 payload; offline replay is not remote deployment"
+  }
+]
