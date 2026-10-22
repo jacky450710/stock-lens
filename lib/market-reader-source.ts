@@ -1,4 +1,4 @@
-import {officialOnline,onlineQuote,onlineHeatmap,onlineFlow,onlineHistory} from './official-online-market';
+import {officialOnline,onlineQuote,onlineHeatmap,onlineFlow,onlineHistory,onlineStockResult} from './official-online-market';
 import {nativeMarketDate,nativeQuoteAfter,nativeHistory,nativeInstitutionalView} from './native-published-reader';
 import {officialHistoryReadthrough} from './official-history-readthrough';
 import {trustedAnalysisHistory,withStockAnalysisData} from './stock-analysis-data';
@@ -54,8 +54,8 @@ export async function publishedMarketResource(resource:MarketResource,symbol:str
   return {data:{...data,remoteMarket:{enabled:false,status:'disabled'}},effectiveDate:null,snapshotUpdatedAt:null};
  }
  if(resource==='quote'){
-  const stock=catalog.stocks.find(s=>s.id===symbol),live=await officialOnline('price',stock?.market==='上櫃'?'TPEx':'TWSE',fresh);quoteAttempt=live.online;
-  if(live.publication&&live.publication.date>=(await nativeMarketDate(stock?.market==='上櫃'?'TPEx':'TWSE')||'')){const q=onlineQuote(live.publication,symbol,live.online);if(q)return {data:q,effectiveDate:q.tradeDate,snapshotUpdatedAt:q.fetchedAt};}
+  const stock=catalog.stocks.find(s=>s.id===symbol),live=await officialOnline('price',stock?.market==='上櫃'?'TPEx':'TWSE',fresh);quoteAttempt=onlineStockResult(live,symbol).online;
+  if(live.publication&&live.publication.date>=(await nativeMarketDate(stock?.market==='上櫃'?'TPEx':'TWSE')||'')){const q=onlineStockResult(live,symbol).quote;if(q)return {data:q,effectiveDate:q.tradeDate,snapshotUpdatedAt:q.fetchedAt};}
  }
  if(resource==='quote'){
   const retained=await readSnapshot<any>(key),native=await nativeQuoteAfter(symbol,retained?.data?.tradeDate||'1900-01-01');
@@ -65,7 +65,7 @@ export async function publishedMarketResource(resource:MarketResource,symbol:str
   const stock=catalog.stocks.find(s=>s.id===symbol),saved=await publishedStockSnapshot(symbol);
   let bars:any[]=[];if(saved?.data?.id===symbol)try{bars=trustedAnalysisHistory(saved.data.bars,symbol,stock!.market).slice(-2);}catch{}
   let quote:any=null,errorCode:string|null=null;
-  const online=await officialOnline('price',stock?.market==='上櫃'?'TPEx':'TWSE',fresh);if(online.publication&&online.publication.date>=(bars.at(-1)?.date||''))quote=onlineQuote(online.publication,symbol,online.online);else errorCode=online.online.errorCode;
+  const response=await officialOnline('price',stock?.market==='上櫃'?'TPEx':'TWSE',fresh),online=onlineStockResult(response,symbol);if(response.publication&&response.publication.date>=(bars.at(-1)?.date||''))quote=online.quote;else errorCode=online.online.errorCode;
 
   if(!quote)try{quote=await nativeQuoteAfter(symbol,bars.at(-1)?.date||'1900-01-01');}catch{errorCode='NATIVE_PUBLICATION_UNAVAILABLE';}
   if(!bars.length&&!quote)throw new MarketReaderError('MARKET_READER_CORE_INPUT_MISSING');
@@ -125,7 +125,7 @@ export async function publishedMarketResource(resource:MarketResource,symbol:str
     try{detail=await nativeHistory(detail,native);}catch(e){detail={...detail,historyReadError:e instanceof Error&&/^NATIVE_[A-Z_]+$/.test(e.message)?e.message:'NATIVE_HISTORY_UNAVAILABLE'};}
     detail={...detail,remoteMarket:undefined,latestOfficialQuote:native,latestPriceDate:native.tradeDate};
    }}catch{detail={...detail,nativeReadError:'NATIVE_PUBLICATION_UNAVAILABLE'};}
-  const live=await officialOnline('price',data.market==='上櫃'?'TPEx':'TWSE',fresh),latest=live.publication?onlineQuote(live.publication,symbol,live.online):null;
+  const live=onlineStockResult(await officialOnline('price',data.market==='上櫃'?'TPEx':'TWSE',fresh),symbol),latest=live.quote;
   if(latest&&latest.tradeDate>=(detail.latestOfficialQuote?.tradeDate||detail.bars.at(-1).date)){
    if(detail.bars.at(-1).date<latest.tradeDate)try{detail=await onlineHistory(detail,latest);}catch(e){detail={...detail,historyReadError:e instanceof Error&&/^OFFICIAL_ONLINE_[A-Z_]+$/.test(e.message)?e.message:'OFFICIAL_ONLINE_HISTORY_UNAVAILABLE'};}
    detail={...detail,quote:latest,latestOfficialQuote:latest,latestPriceDate:latest.tradeDate,remoteMarket:undefined,onlineSource:live.online};

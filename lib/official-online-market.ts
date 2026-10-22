@@ -116,3 +116,9 @@ export async function onlineHistory(data:any,q:any){
  if(last?.date!==q.tradeDate||['open','high','low','volume'].some(k=>last[k]!==q[k])||last.close!==q.price)throw Error('OFFICIAL_ONLINE_HISTORY_QUOTE_CONFLICT');assertDataset('rawPrice',bars,{symbol:data.id,market:data.market});
  const analysis=analyze(bars,data.id);return {...data,bars,analysis,priceDataDate:q.tradeDate,technicalDataDate:q.tradeDate,historyReadError:null,remoteReadError:null,nativeReadError:null,rawPriceStale:false,historyReadThrough:{verified:true,to:q.tradeDate,storedThrough:after,persistence:'response-only'},datasets:{...data.datasets,rawPrice:{...data.datasets?.rawPrice,value:bars,dataDate:q.tradeDate},technical:{...data.datasets?.technical,value:analysis,dataDate:q.tradeDate}}};
 }
+/** Market HTTP success is not proof that the requested security has a valid quote. */
+export function onlineStockResult(response:any,symbol:string){
+ const quote=response.publication?onlineQuote(response.publication,symbol,response.online):null;
+ const online=quote?response.online:{...response.online,symbol,marketTradeDate:response.online.tradeDate,tradeDate:null,lastSuccessAt:null,networkSucceeded:false,mode:'historical-cache',errorCode:response.online.errorCode||'OFFICIAL_SYMBOL_UNPRICED_OR_NOT_PUBLISHED'};
+ return {quote:quote?{...quote,onlineSource:online}:null,online};
+}
