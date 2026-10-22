@@ -9,6 +9,9 @@ import {latestCompletedDate} from './data-integrity';
 import {assertIntradayPublication} from './intraday-candles';
 import {canReadStock,finishAnalysis} from './membership';
 import {MARKET_READER_SOURCE_ID,MARKET_READER_CLIENT_ID,MARKET_READER_ORIGIN,MARKET_READER_PATH,MARKET_READER_VERSION,readerMac,macEqual,readerRequestText,MarketReaderError,readerError,symbolResource,type MarketResource} from './market-reader-protocol';
+// Cold Source reads may verify two immutable daily publications (2s head +
+// 4s pages each) and signed 2s history. One bounded 16s request; never retry.
+export const SOURCE_READ_TIMEOUT_MS=16000;
 const cache=new Map<string,{at:number;value:any}>(),pending=new Map<string,Promise<any>>(),cooldown=new Map<string,number>();
 export function assertMarketReaderConfigured(){const vars=marketReaderEnvironment() as any;
  if(hosting.project_id!==MARKET_READER_CLIENT_ID||vars.LOCKED_V2_MARKET_READS_ENABLED!=='1')throw new MarketReaderError('MARKET_READER_DISABLED');
@@ -25,7 +28,7 @@ export async function readLockedMarket(resource:MarketResource,symbol='',options
  const task=(async()=>{try{
   const url=new URL(vars.LOCKED_V2_MARKET_READER_URL);url.searchParams.set('resource',resource);if(symbol)url.searchParams.set('symbol',symbol);for(const [key,value]of Object.entries(options).sort()){if(!['kind','etf','period'].includes(key)||resource!=='etf')throw new MarketReaderError('MARKET_READER_REQUEST_INVALID',400);url.searchParams.set(key,value);}
   const time=String(Date.now()),nonce=crypto.randomUUID();let response:Response;
-  try{response=await fetch(url,{method:'GET',redirect:'manual',signal:AbortSignal.timeout(6000),headers:{'Accept':'application/json','OAI-Sites-Authorization':'Bearer '+vars.LOCKED_V2_READER_DISPATCH_TOKEN,'X-Market-Reader-Client':MARKET_READER_CLIENT_ID,'X-Market-Reader-Time':time,'X-Market-Reader-Nonce':nonce,'X-Market-Reader-Signature':await readerMac(vars.LOCKED_V2_READER_SECRET,readerRequestText(time,nonce,url.pathname+url.search))}});}
+  try{response=await fetch(url,{method:'GET',redirect:'manual',signal:AbortSignal.timeout(SOURCE_READ_TIMEOUT_MS),headers:{'Accept':'application/json','OAI-Sites-Authorization':'Bearer '+vars.LOCKED_V2_READER_DISPATCH_TOKEN,'X-Market-Reader-Client':MARKET_READER_CLIENT_ID,'X-Market-Reader-Time':time,'X-Market-Reader-Nonce':nonce,'X-Market-Reader-Signature':await readerMac(vars.LOCKED_V2_READER_SECRET,readerRequestText(time,nonce,url.pathname+url.search))}});}
   catch(e){throw new MarketReaderError((e as Error)?.name==='TimeoutError'||(e as Error)?.name==='AbortError'?'MARKET_READER_TIMEOUT':'MARKET_READER_NETWORK_ERROR');}
   if(!response.ok)throw new MarketReaderError(response.status===401||response.status===403?'MARKET_READER_AUTH_REJECTED':response.status===429?'MARKET_READER_RATE_LIMITED':'MARKET_READER_UPSTREAM_UNAVAILABLE',503,response.status);
   const text=await boundedText(response,6000000);
