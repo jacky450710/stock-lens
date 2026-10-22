@@ -1,3 +1,4 @@
+import {nativeSourceUpdate,SOURCE_UPDATE_PATH} from '../lib/source-update-host';
 import hosting from '../.openai/hosting.json';
 import {marketReaderEnvironment} from '../lib/site-mode';
 import {marketReaderResponse} from '../lib/market-reader-source';
@@ -19,6 +20,7 @@ const worker={
     if(hosting.project_id!==SOURCE||vars.DATA_JOB_OWNER_PRIVATE!=='1'||vars.STOCK_LENS_MODE!=='unlocked')return denied();
     // Authenticate before any read. Default is published-only; separately gated
     // read-through capabilities never dispatch quota mutations or Writers.
+    if(url.pathname===SOURCE_UPDATE_PATH||url.pathname==='/api/data-refresh')return nativeSourceUpdate(request);
     if(url.pathname===MARKET_READER_PATH)return marketReaderResponse(request);
     if(url.pathname==='/api/mode'&&['GET','HEAD'].includes(request.method))return jsonUtf8({mode:'unlocked'},{headers:{'Cache-Control':'private, no-store'}});
     if(productMarketResource(url))return productMarketResponse(request);

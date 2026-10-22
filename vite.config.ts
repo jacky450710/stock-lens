@@ -56,7 +56,7 @@ export default defineConfig(async () => {
     },
     plugins: [
       {name:'source-readonly-runtime-capability',enforce:'pre' as const,resolveId(source:string,importer:string|undefined){
-        if(source==='cloudflare:workers'&&importer?.startsWith(process.cwd()+'/')&&!importer.includes('/node_modules/')&&!importer.endsWith('/source-reader-runtime.ts'))return resolve('lib/source-reader-runtime.ts');
+        if(source==='cloudflare:workers'&&importer?.startsWith(process.cwd()+'/')&&!importer.includes('/node_modules/')&&!importer.endsWith('/source-reader-runtime.ts')&&!importer.endsWith('/source-update-host.ts'))return resolve('lib/source-reader-runtime.ts');
       }},
       vinext(),
       sites(),

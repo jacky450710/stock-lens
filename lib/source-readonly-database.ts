@@ -1,3 +1,4 @@
+import {updateDatabase} from './source-update-context';
 /** Diagnostic-build capability: no raw binding, mutation method or arbitrary SQL escapes. */
 const allowed = new Set([
   ...['data_snapshots','data_snapshot_chunks','market_snapshot_jobs','trusted_market_snapshot_records'].map(table=>'SELECT COUNT(*) AS count FROM '+table),
@@ -10,6 +11,7 @@ const allowed = new Set([
 const denied=()=>{throw Error('SOURCE_DIAGNOSTIC_WRITE_BLOCKED');};
 export function sourceReadonlyDatabase(binding: any): any {
   if(!binding)return undefined;
+  const updater=updateDatabase();if(updater)return updater;
   return Object.freeze({
     prepare(sql:string){
       if(typeof sql!=='string'||!allowed.has(sql))return denied();

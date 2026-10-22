@@ -1,3 +1,4 @@
+import {updateDatabase} from './source-update-context';
 // @ts-expect-error Baseline lacks generated Workers module declarations; the host supplies this runtime module.
 import {env as rawEnv} from 'cloudflare:workers';
 import {SOURCE_READER_SQL} from './source-reader-sql';
@@ -25,7 +26,7 @@ export function readerDatabase(binding:any):any{
 const runtimeKeys=new Set(['STOCK_LENS_MODE','DATA_JOB_OWNER_PRIVATE','MARKET_READER_V2_ENABLED','MARKET_READER_V2_SECRET','PREMIUM_DATA_UPSTREAM','PREMIUM_READONLY_INSPECT_ENABLED','MARKET_REMOTE_READS_ENABLED','MARKET_REMOTE_READER_KEY','MARKET_REMOTE_TWSE_DATE','MARKET_REMOTE_TWSE_ROOT','MARKET_REMOTE_TWSE_COUNT','MARKET_TWSE_DATED_READS_ENABLED','MARKET_REMOTE_LATEST_ENABLED','MARKET_INTRADAY_LIVE_ENABLED','INTRADAY_FUGLE_CONTRACT']);
 export const env=new Proxy({} as Record<string,unknown>,{get(_target,key){
  if(key==='FUGLE_API_KEY')return (rawEnv as any).MARKET_INTRADAY_LIVE_ENABLED==='1'?(rawEnv as any).FUGLE_API_KEY:undefined;
- if(key==='DB')return readerDatabase((rawEnv as any).DB);
+ if(key==='DB')return updateDatabase()||readerDatabase((rawEnv as any).DB);
  return typeof key==='string'&&runtimeKeys.has(key)?(rawEnv as any)[key]:undefined;
 }});
 export const waitUntil=blocked;

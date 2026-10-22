@@ -39,8 +39,9 @@ async function initialCursor(dataset:UpdateDataset,target:string){
  const latest=dates.at(-1),anchor=[flow,latest].filter((d:any)=>validDate(d)&&d<=target).sort()[0];
  return anchor?nextCalendarDate(anchor):target;
 }
-export async function runUpdateStep(dataset?:UpdateDataset,startDate?:string,options:{batchSize?:number;recoverInterrupted?:boolean}={}){
- const vars=env as any,db=binding(),targetDate=latestCompletedDate(),states=await updateStates(),now=Date.now();
+export async function runUpdateStep(dataset?:UpdateDataset,startDate?:string,options:{batchSize?:number;recoverInterrupted?:boolean;resumeVerifiedCheckpoint?:boolean;targetDate?:string}={}){
+ if(options.targetDate&&(!validDate(options.targetDate)||options.targetDate>latestCompletedDate()))throw Error('UPDATE_TARGET_DATE_INVALID');
+ const vars=env as any,db=binding(),targetDate=options.targetDate||latestCompletedDate(),states=await updateStates(),now=Date.now();
  let batchSize=validatedBatchSize(options.batchSize??WRITER_CONFIG.batchSize);
  const choices=vars.PREMIUM_DATA_UPSTREAM?(['replication'] as UpdateDataset[]):UPDATE_DATASETS.filter(d=>d!=='replication');
  if(dataset&&!choices.includes(dataset))throw Error('UPDATE_DATASET_NOT_ALLOWED');
@@ -59,8 +60,9 @@ export async function runUpdateStep(dataset?:UpdateDataset,startDate?:string,opt
  const assertLease=async()=>{const r=await db.prepare("SELECT lease_until FROM market_snapshot_jobs WHERE id=? AND json_extract(payload,'$.leaseToken')=?").bind(id(chosen),token).first<any>();if(!r||r.lease_until<=Date.now())throw Error('WRITER_LEASE_EXPIRED');};
  const save=async()=>db.prepare("UPDATE market_snapshot_jobs SET lease_until=0,payload=? WHERE id=? AND json_extract(payload,'$.leaseToken')=?").bind(JSON.stringify(state),id(chosen),token).run();
  if(['resource_exceeded','blocked_validation','blocked_dependency'].includes(state.status)&&!options.recoverInterrupted){await save();const {work,derivedWork,leaseToken,replicationCursor,...view}=state;return view;}
+ if(state.status==='running'&&options.resumeVerifiedCheckpoint&&state.resumePolicy==='source-native-v1'&&state.work&&['validate','write','header','publish'].includes(state.work.stage))state={...state,status:'partial'};
  if(state.status==='running'&&!options.recoverInterrupted){state={...state,status:'resource_exceeded',lastError:'INVOCATION_INTERRUPTED_REQUIRES_REVIEW: termination cause must be checked in Worker logs',nextRetryAt:null,leaseToken:token};await save();return state;}
- state={...state,targetDate,lastAttemptAt:now,leaseToken:token,status:'running',writerRelease:WRITER_CONFIG.release,batchSize,stage:chosen==='derived:market'?'derive:'+(state.derivePhase||'summary'):chosen==='etf'?'fetch:single-etf':chosen==='replication'?'replicate':state.work?.stage||'fetch'};
+ state={...state,...(options.resumeVerifiedCheckpoint?{resumePolicy:'source-native-v1'}:{}),targetDate,lastAttemptAt:now,leaseToken:token,status:'running',writerRelease:WRITER_CONFIG.release,batchSize,stage:chosen==='derived:market'?'derive:'+(state.derivePhase||'summary'):chosen==='etf'?'fetch:single-etf':chosen==='replication'?'replicate':state.work?.stage||'fetch'};
  // Save the active stage BEFORE work. A hard 1102/termination cannot be caught,
  // so an expired running lease must fail closed rather than repeat that payload.
  await db.prepare("UPDATE market_snapshot_jobs SET payload=? WHERE id=? AND json_extract(payload,'$.leaseToken')=?").bind(JSON.stringify(state),id(chosen),token).run();

@@ -80,6 +80,16 @@ export async function stepRowWrite(job:RowWrite,normalize?:(rows:any[])=>Promise
   await d.batch(pieces.slice(cursor,next).map((part,i)=>d.prepare('INSERT INTO data_snapshot_chunks (key,chunk_index,payload) VALUES (?,?,?) ON CONFLICT(key,chunk_index) DO UPDATE SET payload=excluded.payload').bind(job.generation,cursor+i,part)));
   return {...job,headerCursor:next,stage:next===pieces.length?'publish':'header'};
  }
+ // A published pointer can survive a lost response before the job checkpoint.
+ // Verify the committed generation and finish without rewriting its chunks/pointer.
+ const committed=await readSnapshot<any>(job.key,true),publishedPointer='@chunks:'+job.generation+':'+(count+prefixCount+1);
+ if(committed?.generation===publishedPointer){
+  const parts=await d.prepare('SELECT chunk_index,payload FROM data_snapshot_chunks WHERE key=? ORDER BY chunk_index').bind(job.generation).all<any>();
+  if(parts.results?.length!==count+prefixCount+1||parts.results.some((r:any,i:number)=>r.chunk_index!==i)||committed.data[job.rowField]?.length!==job.totalItems)throw Error('WRITER_PUBLICATION_READBACK');
+  let chain='';for(const r of parts.results.slice(prefixCount,-1)){const body=r.chunk_index===prefixCount?r.payload:r.payload.slice(1);chain=await checksum(chain+':'+await checksum(body));}if(chain!==job.chain)throw Error('WRITER_CHAIN_MISMATCH');
+  assertSnapshotIntegrity(job.key,committed.data,job.date,null);assertPublication(job.key,committed.data,job.date,null);
+  return {...job,stage:'complete',metrics:{...job.metrics,publishMs:performance.now()-start,skipped:true,checksum:await checksum(JSON.stringify(committed.data))}};
+ }
  // The final gate executes once, after bounded row/header writes. No old
  // 20-session computation is called while assembling or activating a pointer.
  const wrappers=[d.prepare('INSERT INTO data_snapshot_chunks (key,chunk_index,payload) VALUES (?,?,?) ON CONFLICT(key,chunk_index) DO UPDATE SET payload=excluded.payload').bind(job.generation,prefixCount+count,']}')];
