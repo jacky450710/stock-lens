@@ -21,12 +21,12 @@ export function assertMarketReaderConfigured(){const vars=marketReaderEnvironmen
 }
 export async function readLockedMarket(resource:MarketResource,symbol='',options:Record<string,string>={}){
  assertMarketReaderConfigured();const vars=marketReaderEnvironment() as any,optionKey=JSON.stringify(Object.entries(options).sort()),key=resource+':'+symbol+':'+optionKey,hit=cache.get(key);
- if(hit&&Date.now()-hit.at<10000)return hit.value;
+ if(options.refresh!=='1'&&hit&&Date.now()-hit.at<10000)return hit.value;
  if(pending.has(key))return pending.get(key)!;
  if((cooldown.get(key)||0)>Date.now())throw new MarketReaderError('MARKET_READER_COOLDOWN');
  if(pending.size>=4)throw new MarketReaderError('MARKET_READER_BUSY');
  const task=(async()=>{try{
-  const url=new URL(vars.LOCKED_V2_MARKET_READER_URL);url.searchParams.set('resource',resource);if(resource==='stock'||resource==='secondary')url.searchParams.set('contract',STOCK_ANALYSIS_CONTRACT);if(symbol)url.searchParams.set('symbol',symbol);for(const [key,value]of Object.entries(options).sort()){if(!['kind','etf','period'].includes(key)||resource!=='etf')throw new MarketReaderError('MARKET_READER_REQUEST_INVALID',400);url.searchParams.set(key,value);}
+  const url=new URL(vars.LOCKED_V2_MARKET_READER_URL);url.searchParams.set('resource',resource);if(resource==='stock'||resource==='secondary')url.searchParams.set('contract',STOCK_ANALYSIS_CONTRACT);if(symbol)url.searchParams.set('symbol',symbol);for(const [key,value]of Object.entries(options).sort()){if(!(key==='refresh'&&value==='1')&&(!['kind','etf','period'].includes(key)||resource!=='etf'))throw new MarketReaderError('MARKET_READER_REQUEST_INVALID',400);url.searchParams.set(key,value);}
   const time=String(Date.now()),nonce=crypto.randomUUID();let response:Response;
   try{response=await fetch(url,{method:'GET',redirect:'manual',signal:AbortSignal.timeout(SOURCE_READ_TIMEOUT_MS),headers:{'Accept':'application/json','OAI-Sites-Authorization':'Bearer '+vars.LOCKED_V2_READER_DISPATCH_TOKEN,'X-Market-Reader-Client':MARKET_READER_CLIENT_ID,'X-Market-Reader-Time':time,'X-Market-Reader-Nonce':nonce,'X-Market-Reader-Signature':await readerMac(vars.LOCKED_V2_READER_SECRET,readerRequestText(time,nonce,url.pathname+url.search))}});}
   catch(e){throw new MarketReaderError((e as Error)?.name==='TimeoutError'||(e as Error)?.name==='AbortError'?'MARKET_READER_TIMEOUT':'MARKET_READER_NETWORK_ERROR');}
@@ -51,6 +51,7 @@ export async function lockedMarketResponse(request:Request,member:any){try{
  if(request.method!=='GET'&&!(url.pathname==='/api/stock'&&request.method==='POST'))throw new MarketReaderError('MARKET_READER_METHOD_REJECTED',405);
  if((symbolResource(resource)||resource==='etf'&&symbol)&&!/^\d{4,6}$/.test(symbol))throw new MarketReaderError('MARKET_READER_SYMBOL_INVALID',400);
  const options=resource==='etf'?Object.fromEntries(['kind','etf','period'].filter(k=>url.searchParams.has(k)).map(k=>[k,url.searchParams.get(k)!])):{};
+ if(url.searchParams.get('refresh')==='1')options.refresh='1';
  const result=await readLockedMarket(resource,symbol,options),data=result.data;
  if(symbolResource(resource)||resource==='etf'&&symbol){
   const date=result.effectiveDate,entitlementDate=result.entitlementDate;
