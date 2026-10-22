@@ -10,6 +10,7 @@ import {canonicalMarketRecord} from './canonical-market';
 import {classificationFor} from './classification-snapshot';
 import {institutionalFlowView} from './remote-institutional-reader';
 import {analyze} from './analysis';
+import {officialHistoryReadthrough} from './official-history-readthrough';
 import {parseOfficialPriceMonth} from './official-price-history';
 import catalog from './data/stocks.json';
 export const OFFICIAL_ONLINE_VERSION='sites-official-online-v1';
@@ -26,12 +27,12 @@ const stockIndex=new Map(catalog.stocks.map(s=>[s.id,s]));
 const cache=new Map<string,State>(),pending=new Map<string,Promise<any>>();let active=0;
 const errorCode=(e:unknown)=>e instanceof Error&&/^[A-Z][A-Z0-9_]{1,90}$/.test(e.message)?e.message:e instanceof Error&&/Timeout|Abort/.test(e.name)?'OFFICIAL_ONLINE_TIMEOUT':'OFFICIAL_ONLINE_NETWORK_ERROR';
 async function sha(text:string){return [...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text)))].map(n=>n.toString(16).padStart(2,'0')).join('');}
-async function json(url:string){
- const started=performance.now();const response=await fetchOfficialJson(url,{redirect:'manual',signal:AbortSignal.timeout(4500),headers:{Accept:'application/json','User-Agent':'StockLensV2/2.0'}});
+async function json(url:string,timeoutMs=4500){
+ const started=performance.now();const response=await fetchOfficialJson(url,{redirect:'manual',signal:AbortSignal.timeout(timeoutMs),headers:{Accept:'application/json','User-Agent':'StockLensV2/2.0'}});
  console.info(JSON.stringify({event:'official_online_http',origin:new URL(url).origin,path:new URL(url).pathname,httpStatus:response.status,wallMs:Math.round(performance.now()-started)}));
  if(!response.ok){await response.body?.cancel();throw Error('OFFICIAL_ONLINE_HTTP_'+response.status);}
  if(!/application\/json|text\/json/i.test(response.headers.get('content-type')||'')){await response.body?.cancel();throw Error('OFFICIAL_ONLINE_CONTENT_TYPE_INVALID');}
- const reader=response.body?.getReader();if(!reader)throw Error('OFFICIAL_ONLINE_BODY_EMPTY');const decode=new TextDecoder('utf-8',{fatal:true});let text='',bytes=0;const deadline=Date.now()+4500;
+ const reader=response.body?.getReader();if(!reader)throw Error('OFFICIAL_ONLINE_BODY_EMPTY');const decode=new TextDecoder('utf-8',{fatal:true});let text='',bytes=0;const deadline=Date.now()+timeoutMs;
  try{for(;;){let timer:any;const r:any=await Promise.race([reader.read(),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('OFFICIAL_ONLINE_BODY_TIMEOUT')),Math.max(0,deadline-Date.now()));})]).finally(()=>clearTimeout(timer));if(r.done)break;bytes+=r.value.byteLength;if(bytes>2000000)throw Error('OFFICIAL_ONLINE_BYTE_LIMIT');text+=decode.decode(r.value,{stream:true});}text+=decode.decode();}finally{await reader.cancel().catch(()=>{});}
  let data:any;try{data=JSON.parse(text);}catch{throw Error('OFFICIAL_ONLINE_JSON_INVALID');}return {data,status:response.status};
 }
@@ -61,7 +62,7 @@ function parse(raw:any,kind:Kind,market:Market){
  return {date,rows,sourceRecordCount,excluded};
 }
 const priorDays=new Map<string,{at:number;task:Promise<any>}>();
-async function previousTwse(date:string){const hit=priorDays.get(date);if(hit&&Date.now()-hit.at<120000)return hit.task;const task=json('https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?date='+date.replaceAll('-','')+'&type=ALLBUT0999&response=json').then(r=>{const p=parse(r.data,'price','TWSE');if(p.date!==date)throw Error('OFFICIAL_PREVIOUS_DATE_MISMATCH');return {...p,source:'TWSE MI_INDEX previous official session'};});if(priorDays.size>=2)priorDays.delete(priorDays.keys().next().value!);priorDays.set(date,{at:Date.now(),task});return task;}
+async function previousTwse(date:string){const hit=priorDays.get(date);if(hit&&Date.now()-hit.at<120000)return hit.task;const task=json('https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?date='+date.replaceAll('-','')+'&type=ALLBUT0999&response=json',1800).then(r=>{const p=parse(r.data,'price','TWSE');if(p.date!==date)throw Error('OFFICIAL_PREVIOUS_DATE_MISMATCH');return {...p,source:'TWSE MI_INDEX previous official session'};});if(priorDays.size>=2)priorDays.delete(priorDays.keys().next().value!);priorDays.set(date,{at:Date.now(),task});return task;}
 export async function officialOnline(kind:Kind,market:Market,force=false){
  const key=kind+':'+market,hit=cache.get(key),now=Date.now();
  if(hit&&now-hit.checkedAt<(hit.errorCode?60000:force?30000:120000))return result(hit,hit.errorCode?'stale-cache':force?'force-rate-limited':'memory-cache',false,key);
@@ -105,10 +106,10 @@ export async function onlineFlow(base:any,force=false,fallback?:(markets:Market[
 const histories=new Map<string,{at:number;task:Promise<any[]>}>();
 export async function onlineHistory(data:any,q:any){
  const after=data.bars?.at(-1)?.date;if(!after||after>=q.tradeDate)return data;
- if(data.market!=='上市'||after.slice(0,7)!==q.tradeDate.slice(0,7))throw Error('OFFICIAL_ONLINE_HISTORY_BACKFILL_REQUIRED');
+ if(data.market!=='上市')throw Error('OFFICIAL_ONLINE_HISTORY_BACKFILL_REQUIRED');
  const key=data.id+':'+q.tradeDate,hit=histories.get(key);let task:Promise<any[]>;
  if(hit&&Date.now()-hit.at<120000)task=hit.task;else{
-  task=(async()=>{const month=q.tradeDate.slice(0,7)+'-01',url='https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY?date='+month.replaceAll('-','')+'&stockNo='+data.id+'&response=json',r=await json(url),raw=r.data;
+  task=(async()=>{if(after.slice(0,7)!==q.tradeDate.slice(0,7)){const history=await officialHistoryReadthrough(data.id,q.tradeDate);if(history[0].date>after)throw Error('OFFICIAL_ONLINE_HISTORY_BACKFILL_REQUIRED');return history;}const month=q.tradeDate.slice(0,7)+'-01',url='https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY?date='+month.replaceAll('-','')+'&stockNo='+data.id+'&response=json',r=await json(url),raw=r.data;
    if(raw.stat!=='OK'||raw.date!==month.replaceAll('-','')||!new RegExp('(?:^|\\s)'+data.id+'(?:\\s|$)').test(raw.title||'')||!Array.isArray(raw.data)||raw.data.length>31)throw Error('OFFICIAL_ONLINE_HISTORY_IDENTITY_INVALID');
    const rows=parseOfficialPriceMonth(raw,month.slice(0,7),'上市');if(rows.length!==raw.data.length)throw Error('OFFICIAL_ONLINE_HISTORY_ROW_LOSS');assertDataset('rawPrice',rows,{symbol:data.id,market:data.market});return rows;})();if(histories.size>=8)histories.delete(histories.keys().next().value!);histories.set(key,{at:Date.now(),task});}
  const month=await task,extra=month.filter(r=>r.date>after&&r.date<=q.tradeDate),bars=[...data.bars,...extra],last=bars.at(-1);
