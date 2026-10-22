@@ -1,3 +1,4 @@
+import {officialHistoryReadthrough} from './official-history-readthrough';
 import {trustedAnalysisHistory,withStockAnalysisData} from './stock-analysis-data';
 import {readRemoteInstitutional,institutionalFlowView} from './remote-institutional-reader';
 import {marketReaderEnvironment} from './site-mode';
@@ -126,8 +127,18 @@ export async function publishedMarketResource(resource:MarketResource,symbol:str
   if(!data?.rows?.length)throw new MarketReaderError('MARKET_READER_SNAPSHOT_MISSING');
   return {data,effectiveDate:data.institutionalDate||saved?.dataDate||null,snapshotUpdatedAt:saved?.updatedAt||null};
  }
- if(!saved)throw new MarketReaderError('MARKET_READER_SNAPSHOT_MISSING');
- const data=saved.data;
+ let resolved=saved;
+ if(!resolved&&['stock','secondary','history','diagnostics'].includes(resource)&&remoteMarketEnabled()&&catalog.stocks.find(s=>s.id===symbol)?.market==='上市'){
+  const context=await datedPublication(),quote=remoteDailyQuote(context!.publication,symbol);
+  try{
+   const bars=await officialHistoryReadthrough(symbol,quote.tradeDate),last=bars.at(-1)!;
+   if(['open','high','low','volume'].some(k=>last[k]!==quote[k])||last.close!==quote.price)throw Error('OFFICIAL_HISTORY_QUOTE_CONFLICT');
+   const stock=catalog.stocks.find(s=>s.id===symbol)!;
+   resolved={data:{id:symbol,name:stock.name,market:stock.market,source:'TWSE 官方月成交行情',bars,historyFallback:'official-monthly-read-through',historyReadThrough:{verified:true,to:quote.tradeDate,persistence:'response-only'}},dataDate:quote.tradeDate,updatedAt:Date.now(),generation:'response-only'};
+  }catch(e){const code=e instanceof Error&&/^OFFICIAL_HISTORY_[A-Z0-9_]+$/.test(e.message)?e.message:'OFFICIAL_HISTORY_UNAVAILABLE';throw new MarketReaderError(code);}
+ }
+ if(!resolved)throw new MarketReaderError('MARKET_READER_SNAPSHOT_MISSING');
+ const data=resolved.data;
  if(['stock','secondary','history','diagnostics'].includes(resource)){
   if(data.id!==symbol||data.market!==catalog.stocks.find(s=>s.id===symbol)?.market)throw new MarketReaderError('MARKET_READER_STOCK_INVALID');
   let trusted:any;try{const bars=trustedAnalysisHistory(data.bars,symbol,data.market);trusted={...data,bars,analysis:undefined};}catch{throw new MarketReaderError('MARKET_READER_HISTORY_INVALID');}
@@ -154,21 +165,21 @@ export async function publishedMarketResource(resource:MarketResource,symbol:str
 
   if(resource==='diagnostics'){
    const intraday=await readSnapshot<any>('intraday60:'+symbol),ds=detail.datasets,ready=(key:string)=>!!ds[key]?.value;
-   const data={symbol,dataFlow:stockDataDiagnostics(detail,intraday?.data),decisionOverview:decisionOverview(detail),decisionState:decisionEngine(detail),rawPriceReady:ready('rawPrice'),adjustedPriceReady:!!detail.adjustedBars,valuationReady:ready('valuation'),revenueReady:ready('revenue'),companyProfileReady:ready('companyProfile'),institutionalReady:ready('institutional'),institutionalHistoryDays:detail.institutionalHistoryDays||0,newsReady:!!detail.news?.length,newsCount:detail.news?.length||0,latestRawDate:ds.rawPrice?.dataDate||null,storedRawDate:saved.data.bars.at(-1).date,historyReadThrough:detail.historyReadThrough||null,latestAdjustedDate:detail.adjustedBars?.at(-1)?.date||null,valuationDate:ds.valuation?.dataDate||null,revenueMonth:ds.revenue?.dataDate||null,cacheStatus:'snapshot',sources:Object.fromEntries(Object.entries(ds).map(([k,v]:any)=>[k,v.source])),lastError:Object.fromEntries(Object.entries(ds).filter(([,v]:any)=>v.errorReason).map(([k,v]:any)=>[k,v.errorReason])),datasets:Object.fromEntries(Object.entries(ds).map(([k,v]:any)=>[k,{status:v.status,source:v.source,dataDate:v.dataDate,stale:v.stale,errorReason:v.errorReason,validation:v.validation}]))};
-   return {data,effectiveDate:data.latestRawDate,snapshotUpdatedAt:saved.updatedAt};
+   const data={symbol,dataFlow:stockDataDiagnostics(detail,intraday?.data),decisionOverview:decisionOverview(detail),decisionState:decisionEngine(detail),rawPriceReady:ready('rawPrice'),adjustedPriceReady:!!detail.adjustedBars,valuationReady:ready('valuation'),revenueReady:ready('revenue'),companyProfileReady:ready('companyProfile'),institutionalReady:ready('institutional'),institutionalHistoryDays:detail.institutionalHistoryDays||0,newsReady:!!detail.news?.length,newsCount:detail.news?.length||0,latestRawDate:ds.rawPrice?.dataDate||null,storedRawDate:resolved.data.bars.at(-1).date,historyReadThrough:detail.historyReadThrough||null,latestAdjustedDate:detail.adjustedBars?.at(-1)?.date||null,valuationDate:ds.valuation?.dataDate||null,revenueMonth:ds.revenue?.dataDate||null,cacheStatus:'snapshot',sources:Object.fromEntries(Object.entries(ds).map(([k,v]:any)=>[k,v.source])),lastError:Object.fromEntries(Object.entries(ds).filter(([,v]:any)=>v.errorReason).map(([k,v]:any)=>[k,v.errorReason])),datasets:Object.fromEntries(Object.entries(ds).map(([k,v]:any)=>[k,{status:v.status,source:v.source,dataDate:v.dataDate,stale:v.stale,errorReason:v.errorReason,validation:v.validation}]))};
+   return {data,effectiveDate:data.latestRawDate,snapshotUpdatedAt:resolved.updatedAt};
   }
   if(resource==='history'){
    const latest=detail.bars.at(-1).date,adjustedDate=detail.adjustedBars?.at(-1)?.date||null;
    const history={symbol,raw:detail.bars,adjusted:detail.adjustedBars,adjustmentStatus:detail.adjustedBars?'VALIDATED':'BUILDING',adjustmentVersion:detail.adjustmentVersion,latestDataDate:latest,adjustedLatestDataDate:adjustedDate,adjustmentCompleteness:adjustedDate&&adjustedDate===latest?'complete':'partial',storedHistoryDate:data.bars.at(-1).date};
-   assertReaderHistory(history,symbol);return {data:history,effectiveDate:latest,snapshotUpdatedAt:saved.updatedAt};
+   assertReaderHistory(history,symbol);return {data:history,effectiveDate:latest,snapshotUpdatedAt:resolved.updatedAt};
   }
 
   // Only a verified two-session day pair may extend raw history in memory.
   // Stored snapshots, adjusted prices and intraday bars are never overwritten.
-  return {data:{...detail,needsRevalidation:false,needsInstitutionalRefresh:false,needsRevenueRefresh:false,needsNewsRefresh:false,cacheStatus:detail.historyReadThrough?.verified?'verified-read-through':'source-published',readOnlySource:true},effectiveDate:detail.bars.at(-1).date,snapshotUpdatedAt:saved.updatedAt};
+  return {data:{...detail,needsRevalidation:false,needsInstitutionalRefresh:false,needsRevenueRefresh:false,needsNewsRefresh:false,cacheStatus:detail.historyReadThrough?.verified?'verified-read-through':'source-published',readOnlySource:true},effectiveDate:detail.bars.at(-1).date,snapshotUpdatedAt:resolved.updatedAt};
  }
  if(resource==='quote'&&(data.id!==symbol||!Number.isFinite(data.price)||data.price<=0))throw new MarketReaderError('MARKET_READER_QUOTE_INVALID');
- return {data,effectiveDate:saved.dataDate,snapshotUpdatedAt:saved.updatedAt};
+ return {data,effectiveDate:saved.dataDate,snapshotUpdatedAt:resolved.updatedAt};
 }
 export async function marketReaderResponse(request:Request){try{
  const vars=marketReaderEnvironment() as any,url=new URL(request.url);

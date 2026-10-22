@@ -1,0 +1,30 @@
+[
+  {
+    "file": "tests/fixtures/official/twse-stock-8046-202607.json.gz",
+    "source": "https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY?date=20260701&stockNo=8046&response=json",
+    "httpStatus": 200,
+    "sha256": "1077de09f7d0f8a947fd75a8eed23770abb10613590efe87630455492fcc4cb7",
+    "rows": 22
+  },
+  {
+    "file": "tests/fixtures/official/twse-stock-8046-202608.json.gz",
+    "source": "https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY?date=20260801&stockNo=8046&response=json",
+    "httpStatus": 200,
+    "sha256": "31c04b6e8ae5caf9f7145e1021b017fea4698ecb979c4ccc29c12d35be5ca168",
+    "rows": 21
+  },
+  {
+    "file": "tests/fixtures/official/twse-stock-8046-202609.json.gz",
+    "source": "https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY?date=20260901&stockNo=8046&response=json",
+    "httpStatus": 200,
+    "sha256": "83882799bd556499075dd208a785549e167b16dbdf677db6a4c1cb5d9858fdf5",
+    "rows": 20
+  },
+  {
+    "file": "tests/fixtures/official/twse-stock-8046-202610.json.gz",
+    "source": "https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY?date=20261001&stockNo=8046&response=json",
+    "httpStatus": 200,
+    "sha256": "4937ccd0b1f64048b90c15bca5dcd3dca4e3bac652a9608ff3c3b78a1be17140",
+    "rows": 15
+  }
+]
