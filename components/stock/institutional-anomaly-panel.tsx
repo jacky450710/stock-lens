@@ -1,7 +1,8 @@
+import {formatInstitutionalShares} from '@/lib/institutional-units';
 import {anomalyDescription} from '@/lib/anomaly-display';
 import "./institutional-anomaly.css";
 import { primaryAnomalySignal } from "@/lib/institutional-anomaly";
-const amount = (value: number | null) => value === null || !Number.isFinite(value) ? "—" : `${value >= 0 ? "+" : ""}${(value / 1000).toLocaleString("zh-TW", { maximumFractionDigits: 1 })} 張`;
+const amount = formatInstitutionalShares;
 
 export function InstitutionalAnomalyPanel({ anomaly }: { anomaly: any }) {
   if (!anomaly || anomaly.signalLevel === "unavailable") return null;
