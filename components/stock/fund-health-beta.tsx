@@ -1,3 +1,6 @@
+'use client';
+import {useEffect,useRef,useState} from 'react';
+import {institutionalPeriods as observedPeriods} from '@/lib/institutional-periods';
 import {anomalyDescription} from '@/lib/anomaly-display';
 import type {FlowAnalysis} from '@/lib/flow-analysis';
 
@@ -24,10 +27,16 @@ export function FundHealthBeta({flow,records=[]}:{flow:FlowAnalysis;records?:any
  <InstitutionalPeriods flow={flow}/></>;
 }
 
-export function InstitutionalPeriods({flow}:{flow:FlowAnalysis}){return (<section className="panel" aria-label="法人買賣超">
+export function InstitutionalPeriods({flow,symbol}:{flow:FlowAnalysis;symbol?:string}){
+ const [loaded,setLoaded]=useState<any[]|null>(null),[progress,setProgress]=useState(''),[busy,setBusy]=useState(false),[failure,setFailure]=useState('');const active=useRef<AbortController|null>(null);
+ useEffect(()=>{active.current?.abort();setLoaded(null);setProgress('');setFailure('');setBusy(false);return()=>active.current?.abort();},[symbol]);
+ async function fill(){if(!symbol||busy||!flow.displayDate)return;const controller=new AbortController();active.current=controller;setBusy(true);setFailure('');const records=new Map<string,any>();let before:string='',through:string|null=null;
+ try{for(let page=0;page<15;page++){const r:Response=await fetch('/api/institutional?symbol='+encodeURIComponent(symbol)+'&before='+before,{cache:'no-store',signal:controller.signal}),j:any=await r.json();if(!r.ok||!j.history)throw Error(j.errorCode||'INSTITUTIONAL_HISTORY_UNAVAILABLE');const h:any=j.history;if(h.symbol!==symbol||h.through<flow.displayDate||through!==null&&h.through!==through||!h.calendarVerified)throw Error('INSTITUTIONAL_HISTORY_IDENTITY_INVALID');through=h.through;for(const d of h.days)records.set(d.date,d);const periods=observedPeriods([...records.values()],h.calendarDates,h.through,true);setLoaded(periods);window.dispatchEvent(new CustomEvent('stock-lens-institutional-data',{detail:{symbol,days:[...records.values()],calendarDates:h.calendarDates,date:h.through}}));setProgress('已取得 '+records.size+'／60 個交易日');if(h.errors?.length)throw Error(h.errors[0].errorCode);if(!h.nextBefore||records.size>=60)break;if(before&&h.nextBefore>=before)throw Error('INSTITUTIONAL_CURSOR_DID_NOT_ADVANCE');before=h.nextBefore;}}
+ catch(e){if(!controller.signal.aborted)setFailure(e instanceof Error?e.message:'INSTITUTIONAL_HISTORY_UNAVAILABLE');}finally{if(active.current===controller&&!controller.signal.aborted)setBusy(false);}}
+ return (<section className="panel" aria-label="法人買賣超">
   <div className="panel-head"><h2>法人買賣超</h2><span>單位：張</span></div>
-  <div className="institutional-period-grid">{[1,5,10,20,30].map(n=>{const period=n===1?{period:1,availableDays:flow.latestInvestors.some(g=>g.net!==null)?1:0,complete:flow.latestInvestors.every(g=>g.net!==null),status:flow.latestInvestors.every(g=>g.net!==null)?'complete':'partial',investors:flow.latestInvestors,total:flow.net,dates:[flow.displayDate]}:flow.institutionalPeriods?.find(p=>p.period===n),count=period?.availableDays||0;return <section className="institutional-period-card" key={n} data-status={period?.status||'unavailable'}>
-   <div className="institutional-period-head"><h3>{n}日</h3><span className={period?.complete?'source-badge source-ready':'source-badge source-stale'}>{period?.complete?'完整':count?`已取得 ${count} / ${n} 個交易日`:'暫無資料'}</span></div>
-   {count?<><div className="rows">{[...period!.investors,{label:'三大法人',net:period!.total}].map(g=><div key={g.label}><span>{g.label}</span><b className={g.net!==null&&g.net>0?'red':g.net!==null&&g.net<0?'green':''}>{signed(g.net)}</b></div>)}</div><p className="footnote">{period!.dates[0]} ～ {period!.dates.at(-1)}{!period?.complete?' · 依已取得資料累計':''}</p></>:<p className="footnote">尚無法人買賣超歷史</p>}
+  {symbol&&<div className="institutional-history-load"><button type="button" disabled={busy} onClick={()=>void fill()}>{busy?'官方逐日讀取中…':'補齊官方 60 日法人'}</button><small role="status">{progress}</small>{failure&&<details><summary>部分資料尚未補齊</summary><p>{failure}；已保留成功日期，未自動重試。</p></details>}</div>}<div className="institutional-period-grid">{[1,3,5,10,20,30,60].map(n=>{const period=n===1&&!loaded?{period:1,availableDays:flow.latestInvestors.some(g=>g.net!==null)?1:0,complete:flow.latestInvestors.every(g=>g.net!==null),status:flow.latestInvestors.every(g=>g.net!==null)?'complete':'partial',investors:flow.latestInvestors,partialInvestors:flow.latestInvestors,total:flow.net,partialTotal:flow.net,dates:[flow.displayDate]}:(loaded||flow.institutionalPeriods)?.find(p=>p.period===n),count=period?.availableDays||0;return <section className="institutional-period-card" key={n} data-status={period?.status||'unavailable'}>
+   <div className="institutional-period-head"><h3>{n}日</h3><span className={period?.complete?'source-badge source-ready':'source-badge source-stale'}>{period?.complete?'完整':count?`僅涵蓋 ${count}／${n} 個交易日`:'暫無資料'}</span></div>
+   {count?<><div className="rows">{[...(period!.complete?period!.investors:period!.partialInvestors),{label:'三大法人',net:period!.complete?period!.total:period!.partialTotal}].map(g=><div key={g.label}><span>{g.label}</span><b className={g.net!==null&&g.net>0?'red':g.net!==null&&g.net<0?'green':''}>{signed(g.net)}</b></div>)}</div><p className="footnote">{period!.dates[0]} ～ {period!.dates.at(-1)}{!period?.complete?' · 以下僅為部分累計，不作完整期間判斷':''}</p></>:<p className="footnote">尚無法人買賣超歷史</p>}
   </section>})}</div>
  </section>);}

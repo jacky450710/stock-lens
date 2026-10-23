@@ -1,4 +1,5 @@
 'use client';
+import {safeFlowTime,flowStatusLine} from '@/lib/flow-presentation';
 import {requestNativeMarketUpdate,nativeUpdateMessage,NATIVE_UPDATE_STATUS,NATIVE_PUBLICATION_CHANGED} from '@/lib/native-market-refresh-client';
 import {ViewportDock} from './viewport-dock';
 import {stockQuery} from '@/lib/stock-client-cache';
@@ -318,27 +319,17 @@ export function MarketHub({
                       : "⭐ 我的自選股"}
               </h2>
             </div>
-            <div className="hub-refresh">{nativeUpdateStatus&&<span role="status">{nativeUpdateStatus}</span>}
+            <div className="hub-refresh">{nativeUpdateStatus&&<details><summary>查詢狀態</summary><small>{nativeUpdateStatus}</small></details>}
               <button disabled={refreshing} onClick={() => refreshFn.current()}>
                 {refreshing ? "更新中…" : memberNavigation?"↻ 重新讀取行情":"↻ 檢查官方更新"}
               </button>
-              {flow && (
-                <small>
-                  資料日 {flow.date}
-                  <br />
-                  更新{" "}
-                  {new Date(flow.fetchedAt).toLocaleString("zh-TW", {
-                    timeZone: "Asia/Taipei",
-                    hour12: false,
-                  })}
-                </small>
-              )}
+              {flow&&<small>{flowStatusLine(flow.institutionalDate||flow.date,flow.onlineSources||[])}</small>}
             </div>
           </div>
         )}
         {error && (
           <div className="hub-empty">
-            {error}
+            <p>部分資料暫未取得，保留可信資料。</p><details><summary>資料詳情</summary>{error}</details>
             <span>可按「強制重新整理」重試</span>
           </div>
         )}
@@ -374,6 +365,7 @@ export function MarketHub({
             source={starFlow.source}
             fetchedAt={starFlow.fetchedAt}
             historyLoading={historyLoading}
+            marketSources={flow?.onlineSources||[]}
             onPick={onAnalyze}
           />
         )}{" "}

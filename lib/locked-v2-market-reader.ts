@@ -51,6 +51,7 @@ export async function lockedMarketResponse(request:Request,member:any){try{
  if(request.method!=='GET'&&!(url.pathname==='/api/stock'&&request.method==='POST'))throw new MarketReaderError('MARKET_READER_METHOD_REJECTED',405);
  if((symbolResource(resource)||resource==='etf'&&symbol)&&!/^\d{4,6}$/.test(symbol))throw new MarketReaderError('MARKET_READER_SYMBOL_INVALID',400);
  const options=resource==='etf'?Object.fromEntries(['kind','etf','period'].filter(k=>url.searchParams.has(k)).map(k=>[k,url.searchParams.get(k)!])):{};
+ if(resource==='institutional'&&url.searchParams.has('before')){const before=url.searchParams.get('before')!;if(before!==''&&!/^\d{4}-\d{2}-\d{2}$/.test(before))throw new MarketReaderError('MARKET_READER_REQUEST_INVALID',400);(options as Record<string,string>).before=before;}
  if(url.searchParams.get('refresh')==='1')options.refresh='1';
  const result=await readLockedMarket(resource,symbol,options),data=result.data;
  if(symbolResource(resource)||resource==='etf'&&symbol){
