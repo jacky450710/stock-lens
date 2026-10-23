@@ -58,6 +58,7 @@ export function parseTwseT86(j: any): NormalizedInstitutional[] {
     fSell = idx("外陸資賣出股數(不含外資自營商)", ["外陸資賣出股數"]),
     tBuy = idx("投信買進股數", ["投信買進股數"]),
     tSell = idx("投信賣出股數", ["投信賣出股數"]);
+  const dBuy=idx('自營商買進股數(自行買賣)'),dSell=idx('自營商賣出股數(自行買賣)'),hBuy=idx('自營商買進股數(避險)'),hSell=idx('自營商賣出股數(避險)');
   const date = iso(j?.date || "");
   if ([code, name, foreign, trust, dealer, total].some((i) => i < 0)) return [];
   return (j?.data || [])
@@ -75,6 +76,8 @@ export function parseTwseT86(j: any): NormalizedInstitutional[] {
       dealer: num(r[dealer]),
       total: num(r[total]),
       source: "TWSE T86",
+      dealerBuy:[dBuy,hBuy].every(i=>i>=0&&/^\d+$/.test(clean(r[i])))?num(r[dBuy])+num(r[hBuy]):undefined,
+      dealerSell:[dSell,hSell].every(i=>i>=0&&/^\d+$/.test(clean(r[i])))?num(r[dSell])+num(r[hSell]):undefined,
       market: "上市" as const,
       foreignBuy: fBuy >= 0 ? num(r[fBuy]) : undefined,
       foreignSell: fSell >= 0 ? num(r[fSell]) : undefined,

@@ -16,7 +16,7 @@ export function analyzeFlow(bars:Bar[],rows:ChipRow[],source:string,now=new Date
  const net=complete?investors.reduce((s,g)=>s+g.net!,0):null,pct=last&&prev&&prev.close>0?(last.close/prev.close-1)*100:null;
  // Windows use observed/verified trading sessions; absent rows remain visible as partial coverage.
  const verifiedDates=[...new Set(verifiedInstitutionalDates?.length?verifiedInstitutionalDates:candidateDates)].filter(d=>/^\d{4}-\d{2}-\d{2}$/.test(d)&&d<=String(displayDate)).sort();
- const institutionalPeriods=[5,10,20,30].map(period=>{
+ const institutionalPeriods=[3,5,10,20,30,60].map(period=>{
   const dates=verifiedDates.slice(-period),calendarVerified=!!verifiedInstitutionalDates?.length&&dates.length===period&&dates.at(-1)===displayDate;
   const history=dates.map(date=>({date,groups:at(date)})).filter(d=>d.groups.every(g=>g.net!==null));
   const availableDays=history.length;
@@ -24,7 +24,7 @@ export function analyzeFlow(bars:Bar[],rows:ChipRow[],source:string,now=new Date
   const complete=calendarVerified&&availableDays===period,total=availableDays?investors.reduce((sum,g)=>sum+g.net!,0):null;
   return {period,dates,complete,calendarVerified,availableDays,expectedDays:period,status:complete?'ready':availableDays?'partial':'unavailable',investors,total};
  });
- const five=institutionalPeriods[0],rollingInvestors=five.investors,rolling=five.complete?five.total:null;
+ const five=institutionalPeriods.find(p=>p.period===5)!,rollingInvestors=five.investors,rolling=five.complete?five.total:null;
  let headline=usedLatest?`法人最新資料日 ${displayDate}`:'同日籌碼尚未齊全',advice=usedLatest?'最新法人資料尚未更新到行情日；先顯示最近有效交易日，不以 0 或「未取得」取代。價格與法人日期不同，暫不做價漲／買超的同日因果判讀。':'等待與行情日期一致的完整法人資料，再判讀價量與籌碼。',tone='neutral';
  const taipei=new Date(now.getTime()+8*3600000),provisional=date===taipei.toISOString().slice(0,10)&&(taipei.getUTCHours()*60+taipei.getUTCMinutes()<870);
  if(!complete&&date<taipei.toISOString().slice(0,10)){headline='歷史籌碼擷取或欄位不完整';advice='此日期已過盤後；目前是資料來源連線或欄位缺漏。請重新查詢，缺漏補齊前不產生籌碼方向建議。'}
