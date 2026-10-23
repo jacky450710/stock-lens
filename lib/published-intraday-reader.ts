@@ -1,3 +1,4 @@
+import {intradayLiveEnabled} from './intraday-live-gate';
 // Read-only Source intraday capability: opt-in, one request, no Yahoo, no D1 writes.
 // @ts-expect-error Hosting supplies Workers runtime bindings.
 import {env} from 'cloudflare:workers';
@@ -10,9 +11,9 @@ let cooldownUntil=0,cooldownCode='FUGLE_COOLDOWN';
 export async function publishedIntraday(symbol:string,market:string,stored:any){
  let trusted:any=null;if(stored)try{assertIntradayPublication(stored);if(stored.symbol===symbol&&stored.market===market)trusted=stored;}catch{}
  const key=market+':'+symbol,hit=cached.get(key);if(hit&&fugleCacheFresh(hit))return hit;if(trusted&&fugleCacheFresh(trusted))return trusted;
- if((env as any).MARKET_INTRADAY_LIVE_ENABLED!=='1'||(env as any).INTRADAY_FUGLE_CONTRACT!=='lots-start-regular-v1'){
+ if(!intradayLiveEnabled(env as any)){
   if(trusted)return {...trusted,stale:true,needsRefresh:false,sourceStatus:'published_only',autoRetry:false};
-  throw new MarketReaderError('MARKET_READER_INTRADAY_NOT_PUBLISHED');
+  throw new MarketReaderError('FUGLE_LIVE_READ_DISABLED');
  }
  if(!(env as any).FUGLE_API_KEY)throw new MarketReaderError('FUGLE_NOT_CONFIGURED');
  if(Date.now()<cooldownUntil){if(trusted)return {...trusted,stale:true,refreshFailed:true,errorCode:cooldownCode,autoRetry:false};throw new MarketReaderError(cooldownCode);}

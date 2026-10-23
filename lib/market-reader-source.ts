@@ -1,3 +1,4 @@
+import {officialInstitutionalPage} from './official-institutional-page';
 import {officialEtfRead} from './official-etf-read';
 import {enrichOfficialAnalysis,onlineInstitutionalHistory,officialAnalysisStatus} from './official-analysis-datasets';
 import {officialOnline,onlineQuote,onlineHeatmap,onlineFlow,onlineHistory,onlineStockResult} from './official-online-market';
@@ -78,6 +79,7 @@ export async function publishedMarketResource(resource:MarketResource,symbol:str
  if(resource==='peer-pe'){const data=await readPeerPe(symbol);return {data,effectiveDate:data.dataDate,snapshotUpdatedAt:null};}
  if(resource==='anomalies'){const {rows,...data}=await readAnomalySummary();return {data,effectiveDate:data.tradeDate,snapshotUpdatedAt:null};}
  if(resource==='institutional'){
+  if(options.has('before')){const stock=catalog.stocks.find(s=>s.id===symbol)!,latest=await officialOnline('institutional',stock.market==='上櫃'?'TPEx':'TWSE');if(!latest.publication)throw new MarketReaderError('OFFICIAL_INSTITUTIONAL_SOURCE_UNAVAILABLE');const page=await officialInstitutionalPage(symbol,stock.market,latest.publication.date,options.get('before')||undefined);return {data:{symbol,market:stock.market==='上市'?'TWSE':'TPEx',history:page,status:page.errors.length?'partial':'ok'},effectiveDate:page.through,snapshotUpdatedAt:null};}
   const market=catalog.stocks.find(s=>s.id===symbol)?.market==='上櫃'?'TPEx':'TWSE',live=await officialOnline('institutional',market,fresh),row=live.publication?.rows.find((r:any)=>r.id===symbol);
   if(row){const history=await onlineInstitutionalHistory(symbol,market==='TWSE'?'上市':'上櫃',row.date);const data={date:row.date,foreignNet:row.foreign/1000,trustNet:row.trust/1000,dealerNet:row.dealer/1000,institutionalTotal:row.total/1000,source:row.source,status:'ok'};return {data:{symbol,market,data,history,status:'ok',onlineSource:live.online},effectiveDate:row.date,snapshotUpdatedAt:live.publication!.fetchedAt};}
   const record=await readInstitutionalStock(symbol),day=record.days.at(-1),lots=(n:unknown)=>typeof n==='number'&&Number.isFinite(n)?n/1000:null;const data=day?{date:day.date,foreignNet:lots(day.foreign),trustNet:lots(day.trust),dealerSelfNet:null,dealerHedgeNet:null,dealerNet:lots(day.dealer),institutionalTotal:lots(day.total),source:record.source,status:'stale'}:null;return {data:{symbol,market,data,status:data?.status||'unavailable',onlineSource:live.online},effectiveDate:day?.date||null,snapshotUpdatedAt:null};
@@ -86,7 +88,7 @@ export async function publishedMarketResource(resource:MarketResource,symbol:str
  if(resource==='etf'){
   const kind=options.get('kind')||'passive',selected=options.get('etf')||undefined,period=options.get('period')||undefined;
   if(!['active','passive'].includes(kind)||selected&&!/^00\d{2,4}[A-Z]?$/.test(selected)||period&&!/^\d{4}-\d{2}-\d{2} → \d{4}-\d{2}-\d{2}$/.test(period))throw new MarketReaderError('MARKET_READER_REQUEST_INVALID',400);
-  const [retained,officialHoldings]=await Promise.all([readEtf(kind as 'active'|'passive',selected,symbol||undefined,period,false,{readOnly:true}),officialEtfRead(kind,selected)]);const data={...retained,officialHoldings};if(!data)throw new MarketReaderError('MARKET_READER_SNAPSHOT_MISSING');return {data,effectiveDate:null,snapshotUpdatedAt:null};
+  const [retained,officialHoldings]=await Promise.all([readEtf(kind as 'active'|'passive',selected,symbol||undefined,period,false,{readOnly:true}),officialEtfRead(kind,selected,fresh)]);const data={...retained,officialHoldings};if(!data)throw new MarketReaderError('MARKET_READER_SNAPSHOT_MISSING');return {data,effectiveDate:null,snapshotUpdatedAt:null};
  }
  if(resource==='heatmap'){
   const markets=await Promise.all([officialOnline('price','TWSE',fresh),officialOnline('price','TPEx',fresh)]),missing=(['TWSE','TPEx'] as const).filter((_,i)=>!markets[i].publication);
@@ -162,9 +164,10 @@ export async function marketReaderResponse(request:Request){try{
  const client=request.headers.get('X-Market-Reader-Client'),time=request.headers.get('X-Market-Reader-Time')||'',nonce=request.headers.get('X-Market-Reader-Nonce')||'';
  const signature=request.headers.get('X-Market-Reader-Signature')||'';
  if(client!==MARKET_READER_CLIENT_ID||!/^\d{13}$/.test(time)||Math.abs(Date.now()-Number(time))>30000||!/^[-a-zA-Z0-9]{16,80}$/.test(nonce)||!macEqual(signature,await readerMac(secret,readerRequestText(time,nonce,url.pathname+url.search))))throw new MarketReaderError('MARKET_READER_UNAUTHORIZED',403);
- if(url.pathname!==MARKET_READER_PATH||[...url.searchParams.keys()].some(k=>!['resource','symbol','kind','etf','period','contract','refresh'].includes(k)))throw new MarketReaderError('MARKET_READER_REQUEST_INVALID',400);
+ if(url.pathname!==MARKET_READER_PATH||[...url.searchParams.keys()].some(k=>!['resource','symbol','kind','etf','period','contract','refresh','before'].includes(k)))throw new MarketReaderError('MARKET_READER_REQUEST_INVALID',400);
  const resource=url.searchParams.get('resource'),symbol=url.searchParams.get('symbol')||'';
  if(!resourceValid(resource)||(symbolResource(resource)||resource==='etf'&&symbol)&&!catalog.stocks.some(s=>s.id===symbol)||!symbolResource(resource)&&resource!=='etf'&&symbol)throw new MarketReaderError('MARKET_READER_REQUEST_INVALID',400);
+ if(url.searchParams.has('before')&&(resource!=='institutional'||url.searchParams.get('before')!==''&&!/^\d{4}-\d{2}-\d{2}$/.test(url.searchParams.get('before')||'')))throw new MarketReaderError('MARKET_READER_REQUEST_INVALID',400);
  if(resource!=='etf'&&['kind','etf','period'].some(k=>url.searchParams.has(k)))throw new MarketReaderError('MARKET_READER_REQUEST_INVALID',400);
  if(new Set(url.searchParams.keys()).size!==[...url.searchParams.keys()].length)throw new MarketReaderError('MARKET_READER_REQUEST_INVALID',400);
  const claim=claimReaderNonce(client,nonce,Number(time));
@@ -176,7 +179,8 @@ export async function marketReaderResponse(request:Request){try{
  if(resource==='stock'&&result.data.analysisChargeable===false&&url.searchParams.get('contract')!==STOCK_ANALYSIS_CONTRACT)throw new MarketReaderError('MARKET_READER_ANALYSIS_INCOMPLETE');
  let entitlementDate:string|null=null;
  if(symbol){
-  if(['summary','quote','stock','secondary','history','diagnostics'].includes(resource))entitlementDate=result.effectiveDate;
+  if(resource==='institutional'||resource==='intraday')entitlementDate=result.effectiveDate&&result.effectiveDate>latestCompletedDate()?latestCompletedDate():result.effectiveDate;
+  else if(['summary','quote','stock','secondary','history','diagnostics'].includes(resource))entitlementDate=result.effectiveDate;
   else{
    const base=(await readSnapshot<any>('stock:'+symbol))?.data;entitlementDate=base?.bars?.at(-1)?.date||null;
   }

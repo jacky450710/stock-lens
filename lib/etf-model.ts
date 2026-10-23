@@ -40,7 +40,7 @@ export function holdingChanges(pair:HoldingsPair,coverage:Record<string,ActionCo
   const a=current.get(id),b=previous.get(id),c=coverage[id];
   const events=c?.actions.filter(e=>e.date>pair.previous!.dataDate&&e.date<=pair.current.dataDate)||[];
   const verified=!!c?.verified&&c.start<=pair.previous!.dataDate&&c.end>=pair.current.dataDate;
-  let multiplier=1,unresolved=false;
+  let multiplier=1,unresolved=!verified;
   for(const e of events){if(e.kind==='cash_dividend')continue;if(c?.verified&&e.source&&e.revision&&Number.isFinite(e.shareMultiplier)&&e.shareMultiplier!>0)multiplier*=e.shareMultiplier!;else unresolved=true}
   const rawSharesDelta=(a?.shares??0)-(b?.shares??0),adjustedPreviousShares=(b?.shares??0)*multiplier,rawDifference=(a?.shares??0)-adjustedPreviousShares,sharesDelta=Math.abs(rawDifference)<1e-6?0:rawDifference;
   return {id,name:a?.name||b!.name,currentWeight:a?.weight??0,previousWeight:b?.weight??0,weightDelta:(a?.weight??0)-(b?.weight??0),currentShares:a?.shares??0,previousShares:b?.shares??0,adjustedPreviousShares,rawSharesDelta,sharesDelta,

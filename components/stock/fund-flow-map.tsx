@@ -1,4 +1,5 @@
 "use client";
+import {safeFlowTime,flowStatusLine} from '@/lib/flow-presentation';
 import {reclassifyRows} from '@/lib/classification-snapshot';
 import {INDUSTRY_FILTERS,matchesIndustry} from '@/lib/industry-classification';
 import {topSectorStocks,sectorCandidates,mergeDatedRows} from "@/lib/sector-leaders";
@@ -143,6 +144,7 @@ function sectorFrame(
   kind: Investor,
   majorFilter: string,
 ) {
+  if(end+1<period)return [];
   const picked = days.slice(Math.max(0, end - period + 1), end + 1),
     members = new Map<
       string,
@@ -245,11 +247,11 @@ function snapshotFrame(
   kind: Investor,
   majorFilter: string,
 ) {
-  const dates = [...new Set(frames.map((f) => f.date))]
+  const dates = [...new Set(frames.filter(f=>f.period===1).map((f) => f.date))]
       .filter((d) => d <= date)
       .sort()
       .slice(-period),
-    picked = frames.filter((f) => f.kind === kind && dates.includes(f.date)),
+    picked = dates.length===period?frames.filter((f) => f.period===1&&f.kind === kind && dates.includes(f.date)):[],
     groups = new Map<string, Sector>();
   for (const frame of picked)
     for (const s of frame.sectors) {
@@ -301,6 +303,7 @@ export function FundFlowMap({
   source,
   fetchedAt,
   historyLoading = false,
+  marketSources = [],
   candidateRows: sourceCandidateRows = [],
   candidateDate = null,
   onPick,
@@ -312,6 +315,7 @@ export function FundFlowMap({
   source: string;
   fetchedAt: string;
   historyLoading?: boolean;
+  marketSources?:any[];
   candidateRows?: FlowRow[];
   candidateDate?: string|null;
   onPick: (id: string) => void;
@@ -323,6 +327,7 @@ export function FundFlowMap({
   const frames=useMemo(()=>taxonomyFilter==='all'?sourceFrames:buildSectorSnapshots(classifiedDays),[sourceFrames,classifiedDays,taxonomyFilter]);
   const normalized = useMemo(() => {
     const frameDates = [...new Set(frames.map((f) => f.date))].sort();
+    if(candidateDate&&candidateRows.length&&!frameDates.includes(candidateDate))frameDates.push(candidateDate);frameDates.sort();
     if (frameDates.length)
       return frameDates.map((d) => ({ date: d, rows: mergeDatedRows((classifiedDays || []).find(day=>day.date===d)?.rows || [],d===date?rows:[],candidateDate===d?candidateRows:[]) }));
     const ordered = [...(classifiedDays || [])]
@@ -383,7 +388,7 @@ export function FundFlowMap({
     [rows],
   );
   const sectors = useMemo(() => {
-    const fromSnapshot = frames.length
+    const fromSnapshot = frames.some(f=>f.date===normalized[index]?.date)
         ? snapshotFrame(
             frames,
             normalized[index]?.date || date,
@@ -599,6 +604,8 @@ export function FundFlowMap({
     );
   return (
     <div className="fund-flow-v1">
+      <p className="flow-status-line" role="status">{flowStatusLine(candidateDate||date,marketSources)}</p>
+      {normalized.slice(0,index+1).length<period&&<p className="flow-coverage-note">僅涵蓋 {normalized.slice(0,index+1).length}／{period} 個交易日，本期間座標暫不計算。</p>}
       <div className="fund-controls">
         <div className="control-group">
           <span>時間區間</span>
@@ -821,7 +828,7 @@ export function FundFlowMap({
               ))}
             </div>
           )}
-          <div className="flow-meta">
+          <details className="flow-meta"><summary>資料詳情</summary>
             泡泡大小綜合法人資金規模與成交活躍度；X
             軸為法人估算金額÷板塊成交金額，Y 軸為近 5 日與前 5
             日平均資金強度差。法人金額以股數×可取得收盤價估算。
@@ -837,12 +844,10 @@ export function FundFlowMap({
             )}
             <br />
             資料日期 {current.date}　更新時間{" "}
-            {new Date(fetchedAt).toLocaleString("zh-TW", {
-              timeZone: "Asia/Taipei",
-              hour12: false,
-            })}
+            {safeFlowTime(fetchedAt)}
             　來源：{source}
-          </div>
+            {marketSources.map((s:any)=><p key={s.dataset||s.market}>{s.market} · {s.tradeDate||'無有效日期'} · {s.source} {s.errorCode||''}{s.httpStatus?' · HTTP '+s.httpStatus:''}</p>)}
+          </details>
           <div className="hotspots">
             <h3>
               <Flame /> 資金新熱點 <small>由弱轉強且多檔同步改善</small>

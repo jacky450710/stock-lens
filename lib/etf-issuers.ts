@@ -30,6 +30,7 @@ export function normalizeIssuerJson(payload:any,fund:EtfMaster,adapter:string,so
  if(adapter==='yuanta'){
   const pcf=payload.PCF,weights=payload.FundWeights;if(pcf?.markcd!==fund.etfCode||!Array.isArray(weights?.StockWeights))throw Error('ETF_REPORT_IDENTITY_UNVERIFIED');
   const compact=String(pcf.trandate||'');date=/^\d{8}$/.test(compact)?compact.slice(0,4)+'-'+compact.slice(4,6)+'-'+compact.slice(6):null;
+  const weightsDate=disclosureDate(weights.TradeDate||weights.trandate||weights.Date||weights.date||weights.DataDate);if(weightsDate&&weightsDate!==disclosureDate(date))throw Error('ETF_WEIGHTS_PCF_DATE_MISMATCH');
   rows=weights.StockWeights.map((x:any)=>({id:holdingSymbol(x.code),name:String(x.name||'').trim(),shares:num(x.qty),weight:num(x.weights)}));
   const declared=num(weights.Summary?.stkvalues)/num(weights.Summary?.fundsize)*100;if(!Number.isFinite(declared)||Math.abs(rows.reduce((sum,r)=>sum+r.weight,0)-declared)>0.5)throw Error('ETF_WEIGHT_SUM_MISMATCH');
  }else if(adapter==='ezmoney'){
@@ -124,7 +125,7 @@ async function resolveId(a:Adapter,f:EtfMaster){
 }
 export function etfSourceMapping(f:EtfMaster){const a=issuerAdapters.find(a=>a.issuer.test(f.issuer)),id=a?.ids?.[f.etfCode]||f.etfCode,resolved=!!a&&(!a.ids||!!a.ids[f.etfCode]);return {etfCode:f.etfCode,issuer:f.issuer,adapter:a?.id||null,officialPage:a?.ids&&!a.ids[f.etfCode]?a.listing:a?.page(f,id)||null,resolution:resolved?'known':'discovery-required',officialDownload:resolved&&a?.format==='xlsx'?a.endpoint(f,id):null,embeddedApi:resolved&&a?.format==='json'?a.endpoint(f,id):null,historicalRoute:resolved&&a?.history?a.endpoint(f,id,'{date}'):null,previousDisclosureRequired:true,secondary:['https://www.jojoradar.com/'+f.etfCode,'https://www.moneydj.com/ETF/X/Basic/Basic0007B.xdjhtm?etfid='+f.etfCode+'.TW']};}
 async function boundedIssuerResponse(response:Response){const reader=response.body?.getReader();if(!reader)throw Error('ETF_SOURCE_BODY_EMPTY');const chunks:Uint8Array[]=[];let size=0;const deadline=Date.now()+3000;try{for(;;){let timer:any;const r:any=await Promise.race([reader.read(),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('ETF_SOURCE_BODY_TIMEOUT')),Math.max(0,deadline-Date.now()));})]).finally(()=>clearTimeout(timer));if(r.done)break;size+=r.value.length;if(size>2000000)throw Error('ETF_SOURCE_BYTE_LIMIT');chunks.push(r.value);}}finally{await reader.cancel().catch(()=>{});}const bytes=new Uint8Array(size);let at=0;for(const c of chunks){bytes.set(c,at);at+=c.length;}return new Response(bytes,{status:response.status,headers:response.headers});}
-export async function fetchIssuerReports(fund:EtfMaster,previousMissing:boolean,retained?:FullHoldings,options:{readOnly?:boolean}={}){
+export async function fetchIssuerReports(fund:EtfMaster,previousMissing:boolean,retained?:FullHoldings,options:{readOnly?:boolean;compare?:boolean}={}){
  const adapter=issuerAdapters.find(a=>a.issuer.test(fund.issuer)),attempts:SourceAttempt[]=[],reports:FullHoldings[]=[];
  if(!adapter)return {reports,attempts:[{adapter:'unmapped',source:fund.source,stage:'mapping' as const,status:'failed' as const,httpStatus:null,reason:'ETF_ISSUER_ADAPTER_MISSING',dataDate:null,count:null}]};
  const evidence=(...args:Parameters<typeof sourceEvidence>)=>options.readOnly?Promise.resolve():sourceEvidence(...args);
@@ -135,7 +136,7 @@ export async function fetchIssuerReports(fund:EtfMaster,previousMissing:boolean,
   if(!options.readOnly&&adapter!.id==='ezmoney'&&[302,307,308].includes(response.status)){const cookie=response.headers.get('set-cookie')?.split(';')[0],location=response.headers.get('location');if(cookie&&(!location||new URL(location,source).origin===new URL(source).origin))response=await fetch(source,{...requestInit,redirect:'manual',headers:{...requestInit.headers,Cookie:cookie,'X-Requested-With':'XMLHttpRequest'},signal:AbortSignal.timeout(options.readOnly?3000:10000)});}
   attempt.httpStatus=response.status;if(!response.ok)throw Error('ETF_SOURCE_HTTP_'+response.status);if(options.readOnly)response=await boundedIssuerResponse(response);attempt.stage='parse';
   let report:FullHoldings;
-  if(adapter!.format==='json'){const payload=await response.json();const evidenceUrl=new URL(source);if(date)evidenceUrl.searchParams.set('stockLensRequestDate',date);await evidence(fund.etfCode,evidenceUrl.toString(),jsonEvidence(payload));report=normalizeIssuerJson(payload,fund,adapter!.id,source);}
+  if(adapter!.format==='json'){const payload=await response.json();const evidenceUrl=new URL(source);if(date)evidenceUrl.searchParams.set('stockLensRequestDate',date);await evidence(fund.etfCode,evidenceUrl.toString(),jsonEvidence(payload));if(options.readOnly&&date&&adapter!.id==='yuanta'&&!disclosureDate(payload.FundWeights?.TradeDate||payload.FundWeights?.trandate||payload.FundWeights?.Date||payload.FundWeights?.date||payload.FundWeights?.DataDate))throw Error('ETF_HISTORICAL_WEIGHTS_DATE_UNVERIFIED');report=normalizeIssuerJson(payload,fund,adapter!.id,source);}
   else if(adapter!.format==='html'){
    const html=await issuerHtml(response);if(adapter!.id==='yuanta'){!options.readOnly&&await captureIssuerAssets(fund.etfCode,source,html);try{const script=[...html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/gi)].find(m=>m[1].includes('window.__NUXT__'))?.[1];if(script)await evidence(fund.etfCode,source,{hydration:jsonEvidence(decodeNuxtLiterals(script))});}catch(e){await evidence(fund.etfCode,source,{hydrationError:e instanceof Error?e.message:'invalid'});}}await evidence(fund.etfCode,source,htmlEvidence(html));try{report=adapter!.id==='yuanta'?normalizeNuxtHoldings(html,fund,source):normalizeIssuerHtml(html,fund,adapter!.id,source)}catch(original){
     // Only holdings/portfolio XLSX links actually published on this official page.
@@ -146,13 +147,13 @@ export async function fetchIssuerReports(fund:EtfMaster,previousMissing:boolean,
    }
   }
   else {const bytes=await response.arrayBuffer();const sheet=await xlsxRows(bytes);attempt.responseEvidence=JSON.stringify(sheet.slice(0,5)).slice(0,500);await evidence(fund.etfCode,source,{contentType:response.headers.get('content-type'),filePrefix:new TextDecoder().decode(bytes.slice(0,32)),spreadsheet:(await xlsxRows(bytes)).slice(0,16)});report=await normalizeIssuerXlsx(bytes,fund,adapter!.id,source,response.headers.get('Content-Disposition')||'');}
-  attempt.stage='validation';validateHoldings(report);if(previousMissing&&retained&&date&&report.dataDate>=retained.dataDate)throw Error('ETF_HISTORICAL_DATE_NOT_EARLIER');attempt.status='success';attempt.dataDate=report.dataDate;attempt.count=report.rows.length;if(!reports.some(r=>r.dataDate===report.dataDate))reports.push(report);
+  attempt.stage='validation';validateHoldings(report);if(previousMissing&&date&&reports.length&&report.dataDate>=reports[0].dataDate)throw Error('ETF_HISTORICAL_DATE_NOT_EARLIER');attempt.status='success';attempt.dataDate=report.dataDate;attempt.count=report.rows.length;if(!reports.some(r=>r.dataDate===report.dataDate))reports.push(report);
  }catch(e){attempt.reason=e instanceof Error?e.message:'ETF_SOURCE_FAILURE'}}
  // Known trusted current is reused while the first historical pair is built, not refetched on each click.
  if(retained&&previousMissing){validateHoldings(retained);reports.push(retained)}else {await get();if(!options.readOnly&&!reports.length&&adapter.id==='nomura'){let prior=new Date(Date.now()-86400000);while([0,6].includes(prior.getUTCDay()))prior=new Date(prior.getTime()-86400000);await get(prior.toLocaleDateString('sv-SE',{timeZone:'Asia/Taipei'}));}}
- if(!options.readOnly&&previousMissing&&adapter.history&&reports.length){
-  const latest=reports[0].dataDate,dates=[latest];let previous=new Date(Date.parse(latest)-86400000);while([0,6].includes(previous.getUTCDay()))previous=new Date(previous.getTime()-86400000);dates.push(previous.toISOString().slice(0,10));
-  for(const date of dates){if(reports.some(r=>r.dataDate<latest))break;await get(date);if(attempts.at(-1)?.httpStatus&&attempts.at(-1)!.httpStatus!>=400)break}
+ if((!options.readOnly||options.compare)&&previousMissing&&adapter.history&&reports.length){
+  const latest=reports[0].dataDate,dates:string[]=options.readOnly?[]:[latest];let previous=new Date(Date.parse(latest)-86400000);while([0,6].includes(previous.getUTCDay()))previous=new Date(previous.getTime()-86400000);dates.push(previous.toISOString().slice(0,10));
+  for(const date of dates){if(reports.some(r=>r.dataDate<latest))break;await get(date);if(attempts.at(-1)?.httpStatus&&attempts.at(-1)!.httpStatus!>=300)break}
  }
  return {reports,attempts};
 }
