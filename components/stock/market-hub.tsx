@@ -1,4 +1,5 @@
 'use client';
+import {formatInstitutionalShares,formatInstitutionalLotValue} from '@/lib/institutional-units';
 import {safeFlowTime,flowStatusLine} from '@/lib/flow-presentation';
 import {requestNativeMarketUpdate,nativeUpdateMessage,NATIVE_UPDATE_STATUS,NATIVE_PUBLICATION_CHANGED} from '@/lib/native-market-refresh-client';
 import {ViewportDock} from './viewport-dock';
@@ -22,7 +23,7 @@ import { selectAnomalyRanking } from "@/lib/anomaly-ranking";
 import {chineseStockName} from '@/lib/stock-display';
 import { stockSummary } from "@/lib/stock-client-cache";
 
-const fmt = (v: number) => Math.round(v / 1000).toLocaleString("zh-TW");
+const fmt = (v: number) => formatInstitutionalLotValue(v / 1000);
 const tabs = [
   ["today", "今日", House],
   ["waterfall", "資金流向", GitBranch],
@@ -682,7 +683,7 @@ function AnomalyRanking({kind, direction, onKind, onDirection, onPick}: any) {
     <div className="rank-table anomaly-table">{ranked.map((row: any, index: number) => <button key={`${row.symbol}:${row.institution}:${row.tradeDate}`} onClick={() => onPick(row.symbol)}>
       <em>{index + 1}</em><span><b className="rank-company">{row.name}</b><small>{row.symbol} · {label}</small>
         <strong className={direction === 'buy' ? 'red' : 'green'}>{direction === 'buy' ? '🔥' : '⚠'} {label}異常{direction === 'buy' ? '買超' : '賣超'}</strong>
-        <small>今日：{signed(row.netBuySell)} 股</small>
+        <small>今日：{formatInstitutionalShares(row.netBuySell)}</small>
         <small title={anomalyTooltip(row.zScore)}>異常程度：{anomalyDescription(row.zScore)} · Z = {signed(row.zScore, 2)} · 參與率 {row.participation?.toFixed(2) ?? '—'}%</small>
         <small>近5日 {row.continuity?.buyDays ?? '—'}買 / {row.continuity?.sellDays ?? '—'}賣</small>
       </span><div className="combo-values"><b title={scoreTooltip}>異常強度 {row.anomalyScore.toFixed(0)}/100</b></div>

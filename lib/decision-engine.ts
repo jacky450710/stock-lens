@@ -1,10 +1,11 @@
+import {institutionalPeriods} from './institutional-periods';
 import {movingAverageRisk} from './moving-average-risk';
 import {validDate,latestCompletedDate} from './data-integrity';
 import {resolveStockData} from './stock-resolved';
 import {decisionOverview} from './decision-scoring';
 import {revenueSeries} from './revenue-series';
 
-export const DECISION_ENGINE_CONFIG=Object.freeze({version:'phase-2b-resolved-v2',weights:{trend:25,momentum:25,institutional:25,etf:10,fundamentals:5,risk:10},qualityWeights:{rawPrice:25,institutional:25,etf:20,revenue:15,valuation:15},periods:[1,5,10,20],minimumEnergyFactors:1,minParticipation:.003,dominance:.55,mediumRisk:35,highRisk:65,energyStates:[80,65,45,30],deviationScale:6,pressureRange:3,volumeBaseline:20,volumeExpansion:1.5});
+export const DECISION_ENGINE_CONFIG=Object.freeze({version:'phase-2b-resolved-v2',weights:{trend:25,momentum:25,institutional:25,etf:10,fundamentals:5,risk:10},qualityWeights:{rawPrice:25,institutional:25,etf:20,revenue:15,valuation:15},periods:[1,3,5,10,20,30,60],minimumEnergyFactors:1,minParticipation:.003,dominance:.55,mediumRisk:35,highRisk:65,energyStates:[80,65,45,30],deviationScale:6,pressureRange:3,volumeBaseline:20,volumeExpansion:1.5});
 export const CAPITAL_NARRATIVE_LABELS=['外資主導','投信主導','自營商主導','土洋合作','三大法人同步偏多','三大法人同步偏空','法人籌碼與股價同步轉強','法人籌碼領先價格','價漲但法人減碼','價跌但法人加碼','籌碼背離','ETF 同步加碼','ETF 同步減碼','主動 + 被動 ETF 共振','資金訊號不明顯'] as const;
 type Direction='bullish'|'bearish'|'neutral';
 export type Evidence={dataset:string;factor:string;value:number|string;unit:string;dataDate:string|null;source:string|null;formula:string};
@@ -27,9 +28,10 @@ export function decisionEngine(data:any,overview=decisionOverview(data)){
  const rawDays=data.resolvedInstitutionalData.value.days||[];
  const days:any[]=trusted('institutional')?rawDays.map((r:any)=>({...r,date:r.date||r.tradeDate,trust:r.trust??r.investmentTrust,total:r.total??r.totalInstitutional})).filter((r:any)=>validDate(r.date)&&r.date<=latestCompletedDate()).sort((a:any,b:any)=>a.date.localeCompare(b.date)):[];
  const evidence=(dataset:string,factor:string,value:number|string,unit:string,dataDate:string|null,formula:string):Evidence=>({dataset,factor,value,unit,dataDate,source:ds[dataset]?.source||null,formula});
- const periods=cfg.periods.map(n=>{const rows=days.slice(-n),complete=rows.length===n&&rows.every((r:any)=>['foreign','trust','dealer','total'].every(k=>finite(r[k])));if(!complete)return {days:n,status:rows.length?'partial':'missing',count:rows.length,sums:null,ratio:null,evidence:[] as Evidence[]};const sums=Object.fromEntries(['foreign','trust','dealer','total'].map(k=>[k,rows.reduce((sum:number,r:any)=>sum+r[k],0)]));const matched=rows.map((r:any)=>bars.find((b:any)=>b.date===r.date)),volume=matched.every(Boolean)?matched.reduce((sum:number,b:any)=>sum+b.volume,0):null;return {days:n,status:'complete',count:n,sums,ratio:volume&&volume>0?sums.total/volume:null,evidence:Object.entries(sums).map(([key,value])=>evidence('institutional',`${n} 日 ${key}`,value,'股',rows.at(-1).date,'最近 N 個有效法人交易日累計；不以日曆日補值'))};});
+ const observedWindows=institutionalPeriods(days,data.resolvedInstitutionalData.value.calendarDates||[],days.at(-1)?.date||'',!!data.resolvedInstitutionalData.value.calendarDates?.length);
+ const periods=cfg.periods.map(n=>{const window=observedWindows.find(w=>w.period===n)!,rows=days.filter(r=>window.dates.includes(r.date)),complete=window.complete;if(!complete)return {days:n,status:rows.length?'partial':'missing',count:rows.length,sums:null,ratio:null,evidence:[] as Evidence[]};const sums=Object.fromEntries(['foreign','trust','dealer','total'].map(k=>[k,rows.reduce((sum:number,r:any)=>sum+r[k],0)]));const matched=rows.map((r:any)=>bars.find((b:any)=>b.date===r.date)),volume=matched.every(Boolean)?matched.reduce((sum:number,b:any)=>sum+b.volume,0):null;return {days:n,status:'complete',count:n,sums,ratio:volume&&volume>0?sums.total/volume:null,evidence:Object.entries(sums).map(([key,value])=>evidence('institutional',`${n} 日 ${key}`,value,'股',rows.at(-1).date,'最近 N 個有效法人交易日累計；不以日曆日補值'))};});
  const lastInstitution=days.at(-1),availableGroups=['foreign','trust','dealer'].filter(k=>finite(lastInstitution?.[k])),limitedNet=availableGroups.length?availableGroups.reduce((n,k)=>n+lastInstitution[k],0):null,limitedVolume=bars.find(b=>b.date===lastInstitution?.date)?.volume;
- const p1=periods[0],p5=periods[1],p10=periods[2],instDate=days.at(-1)?.date||null;
+ const p1=periods.find(p=>p.days===1)!,p5=periods.find(p=>p.days===5)!,p10=periods.find(p=>p.days===10)!,instDate=days.at(-1)?.date||null;
  const aligned=bars.filter(b=>instDate&&b.date<=instDate),price5=aligned.length>=6&&aligned.at(-1)?.date===instDate?pct(aligned.at(-1).close,aligned.at(-6).close):null;
  const netDirection=p5.sums&&p10.sums&&p1.sums&&p5.ratio!==null&&Math.abs(p5.ratio)>=cfg.minParticipation&&Math.sign(p5.sums.total)===Math.sign(p10.sums.total)?Math.sign(p5.sums.total):0;
  let streak=0;for(const r of [...days].reverse()){if(!finite(r.total)||Math.sign(r.total)!==netDirection||!netDirection)break;streak++;}

@@ -6,4 +6,5 @@ export function assertInstitutionalShares(row:any){
  return row;
 }
 export function institutionalLots(shares:unknown){return typeof shares==='number'&&Number.isSafeInteger(shares)?shares/1000:null;}
-export function formatInstitutionalShares(shares:unknown){const lots=institutionalLots(shares);return lots===null?'資料不足':`${lots>0?'+':''}${lots.toLocaleString('zh-TW',{minimumFractionDigits:0,maximumFractionDigits:3})} 張`;}
+export function formatInstitutionalLotValue(lots:unknown){return typeof lots==='number'&&Number.isFinite(lots)?(Math.sign(lots)*Math.round(Math.abs(lots))||0).toLocaleString('zh-TW'):'—';}
+export function formatInstitutionalShares(shares:unknown){const lots=institutionalLots(shares);return lots===null?'資料不足':`${lots>0?'+':''}${formatInstitutionalLotValue(lots)} 張`;}

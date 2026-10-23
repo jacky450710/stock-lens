@@ -39,3 +39,5 @@ export function stockAnalysisData(data:any){
  return {latestQuoteDate,latestQuoteSource,historicalLastBarDate,indicatorLastDate,institutionalLastDate:missingDatasets.some(d=>d.dataset==='institutional')?null:data?.institutionalDataDate||ds.institutional?.dataDate||null,financialReportPeriod,analysisStatus:!historyValid||!bars.length?'unavailable':missingDatasets.length||!core?'partial':'ready',missingDatasets,analysisChargeable};
 }
 export function withStockAnalysisData(data:any){return {...data,...stockAnalysisData(data)};}
+
+export function quoteOnlyAnalysisValid(data:any,symbol:string,market:string,date:string){try{const quote=validateLiveQuote(data.quote||data.latestOfficialQuote);return data.id===symbol&&data.market===market&&data.summaryOnly===true&&data.analysisStatus==='unavailable'&&data.analysisChargeable===false&&data.analysis===null&&Array.isArray(data.bars)&&data.bars.length===0&&quote.id===symbol&&quote.market===market&&quote.tradeDate===date&&quote.canonical===true;}catch{return false;}}
