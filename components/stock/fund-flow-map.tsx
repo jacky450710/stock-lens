@@ -822,26 +822,16 @@ export function FundFlowMap({
             </div>
           )}
           <div className="flow-meta">
-            泡泡大小綜合法人資金規模與成交活躍度；X
-            軸為法人估算金額÷板塊成交金額，Y 軸為近 5 日與前 5
-            日平均資金強度差。法人金額以股數×可取得收盤價估算。
-            {!historyReady && (
-              <>
-                <br />
-                <b>
-                  {historyLoading
-                    ? "歷史快照背景更新中；目前先顯示最新有效資金強度。"
-                    : "歷史快照尚未完整；加速度與新熱點暫不判定。"}
-                </b>
-              </>
-            )}
-            <br />
-            資料日期 {current.date}　更新時間{" "}
-            {new Date(fetchedAt).toLocaleString("zh-TW", {
-              timeZone: "Asia/Taipei",
-              hour12: false,
-            })}
-            　來源：{source}
+            <span>資料日 {current.date} · {historyReady ? "歷史資料已取得" : "歷史資料待補"}</span>
+            <details>
+              <summary>資料詳情</summary>
+              <p>泡泡大小綜合法人資金規模與成交活躍度；X 軸為法人估算金額÷板塊成交金額，Y 軸為近 5 日與前 5 日平均資金強度差。法人金額以股數×可取得收盤價估算。</p>
+              <p>{historyReady ? "歷史資料可供期間分析。" : historyLoading ? "歷史資料取得中；加速度及新熱點尚未完整。" : "歷史資料尚未完整；加速度與新熱點暫不判定。"}</p>
+              <p>官方來源：{source || "尚未取得"}</p>
+              <p>更新時間：{fetchedAt && Number.isFinite(Date.parse(fetchedAt))
+                ? new Date(fetchedAt).toLocaleString("zh-TW", { timeZone: "Asia/Taipei", hour12: false })
+                : "尚未取得"}</p>
+            </details>
           </div>
           <div className="hotspots">
             <h3>
