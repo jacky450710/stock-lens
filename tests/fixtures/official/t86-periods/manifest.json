@@ -3,244 +3,264 @@
   "provenance": "direct official HTTP capture, not mock or production Sites evidence",
   "successful": [
     {
-      "date": "2026-10-22",
+      "date": "2026-07-28",
+      "file": "2026-07-28.json.gz",
+      "url": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20260728&selectType=ALLBUT0999&response=json",
       "httpStatus": 200,
-      "source": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20261022&selectType=ALLBUT0999&response=json",
-      "recordCount": 1337,
-      "sha256": "40751ce5d26f127af6f6d9f9fa059a23070b57925fd0455d4bd71a5217170f00",
-      "file": "2026-10-22.json.gz"
-    },
-    {
-      "date": "2026-10-21",
-      "httpStatus": 200,
-      "source": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20261021&selectType=ALLBUT0999&response=json",
-      "recordCount": 1340,
-      "sha256": "0ba2194c92f11fa23790350176670c57716638c03089da09c6932fffc79f43cf",
-      "file": "2026-10-21.json.gz"
-    },
-    {
-      "date": "2026-10-20",
-      "httpStatus": 200,
-      "source": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20261020&selectType=ALLBUT0999&response=json",
-      "recordCount": 1344,
-      "sha256": "0781c0ad3564c863f90d6d340fba6424e454576def94581c48e1fe1480bab1d4",
-      "file": "2026-10-20.json.gz"
-    },
-    {
-      "date": "2026-10-19",
-      "httpStatus": 200,
-      "source": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20261019&selectType=ALLBUT0999&response=json",
-      "recordCount": 1341,
-      "sha256": "adaa01aaa8999dd6b33fcc28f3457966ed26cbc59665e09eed410ed3edc055db",
-      "file": "2026-10-19.json.gz"
-    },
-    {
-      "date": "2026-10-16",
-      "httpStatus": 200,
-      "source": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20261016&selectType=ALLBUT0999&response=json",
       "recordCount": 1335,
-      "sha256": "c98df12b7708bf5757740e10ccf11e84d7c64a907d902238f01726488fd92c6e",
-      "file": "2026-10-16.json.gz"
+      "sha256": "a90d342ebf5f3d51ae9f8c2045a36d1679a66a68860ecf41f76ead75be3d6589",
+      "capturedAt": "2026-10-23T06:46:07.165557+00:00"
     },
     {
-      "date": "2026-10-15",
+      "date": "2026-07-29",
+      "file": "2026-07-29.json.gz",
+      "url": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20260729&selectType=ALLBUT0999&response=json",
       "httpStatus": 200,
-      "source": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20261015&selectType=ALLBUT0999&response=json",
-      "recordCount": 1342,
-      "sha256": "55ffe76dd6ab3f4e20aea2f8211045085d1c7baa50a7926d4727fcc8ed548c15",
-      "file": "2026-10-15.json.gz"
+      "recordCount": 1335,
+      "sha256": "9ff1debf570f8c7ae289d071b2924b9cfac955c1633579507f4e941552519e8e",
+      "capturedAt": "2026-10-23T06:46:06.267996+00:00"
     },
     {
-      "date": "2026-10-14",
+      "date": "2026-07-30",
+      "file": "2026-07-30.json.gz",
+      "url": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20260730&selectType=ALLBUT0999&response=json",
       "httpStatus": 200,
-      "source": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20261014&selectType=ALLBUT0999&response=json",
-      "recordCount": 1347,
-      "sha256": "32b15ce9d1b5dce765a3017576a28788e4186da7004f64bada0625fa47e85e23",
-      "file": "2026-10-14.json.gz"
+      "recordCount": 1333,
+      "sha256": "df19aaf86c821072e38e5e7f77154d4b17975f75c6a4c598d44ef3266ccfce28",
+      "capturedAt": "2026-10-23T06:46:05.282386+00:00"
     },
     {
-      "date": "2026-10-13",
+      "date": "2026-07-31",
+      "file": "2026-07-31.json.gz",
+      "url": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20260731&selectType=ALLBUT0999&response=json",
       "httpStatus": 200,
-      "source": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20261013&selectType=ALLBUT0999&response=json",
-      "recordCount": 1341,
-      "sha256": "27084ccff91278d3d0c159220f785c5fab369e268e06b166b299b0821d489c05",
-      "file": "2026-10-13.json.gz"
+      "recordCount": 1337,
+      "sha256": "8eb46fb0acad0ce72517016d2bdd394c8005b2202a143748368515b3ddbd9b01",
+      "capturedAt": "2026-10-23T06:46:05.063676+00:00"
     },
     {
-      "date": "2026-10-12",
+      "date": "2026-08-03",
+      "file": "2026-08-03.json.gz",
+      "url": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20260803&selectType=ALLBUT0999&response=json",
       "httpStatus": 200,
-      "source": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20261012&selectType=ALLBUT0999&response=json",
-      "recordCount": 1338,
-      "sha256": "2faea8b62f7c23585bf7b3cc31aa90eb07492bfe94ecbf57a8fa6169ff72b8d8",
-      "file": "2026-10-12.json.gz"
-    },
-    {
-      "date": "2026-10-08",
-      "httpStatus": 200,
-      "source": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20261008&selectType=ALLBUT0999&response=json",
-      "recordCount": 1325,
-      "sha256": "747d1c7602dc766899542c252bd50d3277741c3526e36576a826b1ea46b933fb",
-      "file": "2026-10-08.json.gz"
-    },
-    {
-      "date": "2026-10-07",
-      "httpStatus": 200,
-      "source": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20261007&selectType=ALLBUT0999&response=json",
-      "recordCount": 1339,
-      "sha256": "0859785da75952b18844c4cbf492024962524c1758d2478178c9a562096bd5aa",
-      "file": "2026-10-07.json.gz"
-    },
-    {
-      "date": "2026-10-06",
-      "httpStatus": 200,
-      "source": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20261006&selectType=ALLBUT0999&response=json",
       "recordCount": 1340,
-      "sha256": "f8a3fe9fe6c2541650c6b3be8e617d3f260d30291a340a10397e35047e941452",
-      "file": "2026-10-06.json.gz"
+      "sha256": "a614cca34fe8fc3bdf255fb1ec94bab606f80eb2113a2e2755028819c556872c",
+      "capturedAt": "2026-10-23T06:46:04.869200+00:00"
     },
     {
-      "date": "2026-10-05",
+      "date": "2026-08-04",
+      "file": "2026-08-04.json.gz",
+      "url": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20260804&selectType=ALLBUT0999&response=json",
       "httpStatus": 200,
-      "source": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20261005&selectType=ALLBUT0999&response=json",
-      "recordCount": 1344,
-      "sha256": "96447e2032a02b24eaa2900ce0435d5cbc69c6b85ff0e1dd99f5090ecd8a8e5a",
-      "file": "2026-10-05.json.gz"
-    },
-    {
-      "date": "2026-10-02",
-      "httpStatus": 200,
-      "source": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20261002&selectType=ALLBUT0999&response=json",
-      "recordCount": 1338,
-      "sha256": "c82914f85dec8cc6a03fcd8f05b736506d9785aa01a6f6480e8a08ced92c588b",
-      "file": "2026-10-02.json.gz"
-    },
-    {
-      "date": "2026-10-01",
-      "httpStatus": 200,
-      "source": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20261001&selectType=ALLBUT0999&response=json",
-      "recordCount": 1337,
-      "sha256": "7b4f0685307f7ccf890fbabadad74b3cd760e6d3e04f2d02ef4e133b78d8cd4f",
-      "file": "2026-10-01.json.gz"
-    },
-    {
-      "date": "2026-09-30",
-      "httpStatus": 200,
-      "source": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20260930&selectType=ALLBUT0999&response=json",
-      "recordCount": 1341,
-      "sha256": "50db22e11461abf6c787130a61a3eab3064499d68bb862f447e699ab24507df8",
-      "file": "2026-09-30.json.gz"
-    },
-    {
-      "date": "2026-09-29",
-      "httpStatus": 200,
-      "source": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20260929&selectType=ALLBUT0999&response=json",
-      "recordCount": 1333,
-      "sha256": "05335b4611fde0cb76c7560c2196b956323c0e606acbcd50e8375ed8414aab90",
-      "file": "2026-09-29.json.gz"
-    },
-    {
-      "date": "2026-09-24",
-      "httpStatus": 200,
-      "source": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20260924&selectType=ALLBUT0999&response=json",
-      "recordCount": 1326,
-      "sha256": "7b7e2f2fdaa9d04fa6315e27a4c49d6aa107a7f729f1e6c18600688b379f5145",
-      "file": "2026-09-24.json.gz"
-    },
-    {
-      "date": "2026-09-23",
-      "httpStatus": 200,
-      "source": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20260923&selectType=ALLBUT0999&response=json",
-      "recordCount": 1332,
-      "sha256": "d2879cb686e27dbd7300540e487b50423dbf0a2cf1a80c0e2f23e75385b66927",
-      "file": "2026-09-23.json.gz"
-    },
-    {
-      "date": "2026-09-22",
-      "httpStatus": 200,
-      "source": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20260922&selectType=ALLBUT0999&response=json",
-      "recordCount": 1336,
-      "sha256": "46f4a1a2fdf21eb2550d98594ebd5aae7ceca16ced2263085b22cb86dc7fa728",
-      "file": "2026-09-22.json.gz"
-    },
-    {
-      "date": "2026-09-21",
-      "httpStatus": 200,
-      "source": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20260921&selectType=ALLBUT0999&response=json",
-      "recordCount": 1342,
-      "sha256": "bd8441f9e9dfb92df6f244ea91eb553277e4394ccd9c9e16ecf7f0f38d4d8f22",
-      "file": "2026-09-21.json.gz"
-    },
-    {
-      "date": "2026-09-18",
-      "httpStatus": 200,
-      "source": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20260918&selectType=ALLBUT0999&response=json",
       "recordCount": 1339,
-      "sha256": "73bafd17bec2ff4ec4e445da21bd370425550311c2b871493bd4695110e81abb",
-      "file": "2026-09-18.json.gz"
+      "sha256": "8e0c9c9e02130a35f91d3d33e93867aa7d51097826c3cb90dc2c5cb6c78a0402",
+      "capturedAt": "2026-10-23T06:46:07.024046+00:00"
     },
     {
-      "date": "2026-09-17",
+      "date": "2026-08-05",
+      "file": "2026-08-05.json.gz",
+      "url": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20260805&selectType=ALLBUT0999&response=json",
       "httpStatus": 200,
-      "source": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20260917&selectType=ALLBUT0999&response=json",
-      "recordCount": 1337,
-      "sha256": "1c1f1efa6c8d5aa91b92261f217868b0b91320f099723109755ef0bfe2bd55fb",
-      "file": "2026-09-17.json.gz"
+      "recordCount": 1332,
+      "sha256": "2ffba3bd73f061cf689f44ca2595ec74bb0c22a121f08464cab290d2f0f1c8a4",
+      "capturedAt": "2026-10-23T06:46:04.667755+00:00"
     },
     {
-      "date": "2026-09-16",
+      "date": "2026-08-06",
+      "file": "2026-08-06.json.gz",
+      "url": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20260806&selectType=ALLBUT0999&response=json",
       "httpStatus": 200,
-      "source": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20260916&selectType=ALLBUT0999&response=json",
-      "recordCount": 1327,
-      "sha256": "6bb199c152aa91960b1b61b009850f5f8ce2ab2da16ffcb91315498578c738ca",
-      "file": "2026-09-16.json.gz"
+      "recordCount": 1336,
+      "sha256": "823ca3c125e1e10fd7c19eacf4ce1d94bbd3e56cd23a682a229c9c50d279fb1c",
+      "capturedAt": "2026-10-23T06:46:04.671324+00:00"
     },
     {
-      "date": "2026-09-15",
+      "date": "2026-08-07",
+      "file": "2026-08-07.json.gz",
+      "url": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20260807&selectType=ALLBUT0999&response=json",
       "httpStatus": 200,
-      "source": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20260915&selectType=ALLBUT0999&response=json",
-      "recordCount": 1333,
-      "sha256": "f1178174703c30ed5cf8eb9723db7cf15183548504dc80fb96597a3d99d80dfc",
-      "file": "2026-09-15.json.gz"
+      "recordCount": 1326,
+      "sha256": "1991f6f5058ccb039bf05c8412b3f38ec57135aed38ee67e857212275bdf8667",
+      "capturedAt": "2026-10-23T06:46:04.183882+00:00"
     },
     {
-      "date": "2026-09-14",
+      "date": "2026-08-10",
+      "file": "2026-08-10.json.gz",
+      "url": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20260810&selectType=ALLBUT0999&response=json",
       "httpStatus": 200,
-      "source": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20260914&selectType=ALLBUT0999&response=json",
-      "recordCount": 1337,
-      "sha256": "3e91b7030ccb5ed3f48f8ee2a46855d7cffee151a22b5d8879a9afc9b715b384",
-      "file": "2026-09-14.json.gz"
+      "recordCount": 1343,
+      "sha256": "97c5132fa46575dedf7bba27959654cba353c42cbea71d5b9e3035e3a43ccc44",
+      "capturedAt": "2026-10-23T06:46:03.924632+00:00"
     },
     {
-      "date": "2026-09-11",
+      "date": "2026-08-11",
+      "file": "2026-08-11.json.gz",
+      "url": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20260811&selectType=ALLBUT0999&response=json",
       "httpStatus": 200,
-      "source": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20260911&selectType=ALLBUT0999&response=json",
-      "recordCount": 1330,
-      "sha256": "2dbb4265e621bd16e5997bb74f4c3a82c416b37273fbd9cc94ddd883f936541e",
-      "file": "2026-09-11.json.gz"
-    },
-    {
-      "date": "2026-09-10",
-      "httpStatus": 200,
-      "source": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20260910&selectType=ALLBUT0999&response=json",
       "recordCount": 1331,
-      "sha256": "85cca66588888ec459d5d1cf49074060ed29f45b2923d5f4c195443c6381328f",
-      "file": "2026-09-10.json.gz"
+      "sha256": "1082d55738fcbb33da56bf82d72306c9fc3a27f948469f21249c74ef846025ad",
+      "capturedAt": "2026-10-23T06:46:03.517325+00:00"
     },
     {
-      "date": "2026-09-09",
+      "date": "2026-08-12",
+      "file": "2026-08-12.json.gz",
+      "url": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20260812&selectType=ALLBUT0999&response=json",
       "httpStatus": 200,
-      "source": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20260909&selectType=ALLBUT0999&response=json",
-      "recordCount": 1344,
-      "sha256": "7d746abc28444103cf41603a5529d73ca7bf5106983f13786e6daa8035651b70",
-      "file": "2026-09-09.json.gz"
+      "recordCount": 1338,
+      "sha256": "f4e1f1af8e143226014cb6be0a17bc06c48fb50a166c1cbddc4774db31a49717",
+      "capturedAt": "2026-10-23T06:46:00.690305+00:00"
     },
     {
-      "date": "2026-09-08",
+      "date": "2026-08-13",
+      "file": "2026-08-13.json.gz",
+      "url": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20260813&selectType=ALLBUT0999&response=json",
       "httpStatus": 200,
-      "source": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20260908&selectType=ALLBUT0999&response=json",
-      "recordCount": 1346,
-      "sha256": "d844a60183c7f633606b6e63a0da84c77537c3d779a5eb911cb38c7e38037244",
-      "file": "2026-09-08.json.gz"
+      "recordCount": 1332,
+      "sha256": "b906ec7d1345d28ce759e3252f9141ad19e6ffb743c5ed8966f701e4de0400b7",
+      "capturedAt": "2026-10-23T06:46:00.444284+00:00"
+    },
+    {
+      "date": "2026-08-14",
+      "file": "2026-08-14.json.gz",
+      "url": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20260814&selectType=ALLBUT0999&response=json",
+      "httpStatus": 200,
+      "recordCount": 1330,
+      "sha256": "91960e404fc9c20a9b98f1a5adbdfcd2073b131a3e45727e14aa427f34ebd84c",
+      "capturedAt": "2026-10-23T06:46:03.966649+00:00"
+    },
+    {
+      "date": "2026-08-17",
+      "file": "2026-08-17.json.gz",
+      "url": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20260817&selectType=ALLBUT0999&response=json",
+      "httpStatus": 200,
+      "recordCount": 1332,
+      "sha256": "c858144a496341c86aaba0471636890eb411e906dee9b38c5a89314b679f7926",
+      "capturedAt": "2026-10-23T06:46:00.045467+00:00"
+    },
+    {
+      "date": "2026-08-18",
+      "file": "2026-08-18.json.gz",
+      "url": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20260818&selectType=ALLBUT0999&response=json",
+      "httpStatus": 200,
+      "recordCount": 1327,
+      "sha256": "f60ad78b182a787da5e2c7fb8e675f595990a19e5e0a5d37710306599af76959",
+      "capturedAt": "2026-10-23T06:45:58.924297+00:00"
+    },
+    {
+      "date": "2026-08-19",
+      "file": "2026-08-19.json.gz",
+      "url": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20260819&selectType=ALLBUT0999&response=json",
+      "httpStatus": 200,
+      "recordCount": 1336,
+      "sha256": "8431fcd0816fe677116877b783018d85abebd757fe01bbf49dbda96e64139fbe",
+      "capturedAt": "2026-10-23T06:45:58.302862+00:00"
+    },
+    {
+      "date": "2026-08-20",
+      "file": "2026-08-20.json.gz",
+      "url": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20260820&selectType=ALLBUT0999&response=json",
+      "httpStatus": 200,
+      "recordCount": 1334,
+      "sha256": "a067e54b060dd103f0f42ba5bacedbc2b2875b0715efe8c36cf545fc2c32bbc6",
+      "capturedAt": "2026-10-23T06:45:57.863200+00:00"
+    },
+    {
+      "date": "2026-08-21",
+      "file": "2026-08-21.json.gz",
+      "url": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20260821&selectType=ALLBUT0999&response=json",
+      "httpStatus": 200,
+      "recordCount": 1328,
+      "sha256": "3325dca399f5ff8c41ef5c9cfc55d24c677abf1bf5f4a0dbd0139b6b5777e7f0",
+      "capturedAt": "2026-10-23T06:45:58.754881+00:00"
+    },
+    {
+      "date": "2026-08-24",
+      "file": "2026-08-24.json.gz",
+      "url": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20260824&selectType=ALLBUT0999&response=json",
+      "httpStatus": 200,
+      "recordCount": 1329,
+      "sha256": "a7accbf05149b020f5f07e152492e032e9250ebdc946af2dcc45aa23a10c137d",
+      "capturedAt": "2026-10-23T06:45:57.368212+00:00"
+    },
+    {
+      "date": "2026-08-25",
+      "file": "2026-08-25.json.gz",
+      "url": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20260825&selectType=ALLBUT0999&response=json",
+      "httpStatus": 200,
+      "recordCount": 1335,
+      "sha256": "5fb8566bfcc8165d097b8eec101513e0ab3d1e7c02eaecd1cd72a965ad675375",
+      "capturedAt": "2026-10-23T06:45:56.285619+00:00"
+    },
+    {
+      "date": "2026-08-26",
+      "file": "2026-08-26.json.gz",
+      "url": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20260826&selectType=ALLBUT0999&response=json",
+      "httpStatus": 200,
+      "recordCount": 1338,
+      "sha256": "bcb306de79e375e8b23c9f8449606bd6e709d7b7e2b5bf2a67f5d0968efd2fe2",
+      "capturedAt": "2026-10-23T06:45:55.459728+00:00"
+    },
+    {
+      "date": "2026-08-27",
+      "file": "2026-08-27.json.gz",
+      "url": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20260827&selectType=ALLBUT0999&response=json",
+      "httpStatus": 200,
+      "recordCount": 1333,
+      "sha256": "cdbac09dc102a0b2f90b67d12ef62a91a28e0fda8a2b51d3a464068e4687f07e",
+      "capturedAt": "2026-10-23T06:45:56.936499+00:00"
+    },
+    {
+      "date": "2026-08-28",
+      "file": "2026-08-28.json.gz",
+      "url": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20260828&selectType=ALLBUT0999&response=json",
+      "httpStatus": 200,
+      "recordCount": 1329,
+      "sha256": "2e1eee993e01da6a3289fd7ae5d09b26da0888ce3de215d9ac0033607c46be1e",
+      "capturedAt": "2026-10-23T06:45:54.469366+00:00"
+    },
+    {
+      "date": "2026-08-31",
+      "file": "2026-08-31.json.gz",
+      "url": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20260831&selectType=ALLBUT0999&response=json",
+      "httpStatus": 200,
+      "recordCount": 1335,
+      "sha256": "2ac96d3479d08b56ed4315c09b2f4bf05339912222ea5197c98c9ebd510226cf",
+      "capturedAt": "2026-10-23T06:45:51.302455+00:00"
+    },
+    {
+      "date": "2026-09-01",
+      "file": "2026-09-01.json.gz",
+      "url": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20260901&selectType=ALLBUT0999&response=json",
+      "httpStatus": 200,
+      "recordCount": 1334,
+      "sha256": "edb50f9b49a6bb48ea60ee8e699d4a30174cfa46cd703b29d349fb2fd672f2a3",
+      "capturedAt": "2026-10-23T06:45:50.948812+00:00"
+    },
+    {
+      "date": "2026-09-02",
+      "file": "2026-09-02.json.gz",
+      "url": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20260902&selectType=ALLBUT0999&response=json",
+      "httpStatus": 200,
+      "recordCount": 1338,
+      "sha256": "d307bdc512c204f3896c5efb153f43dfe18ae3aa1a82e39c3e370b1842125786",
+      "capturedAt": "2026-10-23T06:45:52.713538+00:00"
+    },
+    {
+      "date": "2026-09-03",
+      "file": "2026-09-03.json.gz",
+      "url": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20260903&selectType=ALLBUT0999&response=json",
+      "httpStatus": 200,
+      "recordCount": 1323,
+      "sha256": "8c3b37bb9c2c0d9b2aba5bb3ea4bc2abb1fd4f37536c49582089064112fdbb9f",
+      "capturedAt": "2026-10-23T06:45:49.959212+00:00"
+    },
+    {
+      "date": "2026-09-04",
+      "source": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20260904&selectType=ALLBUT0999&response=json",
+      "httpStatus": 200,
+      "recordCount": 1340,
+      "sha256": "4d4509154b7f5f1ab09b9674475899810b2451d2787dc88557f9aa56cdb7c98c",
+      "file": "2026-09-04.json.gz"
     },
     {
       "date": "2026-09-07",
@@ -251,12 +271,244 @@
       "file": "2026-09-07.json.gz"
     },
     {
-      "date": "2026-09-04",
-      "source": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20260904&selectType=ALLBUT0999&response=json",
+      "date": "2026-09-08",
       "httpStatus": 200,
+      "source": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20260908&selectType=ALLBUT0999&response=json",
+      "recordCount": 1346,
+      "sha256": "d844a60183c7f633606b6e63a0da84c77537c3d779a5eb911cb38c7e38037244",
+      "file": "2026-09-08.json.gz"
+    },
+    {
+      "date": "2026-09-09",
+      "httpStatus": 200,
+      "source": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20260909&selectType=ALLBUT0999&response=json",
+      "recordCount": 1344,
+      "sha256": "7d746abc28444103cf41603a5529d73ca7bf5106983f13786e6daa8035651b70",
+      "file": "2026-09-09.json.gz"
+    },
+    {
+      "date": "2026-09-10",
+      "httpStatus": 200,
+      "source": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20260910&selectType=ALLBUT0999&response=json",
+      "recordCount": 1331,
+      "sha256": "85cca66588888ec459d5d1cf49074060ed29f45b2923d5f4c195443c6381328f",
+      "file": "2026-09-10.json.gz"
+    },
+    {
+      "date": "2026-09-11",
+      "httpStatus": 200,
+      "source": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20260911&selectType=ALLBUT0999&response=json",
+      "recordCount": 1330,
+      "sha256": "2dbb4265e621bd16e5997bb74f4c3a82c416b37273fbd9cc94ddd883f936541e",
+      "file": "2026-09-11.json.gz"
+    },
+    {
+      "date": "2026-09-14",
+      "httpStatus": 200,
+      "source": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20260914&selectType=ALLBUT0999&response=json",
+      "recordCount": 1337,
+      "sha256": "3e91b7030ccb5ed3f48f8ee2a46855d7cffee151a22b5d8879a9afc9b715b384",
+      "file": "2026-09-14.json.gz"
+    },
+    {
+      "date": "2026-09-15",
+      "httpStatus": 200,
+      "source": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20260915&selectType=ALLBUT0999&response=json",
+      "recordCount": 1333,
+      "sha256": "f1178174703c30ed5cf8eb9723db7cf15183548504dc80fb96597a3d99d80dfc",
+      "file": "2026-09-15.json.gz"
+    },
+    {
+      "date": "2026-09-16",
+      "httpStatus": 200,
+      "source": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20260916&selectType=ALLBUT0999&response=json",
+      "recordCount": 1327,
+      "sha256": "6bb199c152aa91960b1b61b009850f5f8ce2ab2da16ffcb91315498578c738ca",
+      "file": "2026-09-16.json.gz"
+    },
+    {
+      "date": "2026-09-17",
+      "httpStatus": 200,
+      "source": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20260917&selectType=ALLBUT0999&response=json",
+      "recordCount": 1337,
+      "sha256": "1c1f1efa6c8d5aa91b92261f217868b0b91320f099723109755ef0bfe2bd55fb",
+      "file": "2026-09-17.json.gz"
+    },
+    {
+      "date": "2026-09-18",
+      "httpStatus": 200,
+      "source": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20260918&selectType=ALLBUT0999&response=json",
+      "recordCount": 1339,
+      "sha256": "73bafd17bec2ff4ec4e445da21bd370425550311c2b871493bd4695110e81abb",
+      "file": "2026-09-18.json.gz"
+    },
+    {
+      "date": "2026-09-21",
+      "httpStatus": 200,
+      "source": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20260921&selectType=ALLBUT0999&response=json",
+      "recordCount": 1342,
+      "sha256": "bd8441f9e9dfb92df6f244ea91eb553277e4394ccd9c9e16ecf7f0f38d4d8f22",
+      "file": "2026-09-21.json.gz"
+    },
+    {
+      "date": "2026-09-22",
+      "httpStatus": 200,
+      "source": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20260922&selectType=ALLBUT0999&response=json",
+      "recordCount": 1336,
+      "sha256": "46f4a1a2fdf21eb2550d98594ebd5aae7ceca16ced2263085b22cb86dc7fa728",
+      "file": "2026-09-22.json.gz"
+    },
+    {
+      "date": "2026-09-23",
+      "httpStatus": 200,
+      "source": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20260923&selectType=ALLBUT0999&response=json",
+      "recordCount": 1332,
+      "sha256": "d2879cb686e27dbd7300540e487b50423dbf0a2cf1a80c0e2f23e75385b66927",
+      "file": "2026-09-23.json.gz"
+    },
+    {
+      "date": "2026-09-24",
+      "httpStatus": 200,
+      "source": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20260924&selectType=ALLBUT0999&response=json",
+      "recordCount": 1326,
+      "sha256": "7b7e2f2fdaa9d04fa6315e27a4c49d6aa107a7f729f1e6c18600688b379f5145",
+      "file": "2026-09-24.json.gz"
+    },
+    {
+      "date": "2026-09-29",
+      "httpStatus": 200,
+      "source": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20260929&selectType=ALLBUT0999&response=json",
+      "recordCount": 1333,
+      "sha256": "05335b4611fde0cb76c7560c2196b956323c0e606acbcd50e8375ed8414aab90",
+      "file": "2026-09-29.json.gz"
+    },
+    {
+      "date": "2026-09-30",
+      "httpStatus": 200,
+      "source": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20260930&selectType=ALLBUT0999&response=json",
+      "recordCount": 1341,
+      "sha256": "50db22e11461abf6c787130a61a3eab3064499d68bb862f447e699ab24507df8",
+      "file": "2026-09-30.json.gz"
+    },
+    {
+      "date": "2026-10-01",
+      "httpStatus": 200,
+      "source": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20261001&selectType=ALLBUT0999&response=json",
+      "recordCount": 1337,
+      "sha256": "7b4f0685307f7ccf890fbabadad74b3cd760e6d3e04f2d02ef4e133b78d8cd4f",
+      "file": "2026-10-01.json.gz"
+    },
+    {
+      "date": "2026-10-02",
+      "httpStatus": 200,
+      "source": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20261002&selectType=ALLBUT0999&response=json",
+      "recordCount": 1338,
+      "sha256": "c82914f85dec8cc6a03fcd8f05b736506d9785aa01a6f6480e8a08ced92c588b",
+      "file": "2026-10-02.json.gz"
+    },
+    {
+      "date": "2026-10-05",
+      "httpStatus": 200,
+      "source": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20261005&selectType=ALLBUT0999&response=json",
+      "recordCount": 1344,
+      "sha256": "96447e2032a02b24eaa2900ce0435d5cbc69c6b85ff0e1dd99f5090ecd8a8e5a",
+      "file": "2026-10-05.json.gz"
+    },
+    {
+      "date": "2026-10-06",
+      "httpStatus": 200,
+      "source": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20261006&selectType=ALLBUT0999&response=json",
       "recordCount": 1340,
-      "sha256": "4d4509154b7f5f1ab09b9674475899810b2451d2787dc88557f9aa56cdb7c98c",
-      "file": "2026-09-04.json.gz"
+      "sha256": "f8a3fe9fe6c2541650c6b3be8e617d3f260d30291a340a10397e35047e941452",
+      "file": "2026-10-06.json.gz"
+    },
+    {
+      "date": "2026-10-07",
+      "httpStatus": 200,
+      "source": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20261007&selectType=ALLBUT0999&response=json",
+      "recordCount": 1339,
+      "sha256": "0859785da75952b18844c4cbf492024962524c1758d2478178c9a562096bd5aa",
+      "file": "2026-10-07.json.gz"
+    },
+    {
+      "date": "2026-10-08",
+      "httpStatus": 200,
+      "source": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20261008&selectType=ALLBUT0999&response=json",
+      "recordCount": 1325,
+      "sha256": "747d1c7602dc766899542c252bd50d3277741c3526e36576a826b1ea46b933fb",
+      "file": "2026-10-08.json.gz"
+    },
+    {
+      "date": "2026-10-12",
+      "httpStatus": 200,
+      "source": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20261012&selectType=ALLBUT0999&response=json",
+      "recordCount": 1338,
+      "sha256": "2faea8b62f7c23585bf7b3cc31aa90eb07492bfe94ecbf57a8fa6169ff72b8d8",
+      "file": "2026-10-12.json.gz"
+    },
+    {
+      "date": "2026-10-13",
+      "httpStatus": 200,
+      "source": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20261013&selectType=ALLBUT0999&response=json",
+      "recordCount": 1341,
+      "sha256": "27084ccff91278d3d0c159220f785c5fab369e268e06b166b299b0821d489c05",
+      "file": "2026-10-13.json.gz"
+    },
+    {
+      "date": "2026-10-14",
+      "httpStatus": 200,
+      "source": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20261014&selectType=ALLBUT0999&response=json",
+      "recordCount": 1347,
+      "sha256": "32b15ce9d1b5dce765a3017576a28788e4186da7004f64bada0625fa47e85e23",
+      "file": "2026-10-14.json.gz"
+    },
+    {
+      "date": "2026-10-15",
+      "httpStatus": 200,
+      "source": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20261015&selectType=ALLBUT0999&response=json",
+      "recordCount": 1342,
+      "sha256": "55ffe76dd6ab3f4e20aea2f8211045085d1c7baa50a7926d4727fcc8ed548c15",
+      "file": "2026-10-15.json.gz"
+    },
+    {
+      "date": "2026-10-16",
+      "httpStatus": 200,
+      "source": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20261016&selectType=ALLBUT0999&response=json",
+      "recordCount": 1335,
+      "sha256": "c98df12b7708bf5757740e10ccf11e84d7c64a907d902238f01726488fd92c6e",
+      "file": "2026-10-16.json.gz"
+    },
+    {
+      "date": "2026-10-19",
+      "httpStatus": 200,
+      "source": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20261019&selectType=ALLBUT0999&response=json",
+      "recordCount": 1341,
+      "sha256": "adaa01aaa8999dd6b33fcc28f3457966ed26cbc59665e09eed410ed3edc055db",
+      "file": "2026-10-19.json.gz"
+    },
+    {
+      "date": "2026-10-20",
+      "httpStatus": 200,
+      "source": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20261020&selectType=ALLBUT0999&response=json",
+      "recordCount": 1344,
+      "sha256": "0781c0ad3564c863f90d6d340fba6424e454576def94581c48e1fe1480bab1d4",
+      "file": "2026-10-20.json.gz"
+    },
+    {
+      "date": "2026-10-21",
+      "httpStatus": 200,
+      "source": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20261021&selectType=ALLBUT0999&response=json",
+      "recordCount": 1340,
+      "sha256": "0ba2194c92f11fa23790350176670c57716638c03089da09c6932fffc79f43cf",
+      "file": "2026-10-21.json.gz"
+    },
+    {
+      "date": "2026-10-22",
+      "httpStatus": 200,
+      "source": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20261022&selectType=ALLBUT0999&response=json",
+      "recordCount": 1337,
+      "sha256": "40751ce5d26f127af6f6d9f9fa059a23070b57925fd0455d4bd71a5217170f00",
+      "file": "2026-10-22.json.gz"
     }
   ],
   "notPublishedOrErrors": [
@@ -278,5 +530,67 @@
       "error": "很抱歉，沒有符合條件的資料!",
       "rowCount": 0
     }
+  ],
+  "latest60ExpectedDates": [
+    "2026-07-28",
+    "2026-07-29",
+    "2026-07-30",
+    "2026-07-31",
+    "2026-08-03",
+    "2026-08-04",
+    "2026-08-05",
+    "2026-08-06",
+    "2026-08-07",
+    "2026-08-10",
+    "2026-08-11",
+    "2026-08-12",
+    "2026-08-13",
+    "2026-08-14",
+    "2026-08-17",
+    "2026-08-18",
+    "2026-08-19",
+    "2026-08-20",
+    "2026-08-21",
+    "2026-08-24",
+    "2026-08-25",
+    "2026-08-26",
+    "2026-08-27",
+    "2026-08-28",
+    "2026-08-31",
+    "2026-09-01",
+    "2026-09-02",
+    "2026-09-03",
+    "2026-09-04",
+    "2026-09-07",
+    "2026-09-08",
+    "2026-09-09",
+    "2026-09-10",
+    "2026-09-11",
+    "2026-09-14",
+    "2026-09-15",
+    "2026-09-16",
+    "2026-09-17",
+    "2026-09-18",
+    "2026-09-21",
+    "2026-09-22",
+    "2026-09-23",
+    "2026-09-24",
+    "2026-09-29",
+    "2026-09-30",
+    "2026-10-01",
+    "2026-10-02",
+    "2026-10-05",
+    "2026-10-06",
+    "2026-10-07",
+    "2026-10-08",
+    "2026-10-12",
+    "2026-10-13",
+    "2026-10-14",
+    "2026-10-15",
+    "2026-10-16",
+    "2026-10-19",
+    "2026-10-20",
+    "2026-10-21",
+    "2026-10-22"
   ]
 }

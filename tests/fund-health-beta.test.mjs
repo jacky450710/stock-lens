@@ -17,12 +17,12 @@ for(const id of ['2308','4104','6488','2330','6182'])test(`${id}: saved real can
  assert.equal(flow.rolling,null);assert.equal(flow.rollingVerified,false);
  assert.deepEqual(flow.latestInvestors.map(x=>x.net),['foreign','trust','dealer'].map(k=>s.canonicalDays.at(-1)[k]));
  const html=renderToStaticMarkup(createElement(FundHealthBeta,{flow,records:s.records}));
- assert.ok(html.includes('資金體檢 Beta'));assert.ok(html.includes('5日法人資料不足'));assert.ok(!html.includes('NaN'));
+ assert.ok(html.includes('資金體檢 Beta'));assert.ok(html.includes('僅涵蓋'));assert.ok(!html.includes('NaN'));
  observed.push({symbol:id,market:s.market,fixtureDate:s.tradeDate,latest:s.canonicalDays.at(-1),fiveDay:'UNVERIFIED',render:'PASS'});
 });
 test('verified institutional calendar controls sums and missing middle dates cannot be skipped',()=>{
  const dates=['2026-09-11','2026-09-14','2026-09-15','2026-09-17','2026-09-18'];
- const days=dates.map((date,i)=>({date,foreign:i+1,trust:-i,dealer:2}));
+ const days=dates.map((date,i)=>({date,foreign:i+1,trust:-i,dealer:2,total:3}));
  const f=analyzeFlow([],[],'unit',new Date('2026-09-20'),days,dates);
  assert.equal(f.rollingVerified,true);assert.deepEqual(f.rollingInvestors.map(x=>x.net),[15,-10,10]);assert.equal(f.rolling,15);
  const missing=analyzeFlow([],[],'unit',new Date('2026-09-20'),[{date:'2026-09-10',foreign:99,trust:99,dealer:99},...days.filter(d=>d.date!==dates[2])],dates);
@@ -36,7 +36,6 @@ test('four descriptive quadrants, neutral, missing and date mismatch',()=>{
  assert.match(priceInstitutionLabel({...base,net:null,pct:1}),/資料不足/);
  assert.match(priceInstitutionLabel({...base,net:1,pct:1,quoteDate:'2026-09-17'}),/日期不同/);
 });
-test('Beta adds no fetch, effect, or request client',()=>{
- const source=readFileSync('components/stock/fund-health-beta.tsx','utf8');assert.ok(!/fetch\(|useEffect|useSWR|axios/.test(source));
- writeFileSync('reports/dual-track-beta-test.json',JSON.stringify({note:'Saved real history fixtures; not live backfill acceptance. Market price signs in rendering tests are unit inputs.',observed},null,2));
+test('history continuation is isolated to the read-only loader, never a quota mutation',()=>{
+ const source=readFileSync('lib/institutional-history-client.ts','utf8');assert.ok(source.includes('/api/institutional?symbol='));assert.ok(!/method:.*POST|finishAnalysis|env\.DB|writeSnapshot/.test(source));
 });
