@@ -1,5 +1,5 @@
 import {officialEtfRead} from './official-etf-read';
-import {enrichOfficialAnalysis,onlineInstitutionalHistory} from './official-analysis-datasets';
+import {enrichOfficialAnalysis,onlineInstitutionalHistory,officialAnalysisStatus} from './official-analysis-datasets';
 import {officialOnline,onlineQuote,onlineHeatmap,onlineFlow,onlineHistory,onlineStockResult} from './official-online-market';
 import {nativeMarketDate,nativeQuoteAfter,nativeHistory,nativeInstitutionalView} from './native-published-reader';
 import {officialHistoryReadthrough} from './official-history-readthrough';
@@ -51,8 +51,8 @@ export async function publishedMarketResource(resource:MarketResource,symbol:str
  :resource==='quote'?'live-quote:'+symbol:'stock:'+symbol;
  if(resource==='search')return {data:{stocks:catalog.stocks,partial:false,source:'source-controlled stock catalog'},effectiveDate:null,snapshotUpdatedAt:null};
  if(resource==='status'){
-  const [statusData,...online]=await Promise.all([onlineStoredStatus(),...(['TWSE','TPEx'] as const).flatMap(market=>[officialOnline('price',market,fresh),officialOnline('institutional',market,fresh)])]);
-  const data:any=statusData;data.officialOnline=online.map((r:any)=>r.online);data.latestOnlineTradeDate=online.flatMap((r:any)=>r.publication?.date?[r.publication.date]:[]).sort().at(-1)||null;
+  const [statusData,officialAnalysis,...online]=await Promise.all([onlineStoredStatus(),officialAnalysisStatus(),...(['TWSE','TPEx'] as const).flatMap(market=>[officialOnline('price',market,fresh),officialOnline('institutional',market,fresh)])]);
+  const data:any={...statusData,officialAnalysis};data.officialOnline=online.map((r:any)=>r.online);data.latestOnlineTradeDate=online.flatMap((r:any)=>r.publication?.date?[r.publication.date]:[]).sort().at(-1)||null;
   return {data:{...data,remoteMarket:{enabled:false,status:'disabled'}},effectiveDate:null,snapshotUpdatedAt:null};
  }
  if(resource==='quote'){
