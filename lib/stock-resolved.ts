@@ -1,3 +1,4 @@
+import {revenueWindow} from './revenue-window';
 import {stockAnalysisData} from './stock-analysis-data';
 import {verifiedEps,epsComparableToPe} from './fundamental-normalization';
 import {analyze} from './analysis';
@@ -19,7 +20,17 @@ export type ResolvedDataset={value:any;present:boolean;status:'complete'|'partia
  */
 export function resolveStockData(input:any,overrides:{history?:any;news?:any;quote?:any;secondary?:any}={}){
  if(input?.resolvedVersion===RESOLVED_VERSION&&!Object.keys(overrides).length)return input;
- const secondary=overrides.secondary&&!overrides.secondary.secondaryError?overrides.secondary:{},data={...(input||{}),...secondary,datasets:{...input?.datasets,...secondary.datasets}},id=String(data.id||''),ds={...(data.datasets||{})};
+ const secondary=overrides.secondary&&!overrides.secondary.secondaryError?overrides.secondary:{},data={...(input||{}),...secondary,datasets:{...input?.datasets,...secondary.datasets}},id=String(data.id||'');
+ // A late secondary hydration must not erase a newer, fully validated continuation.
+ // Only choose histories for this exact stock/market; never change price authority.
+ if(input?.id===id&&input?.market===data.market){
+  for(const kind of ['institutional','revenue']){const primary=input.datasets?.[kind],other=secondary.datasets?.[kind],key=kind==='institutional'?'days':'rows',a=primary?.value?.[key],b=other?.value?.[key];
+   if(!Array.isArray(a)||!a.length||!validateDataset(kind as DatasetKind,primary.value,{symbol:id,market:data.market}).valid||!primary.dataDate||primary.dataDate<(other?.dataDate||'')||a.length<(Array.isArray(b)?b.length:0))continue;
+   if(kind==='institutional'&&primary.value.calendarVerified===true){data.datasets.institutional=primary;Object.assign(data,{institutionalHistory:a,institutionalHistoryDays:a.length,institutionalCalendar:primary.value.calendarDates,institutionalDate:primary.dataDate,institutionalDataDate:primary.dataDate,flowAnalysis:input.flowAnalysis});}
+   if(kind==='revenue'&&primary.value.symbol===id&&primary.value.expectedMonths?.length===24&&a.every((r:any)=>r.verified===true)){data.datasets.revenue=primary;Object.assign(data,{revenue:a,revenueHistory:a,revenueMonth:primary.dataDate,revenueTrends:input.revenueTrends});}
+  }
+ }
+ const ds={...(data.datasets||{})};
  const context={symbol:id,market:data.market},issues:string[]=[];
  const priceCandidates=[overrides.history?.raw,data.bars,input?.bars,ds.rawPrice?.value?.bars||ds.rawPrice?.value].filter(Array.isArray);
  const candidates=priceCandidates.map((rows:any[])=>{
@@ -79,7 +90,10 @@ export function resolveStockData(input:any,overrides:{history?:any;news?:any;quo
  const instPresent=days.some((r:any)=>[r.foreign,r.trust,r.dealer].some(finite))||flow?.investors?.some((r:any)=>finite(r.net))||flow?.institutionalPeriods?.some((p:any)=>p.investors?.some((r:any)=>finite(r.net)));
  const institutionalValidation=validateDataset('institutional',institutionalValue,context),instDate=days.at(-1)?.date||flow?.displayDate||ds.institutional?.dataDate||null;
  const resolvedInstitutionalData=quality('institutional',institutionalValue,!!instPresent,institutionalValidation,instDate);
- const revenue=revenueSeries([...list(ds.revenue?.value?.rows),...list(data.revenue),...list(data.revenueHistory)]).map((r:any)=>({...r,symbol:r.symbol||id})),revenueValue={...ds.revenue?.value,rows:revenue};
+ let revenue=revenueSeries([...list(ds.revenue?.value?.rows),...list(data.revenue),...list(data.revenueHistory)]).map((r:any)=>({...r,symbol:r.symbol||id}));
+ // Keep exact official comparative amounts for the oldest displayed months too.
+ if(ds.revenue?.value?.symbol===id&&ds.revenue.value.expectedMonths?.length===24)try{revenue=revenueWindow(ds.revenue.value.rows,id,ds.revenue.value.anchor).rows;}catch{}
+ const revenueValue={...ds.revenue?.value,rows:revenue};
  const resolvedRevenueData=quality('revenue',revenueValue,revenue.length>0,validateDataset('revenue',revenueValue,context),revenue.at(-1)?.month||null);
  const legacy=data.per,valuation:any={};
  for(const [key,oldKey]of [['pe','PER'],['pb','PBR'],['yield','dividend_yield']]){const metric=data.valuation?.[key]?.value!=null?data.valuation[key]:ds.valuation?.value?.[key]?.value!=null?ds.valuation.value[key]:null,n=numberOrNull(metric?.value??legacy?.[oldKey]);valuation[key]=n!==null&&n>=0&& (key==='yield'?n<=100:n>0)?{...metric,value:n,source:metric?.source||ds.valuation?.source||null,dataDate:metric?.dataDate||data.valuationDate||legacy?.date||null}:{...metric,value:null};}
