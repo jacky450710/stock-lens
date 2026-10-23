@@ -100,7 +100,7 @@ export function buildCdpResonance(ref:CdpReference|null,snapshot:any,asOf=new Da
  const eligible=snapshot.bars?.filter((b:HourBar)=>b.endTime<=asOf.toISOString()&&!b.provisional&&b.completeness==='complete')||[];
  if(!eligible.length)return {...empty,reason:'尚無已完成且完整的 60 分 K；未完成 K 棒不確認訊號。'};
  const filtered={...snapshot,bars:eligible,dataDate:eligible.at(-1).tradeDate};
- try{assertIntradayPublication(filtered,undefined,asOf);}catch{return {...empty,reason:'60 分資料未通過既有驗證。'};}
+ try{if(snapshot.intervalMinutes===15)throw Error('CDP_REQUIRES_60M');assertIntradayPublication(filtered,undefined,asOf);}catch{return {...empty,reason:'60 分資料未通過既有驗證。'};}
  if(eligible.at(-1).tradeDate!==ref.applicableTradeDate)return {...empty,dataDate:eligible.at(-1).tradeDate,reason:`60 分資料截至 ${eligible.at(-1).tradeDate}，與 CDP 適用日 ${ref.applicableTradeDate} 不同，暫不跨日共振。`};
  const bars:HourBar[]=eligible.filter((b:HourBar)=>b.tradeDate<=ref.applicableTradeDate),indicators=hourlyIndicators(bars),sourceVersion=snapshot.sourceDataVersion||snapshot.fetchedAt||snapshot.source+':'+bars.at(-1)!.endTime,allPivots=detectConfirmedPivots(bars,asOf.toISOString(),sourceVersion),history:ResonanceZone[]=[],rejected:string[]=[];let zones:ResonanceZone[]=[];
  for(let i=0;i<bars.length;i++){const bar=bars[i];if(bar.tradeDate!==ref.applicableTradeDate)continue;const mas=Object.fromEntries(Object.entries(indicators.ma).map(([k,v])=>[k,v[i]])),pivots=(['high','low'] as const).flatMap(type=>allPivots.filter(p=>p.type===type&&p.confirmedAt<=bar.endTime).slice(-3)),formed=formResonanceZones(ref,mas,pivots,indicators.atr[i],bar.endTime,sourceVersion);rejected.push(...formed.rejected);

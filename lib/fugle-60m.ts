@@ -33,10 +33,10 @@ const taipei = (time: number) => new Date(time + 8 * 3600_000);
  * Whole-lot stock/ETF minute volume is in lots; canonical HourBar volume is shares.
  * One provider candle is one input, NOT twelve invented five-minute observations.
  */
-export function normalizeFugle60m(payload: unknown, symbol: string, market: string, now = new Date()) {
+export function normalizeFugleCandles(payload: unknown, symbol: string, market: string, now = new Date(), interval:15|60=60) {
   const p = object(payload), exchange = market === '上市' ? 'TWSE' : market === '上櫃' ? 'TPEX' : '';
   if (!/^\d{4,6}$/.test(symbol) || !exchange || p.symbol !== symbol ||
-      String(p.exchange).toUpperCase() !== exchange || p.timeframe !== '60' ||
+      String(p.exchange).toUpperCase() !== exchange || p.timeframe !== String(interval) ||
       (p.type !== undefined && p.type !== 'EQUITY') ||
       (p.market !== undefined && p.market !== (market === '上市' ? 'TSE' : 'OTC'))) throw Error('FUGLE_IDENTITY_INVALID');
   if (!Array.isArray(p.data) || !p.data.length) throw Error('FUGLE_EMPTY');
@@ -51,9 +51,9 @@ export function normalizeFugle60m(payload: unknown, symbol: string, market: stri
     seen.add(time);
     const local = taipei(time), minute = local.getUTCHours() * 60 + local.getUTCMinutes();
     if ([0, 6].includes(local.getUTCDay()) || local.getUTCSeconds() || local.getUTCMilliseconds() ||
-        minute < 540 || minute > 780 || (minute - 540) % 60) throw Error('FUGLE_SESSION_ALIGNMENT_INVALID');
+        minute < 540 || minute >= 810 || (minute - 540) % interval) throw Error('FUGLE_SESSION_ALIGNMENT_INVALID');
     const startTime = new Date(time).toISOString(), tradeDate = local.toISOString().slice(0, 10);
-    const endTime = new Date(time + Math.min(60, 810 - minute) * 60_000).toISOString();
+    const endTime = new Date(time + Math.min(interval, 810 - minute) * 60_000).toISOString();
     // Historical endpoint publishes completed bars; never infer a live partial bar.
     if (Date.parse(endTime) > now.getTime()) throw Error('FUGLE_HISTORICAL_BAR_INCOMPLETE');
     const volume = number(row.volume) * 1000;
@@ -64,15 +64,16 @@ export function normalizeFugle60m(payload: unknown, symbol: string, market: stri
       provisional: false, completeness: 'complete', inputCount: 1, expectedCount: 1};
   }).sort((a, b) => a.startTime.localeCompare(b.startTime));
   const snapshot = {symbol, market, source: 'fugle', timezone: INTRADAY_ZONE,
-    intervalMinutes: 60, bars, fetchedAt: now.toISOString(), dataDate: bars.at(-1)!.tradeDate,
-    providerMetadata: {endpoint: 'historical/candles', timeframe: '60',
+    intervalMinutes: interval, bars, fetchedAt: now.toISOString(), dataDate: bars.at(-1)!.tradeDate,
+    providerMetadata: {endpoint: 'historical/candles', timeframe: String(interval),
       timestampConvention: 'start', inputVolumeUnit: 'lots', volumeUnit: 'shares'},
     validation: {valid: true, complete: true}};
   assertIntradayPublication(snapshot, undefined, now);
   if (bars.length < FUGLE_60M.minimumCompletedBars) throw Error('FUGLE_INSUFFICIENT_DATA');
   return snapshot;
 }
-export type Fugle60mSnapshot = ReturnType<typeof normalizeFugle60m>;
+export function normalizeFugle60m(payload:unknown,symbol:string,market:string,now=new Date()){return normalizeFugleCandles(payload,symbol,market,now,60);}
+export type Fugle60mSnapshot = ReturnType<typeof normalizeFugleCandles>;
 
 export function fugleCacheFresh(snapshot: unknown, now = Date.now()) {
   if (!snapshot || typeof snapshot !== 'object') return false;
@@ -93,23 +94,24 @@ type Failure = {ok: false; event: FugleEvent; reason: string; retry: ReturnType<
 type Result = {ok: true; snapshot: Fugle60mSnapshot} | Failure;
 type RequestOptions = {key: string; symbol: string; market: string; now?: Date;
   fetcher?: typeof fetch; sleep?: (ms: number) => Promise<void>; reserve?: () => boolean;
-  maxAttempts?: 1 | 2; historyDays?: number};
+  maxAttempts?: 1 | 2; historyDays?: number; interval?:15|60};
 
 /** Server caller supplies the runtime secret. Never import this request path in a client. */
-export async function requestFugle60m(options: RequestOptions): Promise<Result> {
+export async function requestFugleCandles(options: RequestOptions): Promise<Result> {
   const {key, symbol, market, now = new Date(), fetcher = fetch,
     sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), reserve = () => true} = options;
   const fail = (event: FugleEvent, reason: string, status: number | null = null, after: string | null = null): Failure =>
     ({ok: false, event, reason, retry: {...intradayRetry(status, after, now.getTime()), source: 'fugle',
       ...(reason==='FUGLE_NOT_CONFIGURED'?{status:'configuration_missing'}:reason==='FUGLE_NETWORK_ERROR'?{status:'source_network_error'}:{})}});
   if (!key.trim()) return fail('fugle_60m_auth_error', 'FUGLE_NOT_CONFIGURED'); // No HTTP request occurred.
+  const interval=options.interval??60;if(interval!==15&&interval!==60)return fail('fugle_60m_schema_invalid','FUGLE_REQUEST_OPTIONS_INVALID');
   const days = options.historyDays ?? FUGLE_60M.historyDays, attempts = options.maxAttempts ?? 2;
   if (!Number.isInteger(days) || days < 1 || days > FUGLE_60M.historyDays || ![1,2].includes(attempts))
     return fail('fugle_60m_schema_invalid', 'FUGLE_REQUEST_OPTIONS_INVALID');
   const to = taipei(now.getTime()).toISOString().slice(0, 10);
   const from = taipei(now.getTime() - days * 86400_000).toISOString().slice(0, 10);
   const url = new URL(FUGLE_60M.endpoint + encodeURIComponent(symbol));
-  url.search = new URLSearchParams({from, to, timeframe: '60', fields: 'open,high,low,close,volume', sort: 'asc'}).toString();
+  url.search = new URLSearchParams({from, to, timeframe: String(interval), fields: 'open,high,low,close,volume', sort: 'asc'}).toString();
   for (let attempt = 0; attempt < attempts; attempt++) {
     if (!reserve()) return fail('fugle_60m_rate_limited', 'FUGLE_LOCAL_RATE_BUDGET', 429);
     try {
@@ -126,7 +128,7 @@ export async function requestFugle60m(options: RequestOptions): Promise<Result> 
       }
       if (!response.ok) return fail('fugle_60m_schema_invalid', 'FUGLE_HTTP_ERROR', response.status);
       try {
-        const snapshot = normalizeFugle60m(await response.json(), symbol, market, now);
+        const snapshot = normalizeFugleCandles(await response.json(), symbol, market, now,interval);
         if (snapshot.bars.some(b=>b.tradeDate < from || b.tradeDate > to)) throw Error('FUGLE_DATE_RANGE_INVALID');
         return {ok: true, snapshot};
       }
@@ -145,3 +147,5 @@ export async function requestFugle60m(options: RequestOptions): Promise<Result> 
   }
   return fail('fugle_60m_timeout', 'FUGLE_REQUEST_FAILED');
 }
+
+export function requestFugle60m(options:RequestOptions){return requestFugleCandles({...options,interval:60});}
