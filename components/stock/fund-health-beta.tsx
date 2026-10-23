@@ -1,5 +1,7 @@
 'use client';
 import {useEffect,useRef,useState} from 'react';
+import {loadInstitutionalHistory} from '@/lib/institutional-history-client';
+import {formatInstitutionalShares} from '@/lib/institutional-units';
 import {institutionalPeriods as observedPeriods} from '@/lib/institutional-periods';
 import {anomalyDescription} from '@/lib/anomaly-display';
 import type {FlowAnalysis} from '@/lib/flow-analysis';
@@ -11,7 +13,7 @@ export function priceInstitutionLabel(flow:FlowAnalysis){
  if(flow.net===0||flow.pct===0)return '價格或法人方向中性';
  return flow.net>0?(flow.pct>0?'資金價格共振':'法人承接 / 價格尚未同步'):(flow.pct>0?'價格強但法人偏賣':'資金價格共弱');
 }
-export const formatInstitutionalLots=(n:unknown)=>typeof n==='number'&&Number.isFinite(n)?`${n>0?'+':n<0?'-':''}${Math.round(Math.abs(n)/1000).toLocaleString('zh-TW')} 張`:'資料不足';
+export const formatInstitutionalLots=formatInstitutionalShares;
 const signed=formatInstitutionalLots;
 const labels:Record<string,string>={foreign:'外資',trust:'投信',dealer:'自營商',total:'三大法人',institutional:'三大法人'};
 export function FundHealthBeta({flow,records=[]}:{flow:FlowAnalysis;records?:any[]}){
@@ -30,9 +32,12 @@ export function FundHealthBeta({flow,records=[]}:{flow:FlowAnalysis;records?:any
 export function InstitutionalPeriods({flow,symbol}:{flow:FlowAnalysis;symbol?:string}){
  const [loaded,setLoaded]=useState<any[]|null>(null),[progress,setProgress]=useState(''),[busy,setBusy]=useState(false),[failure,setFailure]=useState('');const active=useRef<AbortController|null>(null);
  useEffect(()=>{active.current?.abort();setLoaded(null);setProgress('');setFailure('');setBusy(false);return()=>active.current?.abort();},[symbol]);
- async function fill(){if(!symbol||busy||!flow.displayDate)return;const controller=new AbortController();active.current=controller;setBusy(true);setFailure('');const records=new Map<string,any>();let before:string='',through:string|null=null;
- try{for(let page=0;page<15;page++){const r:Response=await fetch('/api/institutional?symbol='+encodeURIComponent(symbol)+'&before='+before,{cache:'no-store',signal:controller.signal}),j:any=await r.json();if(!r.ok||!j.history)throw Error(j.errorCode||'INSTITUTIONAL_HISTORY_UNAVAILABLE');const h:any=j.history;if(h.symbol!==symbol||h.through<flow.displayDate||through!==null&&h.through!==through||!h.calendarVerified)throw Error('INSTITUTIONAL_HISTORY_IDENTITY_INVALID');through=h.through;for(const d of h.days)records.set(d.date,d);const periods=observedPeriods([...records.values()],h.calendarDates,h.through,true);setLoaded(periods);window.dispatchEvent(new CustomEvent('stock-lens-institutional-data',{detail:{symbol,days:[...records.values()],calendarDates:h.calendarDates,date:h.through}}));setProgress('已取得 '+records.size+'／60 個交易日');if(h.errors?.length)throw Error(h.errors[0].errorCode);if(!h.nextBefore||records.size>=60)break;if(before&&h.nextBefore>=before)throw Error('INSTITUTIONAL_CURSOR_DID_NOT_ADVANCE');before=h.nextBefore;}}
+ async function fill(){if(!symbol||busy||!flow.displayDate)return;const controller=new AbortController();active.current=controller;setBusy(true);setFailure('');
+ try{const result=await loadInstitutionalHistory(symbol,flow.displayDate,controller.signal,state=>{if(controller.signal.aborted)return;setLoaded(observedPeriods(state.days,state.calendarDates,state.date,true));window.dispatchEvent(new CustomEvent('stock-lens-institutional-data',{detail:state}));setProgress('已取得 '+state.days.length+'／60 個交易日 · '+state.pages+' 頁');});if(!result.complete)setFailure('OFFICIAL_INSTITUTIONAL_SYMBOL_MISSING');}
  catch(e){if(!controller.signal.aborted)setFailure(e instanceof Error?e.message:'INSTITUTIONAL_HISTORY_UNAVAILABLE');}finally{if(active.current===controller&&!controller.signal.aborted)setBusy(false);}}
+ // Start continuation when the chips panel becomes available, not only after a second manual action.
+ useEffect(()=>{if(symbol&&flow.displayDate)void fill();return()=>active.current?.abort();},[symbol,flow.displayDate]);
+
  return (<section className="panel" aria-label="法人買賣超">
   <div className="panel-head"><h2>法人買賣超</h2><span>單位：張</span></div>
   {symbol&&<div className="institutional-history-load"><button type="button" disabled={busy} onClick={()=>void fill()}>{busy?'官方逐日讀取中…':'補齊官方 60 日法人'}</button><small role="status">{progress}</small>{failure&&<details><summary>部分資料尚未補齊</summary><p>{failure}；已保留成功日期，未自動重試。</p></details>}</div>}<div className="institutional-period-grid">{[1,3,5,10,20,30,60].map(n=>{const period=n===1&&!loaded?{period:1,availableDays:flow.latestInvestors.some(g=>g.net!==null)?1:0,complete:flow.latestInvestors.every(g=>g.net!==null),status:flow.latestInvestors.every(g=>g.net!==null)?'complete':'partial',investors:flow.latestInvestors,partialInvestors:flow.latestInvestors,total:flow.net,partialTotal:flow.net,dates:[flow.displayDate]}:(loaded||flow.institutionalPeriods)?.find(p=>p.period===n),count=period?.availableDays||0;return <section className="institutional-period-card" key={n} data-status={period?.status||'unavailable'}>
