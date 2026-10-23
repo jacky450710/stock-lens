@@ -1,10 +1,11 @@
 'use client';
+import {formatInstitutionalShares} from '@/lib/institutional-units';
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {Popover,PopoverTrigger,PopoverContent} from '@/components/ui/popover';
 import {Slider} from '@/components/ui/slider';
 import {WaterfallChart} from './waterfall-chart';
 type Day={date:string;rows:any[]};
-const amount=(n:number)=>`${n>0?'+':''}${(n/1000).toLocaleString('zh-TW',{maximumFractionDigits:1})}`;
+const amount=(n:number)=>formatInstitutionalShares(n).replace(' 張','');
 function SmoothLevel({value,scale,duration}:{value:number;scale:number;duration:number}){
  const displayed=useRef(value),[level,setLevel]=useState(value);
  useEffect(()=>{
