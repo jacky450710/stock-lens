@@ -1,3 +1,4 @@
+import {officialGapBasis} from './official-gap-basis';
 import {officialRevenuePage} from './official-revenue-page';
 import {tpexOfficialHistory} from './tpex-quote-history';
 import {tpexHeatmapQuote,referenceTpexQuote,tpexMonthlyQuote} from './tpex-shared-quote';
@@ -141,6 +142,7 @@ export async function publishedMarketResource(resource:MarketResource,symbol:str
    if(detail.bars.at(-1).date<latest.tradeDate)try{detail=await onlineHistory(detail,latest);}catch(e){detail={...detail,historyReadError:e instanceof Error&&/^OFFICIAL_ONLINE_[A-Z_]+$/.test(e.message)?e.message:'OFFICIAL_ONLINE_HISTORY_UNAVAILABLE'};}
    detail={...detail,quote:latest,latestOfficialQuote:latest,latestPriceDate:latest.tradeDate,remoteMarket:undefined,onlineSource:live.online};
   }else detail={...detail,onlineSource:live.online};
+  if(['stock','secondary','history'].includes(resource))detail=await officialGapBasis(detail);
   if(['stock','secondary','diagnostics'].includes(resource))detail=await enrichOfficialAnalysis(detail);
   detail=withStockAnalysisData({...detail,analysis:detail.analysis||detail.datasets?.technical?.value||null});
 
@@ -151,7 +153,7 @@ export async function publishedMarketResource(resource:MarketResource,symbol:str
   }
   if(resource==='history'){
    const latest=detail.bars.at(-1).date,adjustedDate=detail.adjustedBars?.at(-1)?.date||null;
-   const history={symbol,raw:detail.bars,adjusted:detail.adjustedBars,adjustmentStatus:detail.adjustedBars?'VALIDATED':'BUILDING',adjustmentVersion:detail.adjustmentVersion,latestDataDate:latest,adjustedLatestDataDate:adjustedDate,adjustmentCompleteness:adjustedDate&&adjustedDate===latest?'complete':'partial',storedHistoryDate:data.bars.at(-1).date};
+   const history={symbol,priceCalendar:detail.priceCalendar,gapBasis:detail.gapBasis,raw:detail.bars,adjusted:detail.adjustedBars,adjustmentStatus:detail.adjustedBars?'VALIDATED':'BUILDING',adjustmentVersion:detail.adjustmentVersion,latestDataDate:latest,adjustedLatestDataDate:adjustedDate,adjustmentCompleteness:adjustedDate&&adjustedDate===latest?'complete':'partial',storedHistoryDate:data.bars.at(-1).date};
    assertReaderHistory(history,symbol);return {data:history,effectiveDate:latest,snapshotUpdatedAt:resolved.updatedAt};
   }
 

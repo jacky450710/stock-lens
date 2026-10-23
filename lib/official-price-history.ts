@@ -4,6 +4,7 @@ export function parseOfficialPriceMonth(payload:any,month:string,market:string){
  const table=payload.tables?.find((t:any)=>t.fields?.includes('日期'))||payload;
  const fields:string[]=table.fields||[];const index=(names:string[])=>fields.findIndex(s=>names.includes(s));
  const date=index(['日期']),open=index(['開盤價','開盤']),high=index(['最高價','最高']),low=index(['最低價','最低']),close=index(['收盤價','收盤']);
+ const change=index(['漲跌價差','漲跌']);
  const volume=index(['成交股數','成交仟股','成交千股']),turnover=index(['成交金額','成交仟元','成交千元']);
  if([date,open,high,low,close,volume].some(i=>i<0))throw Error('OFFICIAL_PRICE_FIELDS_UNVERIFIED');
  return (table.data||[]).flatMap((r:any[])=>{
@@ -12,7 +13,8 @@ export function parseOfficialPriceMonth(payload:any,month:string,market:string){
   const [o,h,l,c,v]=values as number[];
   if(o<=0||h<Math.max(o,c)||l>Math.min(o,c)||v<0)return [];
   const thousand=fields[volume]!=='成交股數';const money=turnover<0?null:marketNumber(r[turnover]);
-  return [{date:tradeDate,open:o,high:h,low:l,close:c,volume:v*(thousand?1000:1),turnoverValue:money===null?null:money*(fields[turnover]==='成交金額'?1:1000),source:market==='上櫃'?'TPEx 官方月成交行情':'TWSE 官方月成交行情'}];
+  const changeText=change<0?'':String(r[change]??'').trim(),providerChange=/^[+−-]?\d[\d,]*(?:\.\d+)?$/.test(changeText)?Number(changeText.replaceAll(',','').replace('−','-')):null;
+  return [{date:tradeDate,providerChange,open:o,high:h,low:l,close:c,volume:v*(thousand?1000:1),turnoverValue:money===null?null:money*(fields[turnover]==='成交金額'?1:1000),source:market==='上櫃'?'TPEx 官方月成交行情':'TWSE 官方月成交行情'}];
  });
 }
 export async function officialPriceHistory(symbol:string,market:string){

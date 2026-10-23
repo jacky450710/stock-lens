@@ -51,7 +51,7 @@ export function normalizeFugleCandles(payload: unknown, symbol: string, market: 
     seen.add(time);
     const local = taipei(time), minute = local.getUTCHours() * 60 + local.getUTCMinutes();
     if ([0, 6].includes(local.getUTCDay()) || local.getUTCSeconds() || local.getUTCMilliseconds() ||
-        minute < 540 || minute >= 810 || (minute - 540) % interval) throw Error('FUGLE_SESSION_ALIGNMENT_INVALID');
+        minute < 540 || minute > 810 || (minute !== 810 && (minute - 540) % interval)) throw Object.assign(Error('FUGLE_SESSION_ALIGNMENT_INVALID'),{validationDetails:{timestamp:row.date,localMinute:minute,interval}});
     const startTime = new Date(time).toISOString(), tradeDate = local.toISOString().slice(0, 10);
     const endTime = new Date(time + Math.min(interval, 810 - minute) * 60_000).toISOString();
     // Historical endpoint publishes completed bars; never infer a live partial bar.
@@ -61,7 +61,7 @@ export function normalizeFugleCandles(payload: unknown, symbol: string, market: 
     return {date: startTime, startTime, endTime, tradeDate, timezone: INTRADAY_ZONE,
       symbol, source: 'fugle', open: number(row.open), high: number(row.high),
       low: number(row.low), close: number(row.close), volume,
-      provisional: false, completeness: 'complete', inputCount: 1, expectedCount: 1};
+      ...(minute===810?{sessionKind:'closing-auction' as const}:{}), provisional: false, completeness: 'complete', inputCount: 1, expectedCount: 1};
   }).sort((a, b) => a.startTime.localeCompare(b.startTime));
   const snapshot = {symbol, market, source: 'fugle', timezone: INTRADAY_ZONE,
     intervalMinutes: interval, bars, fetchedAt: now.toISOString(), dataDate: bars.at(-1)!.tradeDate,
@@ -69,7 +69,7 @@ export function normalizeFugleCandles(payload: unknown, symbol: string, market: 
       timestampConvention: 'start', inputVolumeUnit: 'lots', volumeUnit: 'shares'},
     validation: {valid: true, complete: true}};
   assertIntradayPublication(snapshot, undefined, now);
-  if (bars.length < FUGLE_60M.minimumCompletedBars) throw Error('FUGLE_INSUFFICIENT_DATA');
+  if (bars.length < (interval===15?1:FUGLE_60M.minimumCompletedBars)) throw Error('FUGLE_INSUFFICIENT_DATA');
   return snapshot;
 }
 export function normalizeFugle60m(payload:unknown,symbol:string,market:string,now=new Date()){return normalizeFugleCandles(payload,symbol,market,now,60);}
@@ -79,7 +79,7 @@ export function fugleCacheFresh(snapshot: unknown, now = Date.now()) {
   if (!snapshot || typeof snapshot !== 'object') return false;
   const value = snapshot as Fugle60mSnapshot;
   if (value.source !== 'fugle' || !Number.isFinite(Date.parse(value.fetchedAt)) ||
-      !Array.isArray(value.bars) || value.bars.length < FUGLE_60M.minimumCompletedBars) return false;
+      !Array.isArray(value.bars) || value.bars.length < (value.intervalMinutes===15?1:FUGLE_60M.minimumCompletedBars)) return false;
   const fetched = Date.parse(value.fetchedAt), local = taipei(now), date = local.toISOString().slice(0, 10);
   const minute = local.getUTCHours() * 60 + local.getUTCMinutes();
   const businessDay = ![0, 6].includes(local.getUTCDay());
@@ -90,7 +90,7 @@ export function fugleCacheFresh(snapshot: unknown, now = Date.now()) {
   return fetched <= now && now - fetched < ttl && !(businessDay && fetched < publication && now >= publication);
 }
 
-type Failure = {ok: false; event: FugleEvent; reason: string; retry: ReturnType<typeof intradayRetry>};
+type Failure = {ok: false; event: FugleEvent; reason: string; validationDetails?:{timestamp:string;localMinute:number;interval:number}; retry: ReturnType<typeof intradayRetry>};
 type Result = {ok: true; snapshot: Fugle60mSnapshot} | Failure;
 type RequestOptions = {key: string; symbol: string; market: string; now?: Date;
   fetcher?: typeof fetch; sleep?: (ms: number) => Promise<void>; reserve?: () => boolean;
@@ -135,7 +135,8 @@ export async function requestFugleCandles(options: RequestOptions): Promise<Resu
       catch (error) {
         if (error instanceof Error && /^(AbortError|TimeoutError)$/.test(error.name)) throw error;
         const reason = error instanceof Error && /^FUGLE_/.test(error.message) ? error.message : 'FUGLE_SCHEMA_INVALID';
-        return fail(reason === 'FUGLE_EMPTY' ? 'fugle_60m_empty' : 'fugle_60m_schema_invalid', reason, 200);
+        const failure=fail(reason === 'FUGLE_EMPTY' ? 'fugle_60m_empty' : 'fugle_60m_schema_invalid', reason, 200);
+        const details=(error as any)?.validationDetails;if(details&&/^\d{4}-\d{2}-\d{2}T/.test(details.timestamp)&&Number.isInteger(details.localMinute))failure.validationDetails=details;return failure;
       }
     } catch (error) {
       // Never log a fetch exception or headers: providers may echo credentials.

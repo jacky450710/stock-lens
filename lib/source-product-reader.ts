@@ -1,3 +1,4 @@
+import {probeFugleOtc} from './source-fugle-otc';
 import catalog from './data/stocks.json';
 import {publishedMarketResource} from './market-reader-source';
 import {MarketReaderError,readerError,symbolResource,type MarketResource} from './market-reader-protocol';
@@ -28,6 +29,7 @@ export async function productMarketResponse(request:Request){try{
  const symbol=url.searchParams.get('id')||url.searchParams.get('symbol')||'';
  if((symbolResource(resource)||resource==='etf'&&symbol)&&!catalog.stocks.some(s=>s.id===symbol))throw new MarketReaderError('MARKET_READER_SYMBOL_INVALID',400);
  if(url.pathname==='/api/institutional'&&url.searchParams.has('market')&&url.searchParams.get('market')!==(catalog.stocks.find(s=>s.id===symbol)?.market==='上櫃'?'TPEx':'TWSE'))throw new MarketReaderError('MARKET_READER_MARKET_INVALID',400);
+ if(url.searchParams.has('capability')){if(request.method!=='GET'||url.pathname!=='/api/quote'||symbol!=='6173'||url.searchParams.get('capability')!=='fugle-otc')throw new MarketReaderError('MARKET_READER_REQUEST_INVALID',400);return jsonUtf8(await probeFugleOtc(),{headers:{'Cache-Control':'private, no-store'}});}
  const result=await publishedMarketResource(resource,symbol,url.searchParams);
  const data=result.data;
  return jsonUtf8(data,{headers:{'Cache-Control':'private, no-store','X-Stock-Lens-Read-Only':'official-read-through-no-d1-writes'}});
