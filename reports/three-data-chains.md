@@ -21,3 +21,7 @@ No D1 migration, member changes, new data service, Writer/Cron enablement or Sec
 ## Outstanding production acceptance
 
 A production 60-day history for 2330/1802/1303/one TPEx stock and 24-month revenue for 2330/1802/1303/6173 have NOT been proven by local tests. Each page logs source HTTP/date/count/units plus public market amounts; inspect those only, never request headers. Runtime access from the executor is restricted; do not turn proxy denial into an official-source diagnosis.
+
+## Hydration regression found and fixed
+
+The common resolver previously spread a late secondary response over the primary state, erasing completed continuation rows. It now preserves a same-stock, same-market, validated, at-least-as-new institutional/revenue continuation when secondary is shorter. It preserves official comparative amounts through revenue resolution. A regression with 60 captured T86 days and 24 revenue calendar months versus late 4-day/1-month hydration passes. Revenue figures in that unit test are synthetic boundary fixtures, not formal financial acceptance.
