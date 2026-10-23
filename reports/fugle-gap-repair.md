@@ -20,7 +20,7 @@ The TPEx `tpex_mainboard_daily_close_quotes` alternative returned HTTP 200 then 
 
 ## Checks
 
-18 focused tests passed; 8 existing 60-minute contract/request tests passed; 10 Locked Reader/member boundary tests passed. Both production builds passed. TypeScript adds zero diagnostics against the respective existing baselines. Existing project-wide diagnostics remain. Safety regression: 9/11 passed; the two failures also occur on the untouched v52 baseline (legacy expectations that /api/data-refresh GET returns 503 instead of 405, and an obsolete synthetic full-analysis request succeeds without the current completeness contract). No safety gate was weakened to make those tests pass.
+20 focused tests passed; 8 existing 60-minute contract/request tests passed; 10 Locked Reader/member boundary tests passed. Both production builds passed. TypeScript adds zero diagnostics against the respective existing baselines. Existing project-wide diagnostics remain. Safety regression: 9/11 passed; the two failures also occur on the untouched v52 baseline (legacy expectations that /api/data-refresh GET returns 503 instead of 405, and an obsolete synthetic full-analysis request succeeds without the current completeness contract). No safety gate was weakened to make those tests pass.
 
 The seven shared UI/normalizer/model files are byte-identical between Source and Locked. Source-only HTTP adapters are not installed as an alternative Locked market authority. HMAC, member/credit code, configuration, Sites audience, original D1 binding, Secrets, paused automation and inert scheduled handler were not changed. Deployment migrations, queues, R2 and KV remain empty; Locked has no D1 binding.
 
