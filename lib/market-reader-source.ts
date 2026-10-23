@@ -1,3 +1,5 @@
+import {officialEtfRead} from './official-etf-read';
+import {enrichOfficialAnalysis,onlineInstitutionalHistory} from './official-analysis-datasets';
 import {officialOnline,onlineQuote,onlineHeatmap,onlineFlow,onlineHistory,onlineStockResult} from './official-online-market';
 import {nativeMarketDate,nativeQuoteAfter,nativeHistory,nativeInstitutionalView} from './native-published-reader';
 import {officialHistoryReadthrough} from './official-history-readthrough';
@@ -77,14 +79,14 @@ export async function publishedMarketResource(resource:MarketResource,symbol:str
  if(resource==='anomalies'){const {rows,...data}=await readAnomalySummary();return {data,effectiveDate:data.tradeDate,snapshotUpdatedAt:null};}
  if(resource==='institutional'){
   const market=catalog.stocks.find(s=>s.id===symbol)?.market==='上櫃'?'TPEx':'TWSE',live=await officialOnline('institutional',market,fresh),row=live.publication?.rows.find((r:any)=>r.id===symbol);
-  if(row){const data={date:row.date,foreignNet:row.foreign/1000,trustNet:row.trust/1000,dealerNet:row.dealer/1000,institutionalTotal:row.total/1000,source:row.source,status:'ok'};return {data:{symbol,market,data,status:'ok',onlineSource:live.online},effectiveDate:row.date,snapshotUpdatedAt:live.publication!.fetchedAt};}
+  if(row){const history=await onlineInstitutionalHistory(symbol,market==='TWSE'?'上市':'上櫃',row.date);const data={date:row.date,foreignNet:row.foreign/1000,trustNet:row.trust/1000,dealerNet:row.dealer/1000,institutionalTotal:row.total/1000,source:row.source,status:'ok'};return {data:{symbol,market,data,history,status:'ok',onlineSource:live.online},effectiveDate:row.date,snapshotUpdatedAt:live.publication!.fetchedAt};}
   const record=await readInstitutionalStock(symbol),day=record.days.at(-1),lots=(n:unknown)=>typeof n==='number'&&Number.isFinite(n)?n/1000:null;const data=day?{date:day.date,foreignNet:lots(day.foreign),trustNet:lots(day.trust),dealerSelfNet:null,dealerHedgeNet:null,dealerNet:lots(day.dealer),institutionalTotal:lots(day.total),source:record.source,status:'stale'}:null;return {data:{symbol,market,data,status:data?.status||'unavailable',onlineSource:live.online},effectiveDate:day?.date||null,snapshotUpdatedAt:null};
  }
  if(resource==='anomaly-stock'){const data=await readInstitutionalStock(symbol);return {data,effectiveDate:data.tradeDate,snapshotUpdatedAt:null};}
  if(resource==='etf'){
   const kind=options.get('kind')||'passive',selected=options.get('etf')||undefined,period=options.get('period')||undefined;
   if(!['active','passive'].includes(kind)||selected&&!/^00\d{2,4}[A-Z]?$/.test(selected)||period&&!/^\d{4}-\d{2}-\d{2} → \d{4}-\d{2}-\d{2}$/.test(period))throw new MarketReaderError('MARKET_READER_REQUEST_INVALID',400);
-  const data=await readEtf(kind as 'active'|'passive',selected,symbol||undefined,period,false,{readOnly:true});if(!data)throw new MarketReaderError('MARKET_READER_SNAPSHOT_MISSING');return {data,effectiveDate:null,snapshotUpdatedAt:null};
+  const [retained,officialHoldings]=await Promise.all([readEtf(kind as 'active'|'passive',selected,symbol||undefined,period,false,{readOnly:true}),officialEtfRead(kind,selected)]);const data={...retained,officialHoldings};if(!data)throw new MarketReaderError('MARKET_READER_SNAPSHOT_MISSING');return {data,effectiveDate:null,snapshotUpdatedAt:null};
  }
  if(resource==='heatmap'){
   const markets=await Promise.all([officialOnline('price','TWSE',fresh),officialOnline('price','TPEx',fresh)]),missing=(['TWSE','TPEx'] as const).filter((_,i)=>!markets[i].publication);
@@ -130,6 +132,7 @@ export async function publishedMarketResource(resource:MarketResource,symbol:str
    if(detail.bars.at(-1).date<latest.tradeDate)try{detail=await onlineHistory(detail,latest);}catch(e){detail={...detail,historyReadError:e instanceof Error&&/^OFFICIAL_ONLINE_[A-Z_]+$/.test(e.message)?e.message:'OFFICIAL_ONLINE_HISTORY_UNAVAILABLE'};}
    detail={...detail,quote:latest,latestOfficialQuote:latest,latestPriceDate:latest.tradeDate,remoteMarket:undefined,onlineSource:live.online};
   }else detail={...detail,onlineSource:live.online};
+  if(['stock','secondary','diagnostics'].includes(resource))detail=await enrichOfficialAnalysis(detail);
   detail=withStockAnalysisData({...detail,analysis:detail.analysis||detail.datasets?.technical?.value||null});
 
   if(resource==='diagnostics'){

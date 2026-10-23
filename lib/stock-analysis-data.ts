@@ -35,7 +35,7 @@ export function stockAnalysisData(data:any){
  if(data?.onlineSource?.errorCode)missing('latestQuote',data.onlineSource.errorCode);
  const core=historyValid&&bars.length>=60&&!!analysis&&indicatorLastDate===historicalLastBarDate;
  // Non-core gaps remain independently visible. A stale/failed core read never consumes a credit.
- const analysisChargeable=core&&!data?.onlineSource?.errorCode&&!data?.historyReadError&&!data?.remoteReadError&&!data?.nativeReadError&&(!latestQuoteDate||latestQuoteDate<=historicalLastBarDate);
+ const analysisChargeable=core&&!data?.officialEnrichment?.errors?.length&&!data?.onlineSource?.errorCode&&!data?.historyReadError&&!data?.remoteReadError&&!data?.nativeReadError&&(!latestQuoteDate||latestQuoteDate<=historicalLastBarDate);
  return {latestQuoteDate,latestQuoteSource,historicalLastBarDate,indicatorLastDate,institutionalLastDate:missingDatasets.some(d=>d.dataset==='institutional')?null:data?.institutionalDataDate||ds.institutional?.dataDate||null,financialReportPeriod,analysisStatus:!historyValid||!bars.length?'unavailable':missingDatasets.length||!core?'partial':'ready',missingDatasets,analysisChargeable};
 }
 export function withStockAnalysisData(data:any){return {...data,...stockAnalysisData(data)};}

@@ -16,7 +16,7 @@ import catalog from './data/stocks.json';
 export const OFFICIAL_ONLINE_VERSION='sites-official-online-v1';
 const endpoints={
  'price:TWSE':'https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?type=ALLBUT0999&response=json',
- 'price:TPEx':'https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes',
+ 'price:TPEx':'https://www.tpex.org.tw/openapi/v1/tpex_mainboard_quotes',
  'institutional:TWSE':'https://www.twse.com.tw/rwd/zh/fund/T86?selectType=ALLBUT0999&response=json',
  'institutional:TPEx':'https://www.tpex.org.tw/openapi/v1/tpex_3insti_daily_trading',
 };
@@ -84,7 +84,7 @@ export async function officialOnline(kind:Kind,market:Market,force=false){
    const rootHash=await sha(JSON.stringify(p.rows));verifyMs=Math.round(performance.now()-begin);
    const value={...p,market,fetchedAt:new Date().toISOString(),source:endpoints[key as keyof typeof endpoints],rootHash,recordCount:p.rows.length,completeness:'partial' as const},state={value,checkedAt:Date.now(),errorCode:null,httpStatus:status,networkMs,verifyMs};cache.set(key,state);
    if(edge)try{await edge.put(cacheKey,new Response(JSON.stringify(state),{headers:{'Content-Type':'application/json','Cache-Control':'max-age=120'}}));}catch{/* Keep verified isolate state; no D1 write fallback. */}
-   console.info(JSON.stringify({event:'sites_official_online',dataset:key,httpStatus:status,officialDate:p.date,records:p.rows.length,excluded:p.excluded,networkMs,verifyMs,persisted:false,...(kind==='price'?{sampleQuotes:p.rows.filter(r=>['1802','2330','2383','1303'].includes(r.symbol)).map(r=>({symbol:r.symbol,tradeDate:r.tradeDate,price:r.close,previousDate:r.previousTradeDate||null,changePercent:r.changePercent??null}))}:{})}));return result(state,'online-new',true,key);
+   console.info(JSON.stringify({event:'sites_official_online',dataset:key,httpStatus:status,officialDate:p.date,records:p.rows.length,excluded:p.excluded,networkMs,verifyMs,persisted:false,...(kind==='price'?{sampleQuotes:p.rows.filter(r=>['1802','2330','2383','1303','3131'].includes(r.symbol)).map(r=>({symbol:r.symbol,tradeDate:r.tradeDate,price:r.close,previousDate:r.previousTradeDate||null,changePercent:r.changePercent??null}))}:{})}));return result(state,'online-new',true,key);
   }catch(e){const code=errorCode(e),s={value:hit?.value&&now-Date.parse(hit.value.fetchedAt)<86400000?hit.value:null,checkedAt:now,errorCode:code,httpStatus:status??(Number((e as any)?.httpStatus)||Number(code.match(/HTTP_(\d{3})/)?.[1])||null),networkMs:Math.round(performance.now()-start),verifyMs};cache.set(key,s);console.warn(JSON.stringify({event:'sites_official_online',dataset:key,httpStatus:s.httpStatus,errorCode:code,persisted:false}));return result(s,s.value?'stale-cache':'unavailable',false,key);}
  })().finally(()=>{active--;pending.delete(key);});pending.set(key,task);return task;
 }
