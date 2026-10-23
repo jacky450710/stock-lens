@@ -11,7 +11,7 @@ export function productMarketResource(url:URL):MarketResource|null{
   '/api/search':'search','/api/market-heatmap':'heatmap','/api/data-status':'status',
   '/api/market-flow':url.searchParams.get('mode')==='history'?'flow-history':'flow-summary',
   '/api/star-map':'star-map','/api/stock-summary':'summary',
-  '/api/stock':url.searchParams.get('history')==='1'?'history':url.searchParams.get('secondary')==='1'?'secondary':'stock',
+  '/api/stock':url.searchParams.get('revenueHistory')==='1'?'revenue':url.searchParams.get('history')==='1'?'history':url.searchParams.get('secondary')==='1'?'secondary':'stock',
   '/api/intraday':'intraday','/api/quote':'quote','/api/stock-news':'news',
   '/api/peer-pe':'peer-pe','/api/institutional-anomaly':url.searchParams.get('symbol')?'anomaly-stock':'anomalies',
   '/api/etf-flow':'etf','/api/institutional':'institutional','/api/diagnostics':'diagnostics',
