@@ -32,11 +32,11 @@ export function FundHealthBeta({flow,records=[]}:{flow:FlowAnalysis;records?:any
 export function InstitutionalPeriods({flow,symbol}:{flow:FlowAnalysis;symbol?:string}){
  const [loaded,setLoaded]=useState<any[]|null>(null),[progress,setProgress]=useState(''),[busy,setBusy]=useState(false),[failure,setFailure]=useState('');const active=useRef<AbortController|null>(null);
  useEffect(()=>{active.current?.abort();setLoaded(null);setProgress('');setFailure('');setBusy(false);return()=>active.current?.abort();},[symbol]);
- async function fill(){if(!symbol||busy||!flow.displayDate)return;const controller=new AbortController();active.current=controller;setBusy(true);setFailure('');
+ async function fill(automatic=false){if(!symbol||busy&&!automatic||!flow.displayDate)return;const controller=new AbortController();active.current=controller;setBusy(true);setFailure('');
  try{for(let recovery=0;recovery<2;recovery++){try{const result=await loadInstitutionalHistory(symbol,flow.displayDate,controller.signal,state=>{if(controller.signal.aborted)return;setLoaded(observedPeriods(state.days,state.calendarDates,state.date,true));window.dispatchEvent(new CustomEvent('stock-lens-institutional-data',{detail:state}));setProgress('已取得 '+state.days.length+'／60 個交易日 · '+state.pages+' 頁');});if(!result.complete)setFailure('OFFICIAL_INSTITUTIONAL_SYMBOL_MISSING');break;}catch(e){const code=e instanceof Error?e.message:'';if(recovery||controller.signal.aborted||!['OFFICIAL_INSTITUTIONAL_TIMEOUT','OFFICIAL_PUBLIC_BUSY','MARKET_READER_TIMEOUT'].includes(code))throw e;setProgress(p=>p+' · 已保留成功日期，冷卻65秒後續讀一次');await new Promise<void>((resolve,reject)=>{const cancel=()=>{clearTimeout(timer);reject(new DOMException('Aborted','AbortError'));},timer=setTimeout(()=>{controller.signal.removeEventListener('abort',cancel);resolve();},65000);controller.signal.addEventListener('abort',cancel,{once:true});});}}}
  catch(e){if(!controller.signal.aborted)setFailure(e instanceof Error?e.message:'INSTITUTIONAL_HISTORY_UNAVAILABLE');}finally{if(active.current===controller&&!controller.signal.aborted)setBusy(false);}}
  // Start continuation when the chips panel becomes available, not only after a second manual action.
- useEffect(()=>{if(symbol&&flow.displayDate)void fill();return()=>active.current?.abort();},[symbol,flow.displayDate]);
+ useEffect(()=>{if(symbol&&flow.displayDate)void fill(true);return()=>active.current?.abort();},[symbol,flow.displayDate]);
 
  return (<section className="panel" aria-label="法人買賣超">
   <div className="panel-head"><h2>法人買賣超</h2><span>單位：張</span></div>
