@@ -49,10 +49,11 @@ async function onlineStoredStatus(){
 }
 async function retainedTpexQuote(symbol:string){const stock=catalog.stocks.find(s=>s.id===symbol);if(stock?.market!=='上櫃')return null;const heatmap=await readFullHeatmap(null,{markets:['TPEx']}),row=heatmap?.stocks?.find((r:any)=>r.symbol===symbol);if(!row){try{return await tpexMonthlyQuote(symbol,stock.name);}catch{return null;}}try{let quote=tpexHeatmapQuote(row,symbol);try{quote=await referenceTpexQuote(quote);}catch{}return quote;}catch{return null;}}
 export async function publishedMarketResource(resource:MarketResource,symbol:string,options:URLSearchParams=new URLSearchParams()){
+ if(options.has('timeframe')&&(resource!=='intraday'||!['15','60'].includes(options.get('timeframe')!)))throw new MarketReaderError('MARKET_READER_REQUEST_INVALID',400);
  const fresh=options.get('refresh')==='1';let quoteAttempt:any=null;
  const key=resource==='heatmap'?`market-heatmap:${CLASSIFICATION_VERSION}:${MARKET_RECORD_VERSION}:freshness-v2`
  :resource.startsWith('flow-')?`market-flow:${resource==='flow-summary'?'summary':'history'}:${CLASSIFICATION_VERSION}:${MARKET_RECORD_VERSION}:freshness-v2:anomaly-v1:leaders-v2`
- :resource==='star-map'?'star-map:complete:v2':resource==='intraday'?'intraday60:'+symbol
+ :resource==='star-map'?'star-map:complete:v2':resource==='intraday'?(options.get('timeframe')==='15'?'intraday15:':'intraday60:')+symbol
  :resource==='quote'?'live-quote:'+symbol:'stock:'+symbol;
  if(resource==='revenue'){const stock=catalog.stocks.find(s=>s.id===symbol);if(!stock)throw new MarketReaderError('MARKET_READER_SYMBOL_INVALID',400);const anchor=options.get('anchor')||undefined,months=options.has('months')?options.get('months')!.split(','):undefined;if(options.has('months')&&!anchor)throw new MarketReaderError('MARKET_READER_REQUEST_INVALID',400);const data=await officialRevenuePage(symbol,stock.market,anchor,months);return {data,effectiveDate:data.anchor,snapshotUpdatedAt:null};}
  if(resource==='search')return {data:{stocks:catalog.stocks,partial:false,source:'source-controlled stock catalog'},effectiveDate:null,snapshotUpdatedAt:null};
@@ -105,7 +106,7 @@ export async function publishedMarketResource(resource:MarketResource,symbol:str
   const live=await onlineFlow(null,fresh,markets=>nativeInstitutionalView(null,markets));if(live.rows?.length)return {data:live,effectiveDate:live.institutionalDate,snapshotUpdatedAt:live.onlineSources?.[0]?.lastSuccessAt||null};
  }
  const saved=['stock','secondary','history','diagnostics'].includes(resource)?await publishedStockSnapshot(symbol):await readSnapshot<any>(key,true);
- if(resource==='intraday'){const data=await publishedIntraday(symbol,catalog.stocks.find(s=>s.id===symbol)!.market,saved?.data);return {data,effectiveDate:data.dataDate,snapshotUpdatedAt:saved?.updatedAt||Date.parse(data.fetchedAt)};}
+ if(resource==='intraday'){const data=await publishedIntraday(symbol,catalog.stocks.find(s=>s.id===symbol)!.market,saved?.data,options.get('timeframe')==='15'?15:60);return {data,effectiveDate:data.dataDate,snapshotUpdatedAt:saved?.updatedAt||Date.parse(data.fetchedAt)};}
  if(resource==='flow-summary'||resource==='flow-history'){
   let data=await onlineFlow(await nativeInstitutionalView(saved?.data),fresh);
   if(!data?.rows?.length)throw new MarketReaderError('MARKET_READER_SNAPSHOT_MISSING');
@@ -144,7 +145,7 @@ export async function publishedMarketResource(resource:MarketResource,symbol:str
   detail=withStockAnalysisData({...detail,analysis:detail.analysis||detail.datasets?.technical?.value||null});
 
   if(resource==='diagnostics'){
-   const intraday=await readSnapshot<any>('intraday60:'+symbol),ds=detail.datasets,ready=(key:string)=>!!ds[key]?.value;
+   const intraday=await readSnapshot<any>((options.get('timeframe')==='15'?'intraday15:':'intraday60:')+symbol),ds=detail.datasets,ready=(key:string)=>!!ds[key]?.value;
    const data={symbol,dataFlow:stockDataDiagnostics(detail,intraday?.data),decisionOverview:decisionOverview(detail),decisionState:decisionEngine(detail),rawPriceReady:ready('rawPrice'),adjustedPriceReady:!!detail.adjustedBars,valuationReady:ready('valuation'),revenueReady:ready('revenue'),companyProfileReady:ready('companyProfile'),institutionalReady:ready('institutional'),institutionalHistoryDays:detail.institutionalHistoryDays||0,newsReady:!!detail.news?.length,newsCount:detail.news?.length||0,latestRawDate:ds.rawPrice?.dataDate||null,storedRawDate:resolved.data.bars.at(-1).date,historyReadThrough:detail.historyReadThrough||null,latestAdjustedDate:detail.adjustedBars?.at(-1)?.date||null,valuationDate:ds.valuation?.dataDate||null,revenueMonth:ds.revenue?.dataDate||null,cacheStatus:'snapshot',sources:Object.fromEntries(Object.entries(ds).map(([k,v]:any)=>[k,v.source])),lastError:Object.fromEntries(Object.entries(ds).filter(([,v]:any)=>v.errorReason).map(([k,v]:any)=>[k,v.errorReason])),datasets:Object.fromEntries(Object.entries(ds).map(([k,v]:any)=>[k,{status:v.status,source:v.source,dataDate:v.dataDate,stale:v.stale,errorReason:v.errorReason,validation:v.validation}]))};
    return {data,effectiveDate:data.latestRawDate,snapshotUpdatedAt:resolved.updatedAt};
   }
@@ -170,7 +171,7 @@ export async function marketReaderResponse(request:Request){try{
  const client=request.headers.get('X-Market-Reader-Client'),time=request.headers.get('X-Market-Reader-Time')||'',nonce=request.headers.get('X-Market-Reader-Nonce')||'';
  const signature=request.headers.get('X-Market-Reader-Signature')||'';
  if(client!==MARKET_READER_CLIENT_ID||!/^\d{13}$/.test(time)||Math.abs(Date.now()-Number(time))>30000||!/^[-a-zA-Z0-9]{16,80}$/.test(nonce)||!macEqual(signature,await readerMac(secret,readerRequestText(time,nonce,url.pathname+url.search))))throw new MarketReaderError('MARKET_READER_UNAUTHORIZED',403);
- if(url.pathname!==MARKET_READER_PATH||[...url.searchParams.keys()].some(k=>!['resource','symbol','kind','etf','period','contract','refresh','before','dates','anchor','months'].includes(k)))throw new MarketReaderError('MARKET_READER_REQUEST_INVALID',400);
+ if(url.pathname!==MARKET_READER_PATH||[...url.searchParams.keys()].some(k=>!['resource','symbol','kind','etf','period','contract','refresh','before','dates','anchor','months','timeframe'].includes(k)))throw new MarketReaderError('MARKET_READER_REQUEST_INVALID',400);
  const resource=url.searchParams.get('resource'),symbol=url.searchParams.get('symbol')||'';
  if(!resourceValid(resource)||(symbolResource(resource)||resource==='etf'&&symbol)&&!catalog.stocks.some(s=>s.id===symbol)||!symbolResource(resource)&&resource!=='etf'&&symbol)throw new MarketReaderError('MARKET_READER_REQUEST_INVALID',400);
  if(url.searchParams.has('before')&&(resource!=='institutional'||url.searchParams.get('before')!==''&&!/^\d{4}-\d{2}-\d{2}$/.test(url.searchParams.get('before')||'')))throw new MarketReaderError('MARKET_READER_REQUEST_INVALID',400);

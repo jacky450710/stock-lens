@@ -115,7 +115,7 @@ test('request only historical 60m; server header, no adjusted/daily/paid API or 
       assert.equal(url.searchParams.has('adjusted'), false);
       assert.equal(url.href.includes('UNIT-KEY'), false);
       assert.equal(init.headers['X-API-KEY'], 'UNIT-KEY');
-      assert.equal(init.redirect, 'error');
+      assert.equal(init.redirect, 'manual');
       assert.ok(init.signal instanceof AbortSignal);
       return Response.json(payload());
     }});

@@ -44,21 +44,21 @@ export function parseYahooIntraday(payload:any,symbol:string,market:string,now=n
  const bars=aggregateIntraday60(rows,symbol,5,now);if(!bars.length)throw Error('INTRADAY_SOURCE_EMPTY');return {symbol,market,source,timezone:INTRADAY_ZONE,intervalMinutes:5,bars,fetchedAt:now.toISOString(),dataDate:bars.at(-1)!.tradeDate,validation:{valid:true,complete:bars.every(b=>b.completeness==='complete'&&!b.provisional)}};
 }
 export function assertIntradayPublication(next:any,previous?:any,now=new Date()){
- const direct60=next?.source==='fugle'&&next.intervalMinutes===60&&next.providerMetadata?.timeframe==='60'&&next.providerMetadata?.timestampConvention==='start'&&next.providerMetadata?.volumeUnit==='shares'&&next.providerMetadata?.inputVolumeUnit==='lots'&&next.providerMetadata?.endpoint==='historical/candles';
+ const direct60=next?.source==='fugle'&&[15,60].includes(next.intervalMinutes)&&next.providerMetadata?.timeframe===String(next.intervalMinutes)&&next.providerMetadata?.timestampConvention==='start'&&next.providerMetadata?.volumeUnit==='shares'&&next.providerMetadata?.inputVolumeUnit==='lots'&&next.providerMetadata?.endpoint==='historical/candles';
  if(!next?.validation?.valid||next.timezone!==INTRADAY_ZONE||next.intervalMinutes!==5&&!direct60||!/^\d{4,6}$/.test(next.symbol)||!['上市','上櫃'].includes(next.market)||!next.bars?.length)throw Error('INTRADAY_SNAPSHOT_INVALID');
- const seen=new Set<string>();
- for(const b of next.bars){const dt=local(b.startTime),minute=dt.getUTCHours()*60+dt.getUTCMinutes(),end=Math.min(minute+60,810);if(!validOHLC(b)||b.symbol!==next.symbol||b.source!==next.source||b.timezone!==INTRADAY_ZONE||b.date!==b.startTime||b.tradeDate!==dt.toISOString().slice(0,10)||[0,6].includes(dt.getUTCDay())||minute<540||minute>=810||(minute-540)%60||b.endTime!==iso(b.tradeDate,end)||seen.has(b.startTime)||Date.parse(b.startTime)>now.getTime()||!Number.isInteger(b.inputCount)||b.inputCount<=0||b.expectedCount!==(direct60?1:(end-minute)/5)||b.inputCount>b.expectedCount||b.completeness!==(b.inputCount===b.expectedCount?'complete':'partial')||Date.parse(b.endTime)>now.getTime()&&!b.provisional||direct60&&(dt.getUTCSeconds()!==0||dt.getUTCMilliseconds()!==0||b.provisional))throw Error('INTRADAY_BAR_INVALID');seen.add(b.startTime);}
+ const interval=direct60?next.intervalMinutes:60;const seen=new Set<string>();
+ for(const b of next.bars){const dt=local(b.startTime),minute=dt.getUTCHours()*60+dt.getUTCMinutes(),end=Math.min(minute+interval,810);if(!validOHLC(b)||b.symbol!==next.symbol||b.source!==next.source||b.timezone!==INTRADAY_ZONE||b.date!==b.startTime||b.tradeDate!==dt.toISOString().slice(0,10)||[0,6].includes(dt.getUTCDay())||minute<540||minute>=810||(minute-540)%interval||b.endTime!==iso(b.tradeDate,end)||seen.has(b.startTime)||Date.parse(b.startTime)>now.getTime()||!Number.isInteger(b.inputCount)||b.inputCount<=0||b.expectedCount!==(direct60?1:(end-minute)/5)||b.inputCount>b.expectedCount||b.completeness!==(b.inputCount===b.expectedCount?'complete':'partial')||Date.parse(b.endTime)>now.getTime()&&!b.provisional||direct60&&(dt.getUTCSeconds()!==0||dt.getUTCMilliseconds()!==0||b.provisional))throw Error('INTRADAY_BAR_INVALID');seen.add(b.startTime);}
  if(next.dataDate!==next.bars.at(-1).tradeDate||next.bars.some((b:HourBar,i:number)=>i&&b.startTime<=next.bars[i-1].startTime))throw Error('INTRADAY_ORDER_INVALID');
- const old=previous?.data||previous;
+ const old=previous?.data||previous;if(old&&old.intervalMinutes!==next.intervalMinutes)throw Error('INTRADAY_INTERVAL_MISMATCH');
  if(old?.symbol&&old.symbol!==next.symbol||old?.market&&old.market!==next.market||old?.dataDate&&next.dataDate<old.dataDate)throw Error('INTRADAY_DATE_REGRESSION');
  if(old?.bars?.at(-1)?.startTime>next.bars.at(-1).startTime)throw Error('INTRADAY_HISTORY_REGRESSION');
  for(const b of old?.bars||[]){const compared=next.bars.find((r:HourBar)=>r.startTime===b.startTime);if(compared&&compared.volume<b.volume)throw Error('INTRADAY_VOLUME_REGRESSION');if(b.completeness==='complete'&&!b.provisional){const n=next.bars.find((r:HourBar)=>r.startTime===b.startTime);if(n&&n.completeness!=='complete')throw Error('INTRADAY_COMPLETENESS_DOWNGRADE');}}
 }
-export function intradayTechnical(bars:HourBar[],symbol:string){
+export function intradayTechnical(bars:HourBar[],symbol:string,interval:15|60=60){
  if(!bars.length)return null;
  // Identical indicator mathematics, applied to actual sixty-minute observations,
  // never to the daily indicator arrays. Dates keep the exact bar timestamp.
  const a=analyze(bars,symbol,'day','raw');
- return {...a,timeframe:'hour60',modeLabel:'60 分 K',priceDate:bars.at(-1)!.startTime,indicatorInputDate:bars.at(-1)!.startTime,provisional:bars.at(-1)!.provisional,deductions:null,tradePlan:null,formations:null};
+ return {...a,timeframe:interval===15?'minute15':'hour60',modeLabel:interval+' 分 K',priceDate:bars.at(-1)!.startTime,indicatorInputDate:bars.at(-1)!.startTime,provisional:bars.at(-1)!.provisional,deductions:null,tradePlan:null,formations:null};
 }
 export function chartTimeLabel(value:string){return value.includes('T')?new Date(value).toLocaleString('zh-TW',{timeZone:INTRADAY_ZONE,month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}):value;}
