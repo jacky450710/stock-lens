@@ -1,0 +1,634 @@
+[
+  {
+    "observedAt": "2026-10-24T16:16:26.404Z",
+    "runtime": "Source Sites v56",
+    "event": "sites_official_online",
+    "httpStatus": 200,
+    "dataset": "price:TWSE",
+    "records": 1242,
+    "persisted": false
+  },
+  {
+    "observedAt": "2026-10-24T16:16:20.632Z",
+    "runtime": "Source Sites v56",
+    "event": "official_analysis_http",
+    "origin": "https://www.tpex.org.tw",
+    "path": "/openapi/v1/mopsfin_t187ap05_O",
+    "httpStatus": 302,
+    "errorCode": "OFFICIAL_PUBLIC_HTTP_302",
+    "wallMs": 33,
+    "persisted": false
+  },
+  {
+    "observedAt": "2026-10-24T16:16:20.629Z",
+    "runtime": "Source Sites v56",
+    "event": "official_analysis_http",
+    "origin": "https://www.tpex.org.tw",
+    "path": "/openapi/v1/mopsfin_t187ap14_O",
+    "httpStatus": 302,
+    "errorCode": "OFFICIAL_PUBLIC_HTTP_302",
+    "wallMs": 30,
+    "persisted": false
+  },
+  {
+    "observedAt": "2026-10-24T16:16:20.628Z",
+    "runtime": "Source Sites v56",
+    "event": "official_analysis_http",
+    "origin": "https://www.tpex.org.tw",
+    "path": "/openapi/v1/tpex_mainboard_peratio_analysis",
+    "httpStatus": 302,
+    "errorCode": "OFFICIAL_PUBLIC_HTTP_302",
+    "wallMs": 29,
+    "persisted": false
+  },
+  {
+    "observedAt": "2026-10-24T16:16:04.383Z",
+    "runtime": "Source Sites v56",
+    "event": "official_institutional_page",
+    "symbol": "2327",
+    "market": "上市",
+    "pageDates": [
+      "2026-07-31",
+      "2026-07-30",
+      "2026-07-29",
+      "2026-07-28"
+    ],
+    "records": 4,
+    "persisted": false
+  },
+  {
+    "observedAt": "2026-10-24T16:16:04.151Z",
+    "runtime": "Source Sites v56",
+    "event": "official_institutional_page",
+    "symbol": "2327",
+    "market": "上市",
+    "pageDates": [
+      "2026-08-06",
+      "2026-08-05",
+      "2026-08-04",
+      "2026-08-03"
+    ],
+    "nextBefore": "2026-07-31",
+    "records": 4,
+    "persisted": false
+  },
+  {
+    "observedAt": "2026-10-24T16:16:04.151Z",
+    "runtime": "Source Sites v56",
+    "event": "official_analysis_http",
+    "origin": "https://www.twse.com.tw",
+    "path": "/rwd/zh/fund/T86",
+    "httpStatus": 200,
+    "wallMs": 33,
+    "persisted": false
+  },
+  {
+    "observedAt": "2026-10-24T16:16:04.127Z",
+    "runtime": "Source Sites v56",
+    "event": "official_analysis_http",
+    "origin": "https://www.twse.com.tw",
+    "path": "/rwd/zh/fund/T86",
+    "httpStatus": 200,
+    "wallMs": 16,
+    "persisted": false
+  },
+  {
+    "observedAt": "2026-10-24T16:16:04.118Z",
+    "runtime": "Source Sites v56",
+    "event": "official_analysis_http",
+    "origin": "https://www.twse.com.tw",
+    "path": "/rwd/zh/fund/T86",
+    "httpStatus": 200,
+    "wallMs": 48,
+    "persisted": false
+  },
+  {
+    "observedAt": "2026-10-24T16:16:04.111Z",
+    "runtime": "Source Sites v56",
+    "event": "official_analysis_http",
+    "origin": "https://www.twse.com.tw",
+    "path": "/rwd/zh/fund/T86",
+    "httpStatus": 200,
+    "wallMs": 41,
+    "persisted": false
+  },
+  {
+    "observedAt": "2026-10-24T16:16:04.070Z",
+    "runtime": "Source Sites v56",
+    "event": "sites_official_online",
+    "httpStatus": 200,
+    "dataset": "institutional:TWSE",
+    "records": 1072,
+    "persisted": false
+  },
+  {
+    "observedAt": "2026-10-24T16:16:03.928Z",
+    "runtime": "Source Sites v56",
+    "event": "sites_official_online",
+    "httpStatus": 302,
+    "dataset": "price:TPEx",
+    "errorCode": "OFFICIAL_REDIRECT_ERROR_PAGE",
+    "persisted": false
+  },
+  {
+    "observedAt": "2026-10-24T16:16:03.928Z",
+    "runtime": "Source Sites v56",
+    "event": "official_tpex_redirect",
+    "origin": "https://www.tpex.org.tw",
+    "path": "/openapi/v1/tpex_mainboard_daily_close_quotes",
+    "httpStatus": 302,
+    "redirectOrigin": "https://www.tpex.org.tw",
+    "redirectPath": "/errors",
+    "followed": false
+  },
+  {
+    "observedAt": "2026-10-24T16:16:03.903Z",
+    "runtime": "Source Sites v56",
+    "event": "sites_official_online",
+    "httpStatus": 302,
+    "dataset": "institutional:TPEx",
+    "errorCode": "OFFICIAL_REDIRECT_ERROR_PAGE",
+    "persisted": false
+  },
+  {
+    "observedAt": "2026-10-24T16:16:03.903Z",
+    "runtime": "Source Sites v56",
+    "event": "official_tpex_redirect",
+    "origin": "https://www.tpex.org.tw",
+    "path": "/openapi/v1/tpex_3insti_daily_trading",
+    "httpStatus": 302,
+    "redirectOrigin": "https://www.tpex.org.tw",
+    "redirectPath": "/errors",
+    "followed": false
+  },
+  {
+    "observedAt": "2026-10-24T16:16:03.902Z",
+    "runtime": "Source Sites v56",
+    "event": "official_analysis_http",
+    "origin": "https://www.tpex.org.tw",
+    "path": "/openapi/v1/mopsfin_t187ap14_O",
+    "httpStatus": 302,
+    "errorCode": "OFFICIAL_PUBLIC_HTTP_302",
+    "wallMs": 30,
+    "persisted": false
+  },
+  {
+    "observedAt": "2026-10-24T16:16:03.900Z",
+    "runtime": "Source Sites v56",
+    "event": "official_analysis_http",
+    "origin": "https://www.tpex.org.tw",
+    "path": "/openapi/v1/mopsfin_t187ap05_O",
+    "httpStatus": 302,
+    "errorCode": "OFFICIAL_PUBLIC_HTTP_302",
+    "wallMs": 28,
+    "persisted": false
+  },
+  {
+    "observedAt": "2026-10-24T16:16:03.900Z",
+    "runtime": "Source Sites v56",
+    "event": "official_analysis_http",
+    "origin": "https://www.tpex.org.tw",
+    "path": "/openapi/v1/tpex_mainboard_peratio_analysis",
+    "httpStatus": 302,
+    "errorCode": "OFFICIAL_PUBLIC_HTTP_302",
+    "wallMs": 28,
+    "persisted": false
+  },
+  {
+    "observedAt": "2026-10-24T16:16:03.900Z",
+    "runtime": "Source Sites v56",
+    "event": "official_tpex_redirect",
+    "origin": "https://www.tpex.org.tw",
+    "path": "/openapi/v1/tpex_mainboard_quotes",
+    "httpStatus": 302,
+    "redirectOrigin": "https://www.tpex.org.tw",
+    "redirectPath": "/errors",
+    "followed": false
+  },
+  {
+    "observedAt": "2026-10-24T16:16:02.887Z",
+    "runtime": "Source Sites v56",
+    "event": "official_institutional_page",
+    "symbol": "2327",
+    "market": "上市",
+    "pageDates": [
+      "2026-08-12",
+      "2026-08-11",
+      "2026-08-10",
+      "2026-08-07"
+    ],
+    "nextBefore": "2026-08-06",
+    "records": 4,
+    "persisted": false
+  },
+  {
+    "observedAt": "2026-10-24T16:16:02.887Z",
+    "runtime": "Source Sites v56",
+    "event": "official_analysis_http",
+    "origin": "https://www.twse.com.tw",
+    "path": "/rwd/zh/fund/T86",
+    "httpStatus": 200,
+    "wallMs": 12,
+    "persisted": false
+  },
+  {
+    "observedAt": "2026-10-24T16:16:02.884Z",
+    "runtime": "Source Sites v56",
+    "event": "official_analysis_http",
+    "origin": "https://www.twse.com.tw",
+    "path": "/rwd/zh/fund/T86",
+    "httpStatus": 200,
+    "wallMs": 13,
+    "persisted": false
+  },
+  {
+    "observedAt": "2026-10-24T16:16:02.875Z",
+    "runtime": "Source Sites v56",
+    "event": "official_analysis_http",
+    "origin": "https://www.twse.com.tw",
+    "path": "/rwd/zh/fund/T86",
+    "httpStatus": 200,
+    "wallMs": 24,
+    "persisted": false
+  },
+  {
+    "observedAt": "2026-10-24T16:16:02.871Z",
+    "runtime": "Source Sites v56",
+    "event": "official_analysis_http",
+    "origin": "https://www.twse.com.tw",
+    "path": "/rwd/zh/fund/T86",
+    "httpStatus": 200,
+    "wallMs": 20,
+    "persisted": false
+  },
+  {
+    "observedAt": "2026-10-24T16:16:02.851Z",
+    "runtime": "Source Sites v56",
+    "event": "official_analysis_http",
+    "origin": "https://www.twse.com.tw",
+    "path": "/holidaySchedule/holidaySchedule",
+    "httpStatus": 200,
+    "wallMs": 66,
+    "persisted": false
+  },
+  {
+    "observedAt": "2026-10-24T16:16:02.785Z",
+    "runtime": "Source Sites v56",
+    "event": "sites_official_online",
+    "httpStatus": 200,
+    "dataset": "institutional:TWSE",
+    "records": 1072,
+    "persisted": false
+  },
+  {
+    "observedAt": "2026-10-24T16:16:02.698Z",
+    "runtime": "Source Sites v56",
+    "event": "official_institutional_page",
+    "symbol": "2327",
+    "market": "上市",
+    "pageDates": [
+      "2026-08-18",
+      "2026-08-17",
+      "2026-08-14",
+      "2026-08-13"
+    ],
+    "nextBefore": "2026-08-12",
+    "records": 4,
+    "persisted": false
+  },
+  {
+    "observedAt": "2026-10-24T16:16:02.663Z",
+    "runtime": "Source Sites v56",
+    "event": "official_institutional_page",
+    "symbol": "2327",
+    "market": "上市",
+    "pageDates": [
+      "2026-08-24",
+      "2026-08-21",
+      "2026-08-20",
+      "2026-08-19"
+    ],
+    "nextBefore": "2026-08-18",
+    "records": 4,
+    "persisted": false
+  },
+  {
+    "observedAt": "2026-10-24T16:16:02.592Z",
+    "runtime": "Source Sites v56",
+    "event": "official_institutional_page",
+    "symbol": "2327",
+    "market": "上市",
+    "pageDates": [
+      "2026-08-28",
+      "2026-08-27",
+      "2026-08-26",
+      "2026-08-25"
+    ],
+    "nextBefore": "2026-08-24",
+    "records": 4,
+    "persisted": false
+  },
+  {
+    "observedAt": "2026-10-24T16:16:02.528Z",
+    "runtime": "Source Sites v56",
+    "event": "official_institutional_page",
+    "symbol": "2327",
+    "market": "上市",
+    "pageDates": [
+      "2026-09-03",
+      "2026-09-02",
+      "2026-09-01",
+      "2026-08-31"
+    ],
+    "nextBefore": "2026-08-28",
+    "records": 4,
+    "persisted": false
+  },
+  {
+    "observedAt": "2026-10-24T16:16:02.149Z",
+    "runtime": "Source Sites v56",
+    "event": "official_institutional_page",
+    "symbol": "2327",
+    "market": "上市",
+    "pageDates": [
+      "2026-09-09",
+      "2026-09-08",
+      "2026-09-07",
+      "2026-09-04"
+    ],
+    "nextBefore": "2026-09-03",
+    "records": 4,
+    "persisted": false
+  },
+  {
+    "observedAt": "2026-10-24T16:16:02.149Z",
+    "runtime": "Source Sites v56",
+    "event": "official_analysis_http",
+    "origin": "https://www.twse.com.tw",
+    "path": "/rwd/zh/fund/T86",
+    "httpStatus": 200,
+    "wallMs": 21,
+    "persisted": false
+  },
+  {
+    "observedAt": "2026-10-24T16:16:02.138Z",
+    "runtime": "Source Sites v56",
+    "event": "official_analysis_http",
+    "origin": "https://www.twse.com.tw",
+    "path": "/rwd/zh/fund/T86",
+    "httpStatus": 200,
+    "wallMs": 13,
+    "persisted": false
+  },
+  {
+    "observedAt": "2026-10-24T16:16:02.128Z",
+    "runtime": "Source Sites v56",
+    "event": "official_analysis_http",
+    "origin": "https://www.twse.com.tw",
+    "path": "/rwd/zh/fund/T86",
+    "httpStatus": 200,
+    "wallMs": 38,
+    "persisted": false
+  },
+  {
+    "observedAt": "2026-10-24T16:16:02.125Z",
+    "runtime": "Source Sites v56",
+    "event": "official_analysis_http",
+    "origin": "https://www.twse.com.tw",
+    "path": "/rwd/zh/fund/T86",
+    "httpStatus": 200,
+    "wallMs": 35,
+    "persisted": false
+  },
+  {
+    "observedAt": "2026-10-24T16:16:02.051Z",
+    "runtime": "Source Sites v56",
+    "event": "official_institutional_page",
+    "symbol": "2327",
+    "market": "上市",
+    "pageDates": [
+      "2026-09-15",
+      "2026-09-14",
+      "2026-09-11",
+      "2026-09-10"
+    ],
+    "nextBefore": "2026-09-09",
+    "records": 4,
+    "persisted": false
+  },
+  {
+    "observedAt": "2026-10-24T16:16:01.975Z",
+    "runtime": "Source Sites v56",
+    "event": "official_institutional_page",
+    "symbol": "2327",
+    "market": "上市",
+    "pageDates": [
+      "2026-09-21",
+      "2026-09-18",
+      "2026-09-17",
+      "2026-09-16"
+    ],
+    "nextBefore": "2026-09-15",
+    "records": 4,
+    "persisted": false
+  },
+  {
+    "observedAt": "2026-10-24T16:16:01.903Z",
+    "runtime": "Source Sites v56",
+    "event": "official_institutional_page",
+    "symbol": "2327",
+    "market": "上市",
+    "pageDates": [
+      "2026-09-29",
+      "2026-09-24",
+      "2026-09-23",
+      "2026-09-22"
+    ],
+    "nextBefore": "2026-09-21",
+    "records": 4,
+    "persisted": false
+  },
+  {
+    "observedAt": "2026-10-24T16:16:01.842Z",
+    "runtime": "Source Sites v56",
+    "event": "official_institutional_page",
+    "symbol": "2327",
+    "market": "上市",
+    "pageDates": [
+      "2026-10-05",
+      "2026-10-02",
+      "2026-10-01",
+      "2026-09-30"
+    ],
+    "nextBefore": "2026-09-29",
+    "records": 4,
+    "persisted": false
+  },
+  {
+    "observedAt": "2026-10-24T16:16:01.774Z",
+    "runtime": "Source Sites v56",
+    "event": "official_institutional_page",
+    "symbol": "2327",
+    "market": "上市",
+    "pageDates": [
+      "2026-10-12",
+      "2026-10-08",
+      "2026-10-07",
+      "2026-10-06"
+    ],
+    "nextBefore": "2026-10-05",
+    "records": 4,
+    "persisted": false
+  },
+  {
+    "observedAt": "2026-10-24T16:16:01.487Z",
+    "runtime": "Source Sites v56",
+    "event": "official_institutional_page",
+    "symbol": "2327",
+    "market": "上市",
+    "pageDates": [
+      "2026-10-16",
+      "2026-10-15",
+      "2026-10-14",
+      "2026-10-13"
+    ],
+    "nextBefore": "2026-10-12",
+    "records": 4,
+    "persisted": false
+  },
+  {
+    "observedAt": "2026-10-24T16:16:01.487Z",
+    "runtime": "Source Sites v56",
+    "event": "official_analysis_http",
+    "origin": "https://www.twse.com.tw",
+    "path": "/rwd/zh/fund/T86",
+    "httpStatus": 200,
+    "wallMs": 25,
+    "persisted": false
+  },
+  {
+    "observedAt": "2026-10-24T16:16:01.482Z",
+    "runtime": "Source Sites v56",
+    "event": "official_analysis_http",
+    "origin": "https://www.twse.com.tw",
+    "path": "/rwd/zh/fund/T86",
+    "httpStatus": 200,
+    "wallMs": 20,
+    "persisted": false
+  },
+  {
+    "observedAt": "2026-10-24T16:16:01.462Z",
+    "runtime": "Source Sites v56",
+    "event": "official_analysis_http",
+    "origin": "https://www.twse.com.tw",
+    "path": "/rwd/zh/fund/T86",
+    "httpStatus": 200,
+    "wallMs": 15,
+    "persisted": false
+  },
+  {
+    "observedAt": "2026-10-24T16:16:01.462Z",
+    "runtime": "Source Sites v56",
+    "event": "official_analysis_http",
+    "origin": "https://www.twse.com.tw",
+    "path": "/rwd/zh/fund/T86",
+    "httpStatus": 200,
+    "wallMs": 15,
+    "persisted": false
+  },
+  {
+    "observedAt": "2026-10-24T16:16:01.408Z",
+    "runtime": "Source Sites v56",
+    "event": "official_institutional_page",
+    "symbol": "2327",
+    "market": "上市",
+    "pageDates": [
+      "2026-10-22",
+      "2026-10-21",
+      "2026-10-20",
+      "2026-10-19"
+    ],
+    "nextBefore": "2026-10-16",
+    "records": 4,
+    "persisted": false
+  },
+  {
+    "observedAt": "2026-10-24T16:16:01.408Z",
+    "runtime": "Source Sites v56",
+    "event": "official_analysis_http",
+    "origin": "https://www.twse.com.tw",
+    "path": "/holidaySchedule/holidaySchedule",
+    "httpStatus": 200,
+    "wallMs": 61,
+    "persisted": false
+  },
+  {
+    "observedAt": "2026-10-24T16:16:00.102Z",
+    "runtime": "Source Sites v56",
+    "event": "official_analysis_http",
+    "origin": "https://mopsov.twse.com.tw",
+    "path": "/nas/t21/sii/t21sc03_114_10_0.html",
+    "httpStatus": 200,
+    "wallMs": 38,
+    "persisted": false
+  },
+  {
+    "observedAt": "2026-10-24T16:16:00.080Z",
+    "runtime": "Source Sites v56",
+    "event": "official_analysis_http",
+    "origin": "https://mopsov.twse.com.tw",
+    "path": "/nas/t21/sii/t21sc03_114_11_0.html",
+    "httpStatus": 200,
+    "wallMs": 28,
+    "persisted": false
+  },
+  {
+    "observedAt": "2026-10-24T16:16:00.064Z",
+    "runtime": "Source Sites v56",
+    "event": "official_analysis_http",
+    "origin": "https://mopsov.twse.com.tw",
+    "path": "/nas/t21/sii/t21sc03_114_12_0.html",
+    "httpStatus": 200,
+    "wallMs": 103,
+    "persisted": false
+  },
+  {
+    "observedAt": "2026-10-24T16:16:00.052Z",
+    "runtime": "Source Sites v56",
+    "event": "official_analysis_http",
+    "origin": "https://mopsov.twse.com.tw",
+    "path": "/nas/t21/sii/t21sc03_115_1_0.html",
+    "httpStatus": 200,
+    "wallMs": 91,
+    "persisted": false
+  },
+  {
+    "observedAt": "2026-10-24T16:15:59.961Z",
+    "runtime": "Source Sites v56",
+    "event": "official_analysis_http",
+    "origin": "https://www.twse.com.tw",
+    "path": "/rwd/zh/afterTrading/STOCK_DAY",
+    "httpStatus": 200,
+    "wallMs": 15,
+    "persisted": false
+  },
+  {
+    "observedAt": "2026-10-24T16:15:59.960Z",
+    "runtime": "Source Sites v56",
+    "event": "official_analysis_http",
+    "origin": "https://www.twse.com.tw",
+    "path": "/rwd/zh/afterTrading/STOCK_DAY",
+    "httpStatus": 200,
+    "wallMs": 14,
+    "persisted": false
+  },
+  {
+    "observedAt": "2026-10-24T16:15:55.824Z",
+    "runtime": "Source Sites v56",
+    "event": "sites_official_online",
+    "httpStatus": 200,
+    "dataset": "price:TWSE",
+    "records": 1242,
+    "persisted": false
+  }
+]
