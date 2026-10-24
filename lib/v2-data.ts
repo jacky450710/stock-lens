@@ -1,3 +1,4 @@
+import {adjustedWindow} from './adjusted-window';
 import {readSourceFundamentals} from './fundamental-read-transport';
 import {disclosureDate,parseDatedValuations,normalizedCompanyProfile,hydrateValuation} from './fundamental-normalization';
 import {readDecisionEtf} from './decision-etf';
@@ -103,10 +104,8 @@ export async function detailSnapshot(base:any,options:{sharedRead?:boolean}={}){
  const historyDays=Math.max(fresh.institutionalHistoryDays||0,ds.institutional?.value?.historyDays||0);
  const institutionalDate=flow?.displayDate||ds.institutional?.dataDate||base.institutionalDataDate||null;
  if(flow?.latestInvestors?.some((g:any)=>g.net!==null))ds.institutional=dataset({...ds.institutional?.value,flowAnalysis:flow,days:fresh.institutionalHistory||ds.institutional?.value?.days,calendarDates:fresh.institutionalCalendar,historyDays,unit:'shares',anomaly:fresh.institutionalAnomaly||ds.institutional?.value?.anomaly,records:fresh.institutionalAnomalies||ds.institutional?.value?.records},fresh.institutionalSource||ds.institutional?.source,institutionalDate,ds.institutional?.errorReason||null,!!latest&&institutionalDate<latest);
- const raw=base.bars||[],byDate=new Map(storedAdjusted.map((b:any)=>[b.date,b]));
- let adjusted=raw.length&&raw.every((b:any)=>{const a:any=byDate.get(b.date);return a&&a.corporateActionRevision&&a.volume===b.volume&&['open','high','low','close'].every(k=>Math.abs(a[k]-b[k]*a.adjustmentFactor)<.001)})?raw.map((b:any)=>({...b,...byDate.get(b.date)})):null;
- if(adjusted&&(!adjusted.every((a:any)=>a.corporateActionRevision===adjusted![0].corporateActionRevision)||adjusted.at(-1)?.close!==raw.at(-1)?.close||adjusted.at(-1)?.adjustmentFactor!==1))adjusted=null;
- if(adjusted)ds.adjustedPrice=dataset({...ds.adjustedPrice?.value,adjusted,revision:adjusted[0].corporateActionRevision},'persisted adjusted daily history',latest,ds.adjustedPrice?.status==='stale'?ds.adjustedPrice.errorReason:null,ds.adjustedPrice?.status==='stale');
+ const raw=base.bars||[],window=adjustedWindow(raw,{adjusted:storedAdjusted},String(base.id),base.market),adjusted=window?.adjusted||null;
+ if(window)ds.adjustedPrice=dataset({adjusted,revision:window.revision},'persisted adjusted daily history',window.through,null,!window.validation.complete);
  const needsRevenueRefresh=await revenueNeedsRefresh(String(base.id),storedRevenue).catch(()=>true);
  const revenue=revenueSeries([...storedRevenue.rows,...(ds.revenue?.value?.rows||[])]).slice(-36);
  if(revenue.length)ds.revenue=dataset({...ds.revenue?.value,rows:revenue,...revenueTrends(revenue)},revenue.at(-1)?.source||ds.revenue?.source||storedRevenue.source,revenue.at(-1).month,ds.revenue?.errorReason||null,!!ds.revenue?.stale,!!ds.revenue?.fallbackUsed);
@@ -123,7 +122,7 @@ export async function detailSnapshot(base:any,options:{sharedRead?:boolean}={}){
  // retained datasets usable, but partial/stale. An aggregate detail failure
  // must not invalidate unrelated revenue or valuation table publications.
  const applies=(f:any)=>!!f&&!f.resolvedAt&&(!/:(TWSE|TPEx):/.test(f.snapshotKey||'')||(f.snapshotKey||'').includes(':'+(base.market==='上櫃'?'TPEx':'TWSE')+':'));
- kinds.forEach((kind,i)=>{const d=response.datasets[kind],latestAttemptFailed=applies(failures[i]?.data)||applies(marketFailures[i]?.data)||(kind==='rawPrice'&&applies(snapshotFailures[0]?.data));const validation=validateDataset(kind,d.value,{symbol:String(base.id),market:base.market,raw});if(latestAttemptFailed&&validation.valid){d.stale=true;d.status='stale';d.errorReason=d.errorReason||'LATEST_CANDIDATE_REJECTED_RETAINED_TRUSTED';}d.latestAttemptFailed=latestAttemptFailed;d.validation={...validation,complete:validation.complete&&!latestAttemptFailed,ratio:latestAttemptFailed?Math.min(.5,validation.ratio):validation.ratio,publicationFailed:d.value!=null&&!validation.valid};});
+ kinds.forEach((kind,i)=>{const d=response.datasets[kind],latestAttemptFailed=applies(failures[i]?.data)||applies(marketFailures[i]?.data)||(kind==='rawPrice'&&applies(snapshotFailures[0]?.data));const validation=validateDataset(kind,d.value,{symbol:String(base.id),market:base.market,raw:kind==='adjustedPrice'&&window?window.raw:raw});if(kind==='adjustedPrice'&&window)Object.assign(validation,window.validation);if(latestAttemptFailed&&validation.valid){d.stale=true;d.status='stale';d.errorReason=d.errorReason||'LATEST_CANDIDATE_REJECTED_RETAINED_TRUSTED';}d.latestAttemptFailed=latestAttemptFailed;d.validation={...validation,complete:validation.complete&&!latestAttemptFailed,ratio:latestAttemptFailed?Math.min(.5,validation.ratio):validation.ratio,publicationFailed:d.value!=null&&!validation.valid};});
  response.detailPublicationWarning=applies(snapshotFailures[1]?.data)?{status:'latest_candidate_rejected',reason:'DETAIL_PUBLICATION_REJECTED',retainedTrustedData:true}:null;
  response.etfDecisionFlow=etfDecisionFlow;
  return response;
