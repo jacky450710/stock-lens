@@ -8,13 +8,14 @@ const fullKey=(id:string)=>`stock-public-detail:${id}`;
 export const isTrustedStockPayload=(data:any)=>data?.id&&data.bars?.length&&data.datasets?.rawPrice?.validation?.valid!==false&&!data.datasets?.rawPrice?.validation?.publicationFailed&&validateDataset('rawPrice',data.bars,{symbol:data.id,market:data.market}).valid;
 export function isTrustedStockSummary(data:any){if(isTrustedStockPayload(data))return true;try{const quote=validateLiveQuote(data?.quote||data?.latestOfficialQuote);return data?.summaryOnly===true&&quote.id===data.id&&quote.market===data.market&&quote.canonical===true;}catch{return false;}}
 function put(key:string,data:any,persist=false){
- const old=cache.get(key);if(!isTrustedStockPayload(data)||old?.data.priceDataDate&&data.priceDataDate&&data.priceDataDate<old.data.priceDataDate)return;
+ const old=cache.get(key);if(key.startsWith('stock-public-detail:')&&!isTrustedStockPayload(data))return;
+ if(!(isTrustedStockPayload(data)||isTrustedStockSummary(data))||old?.data.priceDataDate&&data.priceDataDate&&data.priceDataDate<old.data.priceDataDate)return;
  const entry={at:Date.now(),data};cache.set(key,entry);
  if(cache.size>30)cache.delete(cache.keys().next().value!);
  if(persist&&typeof sessionStorage!=='undefined')try{sessionStorage.setItem('stock-lens-public-cache:'+key,JSON.stringify(entry));}catch{}
 }
 function get(key:string,persist=false){
- let hit=cache.get(key);if(!hit&&persist&&typeof sessionStorage!=='undefined')try{const item=JSON.parse(sessionStorage.getItem('stock-lens-public-cache:'+key)||'null');if(item&&Date.now()-item.at<24*3600000&&isTrustedStockPayload(item.data)){hit=item;cache.set(key,item);}}catch{}
+ let hit=cache.get(key);if(!hit&&persist&&typeof sessionStorage!=='undefined')try{const item=JSON.parse(sessionStorage.getItem('stock-lens-public-cache:'+key)||'null');if(item&&Date.now()-item.at<24*3600000&&isTrustedStockSummary(item.data)){hit=item;cache.set(key,item);}}catch{}
  if(!hit)return null;
  const stale=Date.now()-hit.at>30_000||(hit.data.priceDataDate||hit.data.bars?.at(-1)?.date||'')<latestCompletedDate();
  return {...hit.data,...(stale?{rawPriceStale:true,clientSnapshotStale:true,bars:hit.data.bars.map((b:any,i:number)=>i===hit!.data.bars.length-1?{...b,stale:true}:b),datasets:{...hit.data.datasets,rawPrice:{...hit.data.datasets?.rawPrice,stale:true,fallbackUsed:true}}}:{}),clientCacheAt:hit.at};
