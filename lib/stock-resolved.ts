@@ -43,7 +43,13 @@ export function resolveStockData(input:any,overrides:{history?:any;news?:any;quo
  // Prefer the newest useful series, not a non-null but empty hydrated field.
  candidates.sort((a,b)=>Number(b.rows.length>=60)-Number(a.rows.length>=60)||(b.rows.at(-1)?.date||'').localeCompare(a.rows.at(-1)?.date||'')||b.rows.length-a.rows.length);
  issues.push(...(candidates[0]?.issues||[]));
- const chosen=candidates[0]?.rows||[],bars=chosen.map((r,i)=>{
+ // A stale history override may have identical OHLC but lack newer official
+ // gap proof. Carry only exact-row verified metadata; never replace any price.
+ const proofRows=new Map<string,any[]>();for(const candidate of candidates)for(const p of candidate.rows){if(p.referenceSessionVerified===true&&p.previousSource)proofRows.set(p.date,[...(proofRows.get(p.date)||[]),p]);}
+ const chosen=(candidates[0]?.rows||[]).map(r=>{
+  const proof=proofRows.get(r.date)?.find(p=>['open','high','low','close','volume'].every(k=>p[k]===r[k]));
+  return proof?{...r,previousClose:proof.previousClose,previousTradeDate:proof.previousTradeDate,previousSource:proof.previousSource,referenceSessionVerified:true,providerChange:proof.providerChange,gapPriceBasis:proof.gapPriceBasis}:r;
+ }),bars=chosen.map((r,i)=>{
   const previous=chosen[i-1],reference=r.previousTradeDate||previous?.date||null;
   const previousClose=numberOrNull(r.previousClose)??previous?.close??null;
   const inconsistent=previous&&reference===previous.date&&previousClose!==null&&Math.abs(previousClose-previous.close)>1e-6;
