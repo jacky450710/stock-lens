@@ -59,7 +59,7 @@ const tpexQuoteTasks=new Map<string,{until:number;task:Promise<any>}>();
 async function stockQuoteRead(symbol:string,fresh=false){
  const stock=catalog.stocks.find(s=>s.id===symbol)!;
  if(stock.market!=='上櫃')return onlineStockResult(await officialOnline('price','TWSE',fresh),symbol);
- const key=symbol,hit=tpexQuoteTasks.get(key);if(hit&&hit.until>Date.now())return hit.task;
+ const key=symbol,hit=tpexQuoteTasks.get(key);if(hit&&hit.until>Date.now())return hit.task.then(value=>{const online={...value.online,mode:'quote-memory-cache',networkSucceeded:false};return {...value,online,quote:{...value.quote,onlineSource:online}};});
  const entry={until:Date.now()+30000,task:null as any};
  entry.task=resolveTpexStockQuote(symbol,{
   online:async()=>onlineStockResult(await officialOnline('price','TPEx',fresh),symbol),

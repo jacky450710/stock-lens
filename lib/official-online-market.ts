@@ -1,3 +1,4 @@
+import {normalizeOtcMarket,otcCoverage} from './otc-market-adapter';
 import {sourceFugleOtcFallback} from './source-fugle-otc';
 import {readOrdinaryMarketArray} from './bounded-market-array';
 import {tpexOfficialHistory,tpexDatedReference} from './tpex-quote-history';
@@ -25,7 +26,7 @@ const endpoints={
  'institutional:TPEx':'https://www.tpex.org.tw/openapi/v1/tpex_3insti_daily_trading',
 };
 type Kind='price'|'institutional';type Market='TWSE'|'TPEx';
-type Publication={market:Market;date:string;rows:any[];fetchedAt:string;rootHash:string;recordCount:number;sourceRecordCount:number;excluded:Record<string,number>;source:string;completeness:'partial'};
+type Publication={market:Market;date:string;rows:any[];fetchedAt:string;rootHash:string;recordCount:number;sourceRecordCount:number;excluded:Record<string,number>;source:string;completeness:'partial';coverage?:any};
 type State={value:Publication|null;checkedAt:number;errorCode:string|null;httpStatus:number|null;networkMs:number;verifyMs:number};
 const stockIndex=new Map(catalog.stocks.map(s=>[s.id,s]));
 const cache=new Map<string,State>(),pending=new Map<string,Promise<any>>();let active=0;
@@ -41,7 +42,7 @@ async function json(url:string,timeoutMs=4500){
  try{for(;;){let timer:any;const r:any=await Promise.race([reader.read(),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('OFFICIAL_ONLINE_BODY_TIMEOUT')),Math.max(0,deadline-Date.now()));})]).finally(()=>clearTimeout(timer));if(r.done)break;bytes+=r.value.byteLength;if(bytes>2000000)throw Error('OFFICIAL_ONLINE_BYTE_LIMIT');text+=decode.decode(r.value,{stream:true});}text+=decode.decode();}finally{await reader.cancel().catch(()=>{});}
  let data:any;try{data=JSON.parse(text);}catch{throw Error('OFFICIAL_ONLINE_JSON_INVALID');}return {data,status:response.status,url};
 }
-function result(s:State,mode:string,network:boolean,dataset:string){return {publication:s.value,online:{protocol:OFFICIAL_ONLINE_VERSION,dataset,market:dataset.split(':')[1],mode,networkSucceeded:network,checkedAt:new Date(s.checkedAt).toISOString(),lastSuccessAt:s.value?.fetchedAt||null,tradeDate:s.value?.date||null,source:s.value?.source||endpoints[dataset as keyof typeof endpoints]||null,httpStatus:s.httpStatus,errorCode:s.errorCode,recordCount:s.value?.recordCount||0,sourceRecordCount:s.value?.sourceRecordCount||0,excluded:s.value?.excluded||{},completeness:'partial',persisted:false,networkMs:s.networkMs,verifyMs:s.verifyMs,cacheScope:'source-isolate',crossIsolateSingleFlight:false,autoRetry:false}};}
+function result(s:State,mode:string,network:boolean,dataset:string){return {publication:s.value,online:{protocol:OFFICIAL_ONLINE_VERSION,dataset,market:dataset.split(':')[1],mode,networkSucceeded:network,checkedAt:new Date(s.checkedAt).toISOString(),lastSuccessAt:s.value?.fetchedAt||null,tradeDate:s.value?.date||null,source:s.value?.source||endpoints[dataset as keyof typeof endpoints]||null,httpStatus:s.httpStatus,errorCode:s.errorCode,recordCount:s.value?.recordCount||0,sourceRecordCount:s.value?.sourceRecordCount||0,excluded:s.value?.excluded||{},completeness:'partial',persisted:false,networkMs:s.networkMs,verifyMs:s.verifyMs,cacheScope:'source-isolate',crossIsolateSingleFlight:false,autoRetry:false,...(dataset==='price:TPEx'?{otcCoverage:otcCoverage(s.value,s.errorCode)}:{})}};}
 function parse(raw:any,kind:Kind,market:Market){
  let date='',rows:any[]=[],sourceRecordCount=0,excluded:Record<string,number>={};
  if(kind==='price'){
@@ -50,10 +51,8 @@ function parse(raw:any,kind:Kind,market:Market){
    date=String(raw?.date||'').replace(/^(\d{4})(\d{2})(\d{2})$/,'$1-$2-$3');
    if(raw?.stat!=='OK')throw Error('OFFICIAL_DISCLOSURE_PENDING');
    parsed=parseTwseMiIndex(raw,date);const table=raw.tables?.find((t:any)=>t.fields?.includes('證券代號')&&t.fields?.includes('收盤價'));sourceRecordCount=table?.data?.length||parsed.length;
-  }else{
-   if(!Array.isArray(raw)||!raw.length||raw.length>3000||raw.some(r=>!Object.hasOwn(r,'TradingShares')||!Object.hasOwn(r,'TransactionAmount')))throw Error('TPEX_ONLINE_UNITS_OR_SCHEMA_UNVERIFIED');
-   parsed=parseTpexDaily(raw);sourceRecordCount=raw.length;const dates=new Set(parsed.map(r=>r.tradeDate));if(dates.size!==1)throw Error('TPEX_ONLINE_MIXED_DATES');date=parsed[0]?.tradeDate;
-  }
+  }else{return normalizeOtcMarket(raw);}
+
   const provider=new Map(parsed.map(r=>[r.symbol,r]));
   rows=validatedOfficialPriceRows(parsed,market==='TWSE'?'上市':'上櫃',date).map(r=>{const original:any=provider.get(r.symbol);const {raw,...clean}=r as any;return {...clean,providerChange:original?.change??null};});
   excluded={UNSUPPORTED_SYMBOL_SCOPE:sourceRecordCount-parsed.length,NO_COMPLETE_OHLC:parsed.length-rows.length};
