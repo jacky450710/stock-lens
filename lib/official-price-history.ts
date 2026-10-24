@@ -1,3 +1,4 @@
+import {officialIntegerUnits} from './official-unit-integer';
 import {normalizeTradeDate,marketNumber} from './canonical-market';
 import type {Bar} from './analysis';
 export function parseOfficialPriceMonth(payload:any,month:string,market:string){
@@ -14,7 +15,7 @@ export function parseOfficialPriceMonth(payload:any,month:string,market:string){
   if(o<=0||h<Math.max(o,c)||l>Math.min(o,c)||v<0)return [];
   const thousand=fields[volume]!=='成交股數';const money=turnover<0?null:marketNumber(r[turnover]);
   const changeText=change<0?'':String(r[change]??'').trim(),providerChange=/^[+−-]?\d[\d,]*(?:\.\d+)?$/.test(changeText)?Number(changeText.replaceAll(',','').replace('−','-')):null;
-  return [{date:tradeDate,providerChange,open:o,high:h,low:l,close:c,volume:v*(thousand?1000:1),turnoverValue:money===null?null:money*(fields[turnover]==='成交金額'?1:1000),source:market==='上櫃'?'TPEx 官方月成交行情':'TWSE 官方月成交行情'}];
+  return [{date:tradeDate,providerChange,open:o,high:h,low:l,close:c,volume:officialIntegerUnits(r[volume],thousand?1000:1),turnoverValue:money===null?null:officialIntegerUnits(r[turnover],fields[turnover]==='成交金額'?1:1000),source:market==='上櫃'?'TPEx 官方月成交行情':'TWSE 官方月成交行情'}];
  });
 }
 export async function officialPriceHistory(symbol:string,market:string){

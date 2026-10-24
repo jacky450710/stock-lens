@@ -1,3 +1,4 @@
+import {requestFugleCandles} from './fugle-60m';
 // @ts-expect-error Hosting supplies Workers runtime bindings.
 import {env} from 'cloudflare:workers';
 import catalog from './data/stocks.json';
@@ -9,7 +10,7 @@ export async function probeFugleOtc(){
  if(last&&Date.now()<until)return last;if(pending)return pending;
  pending=(async()=>{const key=(env as any).FUGLE_API_KEY;if(!key)return {errorCode:'FUGLE_NOT_CONFIGURED',requests:[],displayAuthorized:false};
   const snapshot=await fugleOtcRequest(key),results=[fugleOtcProbeSummary(snapshot)];
-  if(snapshot.httpStatus===403){const quote=await fugleOtcRequest(key,'6173');results.push(fugleOtcProbeSummary(quote,'6173'));}
+  if([200,403].includes(snapshot.httpStatus)){const quote=await fugleOtcRequest(key,'6173');results.push(fugleOtcProbeSummary(quote,'6173'));if([200,403].includes(quote.httpStatus)){const history=await requestFugleCandles({key,symbol:'6173',market:'上櫃',interval:60,historyDays:28,maxAttempts:1});results.push({endpoint:'historical/candles',symbol:'6173',httpStatus:history.ok?200:history.retry.httpStatus,errorCode:history.ok?null:history.reason,date:history.ok?history.snapshot.dataDate:null,market:history.ok?'OTC':null,recordCount:history.ok?history.snapshot.bars.length:0,fields:history.ok?['date','open','high','low','close','volume']:[],displayAuthorized:false,persisted:false});}}
   const result={requests:results,displayAuthorized:false,licensingStatus:'not-confirmed',persisted:false,autoRetry:false};
   for(const item of results)console.info(JSON.stringify({event:'source_fugle_otc_capability',...item}));return result;
  })().catch(()=>({errorCode:'FUGLE_OTC_PROBE_FAILED',displayAuthorized:false,autoRetry:false,persisted:false})).then(value=>{last=value;until=Date.now()+600000;return value;}).finally(()=>{pending=null;});return pending;
