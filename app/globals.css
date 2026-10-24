@@ -191,3 +191,14 @@ body{padding-bottom:calc(100px + env(safe-area-inset-bottom,0px))}
 /* Shared financial-flow layout: one status line, bounded controls, details on demand. */
 .flow-status-line{margin:10px 0;padding:10px 12px;border-radius:10px;background:color-mix(in srgb,var(--card) 84%,#38d5af);color:var(--fg);font-size:12px;line-height:1.6;overflow-wrap:anywhere}.flow-coverage-note{font-size:12px;margin:8px 0;color:var(--muted)}.fund-controls{gap:12px;align-items:start;flex-wrap:wrap}.fund-controls .control-group{flex-wrap:wrap;gap:6px}.fund-controls button{min-height:40px}.flow-meta{font-size:12px;line-height:1.7;overflow-wrap:anywhere}.flow-meta summary{cursor:pointer;font-weight:700}.institutional-history-load{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:12px 0}.institutional-history-load button{min-height:42px}.market-hub-head .hub-refresh{min-width:0}.market-hub-head .hub-refresh small{white-space:normal;line-height:1.5}
 @media(max-width:600px){.market-hub-head{display:grid;grid-template-columns:1fr;padding:16px;gap:12px}.market-hub-head h2{font-size:21px}.market-hub-head .hub-refresh{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.market-hub-head .hub-refresh>small{flex-basis:100%;text-align:left}.fund-controls{display:grid;grid-template-columns:1fr;gap:10px}.fund-controls .control-group{display:flex;flex-wrap:wrap;gap:6px}.fund-controls .control-group>span{flex-basis:100%;font-size:12px}.fund-controls button{padding:8px 10px;min-height:42px}.fund-flow-v1 .flow-status-line{font-size:12px}.fund-flow-v1 .flow-meta{margin-top:10px}}
+
+/* Mobile candle reading: controls keep touch targets while yielding to price pane. */
+@media(max-width:600px){
+ .candle-interactive .chart-viewport-tools{display:grid;grid-template-columns:44px 60px 44px 1fr;gap:4px;margin:4px 0}
+ .candle-interactive .chart-viewport-tools button{min-height:44px;padding:4px 7px}
+ .candle-interactive .chart-viewport-tools>button:last-child[aria-pressed]{grid-column:1/-1;justify-self:start}
+ .candle-interactive .candle-tooltip{display:flex;flex-wrap:wrap;gap:3px 10px;padding:4px 0 8px;min-height:44px;font-size:12px}
+ .candle-interactive .candle-tooltip b{font-size:14px}
+ .candle-gesture-surface{cursor:grab;overscroll-behavior-x:contain}
+ .chart-tools .chart-ma-values{padding:2px 0;gap:4px 12px!important}
+}
