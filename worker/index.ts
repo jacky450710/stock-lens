@@ -21,8 +21,11 @@ const worker={
     if(hosting.project_id!==SOURCE||vars.DATA_JOB_OWNER_PRIVATE!=='1'||vars.STOCK_LENS_MODE!=='unlocked')return denied();
     // Authenticate before any read. Default is published-only; separately gated
     // read-through capabilities never dispatch quota mutations or Writers.
-    if(url.pathname===HTTP_DIAGNOSTIC_PATH+'/bootstrap')return sourceIdentityBootstrap(request,vars,hosting.project_id);
-    if(url.pathname===HTTP_DIAGNOSTIC_PATH)return sourceHttpDiagnostics(request,vars,hosting.project_id);
+    // Diagnostic configuration must use this invocation's runtime bindings.
+    // Existing product Reader/configuration behavior remains unchanged.
+    const diagnosticVars={...vars,...bindings};
+    if(url.pathname===HTTP_DIAGNOSTIC_PATH+'/bootstrap')return sourceIdentityBootstrap(request,diagnosticVars,hosting.project_id);
+    if(url.pathname===HTTP_DIAGNOSTIC_PATH)return sourceHttpDiagnostics(request,diagnosticVars,hosting.project_id);
     if(url.pathname===SOURCE_BROWSER_UPDATE_PATH)return nativeBrowserUpdate(request);
     if(url.pathname===SOURCE_UPDATE_PATH||url.pathname==='/api/data-refresh')return nativeSourceUpdate(request);
     if(url.pathname===MARKET_READER_PATH)return marketReaderResponse(request);

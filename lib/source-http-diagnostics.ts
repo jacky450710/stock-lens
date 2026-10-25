@@ -85,7 +85,8 @@ export const sourceHttpDiagnostics=createHttpDiagnostics();
  * matching platform email. This never grants diagnostic authority or changes env. */
 export async function sourceIdentityBootstrap(request:Request,vars:Record<string,unknown>,projectId:string){
  const url=new URL(request.url),until=Date.parse(String(vars.SOURCE_HTTP_BOOTSTRAP_UNTIL||'')),now=Date.now();
- if(projectId!==SOURCE||vars.DATA_JOB_OWNER_PRIVATE!=='1'||vars.STOCK_LENS_MODE!=='unlocked'||!Number.isFinite(until)||until<=now||until-now>1800000)return reply('HTTP_IDENTITY_BOOTSTRAP_DISABLED',503);
+ const reason=projectId!==SOURCE?'SOURCE_ID_MISMATCH':vars.DATA_JOB_OWNER_PRIVATE!=='1'?'PRIVATE_POLICY_NOT_CONFIGURED':vars.STOCK_LENS_MODE!=='unlocked'?'SOURCE_MODE_INVALID':!Number.isFinite(until)?'DEADLINE_MISSING_OR_INVALID':until<=now?'DEADLINE_EXPIRED':until-now>1800000?'DEADLINE_TOO_FAR':null;
+ if(reason){console.info(JSON.stringify({event:'source_http_bootstrap_disabled',reason,observedAt:new Date(now).toISOString(),deadlinePresent:typeof vars.SOURCE_HTTP_BOOTSTRAP_UNTIL==='string',sourceCalled:false,persisted:false}));return new Response(JSON.stringify({errorCode:'HTTP_IDENTITY_BOOTSTRAP_DISABLED',reason,observedAt:new Date(now).toISOString(),sourceCalled:false,persisted:false,autoRetry:false}),{status:503,headers});}
  if(request.method!=='GET'||url.pathname!==HTTP_DIAGNOSTIC_PATH+'/bootstrap'||url.search||request.headers.has('Authorization')||request.headers.has('OAI-Sites-Authorization')||request.headers.has('X-Market-Reader-Signature'))return reply('HTTP_IDENTITY_BOOTSTRAP_REJECTED',403);
  const user=request.headers.get('oai-authenticated-user-id'),email=request.headers.get('oai-authenticated-user-email');
  if(!user||!/^[-a-zA-Z0-9_:]{1,128}$/.test(user)||!email||await digest(email.trim().toLowerCase())!==vars.SOURCE_HTTP_BOOTSTRAP_OWNER_EMAIL_SHA256)return reply('HTTP_IDENTITY_BOOTSTRAP_OWNER_REQUIRED',403);
