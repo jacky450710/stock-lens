@@ -18,14 +18,14 @@ const worker={
   async scheduled(){return;},
   async fetch(request:Request,bindings:any,ctx:any){
     const url=new URL(request.url),vars=marketReaderEnvironment() as any;
-    if(hosting.project_id!==SOURCE||vars.DATA_JOB_OWNER_PRIVATE!=='1'||vars.STOCK_LENS_MODE!=='unlocked')return denied();
     // Authenticate before any read. Default is published-only; separately gated
     // read-through capabilities never dispatch quota mutations or Writers.
     // Diagnostic configuration must use this invocation's runtime bindings.
     // Existing product Reader/configuration behavior remains unchanged.
-    const diagnosticVars={...vars,...bindings};
+    const diagnosticVars=Object.fromEntries(['STOCK_LENS_MODE','DATA_JOB_OWNER_PRIVATE','SOURCE_HTTP_DIAGNOSTICS_UNTIL','SOURCE_HTTP_DIAGNOSTICS_ENABLED','SOURCE_UPDATER_OWNER_USER_ID','SOURCE_HTTP_MIS_PROBE_APPROVED','SOURCE_HTTP_BOOTSTRAP_UNTIL','SOURCE_HTTP_BOOTSTRAP_OWNER_EMAIL_SHA256'].map(key=>[key,typeof bindings[key]==='string'?bindings[key]:vars[key]]));
     if(url.pathname===HTTP_DIAGNOSTIC_PATH+'/bootstrap')return sourceIdentityBootstrap(request,diagnosticVars,hosting.project_id);
-    if(url.pathname===HTTP_DIAGNOSTIC_PATH)return sourceHttpDiagnostics(request,diagnosticVars,hosting.project_id);
+    if([HTTP_DIAGNOSTIC_PATH,HTTP_DIAGNOSTIC_PATH+'/readiness'].includes(url.pathname))return sourceHttpDiagnostics(request,diagnosticVars,hosting.project_id);
+    if(hosting.project_id!==SOURCE||vars.DATA_JOB_OWNER_PRIVATE!=='1'||vars.STOCK_LENS_MODE!=='unlocked')return denied();
     if(url.pathname===SOURCE_BROWSER_UPDATE_PATH)return nativeBrowserUpdate(request);
     if(url.pathname===SOURCE_UPDATE_PATH||url.pathname==='/api/data-refresh')return nativeSourceUpdate(request);
     if(url.pathname===MARKET_READER_PATH)return marketReaderResponse(request);

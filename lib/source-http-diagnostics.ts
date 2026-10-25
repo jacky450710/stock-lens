@@ -1,3 +1,5 @@
+import {httpDiagnosticClient} from './http-diagnostic-client';
+export const HTTP_DIAGNOSTIC_PROTOCOL='source-http-diagnostics-v2';
 /** Owner-only, temporary HTTP probes. No DB, provider, membership or job imports. */
 export const HTTP_DIAGNOSTIC_PATH='/internal/official-http-diagnostics';
 const SOURCE='appgprj_6ac7d3e5dd448191a733e606cae4b7b2';
@@ -30,21 +32,27 @@ function summary(text:string,contentType:string,target:Target){
  // Do not count CSV newlines as stocks: quoted cells may contain embedded lines.
  return {format:/csv|text\/plain|octet-stream|excel/i.test(contentType)?'csv-candidate':'unknown',validation:'BODY_RECEIVED_NOT_CSV_VALIDATED',recordCount:null};
 }
-function page(){
+function page(requestId:string,bootstrap=false){
  const nonce=crypto.randomUUID(),options=Object.keys(targets).map(id=>'<option>'+id+'</option>').join('');
- return new Response('<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>官方 HTTP 唯讀診斷</title><h1>官方 HTTP 唯讀診斷</h1><p>單次請求；不發布行情、不寫入資料庫。結果不等於資料可用或已獲展示授權。</p><select id="target">'+options+'</select><button id="run">執行一次</button><pre id="result"></pre><script nonce="'+nonce+'">const button=document.getElementById("run");button.onclick=async()=>{button.disabled=true;try{const response=await fetch(location.pathname,{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json","X-Stock-Lens-Diagnostic":"readonly-v1"},body:JSON.stringify({target:document.getElementById("target").value})});document.getElementById("result").textContent=JSON.stringify({httpStatus:response.status,result:await response.json()},null,2)}catch{document.getElementById("result").textContent="DIAGNOSTIC_BROWSER_REQUEST_FAILED"}finally{button.disabled=false}};</script></html>',{headers:{...headers,'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':"default-src 'none'; script-src 'nonce-"+nonce+"'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"}});
+ const script='('+httpDiagnosticClient.toString()+')('+JSON.stringify(HTTP_DIAGNOSTIC_PATH)+','+bootstrap+','+JSON.stringify(requestId)+');';
+ return new Response('<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>官方 HTTP 唯讀診斷</title><h1>官方 HTTP 唯讀診斷</h1><p>僅固定目標；不寫入行情或會員資料。日誌可能不完整。MIS 未獲批准不執行。</p>'+ (bootstrap?'<button id="start">開始一次性診斷</button><pre id="out"></pre>':'<select id="target">'+options+'</select><button id="run">執行一次</button><pre id="result"></pre>')+'<script nonce="'+nonce+'">'+script+'</script></html>',{headers:{...headers,'Content-Type':'text/html; charset=utf-8','X-Diagnostic-Request-Id':requestId,'Content-Security-Policy':"default-src 'none'; script-src 'nonce-"+nonce+"'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"}});
 }
+function correlation(request:Request){const value=request.headers.get('X-Stock-Lens-Diagnostic-Request-Id');return value&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(value)?value:crypto.randomUUID();}
 /** Limits are isolate-local, not a distributed guarantee. Expiry is checked on every call. */
 export function createHttpDiagnostics(){
  let active=false;const attempts=new Map<Target,number>();
  return async function handle(request:Request,vars:Record<string,unknown>,projectId:string,requestUpstream:typeof fetch=fetch,audit:Audit=e=>console.info(JSON.stringify(e))){
-  const url=new URL(request.url),now=Date.now(),until=Date.parse(String(vars.SOURCE_HTTP_DIAGNOSTICS_UNTIL||''));
-  const reject=(code:string,status:number)=>{audit({event:'source_http_diagnostic_rejected',runtime:'Sites-Source-Worker',errorCode:code,sourceCalled:false,persisted:false});return reply(code,status);};
+  const url=new URL(request.url),now=Date.now(),until=Date.parse(String(vars.SOURCE_HTTP_DIAGNOSTICS_UNTIL||'')),requestId=correlation(request);
+  const emit=(stage:string,errorCode:string|null=null)=>audit({event:errorCode?'source_http_diagnostic_rejected':'source_http_diagnostic_stage',protocol:HTTP_DIAGNOSTIC_PROTOCOL,requestId,stage,errorCode,method:request.method,route:url.pathname===HTTP_DIAGNOSTIC_PATH+'/readiness'?'readiness':'diagnostic',observedAt:new Date().toISOString(),sourceCalled:false,persisted:false});
+  const respond=(data:Record<string,unknown>,status=200)=>new Response(JSON.stringify({protocol:HTTP_DIAGNOSTIC_PROTOCOL,version:2,enabled:false,ready:false,requestId,errorCode:null,sourceCalled:false,persisted:false,autoRetry:false,...data}),{status,headers:{...headers,'X-Diagnostic-Request-Id':requestId}});
+  const reply=(code:string,status:number)=>{emit('REJECTED',code);return respond({stage:'REJECTED',errorCode:code},status);};
+  const reject=reply;
+  emit(request.method==='POST'?'POST_RECEIVED':'REQUEST_RECEIVED');
   if(projectId!==SOURCE||vars.STOCK_LENS_MODE!=='unlocked'||vars.DATA_JOB_OWNER_PRIVATE!=='1'||vars.SOURCE_HTTP_DIAGNOSTICS_ENABLED!=='1'||!Number.isFinite(until)||until<=now||until-now>WINDOW)return reply('HTTP_DIAGNOSTICS_DISABLED',503);
   const owner=vars.SOURCE_UPDATER_OWNER_USER_ID;
   if(typeof owner!=='string'||!owner||request.headers.get('oai-authenticated-user-id')!==owner||request.headers.has('OAI-Sites-Authorization')||request.headers.has('Authorization')||request.headers.has('X-Market-Reader-Signature'))return reject('HTTP_DIAGNOSTICS_OWNER_REQUIRED',403);
-  if(url.pathname!==HTTP_DIAGNOSTIC_PATH||url.search||!['GET','POST'].includes(request.method))return reply('HTTP_DIAGNOSTICS_REQUEST_REJECTED',400);
-  if(request.method==='GET')return page();
+  if(![HTTP_DIAGNOSTIC_PATH,HTTP_DIAGNOSTIC_PATH+'/readiness'].includes(url.pathname)||url.search||!['GET','POST'].includes(request.method)||url.pathname.endsWith('/readiness')&&request.method!=='GET')return reply('HTTP_DIAGNOSTICS_REQUEST_REJECTED',400);
+  if(request.method==='GET'){if(url.pathname.endsWith('/readiness')){emit('READY');return respond({stage:'READY',enabled:true,ready:true,expiresAt:new Date(until).toISOString()});}emit('PAGE_LOADED');return page(requestId);}
   if(request.headers.get('Origin')!==url.origin||request.headers.get('Sec-Fetch-Site')!=='same-origin'||request.headers.get('Content-Type')!=='application/json'||request.headers.get('X-Stock-Lens-Diagnostic')!=='readonly-v1')return reply('HTTP_DIAGNOSTICS_CSRF_REJECTED',403);
   if(Number(request.headers.get('content-length')||0)>96)return reply('HTTP_DIAGNOSTICS_BODY_INVALID',400);
   let body:any;const input=request.body?.getReader();if(!input)return reply('HTTP_DIAGNOSTICS_BODY_INVALID',400);
@@ -55,10 +63,12 @@ export function createHttpDiagnostics(){
   if(Date.now()>=until)return reply('HTTP_DIAGNOSTICS_DISABLED',503);
   const target=body.target as Target;if(active||now-(attempts.get(target)??0)<WINDOW)return reply('HTTP_DIAGNOSTICS_RATE_LIMITED',429);
   active=true;attempts.set(target,now);
-  const selected=targets[target],started=performance.now(),requestId=crypto.randomUUID(),controller=new AbortController(),timer=setTimeout(()=>controller.abort(),TIMEOUT);
-  const output:any={event:'source_http_diagnostic',requestId,runtime:'Sites-Source-Worker',target,requestedAt:new Date(now).toISOString(),requestUrl:selected.url,sourceCalled:true,httpStatus:null,redirect:null,contentType:null,bytesRead:0,bodyComplete:false,bodySha256:null,deadlineMs:TIMEOUT,byteLimit:selected.bytes,persisted:false,providerEnabled:false,autoRetry:false,limiterScope:'isolate',auditStorage:'platform-worker-logs'};
+  const selected=targets[target],started=performance.now(),controller=new AbortController(),timer=setTimeout(()=>controller.abort(),TIMEOUT);
+  emit('AUTHORIZED');
+  const output:any={protocol:HTTP_DIAGNOSTIC_PROTOCOL,version:2,enabled:true,stage:'AUTHORIZED',errorCode:null,event:'source_http_diagnostic',requestId,runtime:'Sites-Source-Worker',target,requestedAt:new Date(now).toISOString(),requestUrl:selected.url,sourceCalled:true,httpStatus:null,redirect:null,contentType:null,bytesRead:0,bodyComplete:false,bodySha256:null,deadlineMs:TIMEOUT,byteLimit:selected.bytes,persisted:false,providerEnabled:false,autoRetry:false,limiterScope:'isolate',auditStorage:'platform-worker-logs'};
   let reader:ReadableStreamDefaultReader<Uint8Array>|undefined;
   try{
+   audit({event:'source_http_diagnostic_stage',protocol:HTTP_DIAGNOSTIC_PROTOCOL,requestId,target,stage:'UPSTREAM_STARTED',sourceCalled:true,persisted:false});
    let abortFetch:()=>void=()=>{};
    const abortedFetch=new Promise<never>((_,reject)=>{abortFetch=()=>reject(Error('HTTP_DIAGNOSTICS_TIMEOUT'));controller.signal.addEventListener('abort',abortFetch,{once:true});});
    const response=await Promise.race([requestUpstream(selected.url,{method:'GET',redirect:'manual',signal:controller.signal,headers:{Accept:target.startsWith('tpex-csv')?'text/csv, text/plain;q=0.9':'application/json','User-Agent':'StockLens-Readonly-Diagnostic/1.0'}}),abortedFetch]).finally(()=>controller.signal.removeEventListener('abort',abortFetch));
@@ -75,7 +85,7 @@ export function createHttpDiagnostics(){
     try{Object.assign(output,summary(new TextDecoder('utf-8',{fatal:true}).decode(bytes),output.contentType||'',target));}catch{output.errorCode='HTTP_DIAGNOSTICS_ENCODING_UNVERIFIED';}
    }
   }catch(e){const message=e instanceof Error?e.message:'';output.errorCode=controller.signal.aborted?'HTTP_DIAGNOSTICS_TIMEOUT':['HTTP_DIAGNOSTICS_BYTE_LIMIT','HTTP_DIAGNOSTICS_BODY_MISSING','HTTP_DIAGNOSTICS_TIMEOUT'].includes(message)?message:'HTTP_DIAGNOSTICS_NETWORK_ERROR';}
-  finally{clearTimeout(timer);void reader?.cancel().catch(()=>{});active=false;output.durationMs=Math.round(performance.now()-started);audit(output);}
+  finally{clearTimeout(timer);void reader?.cancel().catch(()=>{});active=false;output.durationMs=Math.round(performance.now()-started);output.stage=output.errorCode?'UPSTREAM_FAILED':'UPSTREAM_COMPLETED';audit(output);}
   return new Response(JSON.stringify(output),{status:200,headers});
  };
 }
@@ -84,13 +94,14 @@ export const sourceHttpDiagnostics=createHttpDiagnostics();
 /** Bootstrap only under freshly verified owner-private platform policy plus
  * matching platform email. This never grants diagnostic authority or changes env. */
 export async function sourceIdentityBootstrap(request:Request,vars:Record<string,unknown>,projectId:string){
+ const requestId=correlation(request);
+ const reply=(errorCode:string,status:number,reason?:string)=>{console.info(JSON.stringify({event:'source_http_diagnostic_rejected',protocol:HTTP_DIAGNOSTIC_PROTOCOL,requestId,stage:'REJECTED',route:'bootstrap',errorCode,sourceCalled:false,persisted:false}));return new Response(JSON.stringify({protocol:HTTP_DIAGNOSTIC_PROTOCOL,version:2,enabled:false,ready:false,errorCode,reason,requestId,sourceCalled:false,persisted:false}),{status,headers});};
  const url=new URL(request.url),until=Date.parse(String(vars.SOURCE_HTTP_BOOTSTRAP_UNTIL||'')),now=Date.now();
  const reason=projectId!==SOURCE?'SOURCE_ID_MISMATCH':vars.DATA_JOB_OWNER_PRIVATE!=='1'?'PRIVATE_POLICY_NOT_CONFIGURED':vars.STOCK_LENS_MODE!=='unlocked'?'SOURCE_MODE_INVALID':!Number.isFinite(until)?'DEADLINE_MISSING_OR_INVALID':until<=now?'DEADLINE_EXPIRED':until-now>1800000?'DEADLINE_TOO_FAR':null;
- if(reason){console.info(JSON.stringify({event:'source_http_bootstrap_disabled',reason,observedAt:new Date(now).toISOString(),deadlinePresent:typeof vars.SOURCE_HTTP_BOOTSTRAP_UNTIL==='string',sourceCalled:false,persisted:false}));return new Response(JSON.stringify({errorCode:'HTTP_IDENTITY_BOOTSTRAP_DISABLED',reason,observedAt:new Date(now).toISOString(),sourceCalled:false,persisted:false,autoRetry:false}),{status:503,headers});}
+ if(reason)return reply('HTTP_IDENTITY_BOOTSTRAP_DISABLED',503,reason);
  if(request.method!=='GET'||url.pathname!==HTTP_DIAGNOSTIC_PATH+'/bootstrap'||url.search||request.headers.has('Authorization')||request.headers.has('OAI-Sites-Authorization')||request.headers.has('X-Market-Reader-Signature'))return reply('HTTP_IDENTITY_BOOTSTRAP_REJECTED',403);
  const user=request.headers.get('oai-authenticated-user-id'),email=request.headers.get('oai-authenticated-user-email');
  if(!user||!/^[-a-zA-Z0-9_:]{1,128}$/.test(user)||!email||await digest(email.trim().toLowerCase())!==vars.SOURCE_HTTP_BOOTSTRAP_OWNER_EMAIL_SHA256)return reply('HTTP_IDENTITY_BOOTSTRAP_OWNER_REQUIRED',403);
- const requestId=crypto.randomUUID();console.info(JSON.stringify({event:'source_http_owner_identity',requestId,siteId:SOURCE,siteUserId:user,observedAt:new Date().toISOString(),sourceCalled:false,persisted:false}));
- const nonce=crypto.randomUUID();
- return new Response('<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><h1>擁有者診斷準備</h1><p>已核對站內身分。請按一次開始並保留此頁；會等待後端短時啟用，再依序執行 TWSE、兩項 TPEx CSV、TPEx OpenAPI。MIS 授權未確認，維持不執行。</p><button id="start">開始一次性診斷</button><pre id="out"></pre><script nonce="'+nonce+'">document.getElementById("start").onclick=async function(){this.disabled=true;const out=document.getElementById("out"),path="'+HTTP_DIAGNOSTIC_PATH+'";try{let ready=false;for(let i=0;i<60;i++){out.textContent="等待管理員完成短時啟用（"+(i+1)+"/60）";const r=await fetch(path,{credentials:"same-origin",cache:"no-store"});if(r.ok){ready=true;break}await new Promise(r=>setTimeout(r,5000))}if(!ready){out.textContent="HTTP_DIAGNOSTICS_ACTIVATION_PENDING；未發出官方請求";return}out.textContent="";for(const target of ["twse-price","tpex-csv-11370","tpex-csv-11371","tpex-price"]){const r=await fetch(path,{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json","X-Stock-Lens-Diagnostic":"readonly-v1"},body:JSON.stringify({target})});const data=await r.json();out.textContent+=JSON.stringify({target,status:r.status,result:data},null,2)+"\\n";if(!r.ok)break}out.textContent+="測試結束，請保留畫面。"}catch{out.textContent+="HTTP_DIAGNOSTICS_BROWSER_FAILED；不自動重試"}};</script></html>',{headers:{...headers,'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':"default-src 'none'; script-src 'nonce-"+nonce+"'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'"}});
+ console.info(JSON.stringify({event:'source_http_diagnostic_stage',protocol:HTTP_DIAGNOSTIC_PROTOCOL,requestId,stage:'PAGE_LOADED',route:'bootstrap',ownerVerified:true,sourceCalled:false,persisted:false}));
+ return page(requestId,true);
 }

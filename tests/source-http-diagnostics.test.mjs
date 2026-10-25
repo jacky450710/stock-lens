@@ -45,7 +45,7 @@ test('stalled response headers also hit the same deadline and concurrent probes 
  const handler=createHttpDiagnostics();let started;const ready=new Promise(resolve=>{started=resolve});const first=handler(request(),config(),id,async()=>{started();return new Promise(()=>{})},silent);await ready;const second=await handler(request('twse-price'),config(),id,()=>assert.fail('concurrent fetch'),silent);assert.equal(second.status,429);const data=await (await first).json();assert.equal(data.errorCode,'HTTP_DIAGNOSTICS_TIMEOUT');assert(data.durationMs<6500);
 });
 test('Worker route is Source-only and diagnostic module imports no writer/member/storage dependencies',()=>{
- const source=readFileSync('lib/source-http-diagnostics.ts','utf8'),worker=readFileSync('worker/index.ts','utf8');assert(!/^import /m.test(source));assert(!source.includes('.prepare('));assert(!source.includes('waitUntil'));assert(worker.includes('if(url.pathname===HTTP_DIAGNOSTIC_PATH)return sourceHttpDiagnostics(request,diagnosticVars,hosting.project_id)'));
+ const source=readFileSync('lib/source-http-diagnostics.ts','utf8'),worker=readFileSync('worker/index.ts','utf8');assert(!/from ['"]\.\/(?:membership|server-snapshot|premium-data-update)/.test(source));assert(!source.includes('.prepare('));assert(!source.includes('waitUntil'));assert(worker.includes("HTTP_DIAGNOSTIC_PATH+'/readiness'"));
 });
 
 const {sourceIdentityBootstrap}=await loadRuntime('lib/source-http-diagnostics.ts');
