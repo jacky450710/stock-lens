@@ -6,6 +6,7 @@ import {MARKET_READER_PATH} from '../lib/market-reader-protocol';
 import {jsonUtf8} from '../lib/json-response';
 import {productMarketResource,productMarketResponse} from '../lib/source-product-reader';
 import handler from 'vinext/server/app-router-entry';
+import {HTTP_DIAGNOSTIC_PATH,sourceHttpDiagnostics,sourceIdentityBootstrap} from '../lib/source-http-diagnostics';
 
 // Product UI plus published-only reads. Never dispatch legacy API routes/jobs.
 // The published-snapshot Reader has its own default-off switch and exact-client
@@ -20,6 +21,8 @@ const worker={
     if(hosting.project_id!==SOURCE||vars.DATA_JOB_OWNER_PRIVATE!=='1'||vars.STOCK_LENS_MODE!=='unlocked')return denied();
     // Authenticate before any read. Default is published-only; separately gated
     // read-through capabilities never dispatch quota mutations or Writers.
+    if(url.pathname===HTTP_DIAGNOSTIC_PATH+'/bootstrap')return sourceIdentityBootstrap(request,vars,hosting.project_id);
+    if(url.pathname===HTTP_DIAGNOSTIC_PATH)return sourceHttpDiagnostics(request,vars,hosting.project_id);
     if(url.pathname===SOURCE_BROWSER_UPDATE_PATH)return nativeBrowserUpdate(request);
     if(url.pathname===SOURCE_UPDATE_PATH||url.pathname==='/api/data-refresh')return nativeSourceUpdate(request);
     if(url.pathname===MARKET_READER_PATH)return marketReaderResponse(request);
