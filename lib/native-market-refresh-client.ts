@@ -1,5 +1,6 @@
 'use client';
-// Direct official read-through only. Historical D1 Writer remains separately disabled.
+import {requestOwnerPersistence,NATIVE_PERSISTENCE_PROGRESS} from './native-owner-persistence-client';
+// Official reads remain independent; persistence is default-off and owner-gated.
 let pending:Promise<any>|null=null,last=0;
 const publishedVersions=new Map<string,{date:string;revision:string}>();
 export function changedNativePublications(data:any){
@@ -16,5 +17,12 @@ export function nativeUpdateMessage(data:any){
 export function requestNativeMarketUpdate(force=false){
  if(pending)return pending;if(!force&&Date.now()-last<60000)return Promise.resolve(null);last=Date.now();
  pending=(async()=>{let data:any;try{const response=await fetch('/api/data-status'+(force?'?refresh=1':''),{cache:'no-store',credentials:'same-origin',signal:AbortSignal.timeout(16000)});data=await response.json();if(!response.ok)data={errorCode:data.errorCode||'OFFICIAL_ONLINE_UNAVAILABLE'};}catch{data={errorCode:'OFFICIAL_ONLINE_CONNECTION_FAILED'};}
- window.dispatchEvent(new CustomEvent(NATIVE_UPDATE_STATUS,{detail:data}));if(!data.errorCode&&changedNativePublications(data))window.dispatchEvent(new Event(NATIVE_PUBLICATION_CHANGED));return data;})().finally(()=>{pending=null;});return pending;
+ window.dispatchEvent(new CustomEvent(NATIVE_UPDATE_STATUS,{detail:data}));if(!data.errorCode&&changedNativePublications(data))window.dispatchEvent(new Event(NATIVE_PUBLICATION_CHANGED));
+ // Default-off capability advertised by the server is not authorization. The
+ // owner-only GET/POST route still enforces every security and recovery gate.
+ if(!data.errorCode&&data.nativePersistence?.enabled===true&&data.nativePersistence?.protocol==='source-native-update-v1')void requestOwnerPersistence(force).then(async result=>{
+  window.dispatchEvent(new CustomEvent(NATIVE_PERSISTENCE_PROGRESS,{detail:result}));
+  if(!['current','partial'].includes(result.status))return;
+  try{const response=await fetch('/api/data-status',{cache:'no-store',credentials:'same-origin',signal:AbortSignal.timeout(16000)});if(!response.ok||!/^application\/json(?:;|$)/i.test(response.headers.get('Content-Type')||''))return;const next=await response.json();window.dispatchEvent(new CustomEvent(NATIVE_UPDATE_STATUS,{detail:next}));if(!next.errorCode&&changedNativePublications(next))window.dispatchEvent(new Event(NATIVE_PUBLICATION_CHANGED));}catch{}
+ });return data;})().finally(()=>{pending=null;});return pending;
 }

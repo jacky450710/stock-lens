@@ -26,6 +26,12 @@ export function recoveryReceipt(value:unknown,now=Date.now()){
  if(p.projectId!==SOURCE_UPDATE_ID||p.scope!=='source-market-data-v1'||p.consistency!=='all-writers-frozen'||p.restore!=='isolated-verified'||!/^sha256:[a-f0-9]{64}$/.test(p.cipherHash||'')||!/^sha256:[a-f0-9]{64}$/.test(p.schemaHash||'')||p.contentHash!==p.restoredContentHash||!/^sha256:[a-f0-9]{64}$/.test(p.contentHash||'')||!Number.isFinite(Date.parse(p.capturedAt))||Date.parse(p.capturedAt)>now||!Number.isFinite(Date.parse(p.expiresAt))||Date.parse(p.expiresAt)<=now||Date.parse(p.expiresAt)-Date.parse(p.capturedAt)>86400000)throw Error('SOURCE_UPDATER_RECOVERY_REQUIRED');
  return p;
 }
+function configuredPilotDate(vars:any){
+ const date=vars.SOURCE_UPDATER_PILOT_DATE;
+ if(date===undefined)return undefined;
+ if(typeof date!=='string'||!validDate(date)||date>latestCompletedDate()||Date.now()-Date.parse(date+'T00:00:00+08:00')>14*86400000)throw Error('SOURCE_UPDATER_PILOT_DATE_INVALID');
+ return date;
+}
 /** Receipt must be installed only from an actual backup/restore result, not a checkbox. */
 export async function nativeSourceUpdate(request:Request,vars:any=rawEnv,run=runUpdateStep){
  const url=new URL(request.url);if(![SOURCE_UPDATE_PATH,'/api/data-refresh'].includes(url.pathname)||request.method!=='POST'||url.search)return error('SOURCE_UPDATER_REQUEST_REJECTED',405);
@@ -41,16 +47,18 @@ export async function nativeSourceUpdate(request:Request,vars:any=rawEnv,run=run
  if(!equal(signature,await updaterMac(secret,updaterMessage(request,text))))return error('SOURCE_UPDATER_UNAUTHORIZED',403);
  let body:any;try{body=JSON.parse(text);}catch{return error('SOURCE_UPDATER_BODY_INVALID',400);}
  if(!body||Object.keys(body).sort().join(',')!=='dataset,date'||!allowed.includes(body.dataset)||!validDate(body.date)||body.date>latestCompletedDate()||Date.now()-Date.parse(body.date+'T00:00:00+08:00')>14*86400000)return error('SOURCE_UPDATER_SCOPE_INVALID',400);
+ let pilotDate:string|undefined;try{pilotDate=configuredPilotDate(vars);}catch{return error('SOURCE_UPDATER_PILOT_DATE_INVALID',400);}
+ if(pilotDate&&(body.date!==pilotDate||!['price:TWSE','institutional:TWSE'].includes(body.dataset)))return error('SOURCE_UPDATER_PILOT_SCOPE_INVALID',400);
  try{recoveryReceipt(vars.SOURCE_UPDATER_RECOVERY_PROOF);}catch{return error('SOURCE_UPDATER_RECOVERY_REQUIRED');}
  if(!vars.DB)return error('SOURCE_UPDATER_DATABASE_UNAVAILABLE');
  // Durable nonce uniqueness uses an existing metadata table, never member records.
  let claimed:any;
  try{claimed=await vars.DB.prepare('INSERT OR IGNORE INTO market_snapshot_jobs (id,lease_until,payload) SELECT ?,?,? WHERE (SELECT COUNT(*) FROM market_snapshot_jobs WHERE id>=? AND id<? AND lease_until>?)<120').bind('source-updater-nonce:'+nonce,Date.now()+60000,'{}','source-updater-nonce:','source-updater-nonce:\uffff',Date.now()).run();}catch{return error('SOURCE_UPDATER_NONCE_STORE_UNAVAILABLE');}
  if(claimed.meta?.changes!==1){const prior=await vars.DB.prepare('SELECT id FROM market_snapshot_jobs WHERE id=?').bind('source-updater-nonce:'+nonce).first();return error(prior?'SOURCE_UPDATER_REPLAY_REJECTED':'SOURCE_UPDATER_RATE_LIMITED',prior?403:429);}
- return performNativeStep(body,vars,run);
+ return performNativeStep({...body,...(pilotDate?{pilotDate}:{})},vars,run);
 }
-async function performNativeStep(body:{dataset:string;date:string;verifyOnly?:boolean},vars:any,run:any=runUpdateStep){
- const scope:UpdateScope={db:vars.DB,dataset:body.dataset,date:body.date,jobId:'premium-update-v24:'+body.dataset,started:performance.now(),sql:0,sqlMs:0,writes:0};
+async function performNativeStep(body:{dataset:string;date:string;verifyOnly?:boolean;pilotDate?:string},vars:any,run:any=runUpdateStep){
+ const scope:UpdateScope={db:vars.DB,dataset:body.dataset,date:body.date,jobId:'premium-update-v24:'+body.dataset+(body.pilotDate?':pilot:'+body.pilotDate:''),started:performance.now(),sql:0,sqlMs:0,writes:0};
  try{const result=await withUpdateScope(scope,async()=>{
   if(body.verifyOnly){
    const market=body.dataset.endsWith('TWSE')?'TWSE':'TPEx',price=body.dataset.startsWith('price:'),label=market==='TWSE'?'上市':'上櫃';
@@ -63,7 +71,7 @@ async function performNativeStep(body:{dataset:string;date:string;verifyOnly?:bo
    if(canonical(official.rows)!==canonical(saved.rows))throw Error('SOURCE_UPDATER_OFFICIAL_REVISION_REVIEW_REQUIRED');
    return {status:'complete',effectiveTradeDate:body.date,officialRechecked:true,datasetWrites:0};
   }
-  return run(body.dataset,body.date,{batchSize:25,resumeVerifiedCheckpoint:true,targetDate:body.date});
+  return run(body.dataset,body.date,{batchSize:25,resumeVerifiedCheckpoint:true,targetDate:body.date,...(body.pilotDate?{pilotDate:body.pilotDate}:{})});
  });return jsonUtf8({result,metrics:{wallMs:Math.round(performance.now()-scope.started),sqlStatements:scope.sql+2,sqlMs:Math.round(scope.sqlMs),marketRowsChanged:scope.writes,returnedRows:scope.returnedRows||0,maxRowsReturned:scope.maxRowsReturned||0,cpuMs:null,memoryBytes:null},autoRetry:false},{headers:{'Cache-Control':'private, no-store'}});}
  catch(e){return error(e instanceof Error&&/^SOURCE_UPDATER_[A-Z_]+$/.test(e.message)?e.message:'SOURCE_UPDATER_STEP_FAILED',503,{checkpointMayHaveAdvanced:scope.writes>0});}
  finally{console.info(JSON.stringify({event:'source_native_update_step',dataset:body.dataset,date:body.date,wallMs:Math.round(performance.now()-scope.started),sql:scope.sql+2,marketRowsChanged:scope.writes,returnedRows:scope.returnedRows||0,maxRowsReturned:scope.maxRowsReturned||0,cpuMs:null,memoryBytes:null}));await vars.DB.prepare('DELETE FROM market_snapshot_jobs WHERE id IN (SELECT id FROM market_snapshot_jobs WHERE id>=? AND id<? AND lease_until<? ORDER BY id LIMIT 25)').bind('source-updater-nonce:','source-updater-nonce:\uffff',Date.now()-60000).run().catch(()=>{});}
@@ -76,6 +84,7 @@ export async function nativeBrowserUpdate(request:Request,vars:any=rawEnv,run:an
  const url=new URL(request.url);
  if(url.pathname!==SOURCE_BROWSER_UPDATE_PATH||url.search||!['GET','POST'].includes(request.method))return error('SOURCE_UPDATER_REQUEST_REJECTED',405);
  if(hosting.project_id!==SOURCE_UPDATE_ID||vars.STOCK_LENS_MODE!=='unlocked'||vars.DATA_JOB_OWNER_PRIVATE!=='1'||vars.SOURCE_UPDATER_ENABLED!=='1')return error('SOURCE_UPDATER_DISABLED');
+ let pilotDate:string|undefined;try{pilotDate=configuredPilotDate(vars);}catch{return error('SOURCE_UPDATER_PILOT_DATE_INVALID',400);}
  const owner=vars.SOURCE_UPDATER_OWNER_USER_ID;
  if(typeof owner!=='string'||!owner||request.headers.get('oai-authenticated-user-id')!==owner||request.headers.has('OAI-Sites-Authorization')||request.headers.has('X-Market-Reader-Signature'))return error('SOURCE_UPDATER_OWNER_REQUIRED',403);
  // Do not use Site/account owner IDs interchangeably: this must be the documented
@@ -92,7 +101,7 @@ export async function nativeBrowserUpdate(request:Request,vars:any=rawEnv,run:an
  }
  try{
   // First persistence pilot is TWSE-only. Do not re-probe blocked TPEx sources.
-  const result=await nativeUpdateCycle(vars.DB,action,body=>performNativeStep(body,vars,run),Date.now(),['price:TWSE','institutional:TWSE']);
+  const result=await nativeUpdateCycle(vars.DB,action,body=>performNativeStep({...body,...(pilotDate?{pilotDate}:{})},vars,run),Date.now(),['price:TWSE','institutional:TWSE'],pilotDate);
   return jsonUtf8(result,{headers:{'Cache-Control':'private, no-store'}});
  }catch(e){return error(e instanceof Error&&/^SOURCE_UPDATER_[A-Z_]+$/.test(e.message)?e.message:'SOURCE_UPDATER_CYCLE_FAILED');}
 }

@@ -1,0 +1,62 @@
+{
+  "recordedAt": "2026-10-26T04:30:31.044326+00:00",
+  "evidenceScope": "ISOLATED_ENGINEERING_PLUS_READONLY_FORMAL_METADATA_NOT_FORMAL_WRITE_ACCEPTANCE",
+  "parentCandidateCommit": "c542a2bfbe3b64cb33b5c22c08d93f51e8cdc7c4",
+  "tests": {
+    "acceptance": 119,
+    "passed": 119,
+    "failed": 0,
+    "postBuildArtifactCheck": {
+      "passed": 3,
+      "failed": 0,
+      "note": "subset rechecked after final production packaging, not three new distinct cases"
+    }
+  },
+  "productionBuild": "PASS",
+  "typescript": {
+    "baselineDiagnostics": 144,
+    "candidateDiagnostics": 144,
+    "new": [],
+    "removed": []
+  },
+  "isolatedRuntimeBounds": {
+    "stepEvents": 1724,
+    "maxSqlStatements": 46,
+    "maxReturnedRowsPerQuery": 52,
+    "maxObservedWallMsIncludingSyntheticCalendarDelay": 3004,
+    "formalWorkerCpuMs": null,
+    "formalMemoryBytes": null,
+    "formal1102Acceptance": "NOT_TESTED"
+  },
+  "pilotReplay": {
+    "evidence": "retained real official payloads replayed through owner controller in isolated SQLite",
+    "date": "2026-10-21",
+    "priceRows": 1245,
+    "institutionalOrdinaryStockRows": 1079,
+    "marketCompleteness": "partial",
+    "legacyMaterializationCheckpointPreserved": true,
+    "noLegacy1102CircuitBypass": true,
+    "formalBackupEvidence": false
+  },
+  "package": {
+    "migrationPayloads": 0,
+    "newBindings": 0,
+    "cronDeclarations": 0,
+    "workflowDeclarations": 0,
+    "d1Binding": "DB",
+    "sourceProject": "appgprj_6ac7d3e5dd448191a733e606cae4b7b2",
+    "hostingSha256": "0ab2f484c1203ccaf546003f04555e9d7f2e042a27ed20488d1cd01d8054f4dd",
+    "buildLogSha256": "a47848a98aa7459d1f29a90f69307c712c97b910f26f42e8efda522a3f423936",
+    "formalMigrationJournalVerified": false
+  },
+  "formal": {
+    "backup": "BLOCKED",
+    "isolatedRestore": "BLOCKED",
+    "writesPerformed": false,
+    "settingsChanged": false,
+    "deploymentPerformed": false,
+    "writerEnabled": false,
+    "cronEnabled": false,
+    "unattendedUpdateEnabled": false
+  }
+}

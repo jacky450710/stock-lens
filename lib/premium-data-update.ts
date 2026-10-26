@@ -18,7 +18,7 @@ import {DATA_UPDATE_CONFIG as config,UPDATE_DATASETS,nextCalendarDate,retryDelay
 
 const binding=()=>{const db=(env as any).DB as D1Database;if(!db)throw Error('UPDATE_DB_UNAVAILABLE');return db};
 const id=(dataset:string)=>config.version+':'+dataset;
-export async function updateStates(){const r=await binding().prepare('SELECT payload FROM market_snapshot_jobs WHERE id>=? AND id<? ORDER BY id').bind(config.version+':',config.version+':\uffff').all<any>();return (r.results||[]).flatMap(r=>{try{return [JSON.parse(r.payload)]}catch{return []}});}
+export async function updateStates(pilotDate?:string){const r=await binding().prepare('SELECT payload FROM market_snapshot_jobs WHERE id>=? AND id<? ORDER BY id').bind(config.version+':',config.version+':\uffff').all<any>();return (r.results||[]).flatMap(r=>{try{const state=JSON.parse(r.payload);return (pilotDate?state.pilotDate===pilotDate:!state.pilotDate)?[state]:[];}catch{return []}});}
 export async function updateStatus(detailed=false){
  const states=await updateStates(),db=binding();
  for(const [dataset,prefix] of [['price:TWSE','official-price-day:TWSE:'],['price:TPEx','official-price-day:TPEx:'],['institutional:TWSE','institutional-history:market:TWSE:'],['institutional:TPEx','institutional-history:market:TPEx:']]){
@@ -40,33 +40,39 @@ async function initialCursor(dataset:UpdateDataset,target:string){
  const latest=dates.at(-1),anchor=[flow,latest].filter((d:any)=>validDate(d)&&d<=target).sort()[0];
  return anchor?nextCalendarDate(anchor):target;
 }
-export async function runUpdateStep(dataset?:UpdateDataset,startDate?:string,options:{batchSize?:number;recoverInterrupted?:boolean;resumeVerifiedCheckpoint?:boolean;targetDate?:string}={}){
+export async function runUpdateStep(dataset?:UpdateDataset,startDate?:string,options:{batchSize?:number;recoverInterrupted?:boolean;resumeVerifiedCheckpoint?:boolean;targetDate?:string;pilotDate?:string}={}){
  if(options.targetDate&&(!validDate(options.targetDate)||options.targetDate>latestCompletedDate()))throw Error('UPDATE_TARGET_DATE_INVALID');
- const vars=env as any,db=binding(),targetDate=options.targetDate||latestCompletedDate(),states=await updateStates(),now=Date.now();
+ if(options.pilotDate&&(!dataset||!['price:TWSE','institutional:TWSE'].includes(dataset)||options.pilotDate!==startDate||options.pilotDate!==options.targetDate))throw Error('SOURCE_UPDATER_PILOT_SCOPE_INVALID');
+ const jobId=(value:string)=>id(value)+(options.pilotDate?':pilot:'+options.pilotDate:'');
+ const vars=env as any,db=binding(),targetDate=options.targetDate||latestCompletedDate(),states=await updateStates(options.pilotDate),now=Date.now();
+ if(options.pilotDate){
+  const prior=await db.prepare('SELECT payload FROM market_snapshot_jobs WHERE id=?').bind(id(dataset!)).first<any>();
+  if(prior&&JSON.parse(prior.payload).status==='resource_exceeded')return {dataset,status:'resource_exceeded',lastError:'SOURCE_UPDATER_RESOURCE_REVIEW_REQUIRED'};
+ }
  let batchSize=validatedBatchSize(options.batchSize??WRITER_CONFIG.batchSize);
  const choices=vars.PREMIUM_DATA_UPSTREAM?(['replication'] as UpdateDataset[]):UPDATE_DATASETS.filter(d=>d!=='replication');
  if(dataset&&!choices.includes(dataset))throw Error('UPDATE_DATASET_NOT_ALLOWED');
  const due=choices.filter(d=>{const s=states.find(r=>r.dataset===d);if(!s)return true;if(['resource_exceeded','blocked_validation','blocked_dependency'].includes(s.status))return false;if(s.nextRetryAt>now)return false;return s.work||s.derivedWork||s.replicationCursor||s.cursor?s.work||s.derivedWork||s.replicationCursor||s.cursor<=targetDate:s.targetDate!==targetDate||s.status==='partial'||d==='etf'&&now-(s.lastAttemptAt||0)>3600_000||d==='derived:market'&&now-(s.lastAttemptAt||0)>600_000;}).sort((a,b)=>(states.find(r=>r.dataset===a)?.lastAttemptAt||0)-(states.find(r=>r.dataset===b)?.lastAttemptAt||0));
  const chosen=dataset||due[0];if(!chosen)return {status:choices.some(d=>{const s=states.find(r=>r.dataset===d);return s&&s.status!=='complete';})?'waiting':'caught-up',...(await updateStatus())};
- let state=states.find(r=>r.dataset===chosen)||{dataset:chosen,status:'pending',source:chosen.split(':')[1]||chosen,completeness:'unavailable',lastSuccessAt:null,effectiveTradeDate:null};
+ let state=states.find(r=>r.dataset===chosen)||{dataset:chosen,...(options.pilotDate?{pilotDate:options.pilotDate}:{}),status:'pending',source:chosen.split(':')[1]||chosen,completeness:'unavailable',lastSuccessAt:null,effectiveTradeDate:null};
  if(startDate&&state.work&&state.cursor!==startDate)throw Error('UPDATE_IN_FLIGHT_DATE_CONFLICT');
  if(startDate&&(!validDate(startDate)||startDate>targetDate||Date.parse(targetDate)-Date.parse(startDate)>config.maxCalendarDays*86400000))throw Error('UPDATE_START_DATE_INVALID');
  if(['resource_exceeded','blocked_validation','blocked_dependency'].includes(state.status)&&!options.recoverInterrupted)return state;
  if(state.status==='resource_exceeded'&&options.recoverInterrupted&&state.writerRelease===WRITER_CONFIG.release)return {...state,recoveryDenied:'New verified writer release required; changing batch size cannot override the resource circuit'};
  if(state.nextRetryAt>now&&!options.recoverInterrupted)return {status:'retry-scheduled',dataset:chosen,nextRetryAt:state.nextRetryAt};
- const token=crypto.randomUUID(),claim=await db.prepare("INSERT INTO market_snapshot_jobs (id,lease_until,payload) VALUES (?,?,?) ON CONFLICT(id) DO UPDATE SET lease_until=excluded.lease_until,payload=json_set(market_snapshot_jobs.payload,'$.leaseToken',?) WHERE market_snapshot_jobs.lease_until<=? RETURNING payload").bind(id(chosen),now+config.leaseMs,JSON.stringify({...state,leaseToken:token}),token,now).first<any>();
+ const token=crypto.randomUUID(),claim=await db.prepare("INSERT INTO market_snapshot_jobs (id,lease_until,payload) VALUES (?,?,?) ON CONFLICT(id) DO UPDATE SET lease_until=excluded.lease_until,payload=json_set(market_snapshot_jobs.payload,'$.leaseToken',?) WHERE market_snapshot_jobs.lease_until<=? RETURNING payload").bind(jobId(chosen),now+config.leaseMs,JSON.stringify({...state,leaseToken:token}),token,now).first<any>();
  if(!claim||JSON.parse(claim.payload).leaseToken!==token)return {status:'already-running',dataset:chosen};
  state=JSON.parse(claim.payload);
  const pinnedBatch=(state.work||state.derivedWork)?.batchSize;if(pinnedBatch)batchSize=pinnedBatch;
- const assertLease=async()=>{const r=await db.prepare("SELECT lease_until FROM market_snapshot_jobs WHERE id=? AND json_extract(payload,'$.leaseToken')=?").bind(id(chosen),token).first<any>();if(!r||r.lease_until<=Date.now())throw Error('WRITER_LEASE_EXPIRED');};
- const save=async()=>db.prepare("UPDATE market_snapshot_jobs SET lease_until=0,payload=? WHERE id=? AND json_extract(payload,'$.leaseToken')=?").bind(JSON.stringify(state),id(chosen),token).run();
+ const assertLease=async()=>{const r=await db.prepare("SELECT lease_until FROM market_snapshot_jobs WHERE id=? AND json_extract(payload,'$.leaseToken')=?").bind(jobId(chosen),token).first<any>();if(!r||r.lease_until<=Date.now())throw Error('WRITER_LEASE_EXPIRED');};
+ const save=async()=>db.prepare("UPDATE market_snapshot_jobs SET lease_until=0,payload=? WHERE id=? AND json_extract(payload,'$.leaseToken')=?").bind(JSON.stringify(state),jobId(chosen),token).run();
  if(['resource_exceeded','blocked_validation','blocked_dependency'].includes(state.status)&&!options.recoverInterrupted){await save();const {work,derivedWork,leaseToken,replicationCursor,...view}=state;return view;}
  if(state.status==='running'&&options.resumeVerifiedCheckpoint&&state.resumePolicy==='source-native-v1'&&state.work&&['validate','write','header','publish'].includes(state.work.stage))state={...state,status:'partial'};
  if(state.status==='running'&&!options.recoverInterrupted){state={...state,status:'resource_exceeded',lastError:'INVOCATION_INTERRUPTED_REQUIRES_REVIEW: termination cause must be checked in Worker logs',nextRetryAt:null,leaseToken:token};await save();return state;}
  state={...state,...(options.resumeVerifiedCheckpoint?{resumePolicy:'source-native-v1'}:{}),targetDate,lastAttemptAt:now,leaseToken:token,status:'running',writerRelease:WRITER_CONFIG.release,batchSize,stage:chosen==='derived:market'?'derive:'+(state.derivePhase||'summary'):chosen==='etf'?'fetch:single-etf':chosen==='replication'?'replicate':state.work?.stage||'fetch'};
  // Save the active stage BEFORE work. A hard 1102/termination cannot be caught,
  // so an expired running lease must fail closed rather than repeat that payload.
- await db.prepare("UPDATE market_snapshot_jobs SET payload=? WHERE id=? AND json_extract(payload,'$.leaseToken')=?").bind(JSON.stringify(state),id(chosen),token).run();
+ await db.prepare("UPDATE market_snapshot_jobs SET payload=? WHERE id=? AND json_extract(payload,'$.leaseToken')=?").bind(JSON.stringify(state),jobId(chosen),token).run();
  const started=performance.now();let result:any;
  try{
   if(chosen.startsWith('price:')||chosen.startsWith('institutional:')){
@@ -85,7 +91,7 @@ export async function runUpdateStep(dataset?:UpdateDataset,startDate?:string,opt
      result=await materializeInstitutionalBatch(day,state.materializeCursor||0,batchSize);state.materializeCursor=result.cursor;state.stage='materialize';
      if(result.done){const old=(await readSnapshot<any>('institutional-history:official-v1',true))?.data,other=(old?.rows||[]).filter((r:any)=>r.market!==label),oldDate=old?.dates?.[market==='TWSE'?'twse':'tpex'];
       const selected=oldDate>state.cursor?(old.rows||[]).filter((r:any)=>r.market===label):day.rows,dates={...old?.dates,[market==='TWSE'?'twse':'tpex']:oldDate>state.cursor?oldDate:state.cursor};
-      state.work=await beginRowWrite('institutional-history:official-v1',{...old,rows:[...other,...selected],dates,sourceStatus:{...old?.sourceStatus,[market==='TWSE'?'twse':'tpex']:'fulfilled'},checkedAt:new Date().toISOString()},Object.values(dates).filter((d:any)=>validDate(d)).sort().at(-1) as string,id(chosen)+':aggregate',batchSize);state.stage='validate';
+      state.work=await beginRowWrite('institutional-history:official-v1',{...old,rows:[...other,...selected],dates,sourceStatus:{...old?.sourceStatus,[market==='TWSE'?'twse':'tpex']:'fulfilled'},checkedAt:new Date().toISOString()},Object.values(dates).filter((d:any)=>validDate(d)).sort().at(-1) as string,jobId(chosen)+':aggregate',batchSize);state.stage='validate';
      }
     }
    }else if(state.cursor>targetDate){result={status:'caught-up'};}
@@ -105,7 +111,7 @@ export async function runUpdateStep(dataset?:UpdateDataset,startDate?:string,opt
     }else{
      let data:any;if(price){const rows=await officialDay(label,state.cursor,{persist:false});data={market:label,source:market,tradeDate:state.cursor,rows};}
      else{const raw=await institutionalSource(market,state.cursor);if(market==='TPEx'&&isTpexNoData(state.cursor,raw)||market==='TWSE'&&/沒有符合條件/.test(String(raw?.stat)))throw Error('INSTITUTIONAL_DISCLOSURE_PENDING');data=market==='TWSE'?normalizeTwseDay(state.cursor,raw):normalizeTpexDay(state.cursor,raw);}
-     state.work=await beginRowWrite(key,data,state.cursor,id(chosen),batchSize);state.stage='validate';result={status:'fetched',count:state.work.totalItems};
+     state.work=await beginRowWrite(key,data,state.cursor,jobId(chosen),batchSize);state.stage='validate';result={status:'fetched',count:state.work.totalItems};
     }
    }
    state.status=!state.work&&state.cursor>targetDate?'complete':'partial';
@@ -118,7 +124,7 @@ export async function runUpdateStep(dataset?:UpdateDataset,startDate?:string,opt
     if(state.derivedWork.stage==='complete'){state.effectiveTradeDate=state.derivedWork.date;state.derivedWork=null;state.derivePhase=phase==='summary'?'heatmap':'history';result.status='derived-published';}
    }else if(phase==='summary'||phase==='heatmap'){
     const prepared:any=phase==='summary'?await refreshMarketFlowFromSnapshots('summary',{publish:false}):await refreshHeatmapFromSnapshot({publish:false});
-    state.derivedWork=await beginRowWrite(prepared.snapshotKey,prepared.data,prepared.data.date||prepared.data.dataDate,id(chosen)+':'+phase,batchSize);state.status='partial';result={status:'derived-prepared',totalItems:state.derivedWork.totalItems};
+    state.derivedWork=await beginRowWrite(prepared.snapshotKey,prepared.data,prepared.data.date||prepared.data.dataDate,jobId(chosen)+':'+phase,batchSize);state.status='partial';result={status:'derived-prepared',totalItems:state.derivedWork.totalItems};
    }
    else{const deps=await db.prepare("SELECT key,data_date FROM data_snapshots WHERE key>=? AND key<? ORDER BY key").bind('official-price-day:','official-price-day:\uffff').all<any>();const tw=(deps.results||[]).filter((r:any)=>r.key.startsWith('official-price-day:TWSE:')).map((r:any)=>r.data_date).sort().at(-1),tp=(deps.results||[]).filter((r:any)=>r.key.startsWith('official-price-day:TPEx:')).map((r:any)=>r.data_date).sort().at(-1);
     if(!tw||!tp||tw!==tp)throw Error('DERIVED_DEPENDENCY_PENDING: TWSE='+tw+'; TPEx='+tp+'; full-market history retained');
