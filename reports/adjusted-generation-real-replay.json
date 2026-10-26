@@ -1,0 +1,26 @@
+{
+  "evidence": "saved native D1 adjusted rows plus saved official TWSE monthly response; offline replay, not formal API acceptance",
+  "stock": "1303",
+  "rawRows": 15,
+  "rawFrom": "2026-10-01",
+  "rawThrough": "2026-10-22",
+  "storedAdjustedRows": 265,
+  "storedFrom": "2025-09-08",
+  "storedThrough": "2026-10-13",
+  "beforeAccepted": 0,
+  "afterAccepted": 8,
+  "availableFrom": "2026-10-01",
+  "availableThrough": "2026-10-13",
+  "omittedPrefixCount": 257,
+  "revision": "8af024f143810449fda1f56e1e36b2c55b1e9ae5370184701378a616812ead4e",
+  "validation": {
+    "valid": true,
+    "complete": false,
+    "ratio": 0.13333333333333333,
+    "reason": "ADJUSTED_VALID_PERIOD_ONLY",
+    "version": "publication-v1"
+  },
+  "volumeUnchanged": true,
+  "persisted": false,
+  "runtimeAcceptance": "PENDING"
+}
