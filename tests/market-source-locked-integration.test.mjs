@@ -39,6 +39,6 @@ for(const mode of ['official-change','missing-change','source-blocked'])test('ac
  }finally{h.sqlite.close();globalThis.fetch=oldFetch;}
 });
 test('both candidates share identical market validators/chart logic; platform identities remain distinct',{skip:!counterpart},()=>{
- for(const f of ['lib/official-change-reference.ts','lib/data-integrity.ts','lib/live-market.ts','lib/stock-chart-state.ts','lib/adjusted-window.ts','lib/chart-view.ts','components/stock/candle-chart.tsx'])assert.equal(readFileSync(f,'utf8'),readFileSync(resolve(counterpart,f),'utf8'),f);
+ for(const f of ['lib/adjusted-history-state.ts','lib/official-change-reference.ts','lib/data-integrity.ts','lib/live-market.ts','lib/stock-chart-state.ts','lib/adjusted-window.ts','lib/chart-view.ts','components/stock/candle-chart.tsx'])assert.equal(readFileSync(f,'utf8'),readFileSync(resolve(counterpart,f),'utf8'),f);
  const source=JSON.parse(readFileSync('.openai/hosting.json')),locked=JSON.parse(readFileSync(resolve(counterpart,'.openai/hosting.json')));assert.equal(source.d1,'DB');assert.equal(locked.d1,null);assert.notEqual(source.project_id,locked.project_id);
 });

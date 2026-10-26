@@ -1,0 +1,276 @@
+{
+  "recordedAtUtc": "2026-10-26T12:23:38.935584+00:00",
+  "sourceBaseline": "6d47f6f2d30e9e52acc6baf812aa15377b3821b3",
+  "lockedBaseline": "e57ad012d705b3ba8e9a28e2a6454894e132e556",
+  "status": "CODE_FIXED_REAL_RETAINED_WINDOW_REPLAY_PASS_FORMAL_ACCEPTANCE_PENDING",
+  "nativeDbRead": {
+    "projectId": "appgprj_6ac7d3e5dd448191a733e606cae4b7b2",
+    "binding": "DB",
+    "table": "adjusted_price_history",
+    "rowsRead": 25,
+    "symbol": "1303",
+    "from": "2025-09-08",
+    "through": "2025-10-15",
+    "truncated": false,
+    "matchedRetainedPrefix": true,
+    "fullTableRescanned": false,
+    "note": "No current total count or absence of 2330 inferred from this page."
+  },
+  "httpTests": [
+    {
+      "symbol": "2330",
+      "runtime": "Codex executor, NOT Sites",
+      "url": "https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY?date=20261001&stockNo=2330&response=json",
+      "curlExit": 0,
+      "durationMs": 1583,
+      "httpStatusLines": [
+        "HTTP/1.1 200 OK",
+        "HTTP/2 200 "
+      ],
+      "bytes": 2511,
+      "sha256": "aae3934162f92d413a70a4c5330d99d84f49f43ce4463cd775fdd60aecdc4f7d",
+      "officialStat": "OK",
+      "officialDate": "20261001",
+      "rows": 15,
+      "title": "115年10月 2330 台積電           各日成交資訊",
+      "fixture": "tests/fixtures/official/twse-adjusted-audit-2330-202610.json.gz",
+      "redirect": null,
+      "contentType": "application/json;charset=UTF-8"
+    },
+    {
+      "symbol": "1303",
+      "runtime": "Codex executor, NOT Sites",
+      "url": "https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY?date=20261001&stockNo=1303&response=json",
+      "curlExit": 0,
+      "durationMs": 1444,
+      "httpStatusLines": [
+        "HTTP/1.1 200 OK",
+        "HTTP/2 307 "
+      ],
+      "bytes": 784,
+      "sha256": "40c96b400649dfa16c89d0c7b57c0b50997272af26d7511b96fae13598a3c869",
+      "officialStat": null,
+      "officialDate": null,
+      "rows": null,
+      "redirect": null,
+      "contentType": "text/html; charset=UTF-8"
+    },
+    {
+      "symbol": "6949",
+      "runtime": "Codex executor, NOT Sites",
+      "url": "https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY?date=20261001&stockNo=6949&response=json",
+      "curlExit": 0,
+      "durationMs": 896,
+      "httpStatusLines": [
+        "HTTP/1.1 200 OK",
+        "HTTP/2 200 "
+      ],
+      "bytes": 2233,
+      "sha256": "3a387844358e56ac2479845c57af21146fa8b0877371d987791ffa7e084ccc60",
+      "officialStat": "OK",
+      "officialDate": "20261001",
+      "rows": 15,
+      "title": "115年10月 6949 沛爾生醫*-創     各日成交資訊",
+      "fixture": "tests/fixtures/official/twse-adjusted-audit-6949-202610.json.gz",
+      "redirect": null,
+      "contentType": "application/json;charset=UTF-8"
+    }
+  ],
+  "layerReplay": [
+    {
+      "symbol": "1303",
+      "rawCount": 15,
+      "rawFrom": "2026-10-01",
+      "rawThrough": "2026-10-22",
+      "storedCount": 265,
+      "trace": {
+        "symbol": "1303",
+        "rawCount": 15,
+        "rawFrom": "2026-10-01",
+        "rawThrough": "2026-10-22",
+        "sourceCount": 265,
+        "sourceFrom": "2025-09-08",
+        "sourceThrough": "2026-10-13",
+        "acceptedCount": 8,
+        "from": "2026-10-01",
+        "through": "2026-10-13",
+        "revision": "8af024f143810449fda1f56e1e36b2c55b1e9ae5370184701378a616812ead4e",
+        "reason": "ADJUSTED_VALID_PERIOD_ONLY",
+        "validation": {
+          "valid": true,
+          "complete": false,
+          "ratio": 0.13333333333333333,
+          "reason": "ADJUSTED_VALID_PERIOD_ONLY",
+          "version": "publication-v1"
+        }
+      }
+    },
+    {
+      "symbol": "6949",
+      "rawCount": 15,
+      "rawFrom": "2026-10-01",
+      "rawThrough": "2026-10-22",
+      "storedCount": 258,
+      "trace": {
+        "symbol": "6949",
+        "rawCount": 15,
+        "rawFrom": "2026-10-01",
+        "rawThrough": "2026-10-22",
+        "sourceCount": 258,
+        "sourceFrom": "2025-09-09",
+        "sourceThrough": "2026-10-14",
+        "acceptedCount": 9,
+        "from": "2026-10-01",
+        "through": "2026-10-14",
+        "revision": "5b1f4806de46ef1961a40cbc5c7ad9b402b2be54458cf9e891d1d59c7d25abe0",
+        "reason": "ADJUSTED_VALID_PERIOD_ONLY",
+        "validation": {
+          "valid": true,
+          "complete": false,
+          "ratio": 0.15,
+          "reason": "ADJUSTED_VALID_PERIOD_ONLY",
+          "version": "publication-v1"
+        }
+      }
+    },
+    {
+      "symbol": "2330",
+      "rawCount": 15,
+      "rawFrom": "2026-10-01",
+      "rawThrough": "2026-10-22",
+      "adjustedCount": 0,
+      "evidence": "No supplied adjusted data; historical complete-table inventory reported zero. Current full-table not rescanned."
+    },
+    {
+      "symbol": "1303",
+      "stage": "isolated Source history API -> actual Locked candidate HMAC Reader",
+      "sourceHttpStatus": 200,
+      "rawCount": 15,
+      "adjustedCount": 8,
+      "rawThrough": "2026-10-22",
+      "adjustedThrough": "2026-10-13",
+      "trace": {
+        "symbol": "1303",
+        "rawCount": 15,
+        "rawFrom": "2026-10-01",
+        "rawThrough": "2026-10-22",
+        "sourceCount": 265,
+        "sourceFrom": "2025-09-08",
+        "sourceThrough": "2026-10-13",
+        "acceptedCount": 8,
+        "from": "2026-10-01",
+        "through": "2026-10-13",
+        "revision": "8af024f143810449fda1f56e1e36b2c55b1e9ae5370184701378a616812ead4e",
+        "reason": "ADJUSTED_VALID_PERIOD_ONLY",
+        "validation": {
+          "valid": true,
+          "complete": false,
+          "ratio": 0.13333333333333333,
+          "reason": "ADJUSTED_VALID_PERIOD_ONLY",
+          "version": "publication-v1"
+        },
+        "storedCount": 265,
+        "selection": "adjusted-price-table",
+        "storeError": null
+      }
+    }
+  ],
+  "tests": {
+    "source-regression": {
+      "tests": 162,
+      "pass": 162,
+      "fail": 0,
+      "skipped": 0
+    },
+    "locked-regression": {
+      "tests": 71,
+      "pass": 71,
+      "fail": 0,
+      "skipped": 0
+    },
+    "artifact": {
+      "tests": 4,
+      "pass": 4,
+      "fail": 0,
+      "skipped": 0
+    },
+    "p0-final-tests": {
+      "tests": 15,
+      "pass": 15,
+      "fail": 0,
+      "skipped": 0
+    },
+    "v2-data-source": {
+      "tests": 19,
+      "pass": 18,
+      "fail": 1,
+      "skipped": 0
+    },
+    "v2-data-locked": {
+      "tests": 19,
+      "pass": 18,
+      "fail": 1,
+      "skipped": 0
+    },
+    "v2-data-source-baseline": {
+      "tests": 19,
+      "pass": 18,
+      "fail": 1,
+      "skipped": 0
+    },
+    "v2-data-locked-baseline": {
+      "tests": 19,
+      "pass": 18,
+      "fail": 1,
+      "skipped": 0
+    }
+  },
+  "coreAndChartPass": 237,
+  "extendedExistingFailures": {
+    "count": 2,
+    "sameFailureOnEachBaseline": "official monthly revenue uses ROC month and thousand TWD conversion",
+    "unmodifiedModule": "revenue normalization",
+    "notFixedBecauseOutOfScope": true
+  },
+  "totalPassIncludingExtended": 273,
+  "totalFailIncludingExtended": 2,
+  "typescript": {
+    "sourceExistingDiagnostics": 127,
+    "lockedExistingDiagnostics": 137,
+    "new": 0,
+    "status": "EXISTING_ERRORS"
+  },
+  "sharedSelectionFilesIdentical": [
+    "lib/adjusted-window.ts",
+    "lib/adjusted-history-state.ts",
+    "lib/stock-chart-state.ts"
+  ],
+  "uiStatus": "390px React SSR and model switching checked; actual browser/Safari NOT_TESTED",
+  "production": {
+    "dbWrites": 0,
+    "deployed": false,
+    "writerEnabled": false,
+    "automationEnabled": false,
+    "secretsChanged": false,
+    "membersOrQuotaChanged": false,
+    "formalApiAcceptance": "NOT_TESTED"
+  },
+  "rawAsAdjustedFallback": false,
+  "newAdjustmentFactorsGenerated": false,
+  "artifacts": [
+    {
+      "file": "1303-390-adjusted.html",
+      "sha256": "052337a1c19424704e18cbcd903336b5e493bb6108715da57d33f65f50b6f192",
+      "kind": "SSR HTML, not screenshot"
+    },
+    {
+      "file": "6949-390-adjusted.html",
+      "sha256": "8255155db348aa73786d7343782cc6a8a90aad06d5faef821d0d6e7c7d1e2296",
+      "kind": "SSR HTML, not screenshot"
+    }
+  ],
+  "productionBuilds": {
+    "source": "PASS",
+    "locked": "PASS"
+  }
+}

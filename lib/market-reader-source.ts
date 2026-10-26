@@ -184,7 +184,7 @@ export async function publishedMarketResource(resource:MarketResource,symbol:str
   }
   if(resource==='history'){
    const latest=detail.bars.at(-1).date,adjustedDate=detail.adjustedBars?.at(-1)?.date||null;
-   const history={symbol,priceCalendar:detail.priceCalendar,gapBasis:detail.gapBasis,raw:detail.bars,adjusted:detail.adjustedBars,adjustmentStatus:detail.adjustedBars?.length?'VALIDATED':'DATA_UNAVAILABLE',adjustmentVersion:detail.adjustmentVersion,latestDataDate:latest,adjustedLatestDataDate:adjustedDate,adjustmentCompleteness:detail.adjustedBars?.length===detail.bars.length&&adjustedDate===latest?'complete':'partial',storedHistoryDate:data.bars.at(-1).date};
+   const history={symbol,priceCalendar:detail.priceCalendar,gapBasis:detail.gapBasis,raw:detail.bars,adjusted:detail.adjustedBars,adjustmentStatus:detail.adjustedBars?.length?'VALIDATED':'DATA_UNAVAILABLE',adjustmentTrace:detail.adjustmentTrace,adjustmentVersion:detail.adjustmentVersion,latestDataDate:latest,adjustedLatestDataDate:adjustedDate,adjustmentCompleteness:detail.adjustedBars?.length===detail.bars.length&&adjustedDate===latest?'complete':'partial',storedHistoryDate:data.bars.at(-1).date};
    assertReaderHistory(history,symbol);return {data:history,effectiveDate:latest,snapshotUpdatedAt:resolved.updatedAt};
   }
 
