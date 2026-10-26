@@ -5,12 +5,15 @@ import {validateDataset} from './dataset-validation';
 import type {Timeframe} from './timeframes';
 /** Select one validated price basis; a stale/invalid history reply cannot hide
  * a newer usable source window. Adjusted mode never falls back to raw. */
-export function stockChartView(source:any,history:any,timeframe:Timeframe,mode:'raw'|'adjusted'){
+export function selectRawChartBars(source:any,history:any){
  if(!source)return null;
  const valid=(bars:any)=>{if(!Array.isArray(bars)||!bars.length)return false;const base=bars.at(-1).provisional?bars.slice(0,-1):bars;if(base.some((b:any)=>b.provisional)||!validateDataset('rawPrice',base,{symbol:source.id,market:source.market}).valid)return false;if(base.length!==bars.length){const live=provisionalSeries(base,source.quote);if(!live.provisional||['date','open','high','low','close','volume'].some(k=>live.bars.at(-1)[k]!==bars.at(-1)[k]))return false;}return true;};
  const primary=valid(source.bars)?source.bars:null,byDate=new Map<string,any>((primary||[]).map((b:any)=>[b.date,b]));
  const raw=[primary,history?.raw].filter(valid).filter((bars:any)=>!primary||bars===primary||bars.at(-1).date>primary.at(-1).date||bars.every((b:any)=>{const known=byDate.get(b.date);return !known||['open','high','low','close','volume'].every(k=>b[k]===known[k]);})).sort((a:any,b:any)=>b.at(-1).date.localeCompare(a.at(-1).date)||b.length-a.length)[0];
- if(!raw)return null;
+ return raw||null;
+}
+export function stockChartView(source:any,history:any,timeframe:Timeframe,mode:'raw'|'adjusted'){
+ const raw=selectRawChartBars(source,history);if(!raw)return null;
  const candidates=[{adjusted:history?.adjusted,revision:history?.adjustmentVersion},{adjusted:source.adjustedBars,revision:source.adjustmentVersion},source.resolvedAdjustedData?.value,source.datasets?.adjustedPrice?.value];
  const adjusted=mode==='adjusted'?candidates.map(candidate=>adjustedWindow(raw,candidate,source.id,source.market)).filter(Boolean).sort((a:any,b:any)=>b.through.localeCompare(a.through)||b.adjusted.length-a.adjusted.length)[0]:null;
  if(mode==='adjusted'&&!adjusted)return null;
