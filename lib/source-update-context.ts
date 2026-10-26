@@ -9,7 +9,7 @@ const deny=():never=>{throw Error('SOURCE_UPDATER_CAPABILITY_DENIED');};
 export function updateDatabase(){
  const scope=updateScope();if(!scope)return null;
  const keyAllowed=(v:unknown)=>typeof v==='string'&&(
-  v===scope.jobId||v===`official-price-day:${scope.dataset.split(':')[1]}:${scope.date}`||v.startsWith(`official-price-day:${scope.dataset.split(':')[1]}:${scope.date}:`)||
+  v===scope.jobId||(scope.dataset.endsWith(':TWSE')&&v===`native-publication:${scope.dataset}`)||v===`official-price-day:${scope.dataset.split(':')[1]}:${scope.date}`||v.startsWith(`official-price-day:${scope.dataset.split(':')[1]}:${scope.date}:`)||
   v===`institutional-history:market:${scope.dataset.split(':')[1]}:${scope.date}`||v.startsWith(`institutional-history:market:${scope.dataset.split(':')[1]}:${scope.date}:`)||
   scope.dataset.startsWith('institutional:')&&(v==='institutional-history:official-v1'||v.startsWith('institutional-history:official-v1:'))||
   v===`official-trading-calendar:TWSE:${scope.date.slice(0,4)}`||v.startsWith(`official-trading-calendar:TWSE:${scope.date.slice(0,4)}:`)||v.startsWith('premium-input:'+scope.jobId+':')||v===`verified-market-closure:${scope.dataset.split(':')[1]}:${scope.date}`||
@@ -30,7 +30,7 @@ export function updateDatabase(){
    if(!scope.token)return deny();
    if(checkpoint){if(!args.includes(scope.jobId)||!args.includes(scope.token))return deny();return;}
    if(/^INSERT INTO institutional_daily_history/.test(sql)){if(!scope.dataset.startsWith('institutional:')||args[1]!==scope.dataset.split(':')[1]||args[2]!==scope.date)return deny();return;}
-   if(!keyAllowed(args[0]))return deny();
+   if(!keyAllowed(args[0])||args[0]===`native-publication:${scope.dataset}`&&args[2]!==scope.date)return deny();
   };
   const statement:any={bind(...values:any[]){args=values;validate();return statement;},async first(){validate();budget(mutating&&!claim?2:1);const start=performance.now();try{
    if(mutating&&!claim){const result=await scope.db.batch([guard(),scope.db.prepare(sql).bind(...args)]);return result[1]?.results?.[0]||null;}

@@ -4,3 +4,13 @@ test('automatic and force checks coalesce; use only the online read status API, 
 test('force requests official read revalidation, signals changed publication and distinguishes cache from network',async()=>{const m=await make();let calls=0;globalThis.fetch=async url=>{calls++;assert.equal(url,'/api/data-status?refresh=1');return Response.json({officialOnline:[{source:'https://www.twse.com.tw/',tradeDate:'2026-10-22',networkSucceeded:false,mode:'force-rate-limited'}]});};try{const r=await m.requestNativeMarketUpdate(true);assert.equal(calls,1);assert.match(m.nativeUpdateMessage(r),/可信快取/);assert(!m.nativeUpdateMessage(r).includes('線上新取得'));}finally{globalThis.fetch=original;}});
 test('network failure is reported without automatic retry or any write fallback',async()=>{const m=await make();let calls=0;globalThis.fetch=async()=>{calls++;throw Error('network')};try{const r=await m.requestNativeMarketUpdate(true);assert.equal(calls,1);assert.equal(r.errorCode,'OFFICIAL_ONLINE_CONNECTION_FAILED');}finally{globalThis.fetch=original;}});
 test('shared browser driver contains no secrets or Writer routes',()=>{const code=readFileSync('lib/native-market-refresh-client.ts','utf8');assert(!/MARKET_REMOTE_READER_KEY|SOURCE_UPDATER_SECRET|OAI-Sites-Authorization|\/api\/source-update/.test(code));});
+test('only verified revision changes trigger refresh; cache hits, unchanged versions and partial failures do not',async()=>{
+ const m=await make(),v={protocol:'sites-native-publication-v1',dataset:'price:TWSE',tradeDate:'2026-10-22',revision:'a'.repeat(64),contentHash:'b'.repeat(64),recordCount:1242,verified:true};
+ assert.equal(m.changedNativePublications({officialOnline:[{networkSucceeded:true}]}),false);
+ assert.equal(m.changedNativePublications({publishedDatasets:[v]}),true);
+ assert.equal(m.changedNativePublications({publishedDatasets:[v]}),false);
+ assert.equal(m.changedNativePublications({publishedDatasets:[],publishedErrors:[{dataset:'price:TWSE'}]}),false);
+ assert.equal(m.changedNativePublications({publishedDatasets:[{...v,tradeDate:'2026-10-21',revision:'c'.repeat(64)}]}),false);
+ assert.equal(m.changedNativePublications({publishedDatasets:[{...v,verified:false,revision:'c'.repeat(64)}]}),false);
+ assert.equal(m.changedNativePublications({publishedDatasets:[{...v,tradeDate:'2026-10-23',revision:'c'.repeat(64)}]}),true);
+});

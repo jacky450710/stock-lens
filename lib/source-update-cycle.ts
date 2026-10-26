@@ -5,15 +5,17 @@ const DATASETS=['price:TWSE','price:TPEx','institutional:TWSE','institutional:TP
 const prefix=(dataset:string)=>(dataset.startsWith('price:')?'official-price-day:':'institutional-history:market:')+dataset.split(':')[1]+':';
 const safe=(value:unknown)=>typeof value==='string'&&/^[A-Z][A-Z0-9_: -]{0,100}$/.test(value)?value:'SOURCE_UPDATE_FAILED';
 const nextWeekday=(date:string)=>{while([0,6].includes(new Date(date+'T00:00:00Z').getUTCDay()))date=nextCalendarDate(date);return date;};
-export function cycleView(c:any){return {jobId:c?.jobId||null,status:c?.status||'not-started',candidateDate:c?.target||null,candidateIsNotPublication:true,checkedAt:c?.checkedAt||null,steps:c?.steps||0,continuation:'awaited-http-checkpoint',continuesAfterClose:false,nextStepAfterMs:600,datasets:(c?.entries||[]).map((e:any)=>({dataset:e.dataset,status:e.status,publishedDate:e.publishedDate||null,checkingDate:e.date,errorCode:e.errorCode||null,backfillRequired:!!e.backfillRequired})),autoRetry:false};}
+export function cycleView(c:any){return {jobId:c?.jobId||null,status:c?.status||'not-started',candidateDate:c?.target||null,candidateIsNotPublication:true,checkedAt:c?.checkedAt||null,steps:c?.steps||0,continuation:'awaited-http-checkpoint',continuesAfterClose:false,nextStepAfterMs:600,datasets:(c?.entries||[]).map((e:any)=>({dataset:e.dataset,status:e.status,publishedDate:e.publishedDate||null,checkingDate:e.date,publication:e.publication||null,errorCode:e.errorCode||null,backfillRequired:!!e.backfillRequired})),autoRetry:false};}
 /** Existing D1 metadata only. One lease owner and one bounded Writer step per HTTP request.
  * No waitUntil chain, timer, Cron, remote Worker, or implicit promise of execution after close. */
-export async function nativeUpdateCycle(db:any,action:string,step:(body:{dataset:string;date:string;verifyOnly?:boolean})=>Promise<Response>,now=Date.now()){
+export async function nativeUpdateCycle(db:any,action:string,step:(body:{dataset:string;date:string;verifyOnly?:boolean})=>Promise<Response>,now=Date.now(),datasets:readonly string[]=DATASETS){
  const read=async()=>{const row=await db.prepare('SELECT payload FROM market_snapshot_jobs WHERE id=?').bind(ID).first();return row?JSON.parse(row.payload):null;};
  if(action==='status')return cycleView(await read());
  const lease=crypto.randomUUID(),claimed=await db.prepare("INSERT INTO market_snapshot_jobs (id,lease_until,payload) VALUES (?,?,?) ON CONFLICT(id) DO UPDATE SET lease_until=excluded.lease_until,payload=json_set(market_snapshot_jobs.payload,'$.cycleLease',?) WHERE market_snapshot_jobs.lease_until<=? RETURNING payload").bind(ID,now+20000,JSON.stringify({cycleLease:lease}),lease,now).first();
  if(!claimed)return {...cycleView(await read()),status:'already-running'};
  let c=JSON.parse(claimed.payload);
+ // A narrower host-controlled pilot never drives other market/provider jobs.
+ if(c.entries)c.entries=c.entries.filter((e:any)=>datasets.includes(e.dataset));
  const save=async()=>{const result=await db.prepare("UPDATE market_snapshot_jobs SET lease_until=0,payload=? WHERE id=? AND json_extract(payload,'$.cycleLease')=?").bind(JSON.stringify(c),ID,lease).run();if(result.meta?.changes!==1)throw Error('SOURCE_UPDATER_CYCLE_LEASE_LOST');};
  try{
   // Global pacing across tabs/visitors. Never reset an in-flight update on force.
@@ -21,7 +23,7 @@ export async function nativeUpdateCycle(db:any,action:string,step:(body:{dataset
   const target=latestCompletedDate(new Date(now)),running=c.entries?.some((e:any)=>e.status==='pending');
   if(!running&&(c.target!==target||!c.entries||now-(c.checkedAt||0)>=(action==='force'?60000:600000))){
    const floor=new Date(now-14*86400000).toISOString().slice(0,10),entries=[];
-   for(const dataset of DATASETS){
+   for(const dataset of datasets){
     const p=prefix(dataset),row=await db.prepare('SELECT key,data_date,updated_at FROM data_snapshots WHERE key>=? AND key<? AND data_date IS NOT NULL ORDER BY data_date DESC LIMIT 1').bind(p,p+'\uffff').first();
     const published=validDate(row?.data_date||'')&&row.data_date<=target?row.data_date:null;
     const wanted=published?nextCalendarDate(published):target,date=nextWeekday(wanted<floor?floor:wanted);
@@ -40,6 +42,7 @@ export async function nativeUpdateCycle(db:any,action:string,step:(body:{dataset
    e.status='failed';e.errorCode=safe(data.errorCode||r?.lastError||'SOURCE_UPDATE_FAILED');
   }else if(r.status==='complete'){
    // A candidate date is never presented as a published date merely because a clock says so.
+   if(r.publication?.verified===true)e.publication=r.publication;
    if(validDate(r.effectiveTradeDate||'')&&r.effectiveTradeDate<=e.date)e.publishedDate=r.effectiveTradeDate;
    e.date=nextWeekday(nextCalendarDate(e.date));e.status=e.date>c.target?'current':'pending';
   }

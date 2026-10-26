@@ -1,6 +1,10 @@
 'use client';
 // Direct official read-through only. Historical D1 Writer remains separately disabled.
 let pending:Promise<any>|null=null,last=0;
+const publishedVersions=new Map<string,{date:string;revision:string}>();
+export function changedNativePublications(data:any){
+ let changed=false;for(const p of data.publishedDatasets||[]){if(!['price:TWSE','institutional:TWSE'].includes(p.dataset)||p.protocol!=='sites-native-publication-v1'||p.verified!==true||!/^\d{4}-\d{2}-\d{2}$/.test(p.tradeDate)||!/^[a-f0-9]{64}$/.test(p.revision)||!/^[a-f0-9]{64}$/.test(p.contentHash)||!Number.isSafeInteger(p.recordCount)||p.recordCount<1)continue;const old=publishedVersions.get(p.dataset);if(old&&p.tradeDate<old.date)continue;if(!old||old.revision!==p.revision){publishedVersions.set(p.dataset,{date:p.tradeDate,revision:p.revision});changed=true;}}return changed;
+}
 export const NATIVE_UPDATE_STATUS='stock-lens-native-update-status';
 export const NATIVE_PUBLICATION_CHANGED='stock-lens-native-publication-changed';
 export function nativeUpdateMessage(data:any){
@@ -12,5 +16,5 @@ export function nativeUpdateMessage(data:any){
 export function requestNativeMarketUpdate(force=false){
  if(pending)return pending;if(!force&&Date.now()-last<60000)return Promise.resolve(null);last=Date.now();
  pending=(async()=>{let data:any;try{const response=await fetch('/api/data-status'+(force?'?refresh=1':''),{cache:'no-store',credentials:'same-origin',signal:AbortSignal.timeout(16000)});data=await response.json();if(!response.ok)data={errorCode:data.errorCode||'OFFICIAL_ONLINE_UNAVAILABLE'};}catch{data={errorCode:'OFFICIAL_ONLINE_CONNECTION_FAILED'};}
- window.dispatchEvent(new CustomEvent(NATIVE_UPDATE_STATUS,{detail:data}));if(!data.errorCode)window.dispatchEvent(new Event(NATIVE_PUBLICATION_CHANGED));return data;})().finally(()=>{pending=null;});return pending;
+ window.dispatchEvent(new CustomEvent(NATIVE_UPDATE_STATUS,{detail:data}));if(!data.errorCode&&changedNativePublications(data))window.dispatchEvent(new Event(NATIVE_PUBLICATION_CHANGED));return data;})().finally(()=>{pending=null;});return pending;
 }

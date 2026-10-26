@@ -1,0 +1,116 @@
+{
+  "scope": "ISOLATED_ENGINEERING_ACCEPTANCE_NOT_FORMAL_D1_BACKUP",
+  "sourceBaseline": "b48b9386bd27cf593d4e4fee3a0a495f71083cdd",
+  "lockedContractBaseline": "2533646d0405679c83b349ed109b6289c01b2be8",
+  "recordedAt": "2026-10-26T03:05:45.824042+00:00",
+  "fixtures": [
+    {
+      "file": "twse-official-20261021.json.gz",
+      "tradeDate": "20261021",
+      "uncompressedSha256": "7324c8cb60b1e17607bd380292628774c25751b54a7ce98dae154cdf1a04aaab",
+      "stat": "OK",
+      "evidence": "previously retained official HTTP payload, replayed offline; NOT live Runtime verification"
+    },
+    {
+      "file": "twse-official-20261022.json.gz",
+      "tradeDate": "20261022",
+      "uncompressedSha256": "8e1631c081785f31ff11db61cdaf9b7312dae44450c2d31ddfe79eedd9648885",
+      "stat": "OK",
+      "evidence": "previously retained official HTTP payload, replayed offline; NOT live Runtime verification"
+    },
+    {
+      "file": "twse-t86-official-20261021.json.gz",
+      "tradeDate": "20261021",
+      "uncompressedSha256": "2fb5a876d54dd43b91268753d58eb6ab0b849a7e5594e336b57e803eb08c2f01",
+      "stat": "OK",
+      "evidence": "previously retained official HTTP payload, replayed offline; NOT live Runtime verification"
+    },
+    {
+      "file": "twse-t86-official-20261022.json.gz",
+      "tradeDate": "20261022",
+      "uncompressedSha256": "ebb6009c111c453a1d54df79dc11d56b01b4de38ed8f16209944f79e63969947",
+      "stat": "OK",
+      "evidence": "previously retained official HTTP payload, replayed offline; NOT live Runtime verification"
+    }
+  ],
+  "offlineReplayEvidence": [
+    {
+      "evidence": "ISOLATED_REAL_OFFICIAL_FIXTURES_NOT_FORMAL_D1",
+      "priceSteps": 102,
+      "institutionalSteps": 224,
+      "versions": [
+        {
+          "protocol": "sites-native-publication-v1",
+          "dataset": "price:TWSE",
+          "source": "TWSE",
+          "tradeDate": "2026-10-21",
+          "recordCount": 1245,
+          "contentHash": "7bd8542f1ec4ab73aa4675f37413dca813c6a718301051e8e494ff96f83e7302",
+          "revision": "f433c6227da9481ced114622bfb7007705a344acdd40be4a778dc7d07ea61a7d",
+          "completeness": "partial",
+          "verified": true,
+          "publishedAt": "2026-10-26T03:03:43.443Z"
+        },
+        {
+          "protocol": "sites-native-publication-v1",
+          "dataset": "institutional:TWSE",
+          "source": "TWSE T86",
+          "tradeDate": "2026-10-21",
+          "recordCount": 1079,
+          "contentHash": "7aa1cfc79d2dd47798cd361f5538e5544b7f7f708a4c6bb71c5da11ee63f5c48",
+          "revision": "aa28894e7fb38430ecef8c4e1a6ad66bf243162ee4e5f54fe148fd297b2f0dd3",
+          "completeness": "partial",
+          "verified": true,
+          "publishedAt": "2026-10-26T03:06:14.443Z"
+        }
+      ]
+    },
+    {
+      "evidence": "OFFICIAL_HTTP_CAPTURE_NOT_FORMAL_D1",
+      "dataset": "TWSE_T86",
+      "date": "2026-10-22",
+      "sourceRows": 1337,
+      "validOrdinaryStocks": 1072
+    },
+    {
+      "evidence": "ORIGINAL_SITES_WRITER_ISOLATED_SQLITE",
+      "date": "2026-10-22",
+      "records": 1242,
+      "steps": 101,
+      "cloudflareTokenUsed": false,
+      "remoteWrites": false
+    },
+    {
+      "evidence": "LOCAL_ONLY",
+      "records": 1242,
+      "maxSql": 35,
+      "maxWall": 737,
+      "workerCpuMs": null,
+      "workerMemoryBytes": null
+    }
+  ],
+  "acceptance": {
+    "tests": 103,
+    "passed": 103,
+    "failed": 0,
+    "productionBuild": "PASS",
+    "typescriptBaselineDiagnostics": 144,
+    "typescriptCandidateDiagnostics": 144,
+    "typescriptNewDiagnostics": [],
+    "typescriptRemovedDiagnostics": []
+  },
+  "boundedReplayMetrics": {
+    "observedStepEvents": 1397,
+    "maxSqlStatements": 46,
+    "maxReturnedRowsInOneQuery": 52,
+    "workerCpuMs": null,
+    "workerMemoryBytes": null,
+    "formal1102Evidence": "NOT_TESTED"
+  },
+  "lockedFrozenClientSha256": "9ca512653eaff4f04dcb3796d679e1753c40b53e8e090ce8ddf8c05e88ba79a9",
+  "formalD1Backup": "BLOCKED_NO_SUPPORTED_EXPORT_OR_ISOLATED_RESTORE_TOOL",
+  "formalWritesPerformed": false,
+  "deploymentPerformed": false,
+  "cronEnabled": false,
+  "buildLogSha256": "e0144e1f3d2362d0061e3bb7ff0a9d3fb5bbca08c3fa7478d76940124a055993"
+}

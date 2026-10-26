@@ -1,3 +1,4 @@
+import {nativeDataset,describeNativePublication,verifyNativePublication,activateNativePublication} from './native-publication';
 import {env} from 'cloudflare:workers';
 import {readSnapshot} from './server-snapshot';
 import {assertSnapshotIntegrity} from './data-integrity';
@@ -15,10 +16,10 @@ export async function boundedText(response:Response,maxBytes:number){
 function textParts(text:string){const bytes=new TextEncoder().encode(text),parts:string[]=[];for(let start=0;start<bytes.length;){let end=Math.min(start+64000,bytes.length);while(end<bytes.length&&bytes[end]>=128&&bytes[end]<192)end--;parts.push(new TextDecoder('utf-8',{fatal:true}).decode(bytes.slice(start,end)));start=end;}return parts;}
 function rowHeader(input:any,field:string){const header={...input};delete header[field];return header;}
 function headerPrefix(header:any,field:string){const text=JSON.stringify(header);return text.slice(0,-1)+(text==='{}'?'':',')+JSON.stringify(field)+':[';}
-export type RowWrite={key:string;date:string|null;inputKey:string;generation:string;header:any;rowField:string;totalItems:number;processedItems:number;cursor:number;batchSize:number;prefixChunks?:number;headerCursor?:number;lastWrite?:{index:number;digest:string;count:number};stage:'validate'|'write'|'header'|'publish'|'complete';batchId:string;chain:string;pending?:{text:string;digest:string;count:number;index:number};metrics?:any;partial?:boolean};
+export type RowWrite={key:string;date:string|null;inputKey:string;generation:string;header:any;rowField:string;totalItems:number;processedItems:number;cursor:number;batchSize:number;prefixChunks?:number;headerCursor?:number;lastWrite?:{index:number;digest:string;count:number};stage:'validate'|'write'|'header'|'publish'|'complete';batchId:string;chain:string;pending?:{text:string;digest:string;count:number;index:number};metrics?:any;partial?:boolean;publication?:any};
 export function validatedBatchSize(n:number){if(!Number.isInteger(n)||n<1||n>WRITER_CONFIG.maxBatchSize)throw Error('WRITER_BATCH_SIZE_INVALID');return n;}
 export async function beginRowWrite(key:string,data:any,date:string|null,jobId:string,batchSize=WRITER_CONFIG.batchSize):Promise<RowWrite>{
- validatedBatchSize(batchSize);if(!guardedSnapshot(key))throw Error('WRITER_KEY_NOT_GUARDED');
+ validatedBatchSize(batchSize);if(nativeDataset(key)&&(data.recordCount!=null&&data.recordCount!==data.rows?.length||data.quarantine?.length))throw Error('NATIVE_PUBLICATION_COUNT_INVALID');if(!guardedSnapshot(key))throw Error('WRITER_KEY_NOT_GUARDED');
  const rowField=Array.isArray(data.rows)?'rows':Array.isArray(data.stocks)?'stocks':null;
  if(!rowField||!data[rowField].length||data[rowField].length>WRITER_CONFIG.maxRows){
   // Counts only: preserve the failure code/gate and never log source rows.
@@ -88,6 +89,7 @@ export async function stepRowWrite(job:RowWrite,normalize?:(rows:any[])=>Promise
   if(parts.results?.length!==count+prefixCount+1||parts.results.some((r:any,i:number)=>r.chunk_index!==i)||committed.data[job.rowField]?.length!==job.totalItems)throw Error('WRITER_PUBLICATION_READBACK');
   let chain='';for(const r of parts.results.slice(prefixCount,-1)){const body=r.chunk_index===prefixCount?r.payload:r.payload.slice(1);chain=await checksum(chain+':'+await checksum(body));}if(chain!==job.chain)throw Error('WRITER_CHAIN_MISMATCH');
   assertSnapshotIntegrity(job.key,committed.data,job.date,null);assertPublication(job.key,committed.data,job.date,null);
+  if(nativeDataset(job.key))await activateNativePublication(job.key,committed);
   return {...job,stage:'complete',metrics:{...job.metrics,publishMs:performance.now()-start,skipped:true,checksum:await checksum(JSON.stringify(committed.data))}};
  }
  // The final gate executes once, after bounded row/header writes. No old
@@ -97,20 +99,30 @@ export async function stepRowWrite(job:RowWrite,normalize?:(rows:any[])=>Promise
  await d.batch(wrappers);
  const parts=await d.prepare('SELECT chunk_index,payload FROM data_snapshot_chunks WHERE key=? ORDER BY chunk_index').bind(job.generation).all<any>();
  if(parts.results?.length!==count+prefixCount+1||parts.results.some((r:any,i:number)=>r.chunk_index!==i))throw Error('WRITER_GENERATION_INCOMPLETE');
- const text=parts.results.map((r:any)=>r.payload).join('');if(new TextEncoder().encode(text).byteLength>3_000_000)throw Error('WRITER_PUBLICATION_BYTE_BUDGET');
+ let text=parts.results.map((r:any)=>r.payload).join('');if(new TextEncoder().encode(text).byteLength>3_000_000)throw Error('WRITER_PUBLICATION_BYTE_BUDGET');
  const candidate=JSON.parse(text);if(candidate[job.rowField].length!==job.totalItems)throw Error('WRITER_COUNT_MISMATCH');
  let chain='';for(const r of parts.results.slice(prefixCount,-1)){const body=r.chunk_index===prefixCount?r.payload:r.payload.slice(1);chain=await checksum(chain+':'+await checksum(body));}if(chain!==job.chain)throw Error('WRITER_CHAIN_MISMATCH');
  const previous=await readSnapshot<any>(job.key,true);assertSnapshotIntegrity(job.key,candidate,job.date,previous);assertPublication(job.key,candidate,job.date,previous);
+ if(nativeDataset(job.key)){
+  const publication=await describeNativePublication(job.key,candidate,job.date!);
+  if(previous){const prior=await verifyNativePublication(job.key,previous.data,previous.dataDate!);if(prior.revision!==publication.revision)throw Error('NATIVE_PUBLICATION_REVISION_REVIEW_REQUIRED');const published=await activateNativePublication(job.key,previous);return {...job,stage:'complete',publication:published,metrics:{...job.metrics,skipped:true,checksum:prior.contentHash}};}
+  if(prefixCount!==1)throw Error('NATIVE_PUBLICATION_HEADER_BUDGET');
+  const header={...rowHeader(candidate,job.rowField),publication};const prefix=headerPrefix(header,job.rowField);
+  if(new TextEncoder().encode(prefix).byteLength>16000)throw Error('NATIVE_PUBLICATION_HEADER_BUDGET');
+  await d.prepare('INSERT INTO data_snapshot_chunks (key,chunk_index,payload) VALUES (?,?,?) ON CONFLICT(key,chunk_index) DO UPDATE SET payload=excluded.payload').bind(job.generation,0,prefix).run();
+  parts.results[0].payload=prefix;text=parts.results.map((r:any)=>r.payload).join('');
+ }
  const pointer='@chunks:'+job.generation+':'+(count+prefixCount+1);
  await assertLease?.();
  const result=await d.prepare('INSERT INTO data_snapshots (key,payload,data_date,updated_at) VALUES (?,?,?,?) ON CONFLICT(key) DO UPDATE SET payload=excluded.payload,data_date=excluded.data_date,updated_at=excluded.updated_at WHERE data_snapshots.payload=? AND (data_snapshots.data_date IS NULL OR excluded.data_date>=data_snapshots.data_date)').bind(job.key,pointer,job.date,Math.max(Date.now(),(previous?.updatedAt||0)+1),previous?.generation||'').run();
  if(result.meta.changes===0){const active=await readSnapshot<any>(job.key,true);if(active?.generation!==pointer)throw Error('WRITER_PUBLICATION_CONFLICT');}
  const active=await readSnapshot<any>(job.key,true);if(active?.generation!==pointer||active.data[job.rowField].length!==job.totalItems)throw Error('WRITER_PUBLICATION_READBACK');
+ if(nativeDataset(job.key))await activateNativePublication(job.key,active);
  return {...job,stage:'complete',metrics:{...job.metrics,publishMs:performance.now()-start,totalBytes:new TextEncoder().encode(text).byteLength,checksum:await checksum(text)}};
 }
 
 export function resourceExceeded(error:unknown){return /\b1102\b|exceeded resource|exceeded.*(?:cpu|memory)|RESOURCE_EXCEEDED/i.test(String(error));}
-export function retryableSourceError(error:unknown){return !resourceExceeded(error)&&/timeout|timed out|abort|HTTP_(?:429|5\d\d)|network|ECONN/.test(String(error));}
+export function retryableSourceError(error:unknown){return !resourceExceeded(error)&&/timeout|timed out|abort|HTTP_(?:429|5\d\d)|network|ECONN/i.test(String(error));}
 export async function publishCopiedGeneration(key:string,date:string|null,generation:string,count:number,expectedChain?:string){
  if(!guardedSnapshot(key)||!Number.isInteger(count)||count<1||count>96)throw Error('COPY_MANIFEST_INVALID');
  const d=db(),parts=await d.prepare('SELECT chunk_index,payload FROM data_snapshot_chunks WHERE key=? ORDER BY chunk_index').bind(generation).all<any>();

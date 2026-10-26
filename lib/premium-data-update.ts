@@ -1,3 +1,4 @@
+import {nativeDataset,activateNativePublication,verifyNativePublication} from './native-publication';
 import {env} from 'cloudflare:workers';
 import hosting from '../.openai/hosting.json';
 import {officialDay,completeOfficialPrices} from './official-daily';
@@ -76,7 +77,8 @@ export async function runUpdateStep(dataset?:UpdateDataset,startDate?:string,opt
     if(state.work.stage!=='complete'){
      state.work=await stepRowWrite(state.work,price?rows=>completeOfficialPrices(rows,label,async date=>(await readSnapshot<any>(`official-price-day:${market}:${date}`,true))?.data?.rows||[]):undefined,assertLease);
      state.stage=state.work.stage;result={status:'batch-progress',batchId:state.work.batchId,totalItems:state.work.totalItems,processedItems:state.work.processedItems,metrics:state.work.metrics};
-     if(state.work.stage==='complete'&&price){const published=(await readSnapshot<any>(state.work.key,true))?.data;result.completeness=published.rows.every((r:any)=>!r.changeUnavailable)?'complete':'partial';finish();}
+     if(state.work.stage==='complete'&&!price&&nativeDataset(state.work.key)){state.publication=(await readSnapshot<any>(state.work.key,true))?.data?.publication;}
+     if(state.work.stage==='complete'&&price){const published=(await readSnapshot<any>(state.work.key,true))?.data;state.publication=state.work.publication||published.publication||state.publication;result.completeness=published.rows.every((r:any)=>!r.changeUnavailable)?'complete':'partial';finish();}
     }else if(state.work.key==='institutional-history:official-v1'){result={status:'ready',count:state.work.totalItems};finish();}
     else{
      const day=(await readSnapshot<any>(state.work.key,true))?.data;if(!day)throw Error('INSTITUTIONAL_PUBLISHED_DAY_MISSING');
@@ -91,9 +93,15 @@ export async function runUpdateStep(dataset?:UpdateDataset,startDate?:string,opt
     await writeSnapshot(`verified-market-closure:${market}:${state.cursor}`,{market,date:state.cursor,source:'TWSE official exchange calendar',status:'official-no-session'},null);state.lastCheckedDate=state.cursor;state.cursor=nextCalendarDate(state.cursor);result={status:'closed'};
    }else{
     const key=price?`official-price-day:${market}:${state.cursor}`:`institutional-history:market:${market}:${state.cursor}`,existing=(await readSnapshot<any>(key,true))?.data;
-    if(existing?.rows?.length){assertDataset(price?'rawPrice':'institutional',price?[existing.rows[0]]:existing,{market:label,symbol:price?existing.rows[0].symbol:undefined});
+    if(existing?.rows?.length){if(nativeDataset(key)){const saved=await readSnapshot<any>(key,true);await verifyNativePublication(key,existing,state.cursor);state.publication=await activateNativePublication(key,saved);}
+     assertDataset(price?'rawPrice':'institutional',price?[existing.rows[0]]:existing,{market:label,symbol:price?existing.rows[0].symbol:undefined});
      if(price){result={status:'already-published',count:existing.rows.length,completeness:existing.rows.every((r:any)=>!r.changeUnavailable)?'complete':'partial'};finish();}
      else{state.work={key,stage:'complete',totalItems:existing.rows.length};state.stage='materialize';result={status:'already-published'};}
+    }else if(performance.now()-started>2000){
+     // Calendar discovery has its own durable cache. Do not stack its 8s
+     // deadline with a new 10s market fetch under the 12s capability budget.
+     // The same cursor resumes on the next authenticated checkpoint request.
+     state.stage='calendar-checked';result={status:'calendar-checkpoint'};
     }else{
      let data:any;if(price){const rows=await officialDay(label,state.cursor,{persist:false});data={market:label,source:market,tradeDate:state.cursor,rows};}
      else{const raw=await institutionalSource(market,state.cursor);if(market==='TPEx'&&isTpexNoData(state.cursor,raw)||market==='TWSE'&&/沒有符合條件/.test(String(raw?.stat)))throw Error('INSTITUTIONAL_DISCLOSURE_PENDING');data=market==='TWSE'?normalizeTwseDay(state.cursor,raw):normalizeTpexDay(state.cursor,raw);}

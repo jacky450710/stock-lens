@@ -1,5 +1,7 @@
 import test from 'node:test';import assert from 'node:assert/strict';
-import {runtime,loadRuntime} from './v2-runtime.mjs';
+import {runtime,loadRuntime as loadRuntimeBase} from './v2-runtime.mjs';
+// Legacy snapshot algorithm unit tests use isolated SQLite; Source capability gates are tested separately.
+const loadRuntime=(path,fresh=false)=>loadRuntimeBase(path,fresh,{legacySnapshotUnit:true});
 const sqlite=runtime(),vars=globalThis.__v2env;vars.STOCK_LENS_MODE='unlocked';vars.DATA_JOB_OWNER_PRIVATE='1';vars.PREMIUM_DATA_SYNC_KEY='isolated-test-secret';
 sqlite.exec('CREATE TABLE IF NOT EXISTS market_snapshot_jobs(id TEXT PRIMARY KEY,lease_until INTEGER NOT NULL,payload TEXT NOT NULL)');
 const source=await loadRuntime('lib/premium-writer-diagnostics-source.ts'),protocol=await loadRuntime('lib/writer-diagnostics-protocol.ts'),snapshot=await loadRuntime('lib/server-snapshot.ts');

@@ -91,7 +91,8 @@ export async function nativeBrowserUpdate(request:Request,vars:any=rawEnv,run:an
   try{for(;;){let timer:any;const r:any=await Promise.race([reader.read(),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('timeout')),Math.max(0,deadline-Date.now()));})]).finally(()=>clearTimeout(timer));if(r.done)break;bytes+=r.value.byteLength;if(bytes>64)throw Error('large');raw+=new TextDecoder().decode(r.value);}if(!['{"action":"check"}','{"action":"force"}','{"action":"continue"}'].includes(raw))throw Error('body');action=JSON.parse(raw).action;}catch{return error('SOURCE_UPDATER_BODY_INVALID',400);}finally{await reader.cancel().catch(()=>{});}
  }
  try{
-  const result=await nativeUpdateCycle(vars.DB,action,body=>performNativeStep(body,vars,run));
+  // First persistence pilot is TWSE-only. Do not re-probe blocked TPEx sources.
+  const result=await nativeUpdateCycle(vars.DB,action,body=>performNativeStep(body,vars,run),Date.now(),['price:TWSE','institutional:TWSE']);
   return jsonUtf8(result,{headers:{'Cache-Control':'private, no-store'}});
  }catch(e){return error(e instanceof Error&&/^SOURCE_UPDATER_[A-Z_]+$/.test(e.message)?e.message:'SOURCE_UPDATER_CYCLE_FAILED');}
 }

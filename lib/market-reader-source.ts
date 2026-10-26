@@ -1,3 +1,4 @@
+import {nativePublicationVersions} from './native-publication';
 import {analyze} from './analysis';
 import {resolveTpexStockQuote,tpexReadFailure} from './tpex-stock-quote';
 import {officialGapBasis} from './official-gap-basis';
@@ -8,7 +9,7 @@ import {officialInstitutionalPage} from './official-institutional-page';
 import {officialEtfRead} from './official-etf-read';
 import {enrichOfficialAnalysis,onlineInstitutionalHistory,officialAnalysisStatus} from './official-analysis-datasets';
 import {officialOnline,onlineQuote,onlineHeatmap,onlineFlow,onlineHistory,onlineStockResult} from './official-online-market';
-import {nativeMarketDate,nativeQuoteAfter,nativeHistory,nativeInstitutionalView} from './native-published-reader';
+import {nativeMarketDate,nativeQuoteAfter,nativeHistory,nativeInstitutionalView,nativeInstitutionalStock} from './native-published-reader';
 import {officialHistoryReadthrough} from './official-history-readthrough';
 import {trustedAnalysisHistory,withStockAnalysisData} from './stock-analysis-data';
 import {marketReaderEnvironment} from './site-mode';
@@ -58,7 +59,7 @@ async function retainedTpexQuote(symbol:string){
 const tpexQuoteTasks=new Map<string,{until:number;task:Promise<any>}>();
 async function stockQuoteRead(symbol:string,fresh=false){
  const stock=catalog.stocks.find(s=>s.id===symbol)!;
- if(stock.market!=='上櫃')return onlineStockResult(await officialOnline('price','TWSE',fresh),symbol);
+ if(stock.market!=='上櫃'){const live=await officialOnline('price','TWSE',fresh),head=(await nativePublicationVersions('price:TWSE'))[0];if(head&&(!live.publication||head.tradeDate>=live.publication.date)){const quote=await nativeQuoteAfter(symbol,'1900-01-01');if(quote)return {quote,online:{...live.online,mode:'verified-published',tradeDate:quote.tradeDate,persisted:true,publication:quote.publication}};}return onlineStockResult(live,symbol);}
  const key=symbol,hit=tpexQuoteTasks.get(key);if(hit&&hit.until>Date.now())return hit.task.then(value=>{const online={...value.online,mode:'quote-memory-cache',networkSucceeded:false};return {...value,online,quote:{...value.quote,onlineSource:online}};});
  const entry={until:Date.now()+30000,task:null as any};
  entry.task=resolveTpexStockQuote(symbol,{
@@ -80,7 +81,7 @@ export async function publishedMarketResource(resource:MarketResource,symbol:str
  if(resource==='search')return {data:{stocks:catalog.stocks,partial:false,source:'source-controlled stock catalog'},effectiveDate:null,snapshotUpdatedAt:null};
  if(resource==='status'){
   const [statusData,officialAnalysis,...online]=await Promise.all([onlineStoredStatus(),officialAnalysisStatus(),...(['TWSE','TPEx'] as const).flatMap(market=>[officialOnline('price',market,fresh),officialOnline('institutional',market,fresh)])]);
-  const data:any={...statusData,officialAnalysis};data.officialOnline=online.map((r:any)=>r.online);data.latestOnlineTradeDate=online.flatMap((r:any)=>r.publication?.date?[r.publication.date]:[]).sort().at(-1)||null;
+  const publicationChecks=await Promise.all((['price:TWSE','institutional:TWSE'] as const).map(async dataset=>{try{return {dataset,versions:await nativePublicationVersions(dataset),errorCode:null};}catch{return {dataset,versions:[],errorCode:'NATIVE_PUBLICATION_UNAVAILABLE'};}}));const publishedDatasets=publicationChecks.flatMap(p=>p.versions);const data:any={...statusData,officialAnalysis,publishedDatasets,publishedErrors:publicationChecks.filter(p=>p.errorCode).map(({dataset,errorCode})=>({dataset,errorCode})),publishedDates:{marketPriceDay:publishedDatasets.find(p=>p.dataset==='price:TWSE')?.tradeDate||null,institutionalDay:publishedDatasets.find(p=>p.dataset==='institutional:TWSE')?.tradeDate||null,stockHistory:null},historicalPersistence:'published-days-only'};data.officialOnline=online.map((r:any)=>r.online);data.latestOnlineTradeDate=online.flatMap((r:any)=>r.publication?.date?[r.publication.date]:[]).sort().at(-1)||null;
   return {data:{...data,remoteMarket:{enabled:false,status:'disabled'}},effectiveDate:null,snapshotUpdatedAt:null};
  }
  if(resource==='quote'&&catalog.stocks.find(s=>s.id===symbol)?.market==='上櫃'){
@@ -88,6 +89,7 @@ export async function publishedMarketResource(resource:MarketResource,symbol:str
   throw Object.assign(new MarketReaderError(live.online.errorCode||'TPEX_QUOTE_NOT_PUBLISHED',503,live.online.httpStatus||null),{datasetFailures:live.attempts});
  }
  if(resource==='quote'){
+  if((await nativePublicationVersions('price:TWSE')).length){const current=await stockQuoteRead(symbol,fresh);if(current.quote)return {data:current.quote,effectiveDate:current.quote.tradeDate,snapshotUpdatedAt:current.quote.fetchedAt};}
   const live=await officialOnline('price','TWSE',fresh);quoteAttempt=onlineStockResult(live,symbol).online;
   if(live.publication&&live.publication.date>=(await nativeMarketDate('TWSE')||'')){const q=onlineStockResult(live,symbol).quote;if(q)return {data:q,effectiveDate:q.tradeDate,snapshotUpdatedAt:q.fetchedAt};}
   const retained=await readSnapshot<any>(key),native=await nativeQuoteAfter(symbol,retained?.data?.tradeDate||'1900-01-01');
@@ -110,6 +112,7 @@ export async function publishedMarketResource(resource:MarketResource,symbol:str
  if(resource==='institutional'){
   if(options.has('before')||options.has('dates')){if(options.has('before')&&options.has('dates'))throw new MarketReaderError('MARKET_READER_REQUEST_INVALID',400);const stock=catalog.stocks.find(s=>s.id===symbol)!,latest=await officialOnline('institutional',stock.market==='上櫃'?'TPEx':'TWSE');const page=await officialInstitutionalPage(symbol,stock.market,latest.publication?.date||latestCompletedDate(),options.get('before')||undefined,options.has('dates')?options.get('dates')!.split(','):undefined);return {data:{symbol,market:stock.market==='上市'?'TWSE':'TPEx',history:page,status:page.errors.length?'partial':'ok'},effectiveDate:page.through,snapshotUpdatedAt:null};}
   const market=catalog.stocks.find(s=>s.id===symbol)?.market==='上櫃'?'TPEx':'TWSE',live=await officialOnline('institutional',market,fresh),row=live.publication?.rows.find((r:any)=>r.id===symbol);
+  const stored=market==='TWSE'?await nativeInstitutionalStock(symbol):null;if(stored&&(!row||stored.publication.tradeDate>=row.date)){const r=stored.row,history=await readInstitutionalStock(symbol);return {data:{symbol,market,data:{date:r.date,foreignNet:r.foreign/1000,trustNet:r.trust/1000,dealerNet:r.dealer/1000,institutionalTotal:r.total/1000,source:r.source,status:'ok'},history,publication:stored.publication,status:'ok',onlineSource:{...live.online,mode:'verified-published',persisted:true}},effectiveDate:r.date,snapshotUpdatedAt:stored.publication.publishedAt};}
   if(row){const history=await onlineInstitutionalHistory(symbol,market==='TWSE'?'上市':'上櫃',row.date);const data={date:row.date,foreignNet:row.foreign/1000,trustNet:row.trust/1000,dealerNet:row.dealer/1000,institutionalTotal:row.total/1000,source:row.source,status:'ok'};return {data:{symbol,market,data,history,status:'ok',onlineSource:live.online},effectiveDate:row.date,snapshotUpdatedAt:live.publication!.fetchedAt};}
   const record=await readInstitutionalStock(symbol),day=record.days.at(-1),lots=(n:unknown)=>typeof n==='number'&&Number.isFinite(n)?n/1000:null;const data=day?{date:day.date,foreignNet:lots(day.foreign),trustNet:lots(day.trust),dealerSelfNet:null,dealerHedgeNet:null,dealerNet:lots(day.dealer),institutionalTotal:lots(day.total),source:record.source,status:'stale'}:null;return {data:{symbol,market,data,status:data?.status||'unavailable',onlineSource:live.online},effectiveDate:day?.date||null,snapshotUpdatedAt:null};
  }

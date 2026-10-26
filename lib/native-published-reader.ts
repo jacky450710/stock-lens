@@ -9,17 +9,26 @@ import {analyze} from './analysis';
 import {institutionalFlowView} from './remote-institutional-reader';
 import {validateDataset} from './dataset-validation';
 import {remoteSha} from './remote-market-reader';
+import {nativePublicationVersions,verifyNativePublication} from './native-publication';
 async function metadata(prefix:string){const db=(env as any).DB;if(!db)return [];return (await db.prepare('SELECT key,data_date,updated_at FROM data_snapshots WHERE key>=? AND key<? ORDER BY data_date DESC LIMIT 3').bind(prefix,prefix+'\uffff').all()).results||[];}
-export async function nativeMarketDate(market:'TWSE'|'TPEx'){const rows=await metadata('official-price-day:'+market+':');return rows.find((r:any)=>validDate(r.data_date)&&r.data_date<=latestCompletedDate())?.data_date||null;}
+export async function nativeMarketDate(market:'TWSE'|'TPEx'){if(market==='TWSE'){const p=(await nativePublicationVersions('price:TWSE')).find(p=>p.dataset==='price:TWSE');if(p)return p.tradeDate;}const rows=await metadata('official-price-day:'+market+':');return rows.find((r:any)=>validDate(r.data_date)&&r.data_date<=latestCompletedDate())?.data_date||null;}
 export async function nativeDay(market:'TWSE'|'TPEx',date:string){
  const key='official-price-day:'+market+':'+date,stored=await readSnapshot<any>(key,true);if(!stored||stored.dataDate!==date||stored.data.tradeDate!==date||stored.data.market!==(market==='TWSE'?'上市':'上櫃')||!Array.isArray(stored.data.rows)||stored.data.rows.length>3000)throw Error('NATIVE_PUBLICATION_INVALID');
- assertSnapshotIntegrity(key,stored.data,date,null);assertPublication(key,stored.data,date,null);return stored;
+ assertSnapshotIntegrity(key,stored.data,date,null);assertPublication(key,stored.data,date,null);if(stored.data.publication)await verifyNativePublication(key,stored.data,date);return stored;
 }
 export async function nativeQuoteAfter(symbol:string,after:string){
  const stock=catalog.stocks.find(s=>s.id===symbol);if(!stock)return null;const market=stock.market==='上櫃'?'TPEx':'TWSE',date=await nativeMarketDate(market);if(!date||date<=after)return null;
  const stored=await nativeDay(market,date),row=stored.data.rows.find((r:any)=>r.symbol===symbol);if(!row)return null;
  const r=priceIntegrity(row,{symbol,market:stock.market,tradeDate:date});
- return {id:symbol,market:stock.market,price:r.close,open:r.open,high:r.high,low:r.low,volume:r.volume,turnoverValue:r.turnoverValue,previous:r.previousClose,previousTradeDate:r.previousTradeDate,change:r.change,changePct:r.changePercent,changePercent:r.changePercent,changeUnavailable:r.changeUnavailable,tradeDate:date,time:date+'T14:30:00+08:00',fetchedAt:new Date(stored.updatedAt).toISOString(),quoteType:'official-daily',canonical:true,source:r.source,publication:{protocol:'sites-published-day-v1',date,recordCount:stored.data.rows.length,completeness:stored.data.completeness||'partial',generation:await remoteSha(stored.generation),verified:true}};
+ return {id:symbol,market:stock.market,price:r.close,open:r.open,high:r.high,low:r.low,volume:r.volume,turnoverValue:r.turnoverValue,previous:r.previousClose,previousTradeDate:r.previousTradeDate,change:r.change,changePct:r.changePercent,changePercent:r.changePercent,changeUnavailable:r.changeUnavailable,tradeDate:date,time:date+'T14:30:00+08:00',fetchedAt:new Date(stored.updatedAt).toISOString(),quoteType:'official-daily',canonical:true,source:r.source,publication:{...stored.data.publication,protocol:'sites-published-day-v1',date,recordCount:stored.data.rows.length,completeness:stored.data.completeness||'partial',generation:await remoteSha(stored.generation),verified:true}};
+}
+export async function nativeInstitutionalStock(symbol:string){
+ const stock=catalog.stocks.find(s=>s.id===symbol);if(stock?.market!=='上市')return null;
+ const publication=(await nativePublicationVersions('institutional:TWSE'))[0];if(!publication)return null;
+ const key='institutional-history:market:TWSE:'+publication.tradeDate,stored=await readSnapshot<any>(key,true);
+ if(!stored)throw Error('NATIVE_PUBLICATION_MISSING');
+ await verifyNativePublication(key,stored.data,publication.tradeDate,publication);
+ const row=stored.data.rows.find((r:any)=>r.id===symbol);return row?{row,publication}:null;
 }
 /** A quote never becomes a new bar. All intervening sessions require stored days/closures. */
 export async function nativeHistory(data:any,quote:any){
@@ -38,9 +47,10 @@ export async function nativeHistory(data:any,quote:any){
 export async function nativeInstitutionalView(saved:any,markets:readonly ('TWSE'|'TPEx')[]=['TWSE','TPEx']){
  let view=saved;
  for(const market of markets){
-  const meta=(await metadata('institutional-history:market:'+market+':'))[0];if(!meta||!validDate(meta.data_date))continue;
+  const published=market==='TWSE'?(await nativePublicationVersions('institutional:TWSE')).find(p=>p.dataset==='institutional:TWSE'):null;const meta=published?{key:'institutional-history:market:TWSE:'+published.tradeDate,data_date:published.tradeDate,updated_at:published.publishedAt}:(await metadata('institutional-history:market:'+market+':'))[0];if(!meta||!validDate(meta.data_date))continue;
   const day=(await readSnapshot<any>(meta.key,true))?.data;
   if(!day||day.status!=='READY'||day.tradeDate!==meta.data_date||day.market!==market||!validateDataset('institutional',day).valid)continue;
+  if(day.publication)await verifyNativePublication(meta.key,day,meta.data_date);
   let prices:any=null;try{const p=await nativeDay(market,meta.data_date);prices={date:meta.data_date,rows:p.data.rows};}catch{}
   view=institutionalFlowView(view,{dataset:market+':institutional',date:meta.data_date,generation:await remoteSha(meta.key+':'+meta.updated_at),rootHash:await remoteSha(JSON.stringify(day.rows)),recordCount:day.rows.length,rows:day.rows,completeness:'partial'} as any,prices);
  }

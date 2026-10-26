@@ -47,7 +47,7 @@ export async function officialDay(market:string,date:string,options:{persist?:bo
       return rows as ParsedDailyMarket[];
     }
     if(!r.ok)throw Error('OFFICIAL_PRICE_HTTP_'+r.status);
-    const payload:any=JSON.parse(await boundedText(r,2_000_000));if(!otc&&/沒有符合條件的資料/.test(String(payload?.stat))&&(!payload.data||payload.data.length===0)&&(!payload.tables||payload.tables.every((t:any)=>!t.data?.length)))throw Error('OFFICIAL_CONFIRMED_NO_SESSION');if(otc&&payload?.stat==='ok'&&disclosureDate(payload?.date)===date&&Array.isArray(payload.tables)&&payload.tables.every((t:any)=>Array.isArray(t.data)&&!t.data.length))throw Error('OFFICIAL_CONFIRMED_NO_SESSION');const parsed=otc?parseTpexPriceTable(payload,date):parseTwseMiIndex(payload,date);
+    const payload:any=JSON.parse(await boundedText(r,2_000_000));if(!otc&&/沒有符合條件的資料/.test(String(payload?.stat))&&(!payload.data||payload.data.length===0)&&(!payload.tables||payload.tables.every((t:any)=>!t.data?.length)))throw Error('OFFICIAL_CONFIRMED_NO_SESSION');if(otc&&payload?.stat==='ok'&&disclosureDate(payload?.date)===date&&Array.isArray(payload.tables)&&payload.tables.every((t:any)=>Array.isArray(t.data)&&!t.data.length))throw Error('OFFICIAL_CONFIRMED_NO_SESSION');if(!otc&&(payload.stat!=='OK'||String(payload.date)!==date.replaceAll('-','')))throw Error('OFFICIAL_PRICE_PUBLICATION_DATE_MISMATCH');const parsed=otc?parseTpexPriceTable(payload,date):parseTwseMiIndex(payload,date);
     const rows=validatedOfficialPriceRows(parsed,market,date);
     if(!rows.length)throw Error('OFFICIAL_PRICE_NO_VALID_DATA');
     if(options.persist!==false)await writeSnapshot(key,{market:otc?'上櫃':'上市',rows,source:otc?'TPEx':'TWSE',tradeDate:date},date);
