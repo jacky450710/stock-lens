@@ -1,0 +1,246 @@
+{
+  "recordedAt": "2026-10-26T10:44:33.029317+00:00",
+  "baseline": "9ac89a171763eeab30795f4b8a39bcded6851817",
+  "branch": "fix/tpex-round1-official-quotes",
+  "currentNetworkTest": {
+    "observedAt": "2026-10-26T10:38:57.870300+00:00",
+    "runtime": "Codex managed executor, NOT Sites",
+    "url": "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes",
+    "curlExitCode": 56,
+    "durationMs": 29,
+    "connectProxyDenied": true,
+    "upstreamStatus": null,
+    "upstreamDate": null,
+    "upstreamFormat": null,
+    "redirectFollowed": false,
+    "attempts": 1,
+    "errorClass": "PROXY_CONNECT_403",
+    "safeHeaderStatusLines": [
+      "HTTP/1.1 403 Forbidden"
+    ]
+  },
+  "retainedSitesEvidence": {
+    "sourceFile": "reports/otc-source-recovery-evidence.json",
+    "events": [
+      {
+        "observedAt": "2026-10-24T16:16:03.928Z",
+        "runtime": "Source Sites v56",
+        "event": "sites_official_online",
+        "httpStatus": 302,
+        "dataset": "price:TPEx",
+        "errorCode": "OFFICIAL_REDIRECT_ERROR_PAGE",
+        "persisted": false
+      },
+      {
+        "observedAt": "2026-10-24T16:16:03.928Z",
+        "runtime": "Source Sites v56",
+        "event": "official_tpex_redirect",
+        "origin": "https://www.tpex.org.tw",
+        "path": "/openapi/v1/tpex_mainboard_daily_close_quotes",
+        "httpStatus": 302,
+        "redirectOrigin": "https://www.tpex.org.tw",
+        "redirectPath": "/errors",
+        "followed": false
+      },
+      {
+        "observedAt": "2026-10-24T16:16:03.903Z",
+        "runtime": "Source Sites v56",
+        "event": "sites_official_online",
+        "httpStatus": 302,
+        "dataset": "institutional:TPEx",
+        "errorCode": "OFFICIAL_REDIRECT_ERROR_PAGE",
+        "persisted": false
+      },
+      {
+        "observedAt": "2026-10-24T16:16:03.903Z",
+        "runtime": "Source Sites v56",
+        "event": "official_tpex_redirect",
+        "origin": "https://www.tpex.org.tw",
+        "path": "/openapi/v1/tpex_3insti_daily_trading",
+        "httpStatus": 302,
+        "redirectOrigin": "https://www.tpex.org.tw",
+        "redirectPath": "/errors",
+        "followed": false
+      },
+      {
+        "observedAt": "2026-10-24T16:16:03.900Z",
+        "runtime": "Source Sites v56",
+        "event": "official_tpex_redirect",
+        "origin": "https://www.tpex.org.tw",
+        "path": "/openapi/v1/tpex_mainboard_quotes",
+        "httpStatus": 302,
+        "redirectOrigin": "https://www.tpex.org.tw",
+        "redirectPath": "/errors",
+        "followed": false
+      }
+    ],
+    "newSitesRequestExecuted": false,
+    "limit": "Historical v56 logs only; not a fresh v61 success and no complete TPEx raw array."
+  },
+  "retainedOfficialSelectedFields": {
+    "fixture": "tests/fixtures/official/tpex/2026-10-22-selected-quotes.json",
+    "sha256": "4db36a3ecdd04cd9e94a2a02647d7a13da01869d07911a87fb508eab5df0045a",
+    "scope": "three selected records; not entire response or current full-market data",
+    "before": {
+      "date": "2026-10-22",
+      "count": 3,
+      "coverage": {
+        "version": "otc-market-v1",
+        "catalogueCount": 890,
+        "catalogueIsOfficialTradingUniverse": false,
+        "receivedOrdinaryCount": 3,
+        "verifiedQuoteCount": 3,
+        "unpricedNoTradeCount": 0,
+        "invalidCount": 0,
+        "unmappedCatalogueCount": 0,
+        "missingPreviousCount": 3,
+        "verifiedChangeCount": 0,
+        "tradeDate": "2026-10-22",
+        "completeness": "partial",
+        "rejectedByReason": {},
+        "lastCheckFailed": false,
+        "errorCode": null,
+        "failedStockCount": null,
+        "fullMarketSuccess": false
+      },
+      "samples": [
+        {
+          "symbol": "6173",
+          "close": 293.5,
+          "providerChange": 9,
+          "reference": null,
+          "changePercent": null
+        },
+        {
+          "symbol": "6274",
+          "close": 1420,
+          "providerChange": -80,
+          "reference": null,
+          "changePercent": null
+        },
+        {
+          "symbol": "3105",
+          "close": 486,
+          "providerChange": -26,
+          "reference": null,
+          "changePercent": null
+        }
+      ]
+    },
+    "after": {
+      "date": "2026-10-22",
+      "count": 3,
+      "coverage": {
+        "version": "otc-market-v2",
+        "catalogueCount": 890,
+        "catalogueIsOfficialTradingUniverse": false,
+        "receivedOrdinaryCount": 3,
+        "verifiedQuoteCount": 3,
+        "unpricedNoTradeCount": 0,
+        "invalidCount": 0,
+        "unmappedCatalogueCount": 0,
+        "missingPreviousCount": 0,
+        "verifiedChangeCount": 3,
+        "tradeDate": "2026-10-22",
+        "completeness": "partial",
+        "rejectedByReason": {},
+        "lastCheckFailed": false,
+        "errorCode": null,
+        "failedStockCount": null,
+        "fullMarketSuccess": false
+      },
+      "samples": [
+        {
+          "symbol": "6173",
+          "close": 293.5,
+          "providerChange": 9,
+          "reference": 284.5,
+          "changePercent": 3.163444639718805,
+          "referenceMethod": "official-change",
+          "referenceTradeDate": "2026-10-22",
+          "previousTradeDate": null
+        },
+        {
+          "symbol": "6274",
+          "close": 1420,
+          "providerChange": -80,
+          "reference": 1500,
+          "changePercent": -5.333333333333334,
+          "referenceMethod": "official-change",
+          "referenceTradeDate": "2026-10-22",
+          "previousTradeDate": null
+        },
+        {
+          "symbol": "3105",
+          "close": 486,
+          "providerChange": -26,
+          "reference": 512,
+          "changePercent": -5.078125,
+          "referenceMethod": "official-change",
+          "referenceTradeDate": "2026-10-22",
+          "previousTradeDate": null
+        }
+      ]
+    }
+  },
+  "tests": {
+    "regression": {
+      "tests": 192,
+      "pass": 192,
+      "fail": 0,
+      "skipped": 0
+    },
+    "hmac-added-tests": {
+      "tests": 9,
+      "pass": 9,
+      "fail": 0,
+      "skipped": 0
+    },
+    "artifact": {
+      "tests": 4,
+      "pass": 4,
+      "fail": 0,
+      "skipped": 0
+    },
+    "locked-v32": {
+      "tests": 11,
+      "pass": 11,
+      "fail": 0,
+      "skipped": 0
+    }
+  },
+  "distinctTestCount": 208,
+  "countRule": "192 regression + one additional HMAC case + four artifact tests + eleven exact Locked v32 regressions; eight repeated cases excluded",
+  "build": "PASS",
+  "typecheck": {
+    "baselineCount": 127,
+    "candidateCount": 127,
+    "newAfterMissingD1GlobalDiagnosticNormalization": 0,
+    "status": "EXISTING_ERRORS",
+    "normalization": "TypeScript may switch TS2304/TS2552 suggestions for the same missing D1Database global; identity of that missing global is unchanged."
+  },
+  "unchangedPersistenceCoreFiles": [
+    "lib/premium-data-update.ts",
+    "lib/premium-batch-writer.ts",
+    "lib/native-publication.ts",
+    "lib/native-published-reader.ts",
+    "lib/source-update-context.ts",
+    "lib/source-update-cycle.ts",
+    "lib/source-update-host.ts",
+    "lib/source-update-health.ts",
+    "lib/source-update-monitor.ts",
+    "lib/official-daily.ts",
+    "lib/official-calendar.ts",
+    "worker/index.ts",
+    ".openai/hosting.json"
+  ],
+  "officialAcquisition": "BLOCKED_PROXY_AND_NO_FRESH_SITES_EVIDENCE",
+  "verifiedAlternativeSource": "NONE_THIS_ROUND",
+  "fullMarketChangeCoverage": "UNVERIFIED",
+  "isolatedAcceptance": "PASS",
+  "sitesRuntimeAcceptance": "NOT_TESTED_THIS_ROUND",
+  "formalDeployment": "NOT_EXECUTED",
+  "formalDbWrites": 0,
+  "secretsOrPermissionsChanged": false,
+  "pr62ModifiedOrMerged": false
+}
