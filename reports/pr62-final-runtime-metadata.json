@@ -1,0 +1,107 @@
+{
+  "capturedAtUtc": "2026-10-26 08:42:37 UTC",
+  "displayTimezone": "Asia/Taipei",
+  "source": {
+    "project_id": "appgprj_6ac7d3e5dd448191a733e606cae4b7b2",
+    "version": 61,
+    "url": "https://stock-lens-v2-premium-preview-jacky.jacky-peggy-6679.chatgpt.site",
+    "role": "owner",
+    "access_mode": "custom",
+    "viewerCount": 1,
+    "explicitUsersOnlyOwners": true,
+    "groupCount": 0,
+    "externalVisitors": 0,
+    "automations": [
+      {
+        "enabled": false,
+        "timezone": "Asia/Taipei",
+        "schedule": "BEGIN:VEVENT\nDTSTART;TZID=Asia/Taipei:20261014T160000\nRRULE:FREQ=DAILY;BYHOUR=16,17,19;BYMINUTE=0;BYSECOND=0\nEND:VEVENT"
+      }
+    ]
+  },
+  "locked": {
+    "project_id": "appgprj_6ad569d4c89c8191a573bd4568f3bcda",
+    "version": 32,
+    "url": "https://stock-lens-deployment-probe.jacky-peggy-6679.chatgpt.site",
+    "role": "owner",
+    "viewerCount": 1,
+    "explicitUsersOnlyOwners": true,
+    "groupCount": 0,
+    "externalVisitors": 0
+  },
+  "sourceEnvironment": {
+    "project_id": "appgprj_6ac7d3e5dd448191a733e606cae4b7b2",
+    "revision": 23,
+    "updated_at": "2026-10-25T23:22:47.223441+00:00",
+    "writerEnabled": false,
+    "writerConfigured": false,
+    "recoveryProofConfigured": false,
+    "ownerConfigured": true,
+    "backendSecretConfigured": false
+  },
+  "sourceVersions": [
+    {
+      "version": 61,
+      "version_id": "appgprj_6ac7d3e5dd448191a733e606cae4b7b2~appgver_45e9389a722c8191b30bae9085d4f779",
+      "commit": "b48b9386bd27cf593d4e4fee3a0a495f71083cdd",
+      "deployment_id": "appgdep_6ade8f4b6c9c81919a1f7ce6df3bee25",
+      "archiveHash": "sha256:35b9bf2d2fe24118cc44be28a47a166b0a18d8e042ac5740f26056cc709dca9c"
+    }
+  ],
+  "lockedVersions": [
+    {
+      "version": 32,
+      "version_id": "appgprj_6ad569d4c89c8191a573bd4568f3bcda~appgver_09a90f67f14081919e837e954281f9e9",
+      "commit": "2533646d0405679c83b349ed109b6289c01b2be8",
+      "deployment_id": "appgdep_6adce9771f9c8191a5f647ea0152c505",
+      "archiveHash": "sha256:0281a38f80e9f6a416951702ca62d38a28eb83284354e5bd68a40b2514797e89"
+    }
+  ],
+  "database": {
+    "project_id": "appgprj_6ac7d3e5dd448191a733e606cae4b7b2",
+    "bindings": [
+      "DB"
+    ],
+    "selected_binding_name": "DB",
+    "tables": [
+      "adjusted_price_history",
+      "company_profiles",
+      "data_snapshot_chunks",
+      "data_snapshots",
+      "email_accounts",
+      "email_sessions",
+      "email_verifications",
+      "etf_backfill_jobs",
+      "etf_holdings_reports",
+      "etf_master",
+      "etf_pool_exclusions",
+      "etf_refresh_status",
+      "etf_retry_queue",
+      "etf_source_evidence",
+      "etf_source_status",
+      "institutional_daily_history",
+      "market_snapshot_export_audits",
+      "market_snapshot_jobs",
+      "member_actions",
+      "member_analyses",
+      "members",
+      "monthly_revenue_history",
+      "production_etf_universe",
+      "stock_consistency_audits",
+      "trusted_market_snapshot_records",
+      "valuation_snapshots"
+    ],
+    "model_projection": {
+      "truncated": false,
+      "omitted_project_id": false,
+      "omitted_selected_binding": false,
+      "omitted_bindings": 0,
+      "omitted_tables": 0
+    }
+  },
+  "interpretation": {
+    "overviewIsNotSchemaOrMigrationJournalProof": true,
+    "backupAndRestoreNotVerified": true,
+    "productionMutationsPerformed": false
+  }
+}

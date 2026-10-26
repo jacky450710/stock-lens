@@ -1,0 +1,71 @@
+{
+  "recordedAtUtc": "2026-10-26T09:04:47.557671+00:00",
+  "reviewBaseline": "738e4529bc8f781491e19ab36af53dafdfbcabc3",
+  "formalSourceBaseline": "b48b9386bd27cf593d4e4fee3a0a495f71083cdd",
+  "sourceAcceptance": {
+    "tests": 146,
+    "passed": 146,
+    "failed": 0
+  },
+  "lockedUnchangedV32": {
+    "tests": 11,
+    "passed": 11,
+    "failed": 0
+  },
+  "artifact": {
+    "tests": 4,
+    "passed": 4,
+    "failed": 0
+  },
+  "totalDistinctTests": 161,
+  "build": "PASS",
+  "typescript": {
+    "baseline": 144,
+    "candidate": 131,
+    "new": [],
+    "removed": [
+      "lib/premium-data-update.ts: error TS7006: Parameter 'r' implicitly has an 'any' type.",
+      "lib/premium-data-update.ts: error TS7006: Parameter 'r' implicitly has an 'any' type.",
+      "lib/premium-data-update.ts: error TS7006: Parameter 'r' implicitly has an 'any' type.",
+      "lib/premium-data-update.ts: error TS7006: Parameter 'r' implicitly has an 'any' type.",
+      "lib/premium-data-update.ts: error TS7006: Parameter 'r' implicitly has an 'any' type.",
+      "lib/premium-data-update.ts: error TS7006: Parameter 's' implicitly has an 'any' type.",
+      "lib/premium-data-update.ts: error TS7006: Parameter 's' implicitly has an 'any' type.",
+      "lib/premium-data-update.ts: error TS7006: Parameter 's' implicitly has an 'any' type.",
+      "lib/premium-data-update.ts: error TS7006: Parameter 's' implicitly has an 'any' type.",
+      "lib/premium-data-update.ts: error TS7031: Binding element 'work' implicitly has an 'any' type.",
+      "lib/premium-data-update.ts: error TS7031: Binding element 'derivedWork' implicitly has an 'any' type.",
+      "lib/premium-data-update.ts: error TS7031: Binding element 'leaseToken' implicitly has an 'any' type.",
+      "lib/premium-data-update.ts: error TS7031: Binding element 'replicationCursor' implicitly has an 'any' type."
+    ]
+  },
+  "safetyDefects": [
+    {
+      "id": "RESOURCE_STOP_CROSS_PILOT_SCOPE",
+      "before": "Reproduced: resource_exceeded in earlier pilot did not stop new pilot date/normal job; upstream fetch attempted.",
+      "after": "PASS: same-dataset cross-scope fence before a new market lease/spool/upstream; independent T86 unaffected. Authorized nonce/coordinator metadata may record rejected attempts."
+    },
+    {
+      "id": "CALENDAR_UNBOUNDED_HTTP",
+      "before": "Static review: direct response.json had no maximum bytes and default redirect following.",
+      "after": "PASS: existing same-origin official fetch, manual redirects, 8s timeout and 2MB header/stream cap before calendar save."
+    }
+  ],
+  "releaseDecision": "BLOCKED_EXTERNAL_GATES",
+  "codeSafetyReview": "PASS_IN_REVIEWED_SCOPE_WITH_ISOLATED_REGRESSION",
+  "formalMigrationSideEffectsGuaranteedAbsent": false,
+  "formalMigrationJournalVerified": false,
+  "formalBackupAndRestoreVerified": false,
+  "formalCpuMemoryVerified": false,
+  "formalRuntimeTestPerformed": false,
+  "formalDbWrites": 0,
+  "formalEnvOrSecretChanges": 0,
+  "formalDeployments": 0,
+  "package": {
+    "sha256": "a93eccf0be70d1fcdb5e4c5fd6a84f851810a01ade89eb00c06c83192e9141ed",
+    "fileCount": 43,
+    "verifiedLocally": true,
+    "nativeSaveOrUploadPerformed": false
+  },
+  "evidenceLimitation": "Retained official fixtures and SQLite/PGlite tests are not formal D1 backup or Runtime evidence."
+}

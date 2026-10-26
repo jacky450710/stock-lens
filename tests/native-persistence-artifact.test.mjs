@@ -12,3 +12,7 @@ test('generated Worker has no Cron, queue, extra storage or D1 migration declara
 test('Worker keeps scheduled events inert and routes only into existing gated updater',()=>{
  const worker=readFileSync('worker/index.ts','utf8'),host=readFileSync('lib/source-update-host.ts','utf8');assert.match(worker,/async scheduled\(\)\{return;\}/);assert.match(worker,/url\.pathname===SOURCE_BROWSER_UPDATE_PATH/);assert.match(host,/SOURCE_UPDATER_ENABLED!=='1'/);assert.match(host,/recoveryReceipt\(vars\.SOURCE_UPDATER_RECOVERY_PROOF\)/);
 });
+
+test('client deployment files do not contain the server-only Writer or Reader credential bindings',()=>{
+ const files=readdirSync('dist/client',{recursive:true}).filter(n=>/\.js$/.test(String(n)));assert(files.length>0);for(const file of files){const text=readFileSync('dist/client/'+file,'utf8');for(const binding of ['SOURCE_UPDATER_SECRET','SOURCE_UPDATER_RECOVERY_PROOF','SOURCE_UPDATER_OWNER_USER_ID','MARKET_READER_V2_SECRET'])assert(!text.includes(binding),file+' contains server binding '+binding);}
+});

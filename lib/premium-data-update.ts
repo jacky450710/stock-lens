@@ -19,7 +19,7 @@ import {DATA_UPDATE_CONFIG as config,UPDATE_DATASETS,nextCalendarDate,retryDelay
 
 const binding=()=>{const db=(env as any).DB as D1Database;if(!db)throw Error('UPDATE_DB_UNAVAILABLE');return db};
 const id=(dataset:string)=>config.version+':'+dataset;
-export async function updateStates(pilotDate?:string){const r=await binding().prepare('SELECT payload FROM market_snapshot_jobs WHERE id>=? AND id<? ORDER BY id').bind(config.version+':',config.version+':\uffff').all<any>();return (r.results||[]).flatMap(r=>{try{const state=JSON.parse(r.payload);return (pilotDate?state.pilotDate===pilotDate:!state.pilotDate)?[state]:[];}catch{return []}});}
+export async function updateStates(pilotDate?:string,allScopes=false):Promise<any[]>{const r=await binding().prepare('SELECT payload FROM market_snapshot_jobs WHERE id>=? AND id<? ORDER BY id').bind(config.version+':',config.version+':\uffff').all<any>();return (r.results||[]).flatMap(r=>{try{const state=JSON.parse(r.payload);if(!state||typeof state!=='object'||Array.isArray(state))return [];return (allScopes||(pilotDate?state.pilotDate===pilotDate:!state.pilotDate))?[state]:[];}catch{return []}});}
 export async function updateStatus(detailed=false){
  const states=await updateStates(),db=binding();
  for(const [dataset,prefix] of [['price:TWSE','official-price-day:TWSE:'],['price:TPEx','official-price-day:TPEx:'],['institutional:TWSE','institutional-history:market:TWSE:'],['institutional:TPEx','institutional-history:market:TPEx:']]){
@@ -45,16 +45,17 @@ export async function runUpdateStep(dataset?:UpdateDataset,startDate?:string,opt
  if(options.targetDate&&(!validDate(options.targetDate)||options.targetDate>latestCompletedDate()))throw Error('UPDATE_TARGET_DATE_INVALID');
  if(options.pilotDate&&(!dataset||!['price:TWSE','institutional:TWSE'].includes(dataset)||options.pilotDate!==startDate||options.pilotDate!==options.targetDate))throw Error('SOURCE_UPDATER_PILOT_SCOPE_INVALID');
  const jobId=(value:string)=>id(value)+(options.pilotDate?':pilot:'+options.pilotDate:'');
- const vars=env as any,db=binding(),targetDate=options.targetDate||latestCompletedDate(),states=await updateStates(options.pilotDate),now=Date.now();
- if(options.pilotDate){
-  const prior=await db.prepare('SELECT payload FROM market_snapshot_jobs WHERE id=?').bind(id(dataset!)).first<any>();
-  if(prior&&JSON.parse(prior.payload).status==='resource_exceeded')return {dataset,status:'resource_exceeded',lastError:'SOURCE_UPDATER_RESOURCE_REVIEW_REQUIRED'};
- }
+ const vars=env as any,db=binding(),targetDate=options.targetDate||latestCompletedDate(),allStates=await updateStates(undefined,true),states=allStates.filter(s=>options.pilotDate?s.pilotDate===options.pilotDate:!s.pilotDate),now=Date.now();
+ // A different date/namespace is not a review of a prior resource stop.
+ // Preserve the existing same-job recovery rules; fence every other job in
+ // this dataset before any lease, spool or official fetch can be started.
  let batchSize=validatedBatchSize(options.batchSize??WRITER_CONFIG.batchSize);
  const choices=vars.PREMIUM_DATA_UPSTREAM?(['replication'] as UpdateDataset[]):UPDATE_DATASETS.filter(d=>d!=='replication');
  if(dataset&&!choices.includes(dataset))throw Error('UPDATE_DATASET_NOT_ALLOWED');
  const due=choices.filter(d=>{const s=states.find(r=>r.dataset===d);if(!s)return true;if(['resource_exceeded','blocked_validation','blocked_dependency'].includes(s.status))return false;if(s.nextRetryAt>now)return false;return s.work||s.derivedWork||s.replicationCursor||s.cursor?s.work||s.derivedWork||s.replicationCursor||s.cursor<=targetDate:s.targetDate!==targetDate||s.status==='partial'||d==='etf'&&now-(s.lastAttemptAt||0)>3600_000||d==='derived:market'&&now-(s.lastAttemptAt||0)>600_000;}).sort((a,b)=>(states.find(r=>r.dataset===a)?.lastAttemptAt||0)-(states.find(r=>r.dataset===b)?.lastAttemptAt||0));
  const chosen=dataset||due[0];if(!chosen)return {status:choices.some(d=>{const s=states.find(r=>r.dataset===d);return s&&s.status!=='complete';})?'waiting':'caught-up',...(await updateStatus())};
+ const current=states.find(s=>s.dataset===chosen);
+ if(allStates.some(s=>s.dataset===chosen&&s!==current&&s.status==='resource_exceeded'))return {dataset:chosen,status:'resource_exceeded',lastError:'SOURCE_UPDATER_RESOURCE_REVIEW_REQUIRED'};
  let state=states.find(r=>r.dataset===chosen)||{dataset:chosen,...(options.pilotDate?{pilotDate:options.pilotDate}:{}),status:'pending',source:chosen.split(':')[1]||chosen,completeness:'unavailable',lastSuccessAt:null,effectiveTradeDate:null};
  if(chosen.endsWith(':TWSE'))validateNativeCheckpoint(state,jobId(chosen));
  if(startDate&&state.work&&state.cursor!==startDate)throw Error('UPDATE_IN_FLIGHT_DATE_CONFLICT');

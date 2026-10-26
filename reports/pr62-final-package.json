@@ -1,0 +1,235 @@
+{
+  "preparedAtUtc": "2026-10-26T08:54:53.494181+00:00",
+  "status": "LOCALLY_VERIFIED_DEPLOYMENT_ARTIFACT_NOT_RELEASE_APPROVED",
+  "archiveFile": "source-worker.tar",
+  "archiveSha256": "a93eccf0be70d1fcdb5e4c5fd6a84f851810a01ade89eb00c06c83192e9141ed",
+  "bytes": 6574080,
+  "fileCount": 43,
+  "project": "appgprj_6ac7d3e5dd448191a733e606cae4b7b2",
+  "binding": "DB",
+  "builtFrom": "same runtime source state as the commit containing this receipt; pinned commit/tree are recorded in the external package receipt after commit",
+  "containsSql": false,
+  "containsEnvFiles": false,
+  "containsDatabaseBackup": false,
+  "uploadedToSites": false,
+  "formalMigrationJournalVerified": false,
+  "formalDeploymentPerformed": false,
+  "baseSavedArchivePhysicalDownload": "NOT_AVAILABLE: archive file could not be authorized/resolved; saved-version metadata only verified",
+  "files": [
+    {
+      "path": ".openai/hosting.json",
+      "bytes": 91,
+      "sha256": "0ab2f484c1203ccaf546003f04555e9d7f2e042a27ed20488d1cd01d8054f4dd"
+    },
+    {
+      "path": "client/.assetsignore",
+      "bytes": 24,
+      "sha256": "4f83140d5f4293ab55bd1207327e995c83258f1e7d3145b1b5d7a3d17fdfe0a7"
+    },
+    {
+      "path": "client/.vite/manifest.json",
+      "bytes": 3377,
+      "sha256": "6f0aabaef8fe4563c2a76b2266910d1304f79d5da29129139a239f30b2eae68c"
+    },
+    {
+      "path": "client/_headers",
+      "bytes": 125,
+      "sha256": "9e55124bccd40b43dbc6e002daa777fa8f32a230420152910784ca65501d9e0f"
+    },
+    {
+      "path": "client/assets/admin-panel-rluBJIuq.js",
+      "bytes": 7658,
+      "sha256": "9a9930d47547250c6e7772274cff50482672e6d91df314ff5b9709299866bd46"
+    },
+    {
+      "path": "client/assets/candle-chart-CO7iYdeU.js",
+      "bytes": 40195,
+      "sha256": "597ca186d93c7f3199606dd17b720f0bb9ef62125da524de524134e25b321b08"
+    },
+    {
+      "path": "client/assets/framework-CXnKph_e.js",
+      "bytes": 189805,
+      "sha256": "73b45b606448e4dc310fbe851d8089ee752f3eb081980b3a6fec88988820ee12"
+    },
+    {
+      "path": "client/assets/index-B7y4Cj64.css",
+      "bytes": 306896,
+      "sha256": "7432b9315f5f09a60608416fe6974d8e9f946eff63bb1221ae6246f9948f8640"
+    },
+    {
+      "path": "client/assets/index-CF_XJFGj.js",
+      "bytes": 81630,
+      "sha256": "71489617f392ac4582e5d581b96d0b78ee9338158acf6d84232eecf7aee0430e"
+    },
+    {
+      "path": "client/assets/layout-segment-context-Cmx0Cv8N.js",
+      "bytes": 283,
+      "sha256": "51ddf3d785431c6a6516034c8fe0714e82674847ebd248a75ae851cb853d55ab"
+    },
+    {
+      "path": "client/assets/member-portal-BdgTyv30.js",
+      "bytes": 7036,
+      "sha256": "4fa42d7366056d2ae7aafc3778d3e4fe969e42c7d192d8268d16b9417bd7c2a0"
+    },
+    {
+      "path": "client/assets/premium-theme-Cvl3PCfP.js",
+      "bytes": 3913,
+      "sha256": "a24b4dceb952a5d28b740bdc839147bc41a6f4b6b9277d59fa9b3f572b6c69eb"
+    },
+    {
+      "path": "client/assets/resonance-chart-BbWrRMGf.js",
+      "bytes": 3767,
+      "sha256": "c0889bf4e6545850c4851f9d1ea9c78c812f4e740c3b17c1c826c376e761399c"
+    },
+    {
+      "path": "client/assets/rolldown-runtime-S-ySWqyJ.js",
+      "bytes": 694,
+      "sha256": "5db5ba82eef00d1dee7e86e663098c9427d01183a88d357437daff295aec3e75"
+    },
+    {
+      "path": "client/assets/stock-home-B1CpP3ls.js",
+      "bytes": 932116,
+      "sha256": "00074016dbbcea9058081ae02b82b1702fe2f315bedefe8374fbcf089853f81b"
+    },
+    {
+      "path": "client/assets/stock-home-Dob0B5pZ.css",
+      "bytes": 2537,
+      "sha256": "1474cfe51ca7d69d71ebd92eb0ed2eac3d60d9ade34c33336cf949f2846cb3c2"
+    },
+    {
+      "path": "client/favicon.svg",
+      "bytes": 200,
+      "sha256": "988b4e35ee57dafc00bfcc3e30cf87ecf6fbb005ff19d1534ac5bd13bf1e597d"
+    },
+    {
+      "path": "client/icons/apple-touch-icon.png",
+      "bytes": 1762,
+      "sha256": "a07ba847682621eafb1e5897381e7c7992f90bf085fb3f9d71aff00cf5733dbb"
+    },
+    {
+      "path": "client/icons/icon-192.png",
+      "bytes": 1994,
+      "sha256": "368e4efcbbad6d0483ffd52fe29ba7d9dfad71bfdbed9f389d76c1ad338676eb"
+    },
+    {
+      "path": "client/icons/icon-512.png",
+      "bytes": 5786,
+      "sha256": "2396ae24c9c1883d45dff94943c0322875ca254c2d9d035628ff14552032c770"
+    },
+    {
+      "path": "client/manifest.webmanifest",
+      "bytes": 572,
+      "sha256": "76e570c5cb785c964a70a2cc7378ee2ce9718d1c4b2f21c42ecff057f6a2c471"
+    },
+    {
+      "path": "client/sw.js",
+      "bytes": 1278,
+      "sha256": "f404f76a24cfa115fceb6adcb46aa9e70a9a4fc7386d41f226fd4dab8df184bb"
+    },
+    {
+      "path": "client/writer-verification.js",
+      "bytes": 4401,
+      "sha256": "54db29b61789651ab14b9a2f79520e38708b5d36faa299b9ebbc3d1f3a066b7f"
+    },
+    {
+      "path": "server/.vite/manifest.json",
+      "bytes": 282,
+      "sha256": "77b44056d21dc6a6f747ca7bc69deb683271d21e6d665509692f2aeec3b3469e"
+    },
+    {
+      "path": "server/__vite_rsc_assets_manifest.js",
+      "bytes": 2104,
+      "sha256": "49b1f8cd2e4ff24227f6c321a1bb378bd7309f5c90c78dea15530bf197a2d5e0"
+    },
+    {
+      "path": "server/assets/index-B7y4Cj64.css",
+      "bytes": 306896,
+      "sha256": "7432b9315f5f09a60608416fe6974d8e9f946eff63bb1221ae6246f9948f8640"
+    },
+    {
+      "path": "server/image-config.json",
+      "bytes": 2,
+      "sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
+    },
+    {
+      "path": "server/index.js",
+      "bytes": 2280071,
+      "sha256": "ca31a1c291534c24dad1467927f2ae3f044a54472169f46c808483f56a818edd"
+    },
+    {
+      "path": "server/ssr/__vite_rsc_assets_manifest.js",
+      "bytes": 2104,
+      "sha256": "49b1f8cd2e4ff24227f6c321a1bb378bd7309f5c90c78dea15530bf197a2d5e0"
+    },
+    {
+      "path": "server/ssr/assets/admin-panel-xHPEAvfs.js",
+      "bytes": 13673,
+      "sha256": "050ba6d82ebe2b25966ba9f7634022fe23e94e50ba704f0145cd874b824b2210"
+    },
+    {
+      "path": "server/ssr/assets/candle-chart-DTd6dFYj.js",
+      "bytes": 68713,
+      "sha256": "11301df7e17532ee6f9fb01aee16c75fb88c32b516e398cbec4f49ed908dbc7d"
+    },
+    {
+      "path": "server/ssr/assets/error-boundary-BtqjDarb.js",
+      "bytes": 8466,
+      "sha256": "66cc4747f03d946856d3dc3ef448ff6b21c0a46572effc179f1f61ca7506f696"
+    },
+    {
+      "path": "server/ssr/assets/layout-segment-context-D_0Whi0z.js",
+      "bytes": 1765,
+      "sha256": "57a20666261afc066ff81482af3c8ca252a438e4254fcf8de303a162ddb90b2a"
+    },
+    {
+      "path": "server/ssr/assets/member-portal-CCqw2Zby.js",
+      "bytes": 12450,
+      "sha256": "7b99a738b0efdaddab1a80ef5c9cc2386ee997c152a2cd0f1636f4b1dc9520f8"
+    },
+    {
+      "path": "server/ssr/assets/premium-theme-Bq4TqP-3.js",
+      "bytes": 9633,
+      "sha256": "8dd284f813a65f86cadcb5536d042210c2ba9808c867bd05550218c204ca65b1"
+    },
+    {
+      "path": "server/ssr/assets/resonance-chart-Dj2UbyWk.js",
+      "bytes": 6531,
+      "sha256": "3dd20946906519c85ddb529b0b64309bb6fa30f087dd7565262b0cec9bc1f79a"
+    },
+    {
+      "path": "server/ssr/assets/stock-home-Cjpv4q44.js",
+      "bytes": 1628411,
+      "sha256": "dcad912d076662caedcd60b133e56d04eee879a66f33a5830a7984f872bd20c9"
+    },
+    {
+      "path": "server/ssr/assets/stock-home-Dob0B5pZ.css",
+      "bytes": 2537,
+      "sha256": "1474cfe51ca7d69d71ebd92eb0ed2eac3d60d9ade34c33336cf949f2846cb3c2"
+    },
+    {
+      "path": "server/ssr/index.js",
+      "bytes": 585978,
+      "sha256": "12c5a66c355c9933feef08c865ab2f8d95c010da79871a9cece077e907e566f8"
+    },
+    {
+      "path": "server/ssr/vinext-server.json",
+      "bytes": 86,
+      "sha256": "0587023a3ad2171627a320aef910146043bb815a9f9737649fc8203bd63f1362"
+    },
+    {
+      "path": "server/vinext-externals.json",
+      "bytes": 3,
+      "sha256": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570"
+    },
+    {
+      "path": "server/vinext-server.json",
+      "bytes": 86,
+      "sha256": "0587023a3ad2171627a320aef910146043bb815a9f9737649fc8203bd63f1362"
+    },
+    {
+      "path": "server/wrangler.json",
+      "bytes": 1317,
+      "sha256": "c3786712defb2bc11dc57208725d19e8b8819e62696cd17c8d63f6145a99379d"
+    }
+  ]
+}
