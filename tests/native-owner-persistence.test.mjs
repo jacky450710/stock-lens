@@ -30,3 +30,10 @@ test('browser coordinator cancels on pagehide and always removes its listener',a
  try{assert.equal((await m.requestOwnerPersistence()).errorCode,'SOURCE_PERSISTENCE_CANCELLED');assert.equal(calls,1);}finally{globalThis.window=savedWindow;globalThis.fetch=oldFetch;}
 });
 test('driver carries no server Secret, service bearer, HMAC or client-selected dataset/date',()=>{const code=readFileSync('lib/native-owner-persistence-client.ts','utf8');assert(!/SOURCE_UPDATER_SECRET|MARKET_READER_V2_SECRET|OAI-Sites-Authorization|X-Market-Reader-Signature/.test(code));assert(!/JSON.stringify\(\{(?:dataset|date)/.test(code));});
+
+test('read-only owner monitoring is not permission to write while disabled or recovery is missing',async()=>{
+ for(const extra of [{writerEnabled:false},{writerEnabled:true,recoveryStatus:'MISSING'}]){const h=harness(()=>Response.json(view('not-started',extra)));const r=await h.drive();assert.equal(r.status,'paused');assert.equal(h.requests.length,1);}
+});
+test('waiting official release or bounded history stops this foreground window without a timer retry',async()=>{
+ for(const state of ['waiting','bounded']){const h=harness(action=>Response.json(view(action?state:'running')));const result=await h.drive();assert.equal(result.status,state);assert.equal(h.requests.length,2);assert.equal(h.waits.length,0);}
+});

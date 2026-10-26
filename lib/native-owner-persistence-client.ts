@@ -26,12 +26,14 @@ export function createNativePersistenceDriver(deps:DriverDeps){
     // This authenticated GET is required before any write request. Disabled or
     // non-owner callers never POST, and retries never mint service credentials.
     view=await read();onProgress(view);
+    if(view.writerEnabled===false)return failure('SOURCE_UPDATER_DISABLED');
+    if(view.recoveryStatus&&view.recoveryStatus!=='VALID')return failure('SOURCE_UPDATER_RECOVERY_REQUIRED');
     let action=force?'force':view.status==='running'?'continue':'check';
     while(sent<PERSISTENCE_CLIENT_LIMITS.steps){
      if(deps.now()-start>=PERSISTENCE_CLIENT_LIMITS.wallMs)return failure('SOURCE_PERSISTENCE_WALL_LIMIT');
      if(signal?.aborted)return failure('SOURCE_PERSISTENCE_CANCELLED');
      sent++;view=await read(action);onProgress(view);
-     if(['current','partial','not-started'].includes(view.status))return {...view,requestsSent:sent};
+     if(['current','partial','not-started','waiting','bounded'].includes(view.status))return {...view,requestsSent:sent};
      if(!['running','paced','already-running'].includes(view.status))return failure('SOURCE_PERSISTENCE_STATUS_INVALID');
      const wait=Number(view.nextStepAfterMs);await deps.sleep(Math.min(PERSISTENCE_CLIENT_LIMITS.maxWaitMs,Math.max(PERSISTENCE_CLIENT_LIMITS.minWaitMs,Number.isFinite(wait)?wait:600)),signal);
      action='continue';

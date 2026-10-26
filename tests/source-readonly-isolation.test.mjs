@@ -6,11 +6,14 @@ import {resolve} from 'node:path';
 async function load(entry='worker/index.ts',spy=false){
  const result=await build({entryPoints:[entry],bundle:true,platform:'node',format:'esm',write:false,plugins:[{name:'isolation',setup(b){
   b.onResolve({filter:/^vinext\/server\/app-router-entry$/},()=>({path:'product-ui',namespace:'mock'}));
-  b.onResolve({filter:/^cloudflare:workers$/},args=>args.importer.endsWith('/source-reader-runtime.ts')?{path:'runtime',namespace:'mock'}:{path:resolve('lib/source-reader-runtime.ts')});
+  b.onResolve({filter:/^cloudflare:workers$/},args=>(args.importer.endsWith('/source-reader-runtime.ts')||args.importer.endsWith('/source-update-host.ts'))?{path:'runtime',namespace:'mock'}:{path:resolve('lib/source-reader-runtime.ts')});
   if(spy)b.onResolve({filter:/market-readonly-inspection$/},()=>({path:'inspection',namespace:'mock'}));
   b.onLoad({filter:/.*/,namespace:'mock'},({path})=>({contents:path==='product-ui'?`export default {async fetch(req,env){if(Object.keys(env).join(',')!=='ASSETS')throw Error('RAW_BINDING_LEAK');globalThis.__uiCalls=(globalThis.__uiCalls||0)+1;return new Response('<html>existing UI</html>',{headers:{'Content-Type':'text/html'}})}}`:path==='runtime'?'export const env=globalThis.__isolationEnv; export function waitUntil(){throw Error("UNEXPECTED_BACKGROUND")}':'export async function readonlyMarketInspection(req){globalThis.__inspectionCalls++;return Response.json({allowed:true});}',loader:'js'}));
  }}]});
- return import('data:text/javascript;base64,'+Buffer.from(result.outputFiles[0].text).toString('base64')+'#'+crypto.randomUUID());
+ const module=await import('data:text/javascript;base64,'+Buffer.from(result.outputFiles[0].text).toString('base64')+'#'+crypto.randomUUID());
+ if(entry!=='worker/index.ts')return module;
+ // Workers always supplies bindings; reproduce that invocation contract.
+ return {...module,default:{...module.default,fetch:(request,bindings=globalThis.__isolationEnv,ctx={})=>module.default.fetch(request,bindings,ctx)}};
 }
 const base={STOCK_LENS_MODE:'unlocked',DATA_JOB_OWNER_PRIVATE:'1',PREMIUM_READONLY_INSPECT_ENABLED:'1'};
 const origin='https://source.invalid';
@@ -22,9 +25,9 @@ test('real entry rejects every legacy HTTP family before binding access, upstrea
   const paths=['/api/data-refresh','/api/admin/data-update','/internal/data-update','/internal/data-update?operation=inspect','/internal/data-update?operation=replay-last-batch','/internal/trusted-market-snapshot','/internal/premium-data','/mcp','/internal/etf-backfill','/api/member','/api/admin/members','/admin','/account','/_vinext/image?url=test'];
   for(const path of paths)for(const method of ['GET','POST','PUT','PATCH','DELETE','OPTIONS','HEAD']){
    const response=await worker.fetch(new Request(origin+path,{method}),{}, {waitUntil(){throw Error('UNEXPECTED_BACKGROUND')}});
-   assert.equal(response.status,503,method+' '+path);
+   assert.equal(response.status,path==='/api/data-refresh'&&method!=='POST'?405:503,method+' '+path);
   }
-  await worker.scheduled({}, {},{waitUntil(){throw Error('UNEXPECTED_SCHEDULE')}});
+  for(const flag of ['0','1']){globalThis.__isolationEnv.SOURCE_UPDATER_ENABLED=flag;await worker.scheduled({}, globalThis.__isolationEnv,{waitUntil(){throw Error('UNEXPECTED_SCHEDULE')}});}
   assert.deepEqual(Object.keys(worker).sort(),['fetch','scheduled']);assert.equal(network,0);
  }finally{globalThis.fetch=old}
 });
@@ -64,7 +67,7 @@ test('diagnostic packaging hook never copies SQL migrations or declares new stor
 
 test('real Worker exposes the default-off signed Reader while all update entries remain closed',async()=>{
  const previous=fetch;let reads=0,network=0;
- globalThis.fetch=()=>{network++;throw Error('UNEXPECTED_PROVIDER')};
+ globalThis.fetch=input=>{assert(['https://www.twse.com.tw','https://openapi.twse.com.tw','https://mopsov.twse.com.tw'].includes(new URL(input).origin));network++;throw Error('SYNTHETIC_OFFICIAL_UNAVAILABLE')};
  const secret='synthetic-reader-entry-test-not-a-runtime-credential';
  const bars=Array.from({length:60},(_,i)=>({date:new Date(Date.UTC(2026,6,1+i)).toISOString().slice(0,10),open:100,high:102,low:99,close:101,volume:1000}));
  const stock={id:'2330',name:'Synthetic fixture',market:'上市',bars,analysis:{synthetic:true},source:'TWSE synthetic fixture'};
@@ -74,7 +77,7 @@ test('real Worker exposes the default-off signed Reader while all update entries
  },batch(){throw Error('UNEXPECTED_WRITE')},exec(){throw Error('UNEXPECTED_WRITE')}}};
  try{
   const {default:worker}=await load(),p=await load('lib/market-reader-protocol.ts');
-  const signed=async(resource,extra={})=>{const url=origin+p.MARKET_READER_PATH+'?resource='+resource+(resource==='stock'?'&symbol=2330':''),time=String(Date.now()),nonce=crypto.randomUUID();return new Request(url,{headers:{'X-Market-Reader-Client':p.MARKET_READER_CLIENT_ID,'X-Market-Reader-Time':time,'X-Market-Reader-Nonce':nonce,'X-Market-Reader-Signature':await p.readerMac(secret,p.readerRequestText(time,nonce,new URL(url).pathname+new URL(url).search)),...extra}})};
+  const signed=async(resource,extra={})=>{const url=origin+p.MARKET_READER_PATH+'?resource='+resource+(resource==='stock'?'&symbol=2330&contract='+p.STOCK_ANALYSIS_CONTRACT:''),time=String(Date.now()),nonce=crypto.randomUUID();return new Request(url,{headers:{'X-Market-Reader-Client':p.MARKET_READER_CLIENT_ID,'X-Market-Reader-Time':time,'X-Market-Reader-Nonce':nonce,'X-Market-Reader-Signature':await p.readerMac(secret,p.readerRequestText(time,nonce,new URL(url).pathname+new URL(url).search)),...extra}})};
   let response=await worker.fetch(await signed('stock'));assert.equal(response.status,503);assert.equal((await response.json()).errorCode,'MARKET_READER_DISABLED');assert.equal(reads,0);
   globalThis.__isolationEnv.MARKET_READER_V2_ENABLED='1';
   for(const extra of [{},{'X-Market-Reader-Client':'wrong-site'},{'X-Market-Reader-Signature':'forged'}]){
@@ -82,18 +85,18 @@ test('real Worker exposes the default-off signed Reader while all update entries
    assert.equal((await worker.fetch(req)).status,403);assert.equal(reads,0);
   }
   assert.equal((await worker.fetch(new Request(origin+p.MARKET_READER_PATH,{method:'POST'}))).status,405);assert.equal(reads,0);
-  const req=await signed('stock');response=await worker.fetch(req);assert.equal(response.status,200);
+  const req=await signed('stock');response=await worker.fetch(req);assert.equal(response.status,200,await response.clone().text());
   const body=await response.text(),data=JSON.parse(body);assert.equal(data.data.id,'2330');assert.equal(data.data.bars.length,60);assert.equal(data.data.needsRevalidation,false);
   assert.equal(data.effectiveDate,bars.at(-1).date);assert.equal(data.clientSiteId,p.MARKET_READER_CLIENT_ID);
   assert(p.macEqual(response.headers.get('X-Market-Reader-Signature'),await p.readerMac(secret,req.headers.get('X-Market-Reader-Nonce')+'\n'+body)));assert(!body.includes(secret));
   const product=await worker.fetch(new Request(origin+'/api/stock?id=2330',{method:'POST',headers:{origin}}));
-  assert.equal(product.status,200);const actual=await product.json();assert.equal(actual.id,'2330');assert.equal(actual.bars.length,60);assert.equal(actual.readOnlySource,true);
+  assert.equal(product.status,200);const actual=await product.json();assert.equal(actual.id,'2330');assert.equal(actual.bars.length,60);assert.equal(product.headers.get('X-Stock-Lens-Read-Only'),'official-read-through-no-d1-writes');assert.equal(actual.analysisChargeable,false);
   assert.equal((await worker.fetch(new Request(origin+'/api/stock?id=2330',{method:'POST',headers:{origin:'https://foreign.invalid'}}))).status,403);
   assert.equal((await worker.fetch(new Request(origin+'/api/stock?id=2330',{method:'POST',headers:{origin},body:'{}'}))).status,403);
   const beforeReplay=reads;const replay=await worker.fetch(req);assert.equal(replay.status,403);assert.equal((await replay.json()).errorCode,'MARKET_READER_REPLAY_REJECTED');assert.equal(reads,beforeReplay);
   const after=reads;assert(after>0);
   for(const path of ['/api/data-refresh','/api/admin/data-update','/internal/data-update?operation=step','/internal/premium-data','/api/member'])assert.equal((await worker.fetch(new Request(origin+path,{method:'POST'}))).status,503);
-  await worker.scheduled();assert.equal(reads,after);assert.equal(network,0);
+  await worker.scheduled();assert.equal(reads,after);assert(network>0&&network<=24,'only bounded official read attempts');
  }finally{globalThis.fetch=previous}
 });
 

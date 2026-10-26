@@ -32,7 +32,7 @@ test('post-write response interruption resumes from verified checkpoint; old 110
  // Reuse one real committed generation and rewind only its isolated test checkpoint.
  const snap=sqlite.prepare('SELECT payload FROM data_snapshots WHERE key=?').get('official-price-day:TWSE:2026-10-22'),generation=snap.payload.split(':').slice(1,-1).join(':'),parts=sqlite.prepare('SELECT chunk_index,payload FROM data_snapshot_chunks WHERE key=? ORDER BY chunk_index').all(generation);
  const writer=await import('./v2-runtime.mjs').then(x=>x.loadRuntime('lib/premium-batch-writer.ts',true));
- const raw=JSON.parse(parts.map(r=>r.payload).join('')),work=await writer.beginRowWrite('official-price-day:TWSE:2026-10-21',{...raw,tradeDate:'2026-10-21',rows:raw.rows.slice(0,25).map(r=>({...r,date:'2026-10-21',tradeDate:'2026-10-21'}))},'2026-10-21','synthetic-interruption-only',25);
+ const raw=JSON.parse(parts.map(r=>r.payload).join('')),work=await writer.beginRowWrite('official-price-day:TWSE:2026-10-21',{...raw,tradeDate:'2026-10-21',rows:raw.rows.slice(0,25).map(r=>({...r,date:'2026-10-21',tradeDate:'2026-10-21'}))},'2026-10-21',id,25);
  // Above is explicitly synthetic interruption data, never described as real 10/21 evidence.
  const validated=await writer.stepRowWrite(work);await writer.stepRowWrite(validated);const chunkCount=sqlite.prepare('SELECT COUNT(*) n FROM data_snapshot_chunks WHERE key=?').get(work.generation).n;
  sqlite.prepare('INSERT OR REPLACE INTO market_snapshot_jobs VALUES(?,0,?)').run(id,JSON.stringify({dataset:'price:TWSE',status:'running',cursor:'2026-10-21',work:validated,resumePolicy:'source-native-v1',writerRelease:'premium-writer-v25b-1'}));
@@ -65,4 +65,13 @@ test('pilot job isolation cannot bypass a legacy 1102 resource circuit',async()=
  const originalClock=Date.now,originalProof=vars.SOURCE_UPDATER_RECOVERY_PROOF,now=Math.max(originalClock(),sqlite.prepare('SELECT MAX(lease_until) n FROM market_snapshot_jobs WHERE id LIKE ?').get('source-updater-nonce:%').n||0)+61000;Date.now=()=>now;const p=JSON.parse(originalProof);vars.SOURCE_UPDATER_RECOVERY_PROOF=JSON.stringify({...p,capturedAt:new Date(now-1000).toISOString(),expiresAt:new Date(now+3600000).toISOString()});
  const id='premium-update-v24:price:TWSE',saved=sqlite.prepare('SELECT * FROM market_snapshot_jobs WHERE id=?').get(id),blocked=JSON.stringify({dataset:'price:TWSE',status:'resource_exceeded',lastError:'1102',writerRelease:'premium-writer-v25b-1'});sqlite.prepare('INSERT OR REPLACE INTO market_snapshot_jobs VALUES(?,0,?)').run(id,blocked);const pointer=sqlite.prepare('SELECT payload FROM data_snapshots WHERE key=?').get('native-publication:price:TWSE').payload;
  try{const r=await m.nativeSourceUpdate(await request({dataset:'price:TWSE',date:'2026-10-21'}),{...vars,SOURCE_UPDATER_PILOT_DATE:'2026-10-21'}),out=await r.json();assert.equal(r.status,200,JSON.stringify(out));assert.equal(out.result.status,'resource_exceeded');assert.equal(out.result.lastError,'SOURCE_UPDATER_RESOURCE_REVIEW_REQUIRED');assert.equal(sqlite.prepare('SELECT payload FROM market_snapshot_jobs WHERE id=?').get(id).payload,blocked);assert.equal(sqlite.prepare('SELECT payload FROM data_snapshots WHERE key=?').get('native-publication:price:TWSE').payload,pointer);assert(!sqlite.prepare('SELECT id FROM market_snapshot_jobs WHERE id=?').get(id+':pilot:2026-10-21'));}finally{Date.now=originalClock;vars.SOURCE_UPDATER_RECOVERY_PROOF=originalProof;sqlite.prepare('INSERT OR REPLACE INTO market_snapshot_jobs VALUES(?,?,?)').run(saved.id,saved.lease_until,saved.payload);}
+});
+
+test('runtime forwards only the non-secret Writer flag for foreground readiness',()=>{
+ assert.equal(m.env.SOURCE_UPDATER_ENABLED,'1');assert.equal(m.env.SOURCE_UPDATER_SECRET,undefined);assert.equal(m.env.SOURCE_UPDATER_RECOVERY_PROOF,undefined);assert.equal(m.env.SOURCE_UPDATER_OWNER_USER_ID,undefined);
+});
+
+test('closure chunk exception is limited to the current market/date, never another key or Reader write',async()=>{
+ const scope={db:vars.DB,dataset:'price:TWSE',date:'2026-10-22',jobId:'premium-update-v24:price:TWSE',token:'synthetic-current-token',started:performance.now(),sql:0,sqlMs:0,writes:0};
+ await m.withUpdateScope(scope,async()=>{for(const key of ['verified-market-closure:TPEx:2026-10-22:chunk','verified-market-closure:TWSE:2026-10-21:chunk'])assert.throws(()=>m.updateDatabase().prepare('INSERT INTO data_snapshot_chunks (key,chunk_index,payload) VALUES (?,?,?)').bind(key,0,'{}'),/CAPABILITY_DENIED/);});
 });

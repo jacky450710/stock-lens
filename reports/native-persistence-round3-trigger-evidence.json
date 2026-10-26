@@ -1,0 +1,27 @@
+{
+  "project_id": "appgprj_6ac7d3e5dd448191a733e606cae4b7b2",
+  "version": 61,
+  "current_user_role": "owner",
+  "automations": [
+    {
+      "enabled": false,
+      "schedule": "BEGIN:VEVENT\nDTSTART;TZID=Asia/Taipei:20261014T160000\nRRULE:FREQ=DAILY;BYHOUR=16,17,19;BYMINUTE=0;BYSECOND=0\nEND:VEVENT",
+      "timezone": "Asia/Taipei"
+    }
+  ],
+  "toolInventory": [
+    {
+      "name": "mcp__codex_apps__sites_create_schedule",
+      "description": "Create and link a cloud task for a published Site when the user has requested scheduling. Before creating a new schedule, read get_site. If automations is missing or null, do not create. Copy schedule_request_id into request_id for a new schedule. Returns the saved task. Reuse request_id and task details on retries. This tool is part of plugin `Sites`."
+    }
+  ],
+  "interpretation": {
+    "platformSchedulingDocumented": true,
+    "siteMcpDeclared": false,
+    "workerScheduledHandler": "inert",
+    "unattendedWriterAuthenticationVerified": false,
+    "backgroundStatus": "BACKGROUND_NOT_SUPPORTED",
+    "scope": "Current Site/candidate authorization and continuation path, not a claim that Sites has no scheduling product.",
+    "productionConfigurationChanged": false
+  }
+}

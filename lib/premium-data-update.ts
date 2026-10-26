@@ -1,3 +1,4 @@
+import {validateNativeCheckpoint} from './source-update-health';
 import {nativeDataset,activateNativePublication,verifyNativePublication} from './native-publication';
 import {env} from 'cloudflare:workers';
 import hosting from '../.openai/hosting.json';
@@ -55,6 +56,7 @@ export async function runUpdateStep(dataset?:UpdateDataset,startDate?:string,opt
  const due=choices.filter(d=>{const s=states.find(r=>r.dataset===d);if(!s)return true;if(['resource_exceeded','blocked_validation','blocked_dependency'].includes(s.status))return false;if(s.nextRetryAt>now)return false;return s.work||s.derivedWork||s.replicationCursor||s.cursor?s.work||s.derivedWork||s.replicationCursor||s.cursor<=targetDate:s.targetDate!==targetDate||s.status==='partial'||d==='etf'&&now-(s.lastAttemptAt||0)>3600_000||d==='derived:market'&&now-(s.lastAttemptAt||0)>600_000;}).sort((a,b)=>(states.find(r=>r.dataset===a)?.lastAttemptAt||0)-(states.find(r=>r.dataset===b)?.lastAttemptAt||0));
  const chosen=dataset||due[0];if(!chosen)return {status:choices.some(d=>{const s=states.find(r=>r.dataset===d);return s&&s.status!=='complete';})?'waiting':'caught-up',...(await updateStatus())};
  let state=states.find(r=>r.dataset===chosen)||{dataset:chosen,...(options.pilotDate?{pilotDate:options.pilotDate}:{}),status:'pending',source:chosen.split(':')[1]||chosen,completeness:'unavailable',lastSuccessAt:null,effectiveTradeDate:null};
+ if(chosen.endsWith(':TWSE'))validateNativeCheckpoint(state,jobId(chosen));
  if(startDate&&state.work&&state.cursor!==startDate)throw Error('UPDATE_IN_FLIGHT_DATE_CONFLICT');
  if(startDate&&(!validDate(startDate)||startDate>targetDate||Date.parse(targetDate)-Date.parse(startDate)>config.maxCalendarDays*86400000))throw Error('UPDATE_START_DATE_INVALID');
  if(['resource_exceeded','blocked_validation','blocked_dependency'].includes(state.status)&&!options.recoverInterrupted)return state;
@@ -87,7 +89,7 @@ export async function runUpdateStep(dataset?:UpdateDataset,startDate?:string,opt
      if(state.work.stage==='complete'&&price){const published=(await readSnapshot<any>(state.work.key,true))?.data;state.publication=state.work.publication||published.publication||state.publication;result.completeness=published.rows.every((r:any)=>!r.changeUnavailable)?'complete':'partial';finish();}
     }else if(state.work.key==='institutional-history:official-v1'){result={status:'ready',count:state.work.totalItems};finish();}
     else{
-     const day=(await readSnapshot<any>(state.work.key,true))?.data;if(!day)throw Error('INSTITUTIONAL_PUBLISHED_DAY_MISSING');
+     const savedDay=await readSnapshot<any>(state.work.key,true),day=savedDay?.data;if(!day)throw Error('INSTITUTIONAL_PUBLISHED_DAY_MISSING');if(!state.publication&&nativeDataset(state.work.key))state.publication=await activateNativePublication(state.work.key,savedDay);
      result=await materializeInstitutionalBatch(day,state.materializeCursor||0,batchSize);state.materializeCursor=result.cursor;state.stage='materialize';
      if(result.done){const old=(await readSnapshot<any>('institutional-history:official-v1',true))?.data,other=(old?.rows||[]).filter((r:any)=>r.market!==label),oldDate=old?.dates?.[market==='TWSE'?'twse':'tpex'];
       const selected=oldDate>state.cursor?(old.rows||[]).filter((r:any)=>r.market===label):day.rows,dates={...old?.dates,[market==='TWSE'?'twse':'tpex']:oldDate>state.cursor?oldDate:state.cursor};

@@ -1,3 +1,4 @@
+import {ownerUpdateMonitor} from './source-update-monitor';
 // This module alone obtains raw hosting bindings; no raw binding escapes its request scope.
 // @ts-expect-error Host supplies Workers bindings.
 import {env as rawEnv} from 'cloudflare:workers';
@@ -12,7 +13,7 @@ import {readSnapshot} from './server-snapshot';
 import {runUpdateStep} from './premium-data-update';
 import {jsonUtf8} from './json-response';
 import {validDate,latestCompletedDate} from './data-integrity';
-import {nativeUpdateCycle} from './source-update-cycle';
+import {nativeUpdateCycle,cycleView} from './source-update-cycle';
 export const SOURCE_UPDATE_PATH='/internal/source-update-step';
 export const SOURCE_UPDATE_ID='appgprj_6ac7d3e5dd448191a733e606cae4b7b2';
 export const SOURCE_UPDATE_CLIENT='source-native-task-v1';
@@ -83,13 +84,18 @@ export const SOURCE_BROWSER_UPDATE_PATH='/api/source-update';
 export async function nativeBrowserUpdate(request:Request,vars:any=rawEnv,run:any=runUpdateStep){
  const url=new URL(request.url);
  if(url.pathname!==SOURCE_BROWSER_UPDATE_PATH||url.search||!['GET','POST'].includes(request.method))return error('SOURCE_UPDATER_REQUEST_REJECTED',405);
- if(hosting.project_id!==SOURCE_UPDATE_ID||vars.STOCK_LENS_MODE!=='unlocked'||vars.DATA_JOB_OWNER_PRIVATE!=='1'||vars.SOURCE_UPDATER_ENABLED!=='1')return error('SOURCE_UPDATER_DISABLED');
+ if(hosting.project_id!==SOURCE_UPDATE_ID||vars.STOCK_LENS_MODE!=='unlocked'||vars.DATA_JOB_OWNER_PRIVATE!=='1'||request.method==='POST'&&vars.SOURCE_UPDATER_ENABLED!=='1')return error('SOURCE_UPDATER_DISABLED');
  let pilotDate:string|undefined;try{pilotDate=configuredPilotDate(vars);}catch{return error('SOURCE_UPDATER_PILOT_DATE_INVALID',400);}
  const owner=vars.SOURCE_UPDATER_OWNER_USER_ID;
  if(typeof owner!=='string'||!owner||request.headers.get('oai-authenticated-user-id')!==owner||request.headers.has('OAI-Sites-Authorization')||request.headers.has('X-Market-Reader-Signature'))return error('SOURCE_UPDATER_OWNER_REQUIRED',403);
  // Do not use Site/account owner IDs interchangeably: this must be the documented
  // Site-scoped browser identity, configured through a verified owner session.
  if(request.method==='POST'&&(request.headers.get('Origin')!==url.origin||request.headers.get('Sec-Fetch-Site')!=='same-origin'||request.headers.get('X-Stock-Lens-Update')!=='native-v1'||request.headers.get('Content-Type')!=='application/json'))return error('SOURCE_UPDATER_CSRF_REJECTED',403);
+ if(request.method==='GET'){
+  if(!vars.DB)return error('SOURCE_UPDATER_DATABASE_UNAVAILABLE');
+  let recoveryStatus='VALID';try{recoveryReceipt(vars.SOURCE_UPDATER_RECOVERY_PROOF);}catch{recoveryStatus=vars.SOURCE_UPDATER_RECOVERY_PROOF?'INVALID_OR_EXPIRED':'MISSING';}
+  try{let cycle:any;try{cycle=await nativeUpdateCycle(vars.DB,'status',async()=>{throw Error('READ_ONLY_STATUS');},Date.now(),['price:TWSE','institutional:TWSE'],pilotDate);}catch{cycle={...cycleView(null),status:'partial',errorCode:'SOURCE_UPDATER_CHECKPOINT_CORRUPT',errorClass:'CHECKPOINT_INVALID'};}return jsonUtf8(await ownerUpdateMonitor(vars.DB,cycle,vars.SOURCE_UPDATER_ENABLED==='1',recoveryStatus,pilotDate),{headers:{'Cache-Control':'private, no-store'}});}catch{return error('SOURCE_UPDATER_MONITOR_UNAVAILABLE');}
+ }
  try{recoveryReceipt(vars.SOURCE_UPDATER_RECOVERY_PROOF);}catch{return error('SOURCE_UPDATER_RECOVERY_REQUIRED');}
  if(!vars.DB)return error('SOURCE_UPDATER_DATABASE_UNAVAILABLE');
  let action='status';

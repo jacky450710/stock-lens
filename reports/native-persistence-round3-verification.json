@@ -1,0 +1,285 @@
+{
+  "recordedAt": "2026-10-26T05:44:08.886125+00:00",
+  "baseline": "73e46b34f5829b8a96e954ce92dec95300d6748c",
+  "acceptance": {
+    "tests": 141,
+    "passed": 141,
+    "failed": 0
+  },
+  "unchangedLockedV32": {
+    "commit": "2533646d0405679c83b349ed109b6289c01b2be8",
+    "tests": 11,
+    "passed": 11,
+    "failed": 0,
+    "database": "isolated PGlite, no Supabase cloud connection"
+  },
+  "productionArtifact": {
+    "tests": 3,
+    "passed": 3,
+    "failed": 0
+  },
+  "totalDistinctTests": 155,
+  "typescript": {
+    "baseline": 144,
+    "candidate": 144,
+    "new": [],
+    "removed": []
+  },
+  "build": "PASS",
+  "fixtures": [
+    {
+      "file": "twse-official-20261019.json.gz",
+      "date": "20261019",
+      "queryYear": null,
+      "uncompressedSha256": "ed065bae5d32a30f47b53ef10fd455307280c3114c111bff04f41a9976bcc8c2",
+      "bytes": 248766
+    },
+    {
+      "file": "twse-official-20261020.json.gz",
+      "date": "20261020",
+      "queryYear": null,
+      "uncompressedSha256": "959b02b6d28ffc52b9880db20d2df822df7d74ec60820ecf8f54813862e8107f",
+      "bytes": 248074
+    },
+    {
+      "file": "twse-official-20261021.json.gz",
+      "date": "20261021",
+      "queryYear": null,
+      "uncompressedSha256": "7324c8cb60b1e17607bd380292628774c25751b54a7ce98dae154cdf1a04aaab",
+      "bytes": 246645
+    },
+    {
+      "file": "twse-official-20261022.json.gz",
+      "date": "20261022",
+      "queryYear": null,
+      "uncompressedSha256": "8e1631c081785f31ff11db61cdaf9b7312dae44450c2d31ddfe79eedd9648885",
+      "bytes": 248993
+    },
+    {
+      "file": "twse-t86-official-20261021.json.gz",
+      "date": "20261021",
+      "queryYear": null,
+      "uncompressedSha256": "2fb5a876d54dd43b91268753d58eb6ab0b849a7e5594e336b57e803eb08c2f01",
+      "bytes": 192014
+    },
+    {
+      "file": "twse-t86-official-20261022.json.gz",
+      "date": "20261022",
+      "queryYear": null,
+      "uncompressedSha256": "ebb6009c111c453a1d54df79dc11d56b01b4de38ed8f16209944f79e63969947",
+      "bytes": 191031
+    },
+    {
+      "file": "t86-periods/2026-10-19.json.gz",
+      "date": "20261019",
+      "queryYear": null,
+      "uncompressedSha256": "adaa01aaa8999dd6b33fcc28f3457966ed26cbc59665e09eed410ed3edc055db",
+      "bytes": 196497
+    },
+    {
+      "file": "t86-periods/2026-10-20.json.gz",
+      "date": "20261020",
+      "queryYear": null,
+      "uncompressedSha256": "0781c0ad3564c863f90d6d340fba6424e454576def94581c48e1fe1480bab1d4",
+      "bytes": 197033
+    },
+    {
+      "file": "t86-periods/2026-10-08.json.gz",
+      "date": "20261008",
+      "queryYear": null,
+      "uncompressedSha256": "747d1c7602dc766899542c252bd50d3277741c3526e36576a826b1ea46b933fb",
+      "bytes": 188583
+    },
+    {
+      "file": "t86-periods/2026-10-12.json.gz",
+      "date": "20261012",
+      "queryYear": null,
+      "uncompressedSha256": "2faea8b62f7c23585bf7b3cc31aa90eb07492bfe94ecbf57a8fa6169ff72b8d8",
+      "bytes": 191118
+    },
+    {
+      "file": "t86-periods/2026-10-13.json.gz",
+      "date": "20261013",
+      "queryYear": null,
+      "uncompressedSha256": "27084ccff91278d3d0c159220f785c5fab369e268e06b166b299b0821d489c05",
+      "bytes": 195936
+    },
+    {
+      "file": "twse-holidays-2026.json.gz",
+      "date": "20260101",
+      "queryYear": 2026,
+      "uncompressedSha256": "7fefe785ea7155a5004a2eb74486ad865ea5c4b5f02ee0cffbbdacb1ca2ea390",
+      "bytes": 2783
+    }
+  ],
+  "isolatedOfficialReplay": [
+    {
+      "evidence": "ROUND3_ISOLATED_REAL_OFFICIAL_REPLAY",
+      "sessions": [
+        "2026-10-20",
+        "2026-10-21",
+        "2026-10-22"
+      ],
+      "calls": [
+        "price:2026-10-19",
+        "institutional:2026-10-19",
+        "price:2026-10-20",
+        "institutional:2026-10-20",
+        "price:2026-10-21",
+        "price:2026-10-22",
+        "institutional:2026-10-21",
+        "institutional:2026-10-22"
+      ],
+      "versions": [
+        {
+          "protocol": "sites-native-publication-v1",
+          "dataset": "price:TWSE",
+          "source": "TWSE",
+          "tradeDate": "2026-10-22",
+          "recordCount": 1242,
+          "contentHash": "a9bb76d74d96e6209f4215792013097fad5288506760cf70328aa91d9effc076",
+          "revision": "83fc9fb5463c75b496efa47518104e9c99dad240c9bd7628352f9058679ddacc",
+          "completeness": "complete",
+          "verified": true,
+          "publishedAt": "2026-10-22T10:15:38.000Z"
+        },
+        {
+          "protocol": "sites-native-publication-v1",
+          "dataset": "institutional:TWSE",
+          "source": "TWSE T86",
+          "tradeDate": "2026-10-22",
+          "recordCount": 1072,
+          "contentHash": "370e7df798fd6b91b9ad4b21d93bd7515bd8050b93684a4593070d9d34b7d446",
+          "revision": "40ab6945f0d3fe9d58a17161c4f19cd464cd02fe977ee5fae34e022d4f8ed9a6",
+          "completeness": "partial",
+          "verified": true,
+          "publishedAt": "2026-10-22T10:19:30.000Z"
+        }
+      ],
+      "sameSourceLocked": true
+    },
+    {
+      "evidence": "ROUND3_REAL_T86_HOLIDAY_REPLAY_ISOLATED",
+      "sessions": [
+        "2026-10-08",
+        "2026-10-12",
+        "2026-10-13"
+      ],
+      "calendarClosed": "2026-10-09",
+      "calls": [
+        "price:2026-10-22",
+        "institutional:2026-10-08",
+        "institutional:2026-10-12",
+        "institutional:2026-10-13"
+      ],
+      "view": {
+        "protocol": "source-native-update-v1",
+        "pilotDate": null,
+        "jobId": "e4ba2f35-85eb-4763-aeef-b9c99b549011",
+        "status": "bounded",
+        "candidateDate": "2026-10-22",
+        "candidateIsNotPublication": true,
+        "checkedAt": 1792663201000,
+        "steps": 770,
+        "continuation": "awaited-http-checkpoint",
+        "continuesAfterClose": false,
+        "nextStepAfterMs": 600,
+        "limits": {
+          "sessionsPerDataset": 3,
+          "calendarDaysPerDataset": 10,
+          "retryAttempts": 3,
+          "minRetryMs": 60000,
+          "maxRetryMs": 86400000,
+          "rearmMs": 60000
+        },
+        "background": {
+          "status": "BACKGROUND_NOT_SUPPORTED",
+          "enabled": false,
+          "reason": "UNATTENDED_WRITER_ACCESS_NOT_VERIFIED",
+          "foregroundAvailable": true
+        },
+        "datasets": [
+          {
+            "dataset": "price:TWSE",
+            "status": "current",
+            "publishedDate": "2026-10-22",
+            "checkingDate": "2026-10-23",
+            "publication": {
+              "protocol": "sites-native-publication-v1",
+              "dataset": "price:TWSE",
+              "source": "TWSE",
+              "tradeDate": "2026-10-22",
+              "recordCount": 1242,
+              "contentHash": "17de468c89adaf6ae02bcb27be177b8c156cff2a477a40006505da5b9489aa30",
+              "revision": "014a49d1e0ad94ad5b597f9e3bc410f621ab3310a2650be370f540a9eaa3db68",
+              "completeness": "partial",
+              "verified": true
+            },
+            "errorCode": null,
+            "errorClass": null,
+            "nextRetryAt": null,
+            "waitingForOfficial": false,
+            "safetyStopped": false,
+            "sessionsThisWindow": 1,
+            "calendarDaysThisWindow": 1,
+            "historyStartUnknown": true,
+            "backfillRequired": false
+          },
+          {
+            "dataset": "institutional:TWSE",
+            "status": "bounded",
+            "publishedDate": "2026-10-13",
+            "checkingDate": "2026-10-14",
+            "publication": {
+              "protocol": "sites-native-publication-v1",
+              "dataset": "institutional:TWSE",
+              "source": "TWSE T86",
+              "tradeDate": "2026-10-13",
+              "recordCount": 1080,
+              "contentHash": "89a78e1b587d18c1f08242bcae27c2c22057facde7cf157f5de174493d53a3da",
+              "revision": "f1103467c135cae59ae98496589434649024ed13bfb245f55fbf8031c2c6f71d",
+              "completeness": "partial",
+              "verified": true
+            },
+            "errorCode": null,
+            "errorClass": null,
+            "nextRetryAt": null,
+            "waitingForOfficial": false,
+            "safetyStopped": false,
+            "sessionsThisWindow": 3,
+            "calendarDaysThisWindow": 6,
+            "historyStartUnknown": false,
+            "backfillRequired": true
+          }
+        ],
+        "autoRetry": false
+      }
+    }
+  ],
+  "limits": {
+    "sessionsPerDatasetWindow": 3,
+    "calendarDaysPerDatasetWindow": 10,
+    "rowsPerCheckpoint": 25,
+    "foregroundPosts": 400,
+    "foregroundWallMs": 480000,
+    "maxObservedSqlStatements": 46,
+    "maxObservedReturnedRowsPerQuery": 52,
+    "formalCpuMs": null,
+    "formalMemoryBytes": null,
+    "formalResourceAcceptance": "NOT_TESTED"
+  },
+  "background": {
+    "status": "BACKGROUND_NOT_SUPPORTED",
+    "reason": "Current Site has no verified unattended Writer authorization/continuation connection; Sites scheduling itself is documented.",
+    "enabled": false
+  },
+  "formal": {
+    "databaseWrites": 0,
+    "settingsChanges": 0,
+    "secretChanges": 0,
+    "scheduleChanges": 0,
+    "deployments": 0,
+    "writerEnabledByThisTask": false,
+    "backupToolExploration": false
+  }
+}
