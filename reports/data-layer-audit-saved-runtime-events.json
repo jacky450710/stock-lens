@@ -1,0 +1,329 @@
+{
+  "classification": "saved-native-worker-events-not-new-http-test",
+  "sourceArtifact": "official-online-delivery-state.json",
+  "events": [
+    {
+      "timestamp": 1792693566197,
+      "event": "sites_official_online",
+      "dataset": "institutional:TWSE",
+      "officialDate": "2026-10-22",
+      "httpStatus": 200,
+      "records": 1072,
+      "excluded": {
+        "OUTSIDE_ORDINARY_STOCK_SCOPE": 265,
+        "INVALID_INSTITUTIONAL_ROW": 0
+      },
+      "persisted": false
+    },
+    {
+      "timestamp": 1792693566032,
+      "event": "sites_official_online",
+      "dataset": "institutional:TPEx",
+      "httpStatus": 302,
+      "errorCode": "OFFICIAL_REDIRECT_ERROR_PAGE",
+      "persisted": false
+    },
+    {
+      "timestamp": 1792693566032,
+      "event": "sites_official_online",
+      "dataset": "price:TPEx",
+      "httpStatus": 302,
+      "errorCode": "OFFICIAL_REDIRECT_ERROR_PAGE",
+      "persisted": false
+    },
+    {
+      "timestamp": 1792693566019,
+      "event": "sites_official_online",
+      "dataset": "price:TPEx",
+      "httpStatus": 302,
+      "errorCode": "OFFICIAL_REDIRECT_ERROR_PAGE",
+      "persisted": false
+    },
+    {
+      "timestamp": 1792693566003,
+      "event": "sites_official_online",
+      "dataset": "price:TPEx",
+      "httpStatus": 302,
+      "errorCode": "OFFICIAL_REDIRECT_ERROR_PAGE",
+      "persisted": false
+    },
+    {
+      "timestamp": 1792693566002,
+      "event": "sites_official_online",
+      "dataset": "institutional:TPEx",
+      "httpStatus": 302,
+      "errorCode": "OFFICIAL_REDIRECT_ERROR_PAGE",
+      "persisted": false
+    },
+    {
+      "timestamp": 1792693565651,
+      "event": "sites_official_online",
+      "dataset": "institutional:TWSE",
+      "officialDate": "2026-10-22",
+      "httpStatus": 200,
+      "records": 1072,
+      "excluded": {
+        "OUTSIDE_ORDINARY_STOCK_SCOPE": 265,
+        "INVALID_INSTITUTIONAL_ROW": 0
+      },
+      "persisted": false
+    },
+    {
+      "timestamp": 1792693564913,
+      "event": "sites_official_online",
+      "dataset": "price:TWSE",
+      "officialDate": "2026-10-22",
+      "httpStatus": 200,
+      "records": 1242,
+      "excluded": {
+        "UNSUPPORTED_SYMBOL_SCOPE": 131,
+        "NO_COMPLETE_OHLC": 10
+      },
+      "persisted": false,
+      "sampleQuotes": [
+        {
+          "symbol": "1303",
+          "tradeDate": "2026-10-22",
+          "previousDate": "2026-10-21",
+          "price": 301,
+          "changePercent": -6.084243369734789
+        },
+        {
+          "symbol": "1802",
+          "tradeDate": "2026-10-22",
+          "previousDate": "2026-10-21",
+          "price": 67.1,
+          "changePercent": -0.1488095238095365
+        },
+        {
+          "symbol": "2330",
+          "tradeDate": "2026-10-22",
+          "previousDate": "2026-10-21",
+          "price": 2385,
+          "changePercent": -1.4462809917355373
+        },
+        {
+          "symbol": "2383",
+          "tradeDate": "2026-10-22",
+          "previousDate": "2026-10-21",
+          "price": 5070,
+          "changePercent": 1.6032064128256511
+        }
+      ]
+    },
+    {
+      "timestamp": 1792693564598,
+      "event": "sites_official_online",
+      "dataset": "price:TWSE",
+      "officialDate": "2026-10-22",
+      "httpStatus": 200,
+      "records": 1242,
+      "excluded": {
+        "UNSUPPORTED_SYMBOL_SCOPE": 131,
+        "NO_COMPLETE_OHLC": 10
+      },
+      "persisted": false,
+      "sampleQuotes": [
+        {
+          "symbol": "1303",
+          "tradeDate": "2026-10-22",
+          "previousDate": "2026-10-21",
+          "price": 301,
+          "changePercent": -6.084243369734789
+        },
+        {
+          "symbol": "1802",
+          "tradeDate": "2026-10-22",
+          "previousDate": "2026-10-21",
+          "price": 67.1,
+          "changePercent": -0.1488095238095365
+        },
+        {
+          "symbol": "2330",
+          "tradeDate": "2026-10-22",
+          "previousDate": "2026-10-21",
+          "price": 2385,
+          "changePercent": -1.4462809917355373
+        },
+        {
+          "symbol": "2383",
+          "tradeDate": "2026-10-22",
+          "previousDate": "2026-10-21",
+          "price": 5070,
+          "changePercent": 1.6032064128256511
+        }
+      ]
+    },
+    {
+      "timestamp": 1792693564561,
+      "event": "sites_official_online",
+      "dataset": "price:TWSE",
+      "officialDate": "2026-10-22",
+      "httpStatus": 200,
+      "records": 1242,
+      "excluded": {
+        "UNSUPPORTED_SYMBOL_SCOPE": 131,
+        "NO_COMPLETE_OHLC": 10
+      },
+      "persisted": false,
+      "sampleQuotes": [
+        {
+          "symbol": "1303",
+          "tradeDate": "2026-10-22",
+          "previousDate": "2026-10-21",
+          "price": 301,
+          "changePercent": -6.084243369734789
+        },
+        {
+          "symbol": "1802",
+          "tradeDate": "2026-10-22",
+          "previousDate": "2026-10-21",
+          "price": 67.1,
+          "changePercent": -0.1488095238095365
+        },
+        {
+          "symbol": "2330",
+          "tradeDate": "2026-10-22",
+          "previousDate": "2026-10-21",
+          "price": 2385,
+          "changePercent": -1.4462809917355373
+        },
+        {
+          "symbol": "2383",
+          "tradeDate": "2026-10-22",
+          "previousDate": "2026-10-21",
+          "price": 5070,
+          "changePercent": 1.6032064128256511
+        }
+      ]
+    },
+    {
+      "timestamp": 1792693557205,
+      "event": "sites_official_online",
+      "dataset": "institutional:TWSE",
+      "officialDate": "2026-10-22",
+      "httpStatus": 200,
+      "records": 1072,
+      "excluded": {
+        "OUTSIDE_ORDINARY_STOCK_SCOPE": 265,
+        "INVALID_INSTITUTIONAL_ROW": 0
+      },
+      "persisted": false
+    },
+    {
+      "timestamp": 1792693556714,
+      "event": "sites_official_online",
+      "dataset": "institutional:TWSE",
+      "officialDate": "2026-10-22",
+      "httpStatus": 200,
+      "records": 1072,
+      "excluded": {
+        "OUTSIDE_ORDINARY_STOCK_SCOPE": 265,
+        "INVALID_INSTITUTIONAL_ROW": 0
+      },
+      "persisted": false
+    },
+    {
+      "timestamp": 1792693556637,
+      "event": "sites_official_online",
+      "dataset": "price:TWSE",
+      "officialDate": "2026-10-22",
+      "httpStatus": 200,
+      "records": 1242,
+      "excluded": {
+        "UNSUPPORTED_SYMBOL_SCOPE": 131,
+        "NO_COMPLETE_OHLC": 10
+      },
+      "persisted": false,
+      "sampleQuotes": [
+        {
+          "symbol": "1303",
+          "tradeDate": "2026-10-22",
+          "previousDate": "2026-10-21",
+          "price": 301,
+          "changePercent": -6.084243369734789
+        },
+        {
+          "symbol": "1802",
+          "tradeDate": "2026-10-22",
+          "previousDate": "2026-10-21",
+          "price": 67.1,
+          "changePercent": -0.1488095238095365
+        },
+        {
+          "symbol": "2330",
+          "tradeDate": "2026-10-22",
+          "previousDate": "2026-10-21",
+          "price": 2385,
+          "changePercent": -1.4462809917355373
+        },
+        {
+          "symbol": "2383",
+          "tradeDate": "2026-10-22",
+          "previousDate": "2026-10-21",
+          "price": 5070,
+          "changePercent": 1.6032064128256511
+        }
+      ]
+    },
+    {
+      "timestamp": 1792693556621,
+      "event": "sites_official_online",
+      "dataset": "price:TWSE",
+      "officialDate": "2026-10-22",
+      "httpStatus": 200,
+      "records": 1242,
+      "excluded": {
+        "UNSUPPORTED_SYMBOL_SCOPE": 131,
+        "NO_COMPLETE_OHLC": 10
+      },
+      "persisted": false,
+      "sampleQuotes": [
+        {
+          "symbol": "1303",
+          "tradeDate": "2026-10-22",
+          "previousDate": "2026-10-21",
+          "price": 301,
+          "changePercent": -6.084243369734789
+        },
+        {
+          "symbol": "1802",
+          "tradeDate": "2026-10-22",
+          "previousDate": "2026-10-21",
+          "price": 67.1,
+          "changePercent": -0.1488095238095365
+        },
+        {
+          "symbol": "2330",
+          "tradeDate": "2026-10-22",
+          "previousDate": "2026-10-21",
+          "price": 2385,
+          "changePercent": -1.4462809917355373
+        },
+        {
+          "symbol": "2383",
+          "tradeDate": "2026-10-22",
+          "previousDate": "2026-10-21",
+          "price": 5070,
+          "changePercent": 1.6032064128256511
+        }
+      ]
+    },
+    {
+      "timestamp": 1792693556027,
+      "event": "sites_official_online",
+      "dataset": "institutional:TPEx",
+      "httpStatus": 302,
+      "errorCode": "OFFICIAL_REDIRECT_ERROR_PAGE",
+      "persisted": false
+    },
+    {
+      "timestamp": 1792693556013,
+      "event": "sites_official_online",
+      "dataset": "price:TPEx",
+      "httpStatus": 302,
+      "errorCode": "OFFICIAL_REDIRECT_ERROR_PAGE",
+      "persisted": false
+    }
+  ]
+}

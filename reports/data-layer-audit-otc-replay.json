@@ -1,0 +1,107 @@
+{
+  "status": "BLOCKED_FULL_MARKET_ACCEPTANCE",
+  "sourceCommit": "2dbb97c3202a1c2eb5717c84ba2b2ebd814c38d3",
+  "lockedCommit": "f88a9caf39970457b43bee085019a245026618de",
+  "evidenceClass": "saved-selected-official-fields-not-full-native-response",
+  "fixtureSha256": "4db36a3ecdd04cd9e94a2a02647d7a13da01869d07911a87fb508eab5df0045a",
+  "source": "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_quotes",
+  "tradeDate": "2026-10-22",
+  "fullMarketValidatedStocks": null,
+  "fullMarketCoverageBefore": null,
+  "fullMarketCoverageAfter": null,
+  "savedSample": {
+    "input": 3,
+    "validQuotes": 3,
+    "validOfficialChanges": 3,
+    "verifiedReference": 3,
+    "unverified": 0,
+    "before": 0,
+    "after": 3,
+    "rejections": {}
+  },
+  "samples": [
+    {
+      "symbol": "6173",
+      "date": "2026-10-22",
+      "close": 293.5,
+      "providerChange": 9,
+      "reference": 284.5,
+      "referenceMethod": "official-change",
+      "referenceSource": "TPEx 每日收盤 OpenAPI",
+      "referenceTradeDate": "2026-10-22",
+      "previousTradeDate": null,
+      "percent": 3.163444639718805,
+      "tone": "up-3",
+      "turnover": 6928318500
+    },
+    {
+      "symbol": "6274",
+      "date": "2026-10-22",
+      "close": 1420,
+      "providerChange": -80,
+      "reference": 1500,
+      "referenceMethod": "official-change",
+      "referenceSource": "TPEx 每日收盤 OpenAPI",
+      "referenceTradeDate": "2026-10-22",
+      "previousTradeDate": null,
+      "percent": -5.333333333333334,
+      "tone": "down-5",
+      "turnover": 27336495000
+    },
+    {
+      "symbol": "3105",
+      "date": "2026-10-22",
+      "close": 486,
+      "providerChange": -26,
+      "reference": 512,
+      "referenceMethod": "official-change",
+      "referenceSource": "TPEx 每日收盤 OpenAPI",
+      "referenceTradeDate": "2026-10-22",
+      "previousTradeDate": null,
+      "percent": -5.078125,
+      "tone": "down-5",
+      "turnover": 12178784500
+    }
+  ],
+  "limits": [
+    {
+      "limit": 50,
+      "count": 3,
+      "turnover": 46443598000,
+      "scope": "three-real-saved-rows-only"
+    },
+    {
+      "limit": 100,
+      "count": 3,
+      "turnover": 46443598000,
+      "scope": "three-real-saved-rows-only"
+    },
+    {
+      "limit": 200,
+      "count": 3,
+      "turnover": 46443598000,
+      "scope": "three-real-saved-rows-only"
+    },
+    {
+      "limit": "all",
+      "count": 3,
+      "turnover": 46443598000,
+      "scope": "three-real-saved-rows-only"
+    }
+  ],
+  "offlineSourceLockedEqual": true,
+  "offlineJsonFieldsPreserved": true,
+  "signedRuntimeReaderAcceptance": "NOT_TESTED",
+  "phoneAcceptance": "NOT_TESTED",
+  "missingRealCases": [
+    "flat",
+    "no-trade",
+    "special-price-reference",
+    "full-market-raw-Change"
+  ],
+  "networkCalls": 0,
+  "d1Writes": 0,
+  "settingsChanges": 0,
+  "deployed": false,
+  "caveat": "JSON replay is not signed native Reader or production acceptance. Three rows do not define the market population. The locally computed three-row digest is not native publication evidence."
+}
