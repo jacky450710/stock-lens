@@ -1,0 +1,295 @@
+{
+  "recordedAtUtc": "2026-10-26T11:25:57.840900+00:00",
+  "baselineSource": "eda90387a47cfe022148251cbb8825bd33482f1d",
+  "baselineLocked": "2533646d0405679c83b349ed109b6289c01b2be8",
+  "pr62CoreBaseline": "9ac89a171763eeab30795f4b8a39bcded6851817",
+  "milestones": {
+    "A": "SOURCE_BLOCKED",
+    "B": "PASS_ISOLATED_ACTUAL_SOURCE_AND_LOCKED_CANDIDATES",
+    "C": "PARTIAL_RAW_AND_INDICATOR_FIXES_PASS_ADJUSTED_REAL_DATA_BLOCKED_BROWSER_PENDING"
+  },
+  "tests": {
+    "source-final-regression": {
+      "tests": 273,
+      "pass": 273,
+      "fail": 0,
+      "skipped": 0
+    },
+    "locked-final-regression": {
+      "tests": 71,
+      "pass": 71,
+      "fail": 0,
+      "skipped": 0
+    },
+    "integration-final-tests": {
+      "tests": 13,
+      "pass": 13,
+      "fail": 0,
+      "skipped": 0
+    },
+    "chart-race-fixed": {
+      "tests": 14,
+      "pass": 14,
+      "fail": 0,
+      "skipped": 0
+    },
+    "artifact-final": {
+      "tests": 4,
+      "pass": 4,
+      "fail": 0,
+      "skipped": 0
+    }
+  },
+  "distinctTests": 349,
+  "countExplanation": "273 Source suite + one additional same-date history race case + 71 Locked + 4 artifact; overlapping 13/14 focused cases not added again",
+  "builds": {
+    "source": "PASS",
+    "locked": "PASS"
+  },
+  "typescript": {
+    "source": {
+      "baseline": 127,
+      "candidate": 127,
+      "new": 0
+    },
+    "locked": {
+      "baseline": 137,
+      "candidate": 137,
+      "new": 0
+    },
+    "status": "EXISTING_ERRORS; same missing D1Database suggestion codes normalized"
+  },
+  "retainedRawData": [
+    {
+      "symbol": "2330",
+      "source": "TWSE 官方月成交行情",
+      "from": "2026-10-01",
+      "through": "2026-10-22",
+      "rawCount": 15,
+      "periods": {
+        "day": {
+          "count": 15,
+          "lastDate": "2026-10-22",
+          "indicatorAvailability": {
+            "ma5": true,
+            "ma10": true,
+            "ma20": false,
+            "ma60": false,
+            "kd": true,
+            "macd": false
+          }
+        },
+        "week": {
+          "count": 4,
+          "lastDate": "2026-10-22",
+          "indicatorAvailability": {
+            "ma5": false,
+            "ma10": false,
+            "ma20": false,
+            "ma60": false,
+            "kd": false,
+            "macd": false
+          }
+        },
+        "month": {
+          "count": 1,
+          "lastDate": "2026-10-22",
+          "indicatorAvailability": {
+            "ma5": false,
+            "ma10": false,
+            "ma20": false,
+            "ma60": false,
+            "kd": false,
+            "macd": false
+          }
+        }
+      },
+      "adjustedStatus": "UNAVAILABLE"
+    },
+    {
+      "symbol": "1303",
+      "source": "TWSE 官方月成交行情",
+      "from": "2026-10-01",
+      "through": "2026-10-22",
+      "rawCount": 15,
+      "periods": {
+        "day": {
+          "count": 15,
+          "lastDate": "2026-10-22",
+          "indicatorAvailability": {
+            "ma5": true,
+            "ma10": true,
+            "ma20": false,
+            "ma60": false,
+            "kd": true,
+            "macd": false
+          }
+        },
+        "week": {
+          "count": 4,
+          "lastDate": "2026-10-22",
+          "indicatorAvailability": {
+            "ma5": false,
+            "ma10": false,
+            "ma20": false,
+            "ma60": false,
+            "kd": false,
+            "macd": false
+          }
+        },
+        "month": {
+          "count": 1,
+          "lastDate": "2026-10-22",
+          "indicatorAvailability": {
+            "ma5": false,
+            "ma10": false,
+            "ma20": false,
+            "ma60": false,
+            "kd": false,
+            "macd": false
+          }
+        }
+      },
+      "adjustedStatus": "UNAVAILABLE"
+    },
+    {
+      "symbol": "6173",
+      "source": "TPEx 每日收盤 OpenAPI",
+      "from": "2026-10-22",
+      "through": "2026-10-22",
+      "rawCount": 1,
+      "periods": {
+        "day": {
+          "count": 1,
+          "lastDate": "2026-10-22",
+          "indicatorAvailability": {
+            "ma5": false,
+            "ma10": false,
+            "ma20": false,
+            "ma60": false,
+            "kd": false,
+            "macd": false
+          }
+        },
+        "week": {
+          "count": 1,
+          "lastDate": "2026-10-22",
+          "indicatorAvailability": {
+            "ma5": false,
+            "ma10": false,
+            "ma20": false,
+            "ma60": false,
+            "kd": false,
+            "macd": false
+          }
+        },
+        "month": {
+          "count": 1,
+          "lastDate": "2026-10-22",
+          "indicatorAvailability": {
+            "ma5": false,
+            "ma10": false,
+            "ma20": false,
+            "ma60": false,
+            "kd": false,
+            "macd": false
+          }
+        }
+      },
+      "adjustedStatus": "UNAVAILABLE"
+    }
+  ],
+  "renderArtifacts": [
+    {
+      "file": "1303-1024-raw.html",
+      "bytes": 9903,
+      "sha256": "055a852408c39692a44b466ff78d6d5fba61aeb70aa9b66f7b6498bb07b9d61c",
+      "kind": "React SSR HTML; not a browser screenshot"
+    },
+    {
+      "file": "1303-390-raw.html",
+      "bytes": 10470,
+      "sha256": "a4a992b0a80875a327d646c063d43110f3f34e6991ee50759412e038d87cff28",
+      "kind": "React SSR HTML; not a browser screenshot"
+    },
+    {
+      "file": "2330-1024-raw.html",
+      "bytes": 9920,
+      "sha256": "d9e40eae3b8940f71273e842e09fc8a246adabeac5e48c24dbc69af57231dc97",
+      "kind": "React SSR HTML; not a browser screenshot"
+    },
+    {
+      "file": "2330-390-raw.html",
+      "bytes": 10448,
+      "sha256": "fb3b663359ff044d61516cd4abe0ef07b3729fcf66e7ba40fe0b4831ae18dc96",
+      "kind": "React SSR HTML; not a browser screenshot"
+    },
+    {
+      "file": "6173-1024-raw.html",
+      "bytes": 3285,
+      "sha256": "ffffc02f2db64685d4e0549a249e7d1297ad2aaf3128b666a542a09b0ecc70d7",
+      "kind": "React SSR HTML; not a browser screenshot"
+    },
+    {
+      "file": "6173-390-raw.html",
+      "bytes": 3692,
+      "sha256": "a65455b89d9cb248312b047001db0d0ba449e0696f860e4cbf3cce0f2bd526bb",
+      "kind": "React SSR HTML; not a browser screenshot"
+    }
+  ],
+  "renderAcceptance": "SSR at initial widths 390 and 1024; real browser, hydration, dragging and Safari NOT_TESTED; no cua_repl available",
+  "existingBaselineFailures": {
+    "source": {
+      "count": 9,
+      "types": [
+        "seven obsolete pre-v57 chart geometry tests",
+        "obsolete cross-tab DOM order assertion",
+        "legacy snapshot unit omitted Source capability isolation"
+      ]
+    },
+    "locked": {
+      "count": 1,
+      "types": [
+        "obsolete cross-tab DOM order assertion"
+      ]
+    },
+    "handling": "Reproduced on pinned baselines; updated tests to retained mobile baseline/tab contract/explicit isolated legacy validator. Production gate tests remain enabled."
+  },
+  "protectedSourceFilesUnchanged": [
+    "lib/premium-data-update.ts",
+    "lib/premium-batch-writer.ts",
+    "lib/native-publication.ts",
+    "lib/native-published-reader.ts",
+    "lib/source-update-context.ts",
+    "lib/source-update-cycle.ts",
+    "lib/source-update-host.ts",
+    "lib/source-update-health.ts",
+    "lib/source-update-monitor.ts",
+    "lib/official-daily.ts",
+    "lib/official-calendar.ts",
+    "worker/index.ts",
+    ".openai/hosting.json"
+  ],
+  "sharedFilesByteIdentical": [
+    "lib/official-change-reference.ts",
+    "lib/data-integrity.ts",
+    "lib/live-market.ts",
+    "lib/stock-chart-state.ts",
+    "lib/adjusted-window.ts",
+    "lib/chart-view.ts",
+    "components/stock/candle-chart.tsx"
+  ],
+  "production": {
+    "deployed": false,
+    "dbWrites": 0,
+    "envChanges": 0,
+    "secretChanges": 0,
+    "writerEnabled": false,
+    "automationEnabled": false,
+    "sourceRuntimeTest": "NOT_TESTED",
+    "newTradingDayObtained": false,
+    "fullOtcUniverseObtained": false
+  },
+  "sourceEvidence": "reports/tpex-round1-recovery-evidence.json; no new TPEx requests because enforced executor policy excludes host",
+  "adjustedEvidence": "Historical report at Locked commit608ac843a84b662eff5b5fcea3963c866609d20f: 2330 zero rows,1303 265 through2026-10-13; not fresh API/raw-pair validation. No factors generated."
+}

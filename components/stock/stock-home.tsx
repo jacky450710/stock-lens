@@ -119,7 +119,7 @@ export function StockHome({memberNavigation=false}:{memberNavigation?:boolean}){
  const currentQuote=resolved?.quote,daily=resolved?.daily,technicalDate=isIntraday?activeIntraday?.bars?.at(-1)?.startTime?chartTimeLabel(activeIntraday.bars.at(-1).startTime):null:liveSeries.provisional?currentQuote.tradeDate:resolved?.bars?.at(-1)?.date;
  const dateQuote=currentQuote||sourceData?.latestOfficialQuote,storedLast=sourceData?.bars?.at(-1),previousDate=dateQuote?(dateQuote.previousTradeDate||null):(storedLast?.previousTradeDate||null),previousValue=dateQuote?dateQuote.previous:storedLast?.previousClose;
  const count=isIntraday?Math.min(50,view?.bars.length||0):visibleBarCount(view?.bars||[],CHART_RANGES[timeframe][ranges[timeframe]].months);
- const data=resolved?{...resolved,bars:view?.bars||[],analysis:view?.analysis}:summary;
+ const data=resolved?{...resolved,...view,bars:view?.bars||[],analysis:view?.analysis}:summary;
  const changeMode=(tf:Timeframe|'hour60'|'minute15',pm:'raw'|'adjusted')=>{setTimeframe(tf);setPriceMode(tf==='hour60'||tf==='minute15'?'raw':pm);setHoverIndex(null);if(tf!=='hour60'&&tf!=='minute15'&&pm==='adjusted')void ensureHistory()};
  async function load(id=input,force=false){
   if(!memberNavigation)void requestNativeMarketUpdate(force);

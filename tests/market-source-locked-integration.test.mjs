@@ -34,10 +34,11 @@ for(const mode of ['official-change','missing-change','source-blocked'])test('ac
    if(mode==='missing-change'&&id==='6274'){assert.equal(quote.changePercent,null);assert.equal(row.changeUnavailable,true);assert.equal(quote.previous,null);}else{assert.equal(quote.referenceMethod,'official-change');assert.equal(quote.previousTradeDate,null);}
    assert.equal(summary.analysisChargeable,false);
   }
+  const flow=(await client.readLockedMarket('flow-summary')).data;assert.equal(flow.twseInstitutionalDate,'2026-10-22');assert(!flow.rows.some(r=>r.market==='上櫃'&&r.institutionalDate==='2026-10-22'),'quote rows must never fabricate OTC institutional rankings');
   assert.equal(h.sqlite.prepare('SELECT total_changes() n').get().n,before);
  }finally{h.sqlite.close();globalThis.fetch=oldFetch;}
 });
 test('both candidates share identical market validators/chart logic; platform identities remain distinct',{skip:!counterpart},()=>{
- for(const f of ['lib/official-change-reference.ts','lib/data-integrity.ts','lib/live-market.ts','lib/stock-chart-state.ts','lib/chart-view.ts','components/stock/candle-chart.tsx'])assert.equal(readFileSync(f,'utf8'),readFileSync(resolve(counterpart,f),'utf8'),f);
+ for(const f of ['lib/official-change-reference.ts','lib/data-integrity.ts','lib/live-market.ts','lib/stock-chart-state.ts','lib/adjusted-window.ts','lib/chart-view.ts','components/stock/candle-chart.tsx'])assert.equal(readFileSync(f,'utf8'),readFileSync(resolve(counterpart,f),'utf8'),f);
  const source=JSON.parse(readFileSync('.openai/hosting.json')),locked=JSON.parse(readFileSync(resolve(counterpart,'.openai/hosting.json')));assert.equal(source.d1,'DB');assert.equal(locked.d1,null);assert.notEqual(source.project_id,locked.project_id);
 });

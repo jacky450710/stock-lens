@@ -7,8 +7,8 @@ import {dailyGaps,gapRectangle} from '@/lib/daily-gaps';
 import {chartGestureAxis,initialCandleCount} from '@/lib/chart-touch';
 import {chartTimeLabel} from '@/lib/intraday-candles';
 import {resetViewport,zoomViewport,panViewport,viewportBarIndex,type ChartViewport} from '@/lib/chart-viewport';
-export function CandleChart({data,count,hoverIndex,onHover,overlays,visibleMa=['m5','m10','m20','m60'],focusZone,currentPrice,compactLatestTime=false}:{data:any;count:number;hoverIndex:number|null;onHover:(n:number|null)=>void;overlays?:ResonanceModel;visibleMa?:string[];focusZone?:ResonanceZone|null;currentPrice?:number;compactLatestTime?:boolean}){
- const clipId=useId().replaceAll(':',''),bars=data.bars,a=data.analysis,total=bars.length,container=useRef<HTMLDivElement>(null),[width,setWidth]=useState(340),[view,setView]=useState(()=>resetViewport(total,initialCandleCount(total,count,true,a?.timeframe==='day')));
+export function CandleChart({data,count,hoverIndex,onHover,overlays,visibleMa=['m5','m10','m20','m60'],focusZone,currentPrice,compactLatestTime=false,initialWidth=340}:{data:any;count:number;hoverIndex:number|null;onHover:(n:number|null)=>void;overlays?:ResonanceModel;visibleMa?:string[];focusZone?:ResonanceZone|null;currentPrice?:number;compactLatestTime?:boolean;initialWidth?:number}){
+ const clipId=useId().replaceAll(':',''),bars=data.bars,a=data.analysis,total=bars.length,container=useRef<HTMLDivElement>(null),[width,setWidth]=useState(Number.isFinite(initialWidth)?Math.max(250,Math.min(1600,initialWidth)):340),[view,setView]=useState(()=>resetViewport(total,initialCandleCount(total,count,width<=600,a?.timeframe==='day')));
  const previousRange=useRef({id:data.id,count}),mobile=width<=600,chartHeight=mobile?360:260,priceBottom=mobile?278:178,volumeBase=mobile?325:225;
  const resetCount=initialCandleCount(total,count,mobile,a?.timeframe==='day');
  const pointers=useRef(new Map<number,{x:number;y:number}>()),gesture=useRef<{view:ChartViewport;x:number;y:number;distance:number;center:number;dragged:boolean;axis:'pending'|'horizontal'|'vertical'}|null>(null),lastTap=useRef({time:0,x:0,y:0});
@@ -24,7 +24,7 @@ export function CandleChart({data,count,hoverIndex,onHover,overlays,visibleMa=['
  const showCurrent=typeof currentPrice==='number'&&Number.isFinite(currentPrice)&&(!overlays||visible.at(-1).endTime>=overlays.bars.at(-1)?.endTime);
  const eligibleGaps=showDailyGaps?(dailyGapModel?.gaps||[]).filter(g=>g.status!=='filled'&&g.date<=visible.at(-1)!.date):[];
  const gapReferences=[...eligibleGaps.filter(g=>g.position==='support').sort((a,b)=>b.upper-a.upper).slice(0,1),...eligibleGaps.filter(g=>g.position==='resistance').sort((a,b)=>a.lower-b.lower).slice(0,1)].flatMap(g=>[g.lower,g.upper]);
- const references=[...gapReferences,...(overlays?.reference?Object.values(overlays.reference.levels):[]),...(is60m?visibleMa.flatMap(key=>(a?.[key]||[]).slice(view.start,view.start+view.count).filter((n:unknown)=>typeof n==='number'&&Number.isFinite(n))):[])];
+ const references=[...gapReferences,...(overlays?.reference?Object.values(overlays.reference.levels):[]),...visibleMa.flatMap(key=>(a?.[key]||[]).slice(view.start,view.start+view.count).filter((n:unknown)=>typeof n==='number'&&Number.isFinite(n)))];
  const low=Math.min(...visible.map((b:any)=>b.low),...references,...(showCurrent?[currentPrice!]:[]),...(focusZone?[focusZone.lowerBound]:[])),high=Math.max(...visible.map((b:any)=>b.high),...references,...(showCurrent?[currentPrice!]:[]),...(focusZone?[focusZone.upperBound]:[])),padding=Math.max((high-low)*.08,high*.002),lo=low-padding,hi=high+padding;
  const left=8,right=width-axisReserve,plotWidth=right-left,x=(i:number)=>left+plotWidth*(i+.5)/visible.length,y=(n:number)=>20+(hi-n)/(hi-lo)*(priceBottom-20),zero=volumeBase,maxV=Math.max(1,...visible.map((b:any)=>b.volume));
  const cdpInk=['var(--mm-coral)','var(--mm-amber)','var(--mm-blue)','var(--mm-mint)','var(--mm-secondary)'];
