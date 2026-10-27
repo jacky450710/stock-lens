@@ -1,0 +1,312 @@
+{
+  "scope": "Existing retained production worker logs only; no upstream requests initiated",
+  "eventCount": 86,
+  "limit": 100,
+  "completeRequestTrace": false,
+  "events": [
+    {
+      "timestamp": 1793114810675,
+      "source": {
+        "persisted": false,
+        "level": "warn",
+        "event": "sites_official_online",
+        "dataset": "institutional:TWSE",
+        "errorCode": "OFFICIAL_ONLINE_TIMEOUT"
+      }
+    },
+    {
+      "timestamp": 1793114810087,
+      "source": {
+        "persisted": false,
+        "level": "warn",
+        "event": "sites_official_online",
+        "dataset": "institutional:TWSE",
+        "errorCode": "OFFICIAL_ONLINE_TIMEOUT"
+      }
+    },
+    {
+      "timestamp": 1793114808289,
+      "source": {
+        "persisted": false,
+        "level": "info",
+        "event": "sites_official_online",
+        "dataset": "institutional:TWSE",
+        "officialDate": "2026-10-27",
+        "httpStatus": 200,
+        "records": 1083,
+        "excluded": {
+          "OUTSIDE_ORDINARY_STOCK_SCOPE": 262,
+          "INVALID_INSTITUTIONAL_ROW": 0
+        },
+        "networkMs": 2396,
+        "verifyMs": 0
+      }
+    },
+    {
+      "timestamp": 1793114808286,
+      "source": {
+        "level": "info",
+        "event": "official_online_http",
+        "origin": "https://www.twse.com.tw",
+        "path": "/rwd/zh/fund/T86",
+        "httpStatus": 200,
+        "wallMs": 2393
+      }
+    },
+    {
+      "timestamp": 1793114806267,
+      "source": {
+        "persisted": false,
+        "level": "info",
+        "event": "sites_official_online",
+        "dataset": "price:TWSE",
+        "officialDate": "2026-10-27",
+        "sampleQuotes": [
+          {
+            "symbol": "1303",
+            "tradeDate": "2026-10-27",
+            "price": 297.5
+          },
+          {
+            "symbol": "1802",
+            "tradeDate": "2026-10-27",
+            "price": 65.2
+          },
+          {
+            "symbol": "2330",
+            "tradeDate": "2026-10-27",
+            "price": 2400
+          },
+          {
+            "symbol": "2383",
+            "tradeDate": "2026-10-27",
+            "price": 4750
+          }
+        ],
+        "httpStatus": 200,
+        "records": 1248,
+        "excluded": {
+          "UNSUPPORTED_SYMBOL_SCOPE": 131,
+          "NO_COMPLETE_OHLC": 7,
+          "PREVIOUS_CLOSE_UNVERIFIED": 1248
+        },
+        "networkMs": 67,
+        "verifyMs": 25
+      }
+    },
+    {
+      "timestamp": 1793114806267,
+      "source": {
+        "level": "info",
+        "event": "official_online_http",
+        "origin": "https://www.twse.com.tw",
+        "path": "/rwd/zh/afterTrading/MI_INDEX",
+        "httpStatus": 200,
+        "wallMs": 25
+      }
+    },
+    {
+      "timestamp": 1793114806263,
+      "source": {
+        "persisted": false,
+        "level": "warn",
+        "event": "sites_official_online",
+        "dataset": "institutional:TPEx",
+        "errorCode": "OFFICIAL_REDIRECT_ERROR_PAGE",
+        "httpStatus": 302
+      }
+    },
+    {
+      "timestamp": 1793114806263,
+      "source": {
+        "persisted": false,
+        "level": "warn",
+        "event": "sites_official_online",
+        "dataset": "price:TPEx",
+        "errorCode": "OFFICIAL_REDIRECT_ERROR_PAGE",
+        "httpStatus": 302
+      }
+    },
+    {
+      "timestamp": 1793114806242,
+      "source": {
+        "level": "info",
+        "event": "official_online_http",
+        "origin": "https://www.twse.com.tw",
+        "path": "/rwd/zh/afterTrading/MI_INDEX",
+        "httpStatus": 200,
+        "wallMs": 67
+      }
+    },
+    {
+      "timestamp": 1793114805942,
+      "source": {
+        "persisted": false,
+        "level": "warn",
+        "event": "sites_official_online",
+        "dataset": "price:TPEx",
+        "errorCode": "OFFICIAL_REDIRECT_ERROR_PAGE",
+        "httpStatus": 302
+      }
+    },
+    {
+      "timestamp": 1793114805935,
+      "source": {
+        "persisted": false,
+        "level": "info",
+        "event": "sites_official_online",
+        "dataset": "price:TWSE",
+        "officialDate": "2026-10-27",
+        "sampleQuotes": [
+          {
+            "symbol": "1303",
+            "tradeDate": "2026-10-27",
+            "price": 297.5
+          },
+          {
+            "symbol": "1802",
+            "tradeDate": "2026-10-27",
+            "price": 65.2
+          },
+          {
+            "symbol": "2330",
+            "tradeDate": "2026-10-27",
+            "price": 2400
+          },
+          {
+            "symbol": "2383",
+            "tradeDate": "2026-10-27",
+            "price": 4750
+          }
+        ],
+        "httpStatus": 200,
+        "records": 1248,
+        "excluded": {
+          "UNSUPPORTED_SYMBOL_SCOPE": 131,
+          "NO_COMPLETE_OHLC": 7,
+          "PREVIOUS_CLOSE_UNVERIFIED": 1248
+        },
+        "networkMs": 23,
+        "verifyMs": 19
+      }
+    },
+    {
+      "timestamp": 1793114805935,
+      "source": {
+        "level": "info",
+        "event": "official_online_http",
+        "origin": "https://www.twse.com.tw",
+        "path": "/rwd/zh/afterTrading/MI_INDEX",
+        "httpStatus": 200,
+        "wallMs": 19
+      }
+    },
+    {
+      "timestamp": 1793114805931,
+      "source": {
+        "persisted": false,
+        "level": "warn",
+        "event": "sites_official_online",
+        "dataset": "institutional:TPEx",
+        "errorCode": "OFFICIAL_REDIRECT_ERROR_PAGE",
+        "httpStatus": 302
+      }
+    },
+    {
+      "timestamp": 1793114805916,
+      "source": {
+        "level": "info",
+        "event": "official_online_http",
+        "origin": "https://www.twse.com.tw",
+        "path": "/rwd/zh/afterTrading/MI_INDEX",
+        "httpStatus": 200,
+        "wallMs": 23
+      }
+    },
+    {
+      "timestamp": 1793114805668,
+      "source": {
+        "persisted": false,
+        "level": "info",
+        "event": "sites_official_online",
+        "dataset": "price:TWSE",
+        "officialDate": "2026-10-27",
+        "sampleQuotes": [
+          {
+            "symbol": "1303",
+            "tradeDate": "2026-10-27",
+            "price": 297.5
+          },
+          {
+            "symbol": "1802",
+            "tradeDate": "2026-10-27",
+            "price": 65.2
+          },
+          {
+            "symbol": "2330",
+            "tradeDate": "2026-10-27",
+            "price": 2400
+          },
+          {
+            "symbol": "2383",
+            "tradeDate": "2026-10-27",
+            "price": 4750
+          }
+        ],
+        "httpStatus": 200,
+        "records": 1248,
+        "excluded": {
+          "UNSUPPORTED_SYMBOL_SCOPE": 131,
+          "NO_COMPLETE_OHLC": 7,
+          "PREVIOUS_CLOSE_UNVERIFIED": 1248
+        },
+        "networkMs": 40,
+        "verifyMs": 41
+      }
+    },
+    {
+      "timestamp": 1793114805667,
+      "source": {
+        "level": "info",
+        "event": "official_online_http",
+        "origin": "https://www.twse.com.tw",
+        "path": "/rwd/zh/afterTrading/MI_INDEX",
+        "httpStatus": 200,
+        "wallMs": 40
+      }
+    },
+    {
+      "timestamp": 1793114805667,
+      "source": {
+        "persisted": false,
+        "level": "warn",
+        "event": "sites_official_online",
+        "dataset": "price:TPEx",
+        "errorCode": "OFFICIAL_REDIRECT_ERROR_PAGE",
+        "httpStatus": 302
+      }
+    },
+    {
+      "timestamp": 1793114805667,
+      "source": {
+        "persisted": false,
+        "level": "warn",
+        "event": "sites_official_online",
+        "dataset": "institutional:TPEx",
+        "errorCode": "OFFICIAL_REDIRECT_ERROR_PAGE",
+        "httpStatus": 302
+      }
+    },
+    {
+      "timestamp": 1793114805627,
+      "source": {
+        "level": "info",
+        "event": "official_online_http",
+        "origin": "https://www.twse.com.tw",
+        "path": "/rwd/zh/afterTrading/MI_INDEX",
+        "httpStatus": 200,
+        "wallMs": 40
+      }
+    }
+  ]
+}
