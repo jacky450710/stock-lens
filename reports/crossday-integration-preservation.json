@@ -1,0 +1,50 @@
+{
+  "base": "cdcb40dc710a3711db5c18e6373614267696dfe6",
+  "core": "9ac89a171763eeab30795f4b8a39bcded6851817",
+  "trackedChanges": [
+    "lib/official-online-market.ts"
+  ],
+  "unchangedCore": [
+    {
+      "file": "lib/premium-data-update.ts",
+      "unchangedFrom62": true,
+      "sha256": "7fb4ce4c1e8394b3c93d43993eee61f973fbb4d804f38f4c086585bc39c9df8b"
+    },
+    {
+      "file": "lib/premium-batch-writer.ts",
+      "unchangedFrom62": true,
+      "sha256": "0da8561587c9eb18386ca24001f83b9aad1ce84fbe7b8c208b1bea77a2623683"
+    },
+    {
+      "file": "lib/native-publication.ts",
+      "unchangedFrom62": true,
+      "sha256": "ddac4d8ed27615a7fee95eef627e2fe2def72cdb4885c8a159a1309d90d4ebb8"
+    },
+    {
+      "file": "lib/native-published-reader.ts",
+      "unchangedFrom62": true,
+      "sha256": "ca4f6d20d559106cbb047c9a81daddcb84f4c10ef348e58f6b7ed43eb8a1eecf"
+    },
+    {
+      "file": "lib/source-update-host.ts",
+      "unchangedFrom62": true,
+      "sha256": "d2974376ee1ed0cbf099a12567b31ca496d5a7aba032c9030455905213f50966"
+    },
+    {
+      "file": "lib/source-update-context.ts",
+      "unchangedFrom62": true,
+      "sha256": "aecd80ec2f73c4bb89aaa7919d24c132ff14b8d8236a22fa137feee0975d5ff7"
+    },
+    {
+      "file": "lib/source-update-cycle.ts",
+      "unchangedFrom62": true,
+      "sha256": "947f4831e643eb03b733f42361950c625f9b703f2a367991eaa7c03273b8dcd4"
+    },
+    {
+      "file": "worker/index.ts",
+      "unchangedFrom62": true,
+      "sha256": "bf2903ac9612c3f8ed0fb6d077f78fb223daf26e6a1c5dddade78bf954bed814"
+    }
+  ],
+  "lockedHead": "e6da16c7faa2554da91028c95089d55df938dbf8"
+}

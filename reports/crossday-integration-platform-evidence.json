@@ -1,0 +1,44 @@
+{
+  "flags": {
+    "revision": 23,
+    "writerConfigured": false,
+    "writerDisabled": true,
+    "recoveryProofConfigured": false
+  },
+  "sites": [
+    {
+      "projectId": "appgprj_6ac7d3e5dd448191a733e606cae4b7b2",
+      "version": 61,
+      "url": "https://stock-lens-v2-premium-preview-jacky.jacky-peggy-6679.chatgpt.site",
+      "ownerOnly": true,
+      "groups": 0,
+      "automations": [
+        {
+          "enabled": false
+        }
+      ],
+      "versions": [
+        {
+          "version": 61,
+          "commit": "b48b9386bd27cf593d4e4fee3a0a495f71083cdd",
+          "deploymentId": "appgdep_6ade8f4b6c9c81919a1f7ce6df3bee25"
+        }
+      ]
+    },
+    {
+      "projectId": "appgprj_6ad569d4c89c8191a573bd4568f3bcda",
+      "version": 32,
+      "url": "https://stock-lens-deployment-probe.jacky-peggy-6679.chatgpt.site",
+      "ownerOnly": true,
+      "groups": 0,
+      "automations": [],
+      "versions": [
+        {
+          "version": 32,
+          "commit": "2533646d0405679c83b349ed109b6289c01b2be8",
+          "deploymentId": "appgdep_6adce9771f9c8191a5f647ea0152c505"
+        }
+      ]
+    }
+  ]
+}
