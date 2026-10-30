@@ -1,0 +1,100 @@
+{
+  "base": "b48b9386bd27cf593d4e4fee3a0a495f71083cdd",
+  "transplantSource": "359e3cb4a154b2c6bffc939ffbf48dc0f699d5e8",
+  "locked": "a51074edbad2621723724934bf9f6ece1dfd351b",
+  "tests": {
+    "sourceRelated": {
+      "pass": 167,
+      "fail": 0,
+      "skip": 0
+    },
+    "readonlyBoundaries": {
+      "pass": 4,
+      "fail": 0
+    },
+    "twoSourceVersionsVsLocked": {
+      "pass": 18,
+      "fail": 0,
+      "note": "two parents +16 subtests; not18 per pair"
+    }
+  },
+  "retainedRealT86": {
+    "count": 60,
+    "from": "2026-07-28",
+    "through": "2026-10-22"
+  },
+  "typescript": {
+    "base": 140,
+    "candidate": 140,
+    "added": 0,
+    "exit": 2,
+    "comparison": "path+TS code+message multiset, ignore shifted line/column"
+  },
+  "lint": {
+    "baseErrors": 1608,
+    "baseWarnings": 191,
+    "candidateErrors": 1602,
+    "candidateWarnings": 189,
+    "addedErrors": 0,
+    "addedWarnings": 0,
+    "exit": 1,
+    "comparison": "relative path+rule+severity+message multiset, ignore shifted line/column"
+  },
+  "build": "PASS",
+  "sourceCommand": "node --test tests/institutional-progress-cache.test.mjs tests/institutional-reader-integrity.test.mjs tests/institutional-recovery.test.mjs tests/institutional-periods.test.mjs tests/institutional-history-completion.test.mjs tests/tpex-resume-integer.test.mjs tests/official-analysis-datasets.test.mjs tests/flow-analysis.test.mjs tests/fund-health-beta.test.mjs tests/institutional.test.mjs tests/institutional-anomaly.test.mjs tests/institutional-resonance.test.mjs tests/tpex-round1-recovery.test.mjs tests/official-online-market.test.mjs tests/twse-crossday-reference.test.mjs tests/otc-change-reference.test.mjs tests/data-integrity.test.mjs tests/market-daily.test.mjs tests/source-market-repairs.test.mjs tests/market-source-locked-integration.test.mjs tests/market-reader-source.test.mjs tests/market-reader-etf-readonly.test.mjs tests/institutional-identity-boundary.test.mjs tests/institutional-cache-status.test.mjs",
+  "boundaryCommand": "node --test tests/readonly-hotfix-boundary.test.mjs",
+  "pairedCommand": "cd /workspace/work/locked-institutional-cache-continuation && node --test /tmp/readonly-cross-version.test.mjs",
+  "tsCommand": "npx --no-install tsc --noEmit --pretty false --incremental false",
+  "lintCommand": "npm run lint",
+  "buildCommand": "npm run build",
+  "offlineGuard": "npm_config_offline=true NODE_OPTIONS=--require=/tmp/stock-lens-offline-guard.cjs",
+  "logs": [
+    {
+      "path": "reports/v61-readonly-chips/logs/readonly-source-tests-handoff.log.gz",
+      "rawSha256": "fe36aba7ab4d3afdf2215dfff8524febc433c07b84565ebd0324c792a78f29ac",
+      "sanitizedSha256": "fe36aba7ab4d3afdf2215dfff8524febc433c07b84565ebd0324c792a78f29ac"
+    },
+    {
+      "path": "reports/v61-readonly-chips/logs/readonly-source-boundary-handoff.log.gz",
+      "rawSha256": "1fb7d80745edf04aced7075fda0d9a1fdb5bafe9a046c43988a8a0c6c19d72c5",
+      "sanitizedSha256": "1fb7d80745edf04aced7075fda0d9a1fdb5bafe9a046c43988a8a0c6c19d72c5"
+    },
+    {
+      "path": "reports/v61-readonly-chips/logs/readonly-cross-version-handoff.log.gz",
+      "rawSha256": "6c0556ef8ae26b97526a41ab9fffead83a495cc092ac881192c59762314a78ab",
+      "sanitizedSha256": "6c0556ef8ae26b97526a41ab9fffead83a495cc092ac881192c59762314a78ab"
+    },
+    {
+      "path": "reports/v61-readonly-chips/logs/readonly-source-build-handoff.log.gz",
+      "rawSha256": "498f84cb3369d177619b44718d4481a90091f969a2723c23174211a283f682fc",
+      "sanitizedSha256": "498f84cb3369d177619b44718d4481a90091f969a2723c23174211a283f682fc"
+    },
+    {
+      "path": "reports/v61-readonly-chips/logs/readonly-base-same-ts.log.gz",
+      "rawSha256": "e4091d70c774a4c0fab38e5e2f9f12d21727d5b6a4ab2fcaad1a36bf1eb663f6",
+      "sanitizedSha256": "e4091d70c774a4c0fab38e5e2f9f12d21727d5b6a4ab2fcaad1a36bf1eb663f6"
+    },
+    {
+      "path": "reports/v61-readonly-chips/logs/readonly-candidate-ts-final.log.gz",
+      "rawSha256": "e4091d70c774a4c0fab38e5e2f9f12d21727d5b6a4ab2fcaad1a36bf1eb663f6",
+      "sanitizedSha256": "e4091d70c774a4c0fab38e5e2f9f12d21727d5b6a4ab2fcaad1a36bf1eb663f6"
+    },
+    {
+      "path": "reports/v61-readonly-chips/logs/readonly-base-same-lint.log.gz",
+      "rawSha256": "7801ea7091a7b65dd8101c1eb162601742b55de6d899e6cc607d5e3932fa51d7",
+      "sanitizedSha256": "7801ea7091a7b65dd8101c1eb162601742b55de6d899e6cc607d5e3932fa51d7"
+    },
+    {
+      "path": "reports/v61-readonly-chips/logs/readonly-candidate-lint-final.log.gz",
+      "rawSha256": "2280a0df0ccebb5bdecbe9d8bdc0a05507f5b2d344e0ce55b07c2c36d6e61463",
+      "sanitizedSha256": "2280a0df0ccebb5bdecbe9d8bdc0a05507f5b2d344e0ce55b07c2c36d6e61463"
+    },
+    {
+      "path": "reports/v61-readonly-chips/logs/readonly-final-tree-lint.log.gz",
+      "rawSha256": "2280a0df0ccebb5bdecbe9d8bdc0a05507f5b2d344e0ce55b07c2c36d6e61463",
+      "sanitizedSha256": "2280a0df0ccebb5bdecbe9d8bdc0a05507f5b2d344e0ce55b07c2c36d6e61463"
+    }
+  ],
+  "productionDeployment": false,
+  "formalD1Mutations": false
+}

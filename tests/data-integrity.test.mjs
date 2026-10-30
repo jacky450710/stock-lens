@@ -1,5 +1,7 @@
 import test from 'node:test';import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';
-import {runtime,loadRuntime} from './v2-runtime.mjs';
+import {runtime,loadRuntime as loadRuntimeBase} from './v2-runtime.mjs';
+// Legacy snapshot algorithm unit tests use isolated SQLite; Source capability gates are tested separately.
+const loadRuntime=(path,fresh=false)=>loadRuntimeBase(path,fresh,{legacySnapshotUnit:true});
 const db=runtime(),integrity=await loadRuntime('lib/data-integrity.ts'),daily=await loadRuntime('lib/canonical-daily.ts'),official=await loadRuntime('lib/official-daily.ts'),parser=await loadRuntime('lib/market-daily.ts'),snapshots=await loadRuntime('lib/server-snapshot.ts'),revenue=await loadRuntime('lib/revenue-history.ts');
 const current=JSON.parse(readFileSync('tests/fixtures/integrity/20261006-twse.json')),prior=JSON.parse(readFileSync('tests/fixtures/integrity/20261005-twse.json'));
 const parsed=parser.parseTwseMiIndex(current,current.date),previous=parser.parseTwseMiIndex(prior,prior.date);

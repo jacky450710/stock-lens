@@ -19,7 +19,11 @@ export function normalizeInstitutionalDay(day:any){
 }
 export function mergeInstitutionalDays(...series:any[][]){
  const map=new Map<string,any>();
- for(const days of series)for(const raw of days){const d=normalizeInstitutionalDay(raw);if(!d)continue;const old=map.get(d.date)||{};if([old.foreign,old.trust,old.dealer,old.total].every(Number.isFinite)&&![d.foreign,d.trust,d.dealer,d.total].every(Number.isFinite))continue;const merged={...old,...d};for(const k of ['foreign','trust','dealer','total'])merged[k]=d[k]??old[k]??null;map.set(d.date,merged);}
+ const identities=new Set<string>(),markets=new Set<string>();
+ for(const raw of series.flat()){for(const id of [raw.id,raw.symbol])if(id!=null)identities.add(String(id));if(raw.market!=null)markets.add(institutionalMarket(raw.market));}
+ if(identities.size>1)throw Error('INSTITUTIONAL_IDENTITY_CONFLICT');
+ if(markets.size>1)throw Error('INSTITUTIONAL_MARKET_CONFLICT');
+ for(const days of series)for(const raw of days){const d=normalizeInstitutionalDay(raw);if(!d)continue;const old=map.get(d.date)||{};if([old.foreign,old.trust,old.dealer,old.total].every(Number.isFinite)&&![d.foreign,d.trust,d.dealer,d.total].every(Number.isFinite))continue;if(['foreign','trust','dealer','total'].some(k=>old[k]!==null&&old[k]!==undefined&&d[k]!==null&&old[k]!==d[k]))throw Error('INSTITUTIONAL_DUPLICATE_DATE_CONFLICT');const merged={...old,...d};for(const k of ['foreign','trust','dealer','total'])merged[k]=d[k]??old[k]??null;map.set(d.date,merged);}
  return [...map.values()].sort((a,b)=>a.date.localeCompare(b.date));
 }
 export async function readInstitutionalHistory(symbol:string,market:string){
@@ -28,9 +32,11 @@ export async function readInstitutionalHistory(symbol:string,market:string){
   const result=await db().prepare('SELECT trade_date AS date,"foreign",investment_trust AS trust,dealer,total_institutional AS total,source,updated_at AS updatedAt FROM institutional_daily_history WHERE symbol=? AND market=? ORDER BY trade_date DESC LIMIT 100').bind(symbol,m).all();
   const days=mergeInstitutionalDays((result.results||[]) as any[]);
   const [stockCalendar,marketCalendar]=await Promise.all([readSnapshot<any>(`institutional-calendar:${m}:${symbol}`),readSnapshot<any>(`institutional-history:calendar:${m}`)]);
-  const dates=[...new Set<string>([...(stockCalendar?.data?.dates||[]),...(marketCalendar?.data?.dates||[]),...days.map(d=>d.date)])].filter(validDate).sort();
-  return {days,dates,historyDays:days.filter(d=>[d.foreign,d.trust,d.dealer,d.total].every(Number.isFinite)).length,market:m,source:days.at(-1)?.source||null,tradeDate:days.at(-1)?.date||null};
- }catch{return {days:[],dates:[],historyDays:0,market:m,source:null,tradeDate:null};}
+  const certified=[...(stockCalendar?.data?.calendarVerified===true?stockCalendar.data.dates||[]:[]),...(marketCalendar?.data?.calendarVerified===true?marketCalendar.data.dates||[]:[])];
+  const dates=[...new Set<string>(certified.length?certified:[...days.map(d=>d.date)])].filter(validDate).sort();
+  const calendarVerified=certified.length>0;
+  return {days,dates,calendarVerified,historyDays:days.filter(d=>[d.foreign,d.trust,d.dealer,d.total].every(Number.isFinite)).length,market:m,source:days.at(-1)?.source||null,tradeDate:days.at(-1)?.date||null};
+ }catch{return {days:[],dates:[],calendarVerified:false,historyDays:0,market:m,source:null,tradeDate:null};}
 }
 export async function persistInstitutionalHistory(symbol:string,market:string,days:any[],dates:string[],source:string){
  if(days.length)await validateBeforeWrite('institutional',symbol,days);

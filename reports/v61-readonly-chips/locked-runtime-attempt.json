@@ -1,0 +1,8 @@
+[
+  {
+    "path": "/",
+    "error": "URLError",
+    "reason": "Tunnel connection failed: 403 Forbidden",
+    "memberSessionSupplied": false
+  }
+]

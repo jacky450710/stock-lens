@@ -1,0 +1,14 @@
+{
+  "version": 33,
+  "commit": "a51074edbad2621723724934bf9f6ece1dfd351b",
+  "deployment": "appgdep_6ae4e61a883c8191b8ac4bedb8679cc9",
+  "environmentRevision": 4,
+  "status": "succeeded",
+  "projectId": "appgprj_6ad569d4c89c8191a573bd4568f3bcda",
+  "url": "https://stock-lens-deployment-probe.jacky-peggy-6679.chatgpt.site",
+  "access": "owner-private",
+  "memberSessionSupplied": false,
+  "servingFingerprintVerified": false,
+  "memberAcceptance": "AUTH_BLOCKED",
+  "evidence": "native get_deployment_status + get_site_version + get_site; direct HTTP blocked before dispatch"
+}

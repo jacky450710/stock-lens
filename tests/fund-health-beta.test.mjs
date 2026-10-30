@@ -1,13 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync,writeFileSync} from 'node:fs';
+import {readFileSync,unlinkSync} from 'node:fs';
 import {build} from 'esbuild';
 import {createElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {loadTS} from './load-ts.mjs';
 const {analyzeFlow}=await loadTS('lib/flow-analysis.ts');
 await build({entryPoints:['components/stock/fund-health-beta.tsx'],bundle:true,platform:'node',format:'esm',packages:'external',outfile:'tests/.fund-health-test.mjs',jsx:'automatic'});
-const {FundHealthBeta,priceInstitutionLabel}=await import('./.fund-health-test.mjs');
+const {FundHealthBeta,priceInstitutionLabel}=await import('./.fund-health-test.mjs');unlinkSync('tests/.fund-health-test.mjs');
 const report=JSON.parse(readFileSync('reports/phase6-gate-audit.json'));
 const observed=[];
 for(const id of ['2308','4104','6488','2330','6182'])test(`${id}: saved real canonical fixture, missing calendar fails closed, Beta preserves existing data`,()=>{

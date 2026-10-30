@@ -23,12 +23,13 @@ export async function readInstitutionalStock(symbol:string){
  const market=symbolMarkets.get(symbol);
  const persisted=await readInstitutionalHistory(symbol,market||'TWSE');
  let days=mergeInstitutionalDays(snapshot?.canonicalDays||[],persisted.days);
- let institutionalTradingDates=persisted.dates;
- if(market){const calendar=(await cached(`institutional-history:calendar:${market}`))?.data;if(calendar?.status==='READY'){const index=(await cached(`institutional-history:${market}:index:${calendar.generation}:${Number(symbol)%20}`))?.data;const stock=index?.[symbol];if(stock){days=mergeInstitutionalDays(stock.days,days);institutionalTradingDates=[...new Set([...calendar.dates,...institutionalTradingDates])].sort();}}}
+ let institutionalTradingDates=persisted.dates,calendarVerified=persisted.calendarVerified;
+ if(market){const calendar=(await cached(`institutional-history:calendar:${market}`))?.data;if(calendar?.status==='READY'){const index=(await cached(`institutional-history:${market}:index:${calendar.generation}:${Number(symbol)%20}`))?.data;const stock=index?.[symbol];if(stock){calendarVerified=calendarVerified||calendar.calendarVerified===true;days=mergeInstitutionalDays(stock.days,days);if(calendar.calendarVerified===true)institutionalTradingDates=[...new Set([...calendar.dates,...institutionalTradingDates])].sort();}}}
  const latest=official?.data?.rows?.find((r:any)=>String(r.id)===symbol);
+ if(latest?.market&&((['上櫃','TPEx'].includes(latest.market)?'TPEx':'TWSE')!==market))throw Error('INSTITUTIONAL_MARKET_CONFLICT');
  if(latest&&(!days.length||latest.date>=days.at(-1).date)){
   const day={date:latest.date,foreign:latest.foreign??null,trust:latest.trust??null,dealer:latest.dealer??null,total:latest.total??null,volume:null,turnoverValue:null};
-  days=mergeInstitutionalDays(days,[day]);institutionalTradingDates=[...new Set([...institutionalTradingDates,day.date])].sort();
+  days=mergeInstitutionalDays(days,[day]);if(!calendarVerified)institutionalTradingDates=[...new Set([...institutionalTradingDates,day.date])].sort();
  }
  let remoteSource:string|null=null,remoteError:string|null=null;
  if((institutionalEnv as any).MARKET_REMOTE_READS_ENABLED==='1'&&(institutionalEnv as any).MARKET_REMOTE_LATEST_ENABLED==='1')try{
@@ -36,12 +37,12 @@ export async function readInstitutionalStock(symbol:string){
   const row=publication.rows.find(r=>r.id===symbol);
   if(row&&(!days.length||row.date>days.at(-1).date)){days=mergeInstitutionalDays(days,[{...row,volume:null,turnoverValue:null}]);remoteSource=row.source;}
  }catch(e){remoteError=e instanceof Error&&/^REMOTE_[A-Z_]+$/.test(e.message)?e.message:'REMOTE_INSTITUTIONAL_UNAVAILABLE';}
- institutionalTradingDates=[...new Set([...institutionalTradingDates,...days.map(d=>d.date)])].sort();
- return {symbol,days,remoteError,historyDays:days.filter(d=>[d.foreign,d.trust,d.dealer,d.total].every(Number.isFinite)).length,institutionalTradingDates,tradeDate:days.at(-1)?.date??null,source:remoteSource||persisted.source||latest?.source||snapshot?.records?.[0]?.source||'未取得',anomaly:snapshot&&snapshot.tradeDate===days.at(-1)?.date?snapshot.anomaly:null,records:snapshot&&snapshot.tradeDate===days.at(-1)?.date?snapshot.records:[]};
+ if(!calendarVerified)institutionalTradingDates=[...new Set([...institutionalTradingDates,...days.map(d=>d.date)])].sort();
+ return {symbol,days,remoteError,historyDays:days.filter(d=>[d.foreign,d.trust,d.dealer,d.total].every(Number.isFinite)).length,institutionalTradingDates,calendarVerified,tradeDate:days.at(-1)?.date??null,source:remoteSource||persisted.source||latest?.source||snapshot?.records?.[0]?.source||'未取得',anomaly:snapshot&&snapshot.tradeDate===days.at(-1)?.date?snapshot.anomaly:null,records:snapshot&&snapshot.tradeDate===days.at(-1)?.date?snapshot.records:[]};
 }
 export async function attachReadyInstitutional(data:any){
  const ready=await readInstitutionalStock(String(data.id));
- const calendar=[...new Set([...ready.institutionalTradingDates,...(data.bars||[]).filter((b:any)=>b.volume>0).map((b:any)=>b.date)])].sort();
- const flowAnalysis=analyzeFlow(data.bars||[],data.chips||[],ready.source, new Date(),ready.days,calendar);
- return {...data,flowAnalysis,institutionalHistoryDays:ready.historyDays,institutionalHistory:ready.days,institutionalCalendar:calendar,institutionalSource:ready.source,institutionalDataDate:flowAnalysis.displayDate,institutionalAnomaly:ready.anomaly,institutionalAnomalies:ready.records};
+ const calendar=ready.institutionalTradingDates; // Price dates do not certify institutional publication days.
+ const flowAnalysis=analyzeFlow(data.bars||[],data.chips||[],ready.source, new Date(),ready.days,ready.calendarVerified?calendar:undefined);
+ return {...data,flowAnalysis,institutionalHistoryDays:ready.historyDays,institutionalHistory:ready.days,institutionalCalendar:calendar,institutionalCalendarVerified:ready.calendarVerified,institutionalSource:ready.source,institutionalDataDate:flowAnalysis.displayDate,institutionalAnomaly:ready.anomaly,institutionalAnomalies:ready.records};
 }
