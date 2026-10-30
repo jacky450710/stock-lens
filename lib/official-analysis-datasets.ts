@@ -1,3 +1,4 @@
+import {readInstitutionalProgress} from './institutional-progress-cache';
 import {assertInstitutionalShares} from './institutional-units';
 import {institutionalPeriods as verifiedPeriods} from './institutional-periods';
 import {officialTradingCalendar,observedOfficialInstitutional,officialInstitutionalPage} from './official-institutional-page';
@@ -47,7 +48,7 @@ export async function onlineInstitutionalHistory(symbol:string,market:string,lat
  if(!['上市','上櫃'].includes(market))throw Error('INSTITUTIONAL_HISTORY_IDENTITY_INVALID');
  void calendar; // A retained calendar cannot replace the fresh verified official calendar.
  const scope=market+':'+symbol,old=observedHistory.get(scope);
- const candidates=[...(old&&Date.now()-old.at<900000?old.days:[]),...retained,...observedOfficialInstitutional(symbol,latest)];
+ const candidates=[...(old&&Date.now()-old.at<900000?old.days:[]),...retained,...await readInstitutionalProgress(symbol,market,latest),...observedOfficialInstitutional(symbol,latest)];
  const byDate=new Map<string,(typeof candidates)[number]>();
  for(const row of candidates){if(row.market!==market||row.id!==symbol||!row.source||row.date>latest)continue;assertInstitutionalShares(row);const prior=byDate.get(row.date);if(prior&&['foreign','trust','dealer','total','source','market'].some(k=>prior[k]!==row[k]))throw Error('INSTITUTIONAL_DUPLICATE_DATE_CONFLICT');byDate.set(row.date,row);}
  const verifiedCalendar=await officialTradingCalendar(latest),batch=verifiedCalendar.dates.filter(d=>!byDate.has(d)).slice(-4).reverse();

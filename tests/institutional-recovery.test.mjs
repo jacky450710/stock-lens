@@ -12,7 +12,7 @@ test('retained official 60-session replay: a timeout after seven rows does not t
  const client=await loadRuntime('lib/institutional-history-client.ts',true),failed=dates.at(-8);let last,calls=0;const seen=[];
  await assert.rejects(()=>client.loadInstitutionalHistory('2330',dates.at(-1),new AbortController().signal,s=>last=s,async input=>{calls++;const h=page(input,failed);seen.push(...h.pageDates);return Response.json({history:h});}),/OFFICIAL_PUBLIC_TIMEOUT/);
  assert.equal(calls,15);assert.equal(new Set(seen).size,60);assert.equal(last.days.length,59);assert.deepEqual(last.missingDates,[failed]);assert.equal(last.errors[0].errorCode,'OFFICIAL_PUBLIC_TIMEOUT');
- calls=0;const resumed=await client.loadInstitutionalHistory('2330',dates.at(-1),new AbortController().signal,()=>{},async input=>{calls++;const h=page(input);if(calls===2)assert.deepEqual(h.pageDates,[failed]);return Response.json({history:h});});assert.equal(calls,2);assert.equal(resumed.complete,true);assert.equal(resumed.days.length,60);
+ calls=0;const resumed=await client.loadInstitutionalHistory('2330',dates.at(-1),new AbortController().signal,()=>{},async input=>{calls++;const h=page(input);if(calls===1)assert.deepEqual(h.pageDates,[failed]);return Response.json({history:h});});assert.equal(calls,1);assert.equal(resumed.complete,true);assert.equal(resumed.days.length,60);
 });
 test('synthetic corrupted calendars and duplicate page rows cannot claim 60 sessions',async()=>{
  for(const corrupt of [h=>({...h,calendarDates:Array(60).fill(dates.at(-1))}),h=>({...h,calendarDates:[...dates].reverse()}),h=>({...h,days:[h.days[0],h.days[0]]})]){

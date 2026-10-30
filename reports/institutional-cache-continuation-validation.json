@@ -1,0 +1,57 @@
+{
+  "base": "5bea626ca6d7cea3259136e04d0e0e16491a9e8a",
+  "regression": {
+    "pass": 208,
+    "fail": 0,
+    "skipped": 0
+  },
+  "typescript": {
+    "existing": 127,
+    "new": 0
+  },
+  "lint": {
+    "errors": 1668,
+    "warnings": 194,
+    "new": 0
+  },
+  "build": {
+    "source": "PASS",
+    "locked": "PASS"
+  },
+  "commands": [
+    "STOCK_LENS_LOCKED_CHECKOUT=/workspace/work/locked-institutional-cache-continuation node --test tests/institutional-progress-cache.test.mjs tests/institutional-reader-integrity.test.mjs tests/institutional-recovery.test.mjs tests/institutional-periods.test.mjs tests/institutional-history-completion.test.mjs tests/tpex-resume-integer.test.mjs tests/official-analysis-datasets.test.mjs tests/flow-analysis.test.mjs tests/fund-health-beta.test.mjs tests/institutional.test.mjs tests/institutional-anomaly.test.mjs tests/institutional-resonance.test.mjs tests/tpex-round1-recovery.test.mjs tests/tpex-provider-wiring.test.mjs tests/tpex-request-headers.test.mjs tests/tpex-header-experiment.test.mjs tests/official-online-market.test.mjs tests/twse-crossday-reference.test.mjs tests/otc-change-reference.test.mjs tests/data-integrity.test.mjs tests/market-daily.test.mjs tests/source-market-repairs.test.mjs tests/market-source-locked-integration.test.mjs tests/market-reader-source.test.mjs tests/market-reader-etf-readonly.test.mjs",
+    "npm run build (each candidate)",
+    "npx --no-install tsc --noEmit --pretty false --incremental false",
+    "npm run lint",
+    "git diff --check"
+  ],
+  "logHashes": {
+    "regression": {
+      "bytes": 242552,
+      "sha256": "c8887e364fb828e297f1fe1a026c0474c266fbdfc844b30ad8b7962ec6f33fc5"
+    },
+    "source-build": {
+      "bytes": 3059,
+      "sha256": "969d32f6e0fad309d9ec021d04d132c93797e3fb6b248221b79ced11c348ab3c"
+    },
+    "locked-build": {
+      "bytes": 3046,
+      "sha256": "9957362847de400e6f0e91c49468a468f2c08e059be4cee26d95b954f76c9005"
+    },
+    "types": {
+      "bytes": 17768,
+      "sha256": "9031d4b097ae0c15ad6625dd10331de4e74b5058ae3dca7340ec23478a544996"
+    },
+    "lint": {
+      "bytes": 833203,
+      "sha256": "1ba8b07b508596df4532167247b13f7038759ede5d6573184dcb7ecd298864b4"
+    }
+  },
+  "productionMutation": false,
+  "runtimeVerified": false,
+  "cacheDurability": "BEST_EFFORT_NOT_D1_OR_KV",
+  "status": [
+    "SITES_RUNTIME_NOT_TESTED",
+    "BLOCKED_PRODUCTION_SAFETY"
+  ]
+}
