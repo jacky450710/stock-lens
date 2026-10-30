@@ -36,6 +36,16 @@ test('TWSE, unknown paths and lookalike hosts are exact passthrough',async()=>{
   const transport=createTpexHeaderFetch(async(input,actual)=>{assert.equal(input,url);assert.equal(actual,init);return Response.json([]);},{enabled:true,strategy:'browser-compatible'});await transport(url,init);
  }
 });
+test('credential-bearing TPEx URLs bypass experimental headers unchanged',async()=>{
+ const url='https://example:secret@www.tpex.org.tw/openapi/v1/tpex_mainboard_quotes';
+ const init={headers:{Accept:'application/json','User-Agent':'StockLensV2/2.0'}};
+ let calls=0;
+ const transport=createTpexHeaderFetch(async(input,actual)=>{
+  calls++;assert.equal(input,url);assert.equal(actual,init);return Response.json([]);
+ },{enabled:true,strategy:'browser-compatible'});
+ await transport(url,init);
+ assert.equal(calls,1);
+});
 test('Request inputs retain caller headers without adding a Referer; existing endpoint Referer is preserved',async()=>{
  for(const referer of [null,'https://www.tpex.org.tw/']){
   const headers={Accept:'application/json',...(referer?{Referer:referer}:{})};
