@@ -1,0 +1,263 @@
+{
+  "base": "bfffba0352f5d8da9ece16cfd63ae43104e1815d",
+  "originalFailureCount": 17,
+  "originalFailures": [
+    {
+      "originalTest": "2330 persists 40 daily investor observations in shares and sums 5/10/20/30 trading sessions",
+      "originalLocation": "tests/stock-detail-round2.test.mjs:7:98",
+      "originalError": "Error: SOURCE_DIAGNOSTIC_WRITE_BLOCKED",
+      "classification": "OBSOLETE_CONTRACT",
+      "rootCause": "Fixture setup invoked a disabled application Writer before the intended Reader assertion.",
+      "fix": "Test-only isolated SQLite seeding plus real SELECT-only Reader / explicit Writer-denial checks.",
+      "result": "PASS_ISOLATED",
+      "sanitizedOriginalStack": "tests/stock-detail-round2.test.mjs:7:98\n✖ 2330 persists 40 daily investor observations in shares and sums 5/10/20/30 trading sessions (18.098169ms)\n  Error: SOURCE_DIAGNOSTIC_WRITE_BLOCKED\n      at denied (<isolated-bundle; original line/column follow>:2764:9)\n      at Object.prepare (<isolated-bundle; original line/column follow>:2772:64)\n      at <isolated-bundle; original line/column follow>:2879:117\n      at Array.map (<anonymous>)\n      at writeSnapshot (<isolated-bundle; original line/column follow>:2879:91)\n      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n      at async Module.persistInstitutionalHistory (<isolated-bundle; original line/column follow>:3532:3)\n      at async TestContext.<anonymous> (file:///tmp/stock-lens-tpex403-baseline/tests/stock-detail-round2.test.mjs:7:220)\n      at async Test.run (node:internal/test_runner/test:1389:7)\n      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3)"
+    },
+    {
+      "originalTest": "2303 persists 40 daily investor observations in shares and sums 5/10/20/30 trading sessions",
+      "originalLocation": "tests/stock-detail-round2.test.mjs:7:98",
+      "originalError": "Error: SOURCE_DIAGNOSTIC_WRITE_BLOCKED",
+      "classification": "OBSOLETE_CONTRACT",
+      "rootCause": "Fixture setup invoked a disabled application Writer before the intended Reader assertion.",
+      "fix": "Test-only isolated SQLite seeding plus real SELECT-only Reader / explicit Writer-denial checks.",
+      "result": "PASS_ISOLATED",
+      "sanitizedOriginalStack": "tests/stock-detail-round2.test.mjs:7:98\n✖ 2303 persists 40 daily investor observations in shares and sums 5/10/20/30 trading sessions (4.682479ms)\n  Error: SOURCE_DIAGNOSTIC_WRITE_BLOCKED\n      at denied (<isolated-bundle; original line/column follow>:2764:9)\n      at Object.prepare (<isolated-bundle; original line/column follow>:2772:64)\n      at <isolated-bundle; original line/column follow>:2879:117\n      at Array.map (<anonymous>)\n      at writeSnapshot (<isolated-bundle; original line/column follow>:2879:91)\n      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n      at async Module.persistInstitutionalHistory (<isolated-bundle; original line/column follow>:3532:3)\n      at async TestContext.<anonymous> (file:///tmp/stock-lens-tpex403-baseline/tests/stock-detail-round2.test.mjs:7:220)\n      at async Test.run (node:internal/test_runner/test:1389:7)\n      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7)"
+    },
+    {
+      "originalTest": "2383 persists 40 daily investor observations in shares and sums 5/10/20/30 trading sessions",
+      "originalLocation": "tests/stock-detail-round2.test.mjs:7:98",
+      "originalError": "Error: SOURCE_DIAGNOSTIC_WRITE_BLOCKED",
+      "classification": "OBSOLETE_CONTRACT",
+      "rootCause": "Fixture setup invoked a disabled application Writer before the intended Reader assertion.",
+      "fix": "Test-only isolated SQLite seeding plus real SELECT-only Reader / explicit Writer-denial checks.",
+      "result": "PASS_ISOLATED",
+      "sanitizedOriginalStack": "tests/stock-detail-round2.test.mjs:7:98\n✖ 2383 persists 40 daily investor observations in shares and sums 5/10/20/30 trading sessions (3.313552ms)\n  Error: SOURCE_DIAGNOSTIC_WRITE_BLOCKED\n      at denied (<isolated-bundle; original line/column follow>:2764:9)\n      at Object.prepare (<isolated-bundle; original line/column follow>:2772:64)\n      at <isolated-bundle; original line/column follow>:2879:117\n      at Array.map (<anonymous>)\n      at writeSnapshot (<isolated-bundle; original line/column follow>:2879:91)\n      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n      at async Module.persistInstitutionalHistory (<isolated-bundle; original line/column follow>:3532:3)\n      at async TestContext.<anonymous> (file:///tmp/stock-lens-tpex403-baseline/tests/stock-detail-round2.test.mjs:7:220)\n      at async Test.run (node:internal/test_runner/test:1389:7)\n      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7)"
+    },
+    {
+      "originalTest": "2317 persists 40 daily investor observations in shares and sums 5/10/20/30 trading sessions",
+      "originalLocation": "tests/stock-detail-round2.test.mjs:7:98",
+      "originalError": "Error: SOURCE_DIAGNOSTIC_WRITE_BLOCKED",
+      "classification": "OBSOLETE_CONTRACT",
+      "rootCause": "Fixture setup invoked a disabled application Writer before the intended Reader assertion.",
+      "fix": "Test-only isolated SQLite seeding plus real SELECT-only Reader / explicit Writer-denial checks.",
+      "result": "PASS_ISOLATED",
+      "sanitizedOriginalStack": "tests/stock-detail-round2.test.mjs:7:98\n✖ 2317 persists 40 daily investor observations in shares and sums 5/10/20/30 trading sessions (3.02422ms)\n  Error: SOURCE_DIAGNOSTIC_WRITE_BLOCKED\n      at denied (<isolated-bundle; original line/column follow>:2764:9)\n      at Object.prepare (<isolated-bundle; original line/column follow>:2772:64)\n      at <isolated-bundle; original line/column follow>:2879:117\n      at Array.map (<anonymous>)\n      at writeSnapshot (<isolated-bundle; original line/column follow>:2879:91)\n      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n      at async Module.persistInstitutionalHistory (<isolated-bundle; original line/column follow>:3532:3)\n      at async TestContext.<anonymous> (file:///tmp/stock-lens-tpex403-baseline/tests/stock-detail-round2.test.mjs:7:220)\n      at async Test.run (node:internal/test_runner/test:1389:7)\n      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7)"
+    },
+    {
+      "originalTest": "6488 persists 40 daily investor observations in shares and sums 5/10/20/30 trading sessions",
+      "originalLocation": "tests/stock-detail-round2.test.mjs:7:98",
+      "originalError": "Error: SOURCE_DIAGNOSTIC_WRITE_BLOCKED",
+      "classification": "OBSOLETE_CONTRACT",
+      "rootCause": "Fixture setup invoked a disabled application Writer before the intended Reader assertion.",
+      "fix": "Test-only isolated SQLite seeding plus real SELECT-only Reader / explicit Writer-denial checks.",
+      "result": "PASS_ISOLATED",
+      "sanitizedOriginalStack": "tests/stock-detail-round2.test.mjs:7:98\n✖ 6488 persists 40 daily investor observations in shares and sums 5/10/20/30 trading sessions (3.426622ms)\n  Error: SOURCE_DIAGNOSTIC_WRITE_BLOCKED\n      at denied (<isolated-bundle; original line/column follow>:2764:9)\n      at Object.prepare (<isolated-bundle; original line/column follow>:2772:64)\n      at <isolated-bundle; original line/column follow>:2879:117\n      at Array.map (<anonymous>)\n      at writeSnapshot (<isolated-bundle; original line/column follow>:2879:91)\n      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n      at async Module.persistInstitutionalHistory (<isolated-bundle; original line/column follow>:3532:3)\n      at async TestContext.<anonymous> (file:///tmp/stock-lens-tpex403-baseline/tests/stock-detail-round2.test.mjs:7:220)\n      at async Test.run (node:internal/test_runner/test:1389:7)\n      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7)"
+    },
+    {
+      "originalTest": "one institutional provider request persists forty sessions without requesting prices and preserves anomaly summary",
+      "originalLocation": "tests/stock-detail-round2.test.mjs:8:1",
+      "originalError": "Error: SOURCE_DIAGNOSTIC_WRITE_BLOCKED",
+      "classification": "OBSOLETE_CONTRACT",
+      "rootCause": "Fixture setup invoked a disabled application Writer before the intended Reader assertion.",
+      "fix": "Test-only isolated SQLite seeding plus real SELECT-only Reader / explicit Writer-denial checks.",
+      "result": "PASS_ISOLATED",
+      "sanitizedOriginalStack": "tests/stock-detail-round2.test.mjs:8:1\n✖ one institutional provider request persists forty sessions without requesting prices and preserves anomaly summary (1.751207ms)\n  Error: SOURCE_DIAGNOSTIC_WRITE_BLOCKED\n      at denied (<isolated-bundle; original line/column follow>:2764:9)\n      at Object.prepare (<isolated-bundle; original line/column follow>:2772:64)\n      at <isolated-bundle; original line/column follow>:2879:117\n      at Array.map (<anonymous>)\n      at writeSnapshot (<isolated-bundle; original line/column follow>:2879:91)\n      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n      at async <isolated-bundle; original line/column follow>:3553:5\n      at async TestContext.<anonymous> (file:///tmp/stock-lens-tpex403-baseline/tests/stock-detail-round2.test.mjs:8:586)\n      at async Test.run (node:internal/test_runner/test:1389:7)\n      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7)"
+    },
+    {
+      "originalTest": "a missing recent observation stays within its trading window and produces partial 4/5,9/10,19/20,29/30",
+      "originalLocation": "tests/stock-detail-round2.test.mjs:9:1",
+      "originalError": "AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:",
+      "classification": "ACTIVE_READ_CONTRACT",
+      "rootCause": "Legacy four-window / partial-total / exact-text assertions do not match verified seven-window completeness semantics.",
+      "fix": "Assert exact calendar windows, total=null for incomplete periods, explicit partialTotal and current coverage rendering.",
+      "result": "PASS_ISOLATED",
+      "sanitizedOriginalStack": "tests/stock-detail-round2.test.mjs:9:1\n✖ a missing recent observation stays within its trading window and produces partial 4/5,9/10,19/20,29/30 (5.938716ms)\n  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:\n  + actual - expected\n  \n    [\n  +   1,\n  +   2,\n      4,\n      9,\n      19,\n      29,\n  +   39\n    ]\n  \n      at TestContext.<anonymous> (file:///tmp/stock-lens-tpex403-baseline/tests/stock-detail-round2.test.mjs:9:243)\n      at Test.runInAsyncScope (node:async_hooks:227:14)\n      at Test.run (node:internal/test_runner/test:1382:25)\n      at Test.processPendingSubtests (node:internal/test_runner/test:960:18)\n      at Test.postRun (node:internal/test_runner/test:1522:19)\n      at Test.run (node:internal/test_runner/test:1447:12)\n      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {\n    generatedMessage: true,\n    code: 'ERR_ASSERTION',\n    actual: [\n       1,  2,  4, 9,\n      19, 29, 39\n    ],\n    expected: [ 4, 9, 19, 29 ],\n    operator: 'deepStrictEqual',\n    diff: 'simple'\n  }"
+    },
+    {
+      "originalTest": "zero observations is unavailable; one valid observation gives partial sums rather than clearing every period",
+      "originalLocation": "tests/stock-detail-round2.test.mjs:10:1",
+      "originalError": "AssertionError [ERR_ASSERTION]: The expression evaluated to a falsy value:",
+      "classification": "ACTIVE_READ_CONTRACT",
+      "rootCause": "Legacy four-window / partial-total / exact-text assertions do not match verified seven-window completeness semantics.",
+      "fix": "Assert exact calendar windows, total=null for incomplete periods, explicit partialTotal and current coverage rendering.",
+      "result": "PASS_ISOLATED",
+      "sanitizedOriginalStack": "tests/stock-detail-round2.test.mjs:10:1\n✖ zero observations is unavailable; one valid observation gives partial sums rather than clearing every period (12.454304ms)\n  AssertionError [ERR_ASSERTION]: The expression evaluated to a falsy value:\n  \n    assert.ok(one.institutionalPeriods.every(p=>p.availableDays===1&&p.status==='partial'&&p.total===-175800))\n  \n      at TestContext.<anonymous> (file:///tmp/stock-lens-tpex403-baseline/tests/stock-detail-round2.test.mjs:10:354)\n      at Test.runInAsyncScope (node:async_hooks:227:14)\n      at Test.run (node:internal/test_runner/test:1382:25)\n      at Test.processPendingSubtests (node:internal/test_runner/test:960:18)\n      at Test.postRun (node:internal/test_runner/test:1522:19)\n      at Test.run (node:internal/test_runner/test:1447:12)\n      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {\n    generatedMessage: true,\n    code: 'ERR_ASSERTION',\n    actual: false,\n    expected: true,\n    operator: '==',\n    diff: 'simple'\n  }"
+    },
+    {
+      "originalTest": "incomplete later provider rows cannot downgrade complete saved history",
+      "originalLocation": "tests/stock-detail-round2.test.mjs:11:1",
+      "originalError": "Error: SOURCE_DIAGNOSTIC_WRITE_BLOCKED",
+      "classification": "ACTIVE_READ_CONTRACT",
+      "rootCause": "Fixture setup invoked a disabled application Writer before the intended Reader assertion.",
+      "fix": "lib/institutional-history-store.ts preserves complete rows; rejects conflicting complete duplicates.",
+      "result": "PASS_ISOLATED",
+      "sanitizedOriginalStack": "tests/stock-detail-round2.test.mjs:11:1\n✖ incomplete later provider rows cannot downgrade complete saved history (2.765263ms)\n  Error: SOURCE_DIAGNOSTIC_WRITE_BLOCKED\n      at denied (<isolated-bundle; original line/column follow>:2764:9)\n      at Object.prepare (<isolated-bundle; original line/column follow>:2772:64)\n      at <isolated-bundle; original line/column follow>:2879:117\n      at Array.map (<anonymous>)\n      at writeSnapshot (<isolated-bundle; original line/column follow>:2879:91)\n      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n      at async Module.persistInstitutionalHistory (<isolated-bundle; original line/column follow>:3532:3)\n      at async TestContext.<anonymous> (file:///tmp/stock-lens-tpex403-baseline/tests/stock-detail-round2.test.mjs:11:89)\n      at async Test.run (node:internal/test_runner/test:1389:7)\n      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7)"
+    },
+    {
+      "originalTest": "provider failure retains last complete 40-day persisted history",
+      "originalLocation": "tests/stock-detail-round2.test.mjs:12:1",
+      "originalError": "Error: SOURCE_DIAGNOSTIC_WRITE_BLOCKED",
+      "classification": "OBSOLETE_CONTRACT",
+      "rootCause": "Fixture setup invoked a disabled application Writer before the intended Reader assertion.",
+      "fix": "Test-only isolated SQLite seeding plus real SELECT-only Reader / explicit Writer-denial checks.",
+      "result": "PASS_ISOLATED",
+      "sanitizedOriginalStack": "tests/stock-detail-round2.test.mjs:12:1\n✖ provider failure retains last complete 40-day persisted history (3.252802ms)\n  Error: SOURCE_DIAGNOSTIC_WRITE_BLOCKED\n      at denied (<isolated-bundle; original line/column follow>:2764:9)\n      at Object.prepare (<isolated-bundle; original line/column follow>:2772:64)\n      at <isolated-bundle; original line/column follow>:2879:117\n      at Array.map (<anonymous>)\n      at writeSnapshot (<isolated-bundle; original line/column follow>:2879:91)\n      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n      at async Module.persistInstitutionalHistory (<isolated-bundle; original line/column follow>:3532:3)\n      at async TestContext.<anonymous> (file:///tmp/stock-lens-tpex403-baseline/tests/stock-detail-round2.test.mjs:12:141)\n      at async Test.run (node:internal/test_runner/test:1389:7)\n      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7)"
+    },
+    {
+      "originalTest": "reader and detail snapshot cannot replace a 40-day history with a cached single-day flow",
+      "originalLocation": "tests/stock-detail-round2.test.mjs:13:1",
+      "originalError": "Error: SOURCE_DIAGNOSTIC_WRITE_BLOCKED",
+      "classification": "ACTIVE_READ_CONTRACT",
+      "rootCause": "Fixture setup invoked a disabled application Writer before the intended Reader assertion. Independently reproduced actual single-day-array/history-count inconsistency in detailSnapshot.",
+      "fix": "lib/v2-data.ts merge actual rows and certified calendars, then recompute flow and count.",
+      "result": "PASS_ISOLATED",
+      "sanitizedOriginalStack": "tests/stock-detail-round2.test.mjs:13:1\n✖ reader and detail snapshot cannot replace a 40-day history with a cached single-day flow (39.838723ms)\n  Error: SOURCE_DIAGNOSTIC_WRITE_BLOCKED\n      at denied (<isolated-bundle; original line/column follow>:138:9)\n      at Object.prepare (<isolated-bundle; original line/column follow>:146:64)\n      at <isolated-bundle; original line/column follow>:2885:117\n      at Array.map (<anonymous>)\n      at Module.writeSnapshot (<isolated-bundle; original line/column follow>:2885:91)\n      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n      at async TestContext.<anonymous> (file:///tmp/stock-lens-tpex403-baseline/tests/stock-detail-round2.test.mjs:13:107)\n      at async Test.run (node:internal/test_runner/test:1389:7)\n      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7)"
+    },
+    {
+      "originalTest": "partial UI displays acquired trading-day count and totals, never blanket insufficient-data text",
+      "originalLocation": "tests/stock-detail-round2.test.mjs:17:1",
+      "originalError": "AssertionError [ERR_ASSERTION]: The expression evaluated to a falsy value:",
+      "classification": "ACTIVE_READ_CONTRACT",
+      "rootCause": "Legacy four-window / partial-total / exact-text assertions do not match verified seven-window completeness semantics.",
+      "fix": "Assert exact calendar windows, total=null for incomplete periods, explicit partialTotal and current coverage rendering.",
+      "result": "PASS_ISOLATED",
+      "sanitizedOriginalStack": "tests/stock-detail-round2.test.mjs:17:1\n✖ partial UI displays acquired trading-day count and totals, never blanket insufficient-data text (14.232817ms)\n  AssertionError [ERR_ASSERTION]: The expression evaluated to a falsy value:\n  \n    assert.ok(html.includes('已取得 4 / 5 個交易日'))\n  \n      at TestContext.<anonymous> (file:///tmp/stock-lens-tpex403-baseline/tests/stock-detail-round2.test.mjs:17:284)\n      at Test.runInAsyncScope (node:async_hooks:227:14)\n      at Test.run (node:internal/test_runner/test:1382:25)\n      at Test.start (node:internal/test_runner/test:1242:17)\n      at startSubtestAfterBootstrap (node:internal/test_runner/harness:387:17)\n      at run (node:internal/test_runner/harness:398:12)\n      at test (node:internal/test_runner/harness:407:12)\n      at file:///tmp/stock-lens-tpex403-baseline/tests/stock-detail-round2.test.mjs:17:1\n      at process.processTicksAndRejections (node:internal/process/task_queues:104:5) {\n    generatedMessage: true,\n    code: 'ERR_ASSERTION',\n    actual: false,\n    expected: true,\n    operator: '==',\n    diff: 'simple'\n  }"
+    },
+    {
+      "originalTest": "institutional backfill uses official TWSE without proxy credential and persists investor totals",
+      "originalLocation": "tests/v2-runtime-blockers.test.mjs:20:1",
+      "originalError": "Error: SOURCE_DIAGNOSTIC_WRITE_BLOCKED",
+      "classification": "OBSOLETE_CONTRACT",
+      "rootCause": "Fixture setup invoked a disabled application Writer before the intended Reader assertion.",
+      "fix": "Test-only isolated SQLite seeding plus real SELECT-only Reader / explicit Writer-denial checks.",
+      "result": "PASS_ISOLATED",
+      "sanitizedOriginalStack": "tests/v2-runtime-blockers.test.mjs:20:1\n✖ institutional backfill uses official TWSE without proxy credential and persists investor totals (46.506959ms)\n  Error: SOURCE_DIAGNOSTIC_WRITE_BLOCKED\n      at denied (<isolated-bundle; original line/column follow>:138:9)\n      at Object.prepare (<isolated-bundle; original line/column follow>:146:64)\n      at <isolated-bundle; original line/column follow>:2885:117\n      at Array.map (<anonymous>)\n      at writeSnapshot (<isolated-bundle; original line/column follow>:2885:91)\n      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n      at async storeTwseDay (<isolated-bundle; original line/column follow>:3132:3)\n      at async Module.backfillTwseDay (<isolated-bundle; original line/column follow>:3146:15)\n      at async TestContext.<anonymous> (file:///tmp/stock-lens-tpex403-baseline/tests/v2-runtime-blockers.test.mjs:20:367)\n      at async Test.run (node:internal/test_runner/test:1389:7)"
+    },
+    {
+      "originalTest": "30-day persisted calendar computes honest 5/10/20/30D totals",
+      "originalLocation": "tests/v2-runtime-blockers.test.mjs:21:1",
+      "originalError": "Error: SOURCE_DIAGNOSTIC_WRITE_BLOCKED",
+      "classification": "OBSOLETE_CONTRACT",
+      "rootCause": "Fixture setup invoked a disabled application Writer before the intended Reader assertion.",
+      "fix": "Test-only isolated SQLite seeding plus real SELECT-only Reader / explicit Writer-denial checks.",
+      "result": "PASS_ISOLATED",
+      "sanitizedOriginalStack": "tests/v2-runtime-blockers.test.mjs:21:1\n✖ 30-day persisted calendar computes honest 5/10/20/30D totals (3.269417ms)\n  Error: SOURCE_DIAGNOSTIC_WRITE_BLOCKED\n      at denied (<isolated-bundle; original line/column follow>:138:9)\n      at Object.prepare (<isolated-bundle; original line/column follow>:146:64)\n      at <isolated-bundle; original line/column follow>:2885:117\n      at Array.map (<anonymous>)\n      at writeSnapshot (<isolated-bundle; original line/column follow>:2885:91)\n      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n      at async validate (<isolated-bundle; original line/column follow>:2865:9)\n      at async Module.writeSnapshot (<isolated-bundle; original line/column follow>:2872:3)\n      at async TestContext.<anonymous> (file:///tmp/stock-lens-tpex403-baseline/tests/v2-runtime-blockers.test.mjs:21:224)\n      at async Test.run (node:internal/test_runner/test:1389:7)"
+    },
+    {
+      "originalTest": "automatic ranking initialization persists progress for TWSE even when TPEx fails",
+      "originalLocation": "tests/v2-runtime-blockers.test.mjs:24:1",
+      "originalError": "Error: SOURCE_DIAGNOSTIC_WRITE_BLOCKED",
+      "classification": "OBSOLETE_CONTRACT",
+      "rootCause": "Fixture setup invoked a disabled application Writer before the intended Reader assertion.",
+      "fix": "Test-only isolated SQLite seeding plus real SELECT-only Reader / explicit Writer-denial checks.",
+      "result": "PASS_ISOLATED",
+      "sanitizedOriginalStack": "tests/v2-runtime-blockers.test.mjs:24:1\n✖ automatic ranking initialization persists progress for TWSE even when TPEx fails (1.503587ms)\n  Error: SOURCE_DIAGNOSTIC_WRITE_BLOCKED\n      at denied (<isolated-bundle; original line/column follow>:138:9)\n      at Object.prepare (<isolated-bundle; original line/column follow>:146:64)\n      at <isolated-bundle; original line/column follow>:2885:117\n      at Array.map (<anonymous>)\n      at Module.writeSnapshot (<isolated-bundle; original line/column follow>:2885:91)\n      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n      at async TestContext.<anonymous> (file:///tmp/stock-lens-tpex403-baseline/tests/v2-runtime-blockers.test.mjs:24:99)\n      at async Test.run (node:internal/test_runner/test:1389:7)\n      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3)"
+    },
+    {
+      "originalTest": "latest official TWSE snapshot is persisted when TPEx latest source fails, without historical date probing",
+      "originalLocation": "tests/v2-runtime-blockers.test.mjs:26:1",
+      "originalError": "Error: SOURCE_DIAGNOSTIC_WRITE_BLOCKED",
+      "classification": "OBSOLETE_CONTRACT",
+      "rootCause": "Fixture setup invoked a disabled application Writer before the intended Reader assertion.",
+      "fix": "Test-only isolated SQLite seeding plus real SELECT-only Reader / explicit Writer-denial checks.",
+      "result": "PASS_ISOLATED",
+      "sanitizedOriginalStack": "tests/v2-runtime-blockers.test.mjs:26:1\n✖ latest official TWSE snapshot is persisted when TPEx latest source fails, without historical date probing (147.167075ms)\n  Error: SOURCE_DIAGNOSTIC_WRITE_BLOCKED\n      at denied (<isolated-bundle; original line/column follow>:349:9)\n      at Object.prepare (<isolated-bundle; original line/column follow>:357:64)\n      at <isolated-bundle; original line/column follow>:3093:117\n      at Array.map (<anonymous>)\n      at writeSnapshot (<isolated-bundle; original line/column follow>:3093:91)\n      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n      at async loadOfficialLatest (<isolated-bundle; original line/column follow>:3383:3)\n      at async TestContext.<anonymous> (file:///tmp/stock-lens-tpex403-baseline/tests/v2-runtime-blockers.test.mjs:26:727)\n      at async Test.run (node:internal/test_runner/test:1389:7)\n      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7)"
+    },
+    {
+      "originalTest": "each stock dataset reports its own source date and company update time",
+      "originalLocation": "tests/v2-runtime-blockers.test.mjs:25:1",
+      "originalError": "Error: SOURCE_DIAGNOSTIC_WRITE_BLOCKED",
+      "classification": "ACTIVE_READ_CONTRACT",
+      "rootCause": "Fixture setup invoked a disabled application Writer before the intended Reader assertion.",
+      "fix": "Seed snapshot directly in isolated fixture on independent1101, preserve source-specific dates and assert zero writes; do not expect stale dates to override newer persisted2330 rows.",
+      "result": "PASS_ISOLATED",
+      "sanitizedOriginalStack": "tests/v2-runtime-blockers.test.mjs:25:1\n✖ each stock dataset reports its own source date and company update time (114.435579ms)\n  Error: SOURCE_DIAGNOSTIC_WRITE_BLOCKED\n      at denied (<isolated-bundle; original line/column follow>:138:9)\n      at Object.prepare (<isolated-bundle; original line/column follow>:146:64)\n      at <isolated-bundle; original line/column follow>:2885:117\n      at Array.map (<anonymous>)\n      at writeSnapshot (<isolated-bundle; original line/column follow>:2885:91)\n      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n      at async validate (<isolated-bundle; original line/column follow>:2865:9)\n      at async Module.writeSnapshot (<isolated-bundle; original line/column follow>:2872:3)\n      at async TestContext.<anonymous> (file:///tmp/stock-lens-tpex403-baseline/tests/v2-runtime-blockers.test.mjs:25:136)\n      at async Test.run (node:internal/test_runner/test:1389:7)"
+    }
+  ],
+  "regression": {
+    "pass": 203,
+    "fail": 0
+  },
+  "targeted": {
+    "pass": 17,
+    "fail": 0
+  },
+  "baselineNewContractReproduction": {
+    "tests": 4,
+    "failedBefore": 4,
+    "passedAfter": 4
+  },
+  "typescript": {
+    "existing": 127,
+    "new": 0
+  },
+  "lint": {
+    "previousErrors": 1670,
+    "previousWarnings": 196,
+    "currentErrors": 1668,
+    "currentWarnings": 194,
+    "new": 0
+  },
+  "productionMutations": false,
+  "status": [
+    "SITES_RUNTIME_NOT_TESTED",
+    "BLOCKED_PRODUCTION_SAFETY"
+  ],
+  "logReceipts": {
+    "baseline16": {
+      "bytes": 67889927,
+      "sha256": "8a50bbf74d422217821eabac2fc7bc2539b53276119451b88aa609b80c91ea08"
+    },
+    "before-date": {
+      "bytes": 6012679,
+      "sha256": "a735b488335dc5aa42b60b7690b7e7cde47f220356cfeb164dafdbb2a1247df6"
+    },
+    "defect-repro": {
+      "bytes": 3896,
+      "sha256": "dc911906924875340959eb00968c4d6cc0c0e8a30a8afd0cfd4c48320330e43e"
+    },
+    "finaltarget": {
+      "bytes": 3699,
+      "sha256": "897c7cbd5949940b337d600ed021c1722131641ca9c8af34ebc02fd6aa46eb58"
+    },
+    "regression": {
+      "bytes": 187815,
+      "sha256": "29195c575795e2bee51c8cad98b0a1f78901098f69c2b8cca6c85ad70784afc5"
+    },
+    "build": {
+      "bytes": 3410,
+      "sha256": "89a4efad879290d65da6af3da698dd9931015050392d71f66588660feed97069"
+    },
+    "types": {
+      "bytes": 17768,
+      "sha256": "9031d4b097ae0c15ad6625dd10331de4e74b5058ae3dca7340ec23478a544996"
+    },
+    "lint": {
+      "bytes": 833203,
+      "sha256": "d775040c842a18684657c03a5a1297eb9aa04e1e8173115b263b3880d73e8f0c"
+    },
+    "unfilteredTwoFiles": {
+      "bytes": 24917894,
+      "sha256": "abe76be931f5f45d621a5331393b132ab69217d571178b55d0843fa490268c94"
+    }
+  },
+  "unfilteredTwoFiles": {
+    "tests": 40,
+    "pass": 27,
+    "fail": 13,
+    "remainingFailureNames": [
+      "Locked news permission keeps anonymous denied and permits previously charged analyses after trial exhaustion",
+      "active ETF legacy deltas stay preserved but cannot qualify as complete holdings",
+      "heatmap 台光電 2383 first row visible including small tile",
+      "heatmap 台積電 2330 first row visible including small tile",
+      "heatmap 聯發科 2454 first row visible including small tile",
+      "heatmap 聯電 2303 first row visible including small tile",
+      "heatmap 金像電 2368 first row visible including small tile",
+      "news provider runs independently of company profile and includes industry and alias RSS query",
+      "news relevance supports symbol/name/aliases/industry events and rejects broad market, old/future/unsafe items",
+      "news snapshot persists metadata, TTL skips repeat fetches, and all-provider failure keeps successful articles/time",
+      "passive ETF legacy deltas stay preserved but cannot qualify as complete holdings",
+      "public stock with all auth unavailable renders cached raw OHLC/volume/technical and independent dataset states",
+      "undated ETF markup cannot fabricate a complete report or erase legacy snapshot"
+    ]
+  }
+}
