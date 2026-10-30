@@ -1,10 +1,10 @@
+import {assertInstitutionalShares} from './institutional-units';
 import {institutionalPeriods as verifiedPeriods} from './institutional-periods';
-import {officialTradingCalendar,observedOfficialInstitutional} from './official-institutional-page';
+import {officialTradingCalendar,observedOfficialInstitutional,officialInstitutionalPage} from './official-institutional-page';
 /** Official read-through enrichment. Public data only; never persists history, quotas or snapshots. */
 import {officialPublicRead} from './official-public-read';
 import {officialValuationMetrics,disclosureDate} from './fundamental-normalization';
 import {revenueSeries,parseMopsRevenue,historicalRevenueMonths,revenueTrends} from './revenue-history';
-import {normalizeTwseDay} from './institutional-market-history';
 import {analyzeFlow} from './flow-analysis';
 import {validateDataset} from './dataset-validation';
 import {latestCompletedDate} from './data-integrity';
@@ -43,17 +43,20 @@ export function fiscalReport(raw:any,symbol:string,source:string){
 }
 export async function onlineFinancial(symbol:string,market:string){const source=market==='上櫃'?'https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap14_O':'https://openapi.twse.com.tw/v1/opendata/t187ap14_L';return fiscalReport(await officialPublicRead(source),symbol,source);}
 const observedHistory=new Map<string,{at:number;days:any[];calendarDates:string[]}>();
-const days=new Map<string,{until:number;task:Promise<any>}>();
-async function datedInstitutional(date:string){const hit=days.get(date);if(hit&&hit.until>Date.now())return hit.task;const task=officialPublicRead(`https://www.twse.com.tw/rwd/zh/fund/T86?date=${date.replaceAll('-','')}&selectType=ALLBUT0999&response=json`,'json',1800).then((raw:any)=>{if(String(raw?.date)!==date.replaceAll('-',''))throw Error('OFFICIAL_INSTITUTIONAL_DATE_MISMATCH');if(raw?.stat==='很抱歉，沒有符合條件的資料!'&&(!raw.data||raw.data.length===0))return {date,closed:true,rows:[]};return {...normalizeTwseDay(date,raw),date,closed:false};});if(days.size>=90)days.delete(days.keys().next().value!);days.set(date,{until:Date.now()+900000,task});return task;}
 export async function onlineInstitutionalHistory(symbol:string,market:string,latest:string,retained:any[]=[],calendar:string[]=[]){
- if(market!=='上市')return {days:retained,calendarDates:calendar,errors:[{errorCode:'TPEX_DATED_INSTITUTIONAL_SOURCE_UNAVAILABLE'}],complete:false};
- retained=[...retained,...observedOfficialInstitutional(symbol,latest)];
- const scope=market+':'+symbol,old=observedHistory.get(scope);if(old&&Date.now()-old.at<900000){retained=[...old.days,...retained];calendar=[...old.calendarDates,...calendar];}
- const byDate=new Map(retained.filter(d=>d.source&&d.date<=latest).map(d=>[d.date,d])),observed=new Set(calendar.filter(d=>d<=latest)),missingDates:string[]=[],errors:any[]=[];
- // Four full-market official days per request maximum; shared date cache across stocks.
- const verifiedCalendar=await officialTradingCalendar(latest),wanted=[...verifiedCalendar.dates].reverse();
- const batch=wanted.filter(d=>!byDate.has(d)).slice(0,4);let next=0;await Promise.all(Array.from({length:2},async()=>{while(next<batch.length){const date=batch[next++];try{const day=await datedInstitutional(date);if(day.closed)return;observed.add(date);const row=day.rows.find((r:any)=>r.id===symbol);if(row)byDate.set(date,{...row,source:'TWSE T86',fetchedAt:day.fetchedAt});else missingDates.push(date);}catch(e){errors.push({date,errorCode:code(e)});}}}));
- const history=[...byDate.values()].sort((a,b)=>a.date.localeCompare(b.date)).slice(-60);if(observedHistory.size>=16&&!observedHistory.has(scope))observedHistory.delete(observedHistory.keys().next().value!);observedHistory.set(scope,{at:Date.now(),days:history,calendarDates:[...observed].sort()});return {days:history,calendarDates:verifiedCalendar.dates,calendarVerified:true,errors,missingDates,complete:verifiedCalendar.dates.every(d=>history.some(r=>r.date===d)),windows:verifiedPeriods(history,verifiedCalendar.dates,latest,true),persisted:false};
+ if(!['上市','上櫃'].includes(market))throw Error('INSTITUTIONAL_HISTORY_IDENTITY_INVALID');
+ void calendar; // A retained calendar cannot replace the fresh verified official calendar.
+ const scope=market+':'+symbol,old=observedHistory.get(scope);
+ const candidates=[...(old&&Date.now()-old.at<900000?old.days:[]),...retained,...observedOfficialInstitutional(symbol,latest)];
+ const byDate=new Map<string,(typeof candidates)[number]>();
+ for(const row of candidates){if(row.market!==market||row.id!==symbol||!row.source||row.date>latest)continue;assertInstitutionalShares(row);const prior=byDate.get(row.date);if(prior&&['foreign','trust','dealer','total','source','market'].some(k=>prior[k]!==row[k]))throw Error('INSTITUTIONAL_DUPLICATE_DATE_CONFLICT');byDate.set(row.date,row);}
+ const verifiedCalendar=await officialTradingCalendar(latest),batch=verifiedCalendar.dates.filter(d=>!byDate.has(d)).slice(-4).reverse();
+ const page=batch.length?await officialInstitutionalPage(symbol,market,latest,undefined,batch):null;
+ for(const row of page?.days||[])byDate.set(row.date,row);
+ const history=verifiedCalendar.dates.flatMap(date=>byDate.has(date)?[byDate.get(date)]:[]),missingDates=verifiedCalendar.dates.filter(d=>!byDate.has(d));
+ if(observedHistory.size>=16&&!observedHistory.has(scope))observedHistory.delete(observedHistory.keys().next().value!);
+ observedHistory.set(scope,{at:Date.now(),days:history,calendarDates:verifiedCalendar.dates});
+ return {days:history,calendarDates:verifiedCalendar.dates,calendarVerified:true,errors:page?.errors||[],missingDates,complete:missingDates.length===0,windows:verifiedPeriods(history,verifiedCalendar.dates,latest,true),persisted:false};
 }
 export async function enrichOfficialAnalysis(detail:any){
  const symbol=detail.id,market=detail.market,errors:any[]=[];const ds={...detail.datasets};

@@ -1,0 +1,150 @@
+{
+  "base": "389e57c8f0f9851415b3a3c28e7961f7ae0d6cf1",
+  "status": [
+    "CODE_VERIFIED",
+    "OFFLINE_TESTED",
+    "BLOCKED_PRODUCTION_SAFETY"
+  ],
+  "sourceTests": {
+    "pass": 198,
+    "fail": 0,
+    "skip": 0
+  },
+  "lockedPeriodTests": {
+    "pass": 6,
+    "fail": 0
+  },
+  "extendedBaseline": {
+    "pass": 54,
+    "fail": 30
+  },
+  "extendedCandidate": {
+    "pass": 54,
+    "fail": 30
+  },
+  "baselineFailureNames": [
+    "2303 persists 40 daily investor observations in shares and sums 5/10/20/30 trading sessions",
+    "2317 persists 40 daily investor observations in shares and sums 5/10/20/30 trading sessions",
+    "2330 persists 40 daily investor observations in shares and sums 5/10/20/30 trading sessions",
+    "2383 persists 40 daily investor observations in shares and sums 5/10/20/30 trading sessions",
+    "30-day persisted calendar computes honest 5/10/20/30D totals",
+    "6488 persists 40 daily investor observations in shares and sums 5/10/20/30 trading sessions",
+    "Locked news permission keeps anonymous denied and permits previously charged analyses after trial exhaustion",
+    "a missing recent observation stays within its trading window and produces partial 4/5,9/10,19/20,29/30",
+    "active ETF legacy deltas stay preserved but cannot qualify as complete holdings",
+    "automatic ranking initialization persists progress for TWSE even when TPEx fails",
+    "each stock dataset reports its own source date and company update time",
+    "heatmap 台光電 2383 first row visible including small tile",
+    "heatmap 台積電 2330 first row visible including small tile",
+    "heatmap 聯發科 2454 first row visible including small tile",
+    "heatmap 聯電 2303 first row visible including small tile",
+    "heatmap 金像電 2368 first row visible including small tile",
+    "incomplete later provider rows cannot downgrade complete saved history",
+    "institutional backfill uses official TWSE without proxy credential and persists investor totals",
+    "latest official TWSE snapshot is persisted when TPEx latest source fails, without historical date probing",
+    "news provider runs independently of company profile and includes industry and alias RSS query",
+    "news relevance supports symbol/name/aliases/industry events and rejects broad market, old/future/unsafe items",
+    "news snapshot persists metadata, TTL skips repeat fetches, and all-provider failure keeps successful articles/time",
+    "one institutional provider request persists forty sessions without requesting prices and preserves anomaly summary",
+    "partial UI displays acquired trading-day count and totals, never blanket insufficient-data text",
+    "passive ETF legacy deltas stay preserved but cannot qualify as complete holdings",
+    "provider failure retains last complete 40-day persisted history",
+    "public stock with all auth unavailable renders cached raw OHLC/volume/technical and independent dataset states",
+    "reader and detail snapshot cannot replace a 40-day history with a cached single-day flow",
+    "undated ETF markup cannot fabricate a complete report or erase legacy snapshot",
+    "zero observations is unavailable; one valid observation gives partial sums rather than clearing every period"
+  ],
+  "candidateFailureNames": [
+    "2303 persists 40 daily investor observations in shares and sums 5/10/20/30 trading sessions",
+    "2317 persists 40 daily investor observations in shares and sums 5/10/20/30 trading sessions",
+    "2330 persists 40 daily investor observations in shares and sums 5/10/20/30 trading sessions",
+    "2383 persists 40 daily investor observations in shares and sums 5/10/20/30 trading sessions",
+    "30-day persisted calendar computes honest 5/10/20/30D totals",
+    "6488 persists 40 daily investor observations in shares and sums 5/10/20/30 trading sessions",
+    "Locked news permission keeps anonymous denied and permits previously charged analyses after trial exhaustion",
+    "a missing recent observation stays within its trading window and produces partial 4/5,9/10,19/20,29/30",
+    "active ETF legacy deltas stay preserved but cannot qualify as complete holdings",
+    "automatic ranking initialization persists progress for TWSE even when TPEx fails",
+    "each stock dataset reports its own source date and company update time",
+    "heatmap 台光電 2383 first row visible including small tile",
+    "heatmap 台積電 2330 first row visible including small tile",
+    "heatmap 聯發科 2454 first row visible including small tile",
+    "heatmap 聯電 2303 first row visible including small tile",
+    "heatmap 金像電 2368 first row visible including small tile",
+    "incomplete later provider rows cannot downgrade complete saved history",
+    "institutional backfill uses official TWSE without proxy credential and persists investor totals",
+    "latest official TWSE snapshot is persisted when TPEx latest source fails, without historical date probing",
+    "news provider runs independently of company profile and includes industry and alias RSS query",
+    "news relevance supports symbol/name/aliases/industry events and rejects broad market, old/future/unsafe items",
+    "news snapshot persists metadata, TTL skips repeat fetches, and all-provider failure keeps successful articles/time",
+    "one institutional provider request persists forty sessions without requesting prices and preserves anomaly summary",
+    "partial UI displays acquired trading-day count and totals, never blanket insufficient-data text",
+    "passive ETF legacy deltas stay preserved but cannot qualify as complete holdings",
+    "provider failure retains last complete 40-day persisted history",
+    "public stock with all auth unavailable renders cached raw OHLC/volume/technical and independent dataset states",
+    "reader and detail snapshot cannot replace a 40-day history with a cached single-day flow",
+    "undated ETF markup cannot fabricate a complete report or erase legacy snapshot",
+    "zero observations is unavailable; one valid observation gives partial sums rather than clearing every period"
+  ],
+  "typescript": {
+    "baseline": 127,
+    "candidate": 127,
+    "new": 0
+  },
+  "lint": {
+    "baselineErrors": 1674,
+    "baselineWarnings": 197,
+    "candidateErrors": 1670,
+    "candidateWarnings": 196,
+    "new": 0
+  },
+  "build": {
+    "source": "PASS",
+    "locked": "PASS"
+  },
+  "sitesRuntimeVerified": false,
+  "productionVerified": false,
+  "productionWrites": false,
+  "commands": [
+    "STOCK_LENS_LOCKED_CHECKOUT=/workspace/work/locked-institutional-history-recovery node --test tests/institutional-recovery.test.mjs tests/institutional-periods.test.mjs tests/institutional-history-completion.test.mjs tests/tpex-resume-integer.test.mjs tests/official-analysis-datasets.test.mjs tests/flow-analysis.test.mjs tests/fund-health-beta.test.mjs tests/institutional.test.mjs tests/institutional-anomaly.test.mjs tests/institutional-resonance.test.mjs tests/tpex-round1-recovery.test.mjs tests/tpex-provider-wiring.test.mjs tests/tpex-request-headers.test.mjs tests/tpex-header-experiment.test.mjs tests/official-online-market.test.mjs tests/twse-crossday-reference.test.mjs tests/otc-change-reference.test.mjs tests/data-integrity.test.mjs tests/market-daily.test.mjs tests/source-market-repairs.test.mjs tests/market-source-locked-integration.test.mjs tests/market-reader-source.test.mjs tests/market-reader-etf-readonly.test.mjs",
+    "node --test tests/institutional-periods.test.mjs (Locked candidate)",
+    "npm run build (Source and Locked candidates)",
+    "npx --no-install tsc --noEmit --pretty false --incremental false",
+    "npm run lint",
+    "git diff --check"
+  ],
+  "logReceipts": {
+    "release-regression": {
+      "bytes": 187295,
+      "sha256": "e9d5b6faad66ee70c96d6ee599f3cc3572b63b4a68c2d20c3a72d14b7b42052a"
+    },
+    "locked-tests-final": {
+      "bytes": 702,
+      "sha256": "9aeff5cdef486e02fc2ea7e1d6b95a51291a59db53e0a708f4825edc72956bcc"
+    },
+    "source-build-release": {
+      "bytes": 3735,
+      "sha256": "d1ca668e88a50677f8bf42b34fbe9df7487c55fddb5359cd607db0c0dac5c804"
+    },
+    "locked-build-release": {
+      "bytes": 3383,
+      "sha256": "2c02bcd8bf009a818e8957e37352c5490b9c1136c18b14fdf2783a0d41215f45"
+    },
+    "types-release": {
+      "bytes": 17768,
+      "sha256": "9031d4b097ae0c15ad6625dd10331de4e74b5058ae3dca7340ec23478a544996"
+    },
+    "clean-lint": {
+      "bytes": 833671,
+      "sha256": "b75a5899819f99a0e8e4bdfc1e734bbfac84b9a325ddfe9e343e918e787765f4"
+    },
+    "baseline-dependent": {
+      "bytes": 98640567,
+      "sha256": "73ada914b41aa21eb884b84c9e6cd752713c5923e330d5cbf2214c84780fcabd"
+    },
+    "dependent": {
+      "bytes": 98840046,
+      "sha256": "40086128ed332bd457a9b38e7149992d1d718514c331231b5ea762c5c16a00d8"
+    }
+  }
+}
