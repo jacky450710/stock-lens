@@ -1,0 +1,3 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {loadRuntime} from './v2-runtime.mjs';
+const {institutionalPeriods}=await loadRuntime('lib/institutional-periods.ts',true),row={id:'2330',market:'上市',date:'2026-10-30',foreign:10,trust:2,dealer:-3,total:9};
+test('shared period contract rejects mixing stocks and impossible calendar dates',()=>{assert.throws(()=>institutionalPeriods([row,{...row,id:'1303'}],[row.date],row.date,true),/IDENTITY_CONFLICT/);const date='2026-02-31',periods=institutionalPeriods([{...row,date}],[date],date,true);assert(periods.every(p=>!p.complete&&p.total===null&&p.model914.total===null));});

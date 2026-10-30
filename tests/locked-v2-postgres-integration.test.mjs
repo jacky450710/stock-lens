@@ -80,4 +80,9 @@ test('market BFF never touches local D1; Source errors/invalid data do not charg
  assert.equal((await send(s,'read_session',{tokenHash:a.tokenHash})).body.data.remaining,0);
 
  const before=sourceCalls;assert.equal((await route(new Request(ORIGIN+'/api/stock?id=2330',{method:'POST',headers:{origin:ORIGIN}}))).status,401);assert.equal(sourceCalls,before);
+ // A warmed Source cache is public market evidence, never a session credential.
+ const chargedBefore=(await s.pg.query('select count(*)::integer as n from locked_v2.member_analyses where charged=1')).rows[0].n;
+ assert.equal((await send(s,'logout',{tokenHash:a.tokenHash})).r.status,200);
+ const revoked=await route(request('2317'));assert.equal(revoked.status,401);assert.equal(sourceCalls,before);
+ assert.equal((await s.pg.query('select count(*)::integer as n from locked_v2.member_analyses where charged=1')).rows[0].n,chargedBefore);
  }finally{globalThis.fetch=old;await s.pg.close()}});
