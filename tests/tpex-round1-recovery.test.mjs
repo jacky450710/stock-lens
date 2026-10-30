@@ -22,6 +22,27 @@ test('existing official fallback only: a primary /errors redirect is not parsed 
  globalThis.fetch=async(input,init)=>{requests.push(String(input));assert.equal(init.redirect,'manual');return String(input)===endpoint?new Response(null,{status:302,headers:{Location:'/errors'}}):Response.json(captured.rows);};
  const r=await m.officialOnline('price','TPEx');assert.deepEqual(requests,[endpoint,alternative]);assert.equal(r.publication.source,alternative);assert.equal(r.publication.date,captured.date);
 });
+test('TPEx primary 403 tries one existing official close fallback and validates the result',async()=>{
+ const m=await loadRuntime('lib/official-online-market.ts',true),requests=[];
+ globalThis.fetch=async(input,init)=>{
+  requests.push(String(input));assert.equal(init.redirect,'manual');
+  return String(input)===endpoint?new Response(null,{status:403}):Response.json(captured.rows);
+ };
+ const result=await m.officialOnline('price','TPEx');
+ assert.deepEqual(requests,[endpoint,alternative]);
+ assert.equal(result.publication.source,alternative);
+ assert.equal(result.publication.date,captured.date);
+});
+test('TPEx 403 fallback denied too retains failure, and primary 429 never retries',async()=>{
+ for(const status of [403,429]){
+  const m=await loadRuntime('lib/official-online-market.ts',true),requests=[];
+  globalThis.fetch=async(input)=>{requests.push(String(input));return new Response(null,{status});};
+  const result=await m.officialOnline('price','TPEx');
+  assert.equal(result.publication,null);
+  assert.equal(result.online.errorCode,'OFFICIAL_ONLINE_HTTP_'+status);
+  assert.deepEqual(requests,status===403?[endpoint,alternative]:[endpoint]);
+ }
+});
 test('blocked official routes retain the true status and back off even on force; bounded next attempt only after 60s',async()=>{
  const m=await loadRuntime('lib/official-online-market.ts',true);let calls=0;
  globalThis.fetch=async()=>{calls++;return new Response(null,{status:302,headers:{Location:'/errors'}});};
