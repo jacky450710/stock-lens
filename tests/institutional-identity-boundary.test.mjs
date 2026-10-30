@@ -1,0 +1,10 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {loadRuntime} from './v2-runtime.mjs';
+const store=await loadRuntime('lib/institutional-history-store.ts',true);
+const {institutionalPeriods}=await loadRuntime('lib/institutional-periods.ts',true);
+const row={id:'2330',market:'上市',date:'2026-10-30',foreign:10,trust:2,dealer:-3,total:9,source:'SYNTHETIC TEST'};
+test('per-stock history merge rejects another stock even with identical amounts',()=>{assert.throws(()=>store.mergeInstitutionalDays([row],[{...row,id:'1303'}]),/IDENTITY_CONFLICT/);});
+test('per-stock history merge rejects different-market evidence',()=>{assert.throws(()=>store.mergeInstitutionalDays([row],[{...row,market:'上櫃'}]),/MARKET_CONFLICT/);});
+test('periods reject mixed stock identities before computing a complete total',()=>{assert.throws(()=>institutionalPeriods([row,{...row,id:'1303'}],[row.date],row.date,true),/IDENTITY_CONFLICT/);});
+test('impossible calendar dates never certify complete periods or 914',()=>{const date='2026-02-31';const p=institutionalPeriods([{...row,date}],[date],date,true);assert(p.every(w=>!w.complete&&w.total===null&&w.model914.total===null));});

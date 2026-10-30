@@ -19,6 +19,10 @@ export function normalizeInstitutionalDay(day:any){
 }
 export function mergeInstitutionalDays(...series:any[][]){
  const map=new Map<string,any>();
+ const identities=new Set<string>(),markets=new Set<string>();
+ for(const raw of series.flat()){for(const id of [raw.id,raw.symbol])if(id!=null)identities.add(String(id));if(raw.market!=null)markets.add(institutionalMarket(raw.market));}
+ if(identities.size>1)throw Error('INSTITUTIONAL_IDENTITY_CONFLICT');
+ if(markets.size>1)throw Error('INSTITUTIONAL_MARKET_CONFLICT');
  for(const days of series)for(const raw of days){const d=normalizeInstitutionalDay(raw);if(!d)continue;const old=map.get(d.date)||{};if([old.foreign,old.trust,old.dealer,old.total].every(Number.isFinite)&&![d.foreign,d.trust,d.dealer,d.total].every(Number.isFinite))continue;if(['foreign','trust','dealer','total'].some(k=>old[k]!==null&&old[k]!==undefined&&d[k]!==null&&old[k]!==d[k]))throw Error('INSTITUTIONAL_DUPLICATE_DATE_CONFLICT');const merged={...old,...d};for(const k of ['foreign','trust','dealer','total'])merged[k]=d[k]??old[k]??null;map.set(d.date,merged);}
  return [...map.values()].sort((a,b)=>a.date.localeCompare(b.date));
 }
