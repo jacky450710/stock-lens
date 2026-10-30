@@ -1,0 +1,44 @@
+{
+  "status": [
+    "SITES_RUNTIME_NOT_TESTED",
+    "BLOCKED_PRODUCTION_SAFETY"
+  ],
+  "logs": {
+    "regression": {
+      "sha256": "9c319257bfbcc9fb5be23cba24347ba2d7895d3bd6d5cffca6ad3546409ebc87",
+      "bytes": 52618
+    },
+    "reader": {
+      "sha256": "739f3cb636692a83794ba39f781cf1b5d95c64ef925845e63af70b222818d501",
+      "bytes": 17451
+    },
+    "types": {
+      "sha256": "346c85cf50752328854a62aeadc84fe7d39e10207007f5a7fc1c559422aaa8c0",
+      "bytes": 17852
+    },
+    "lint": {
+      "sha256": "5a5940fbd9e91e62405b96812a6e579346e334ada723b04826cf775f1c404a15",
+      "bytes": 833656
+    },
+    "build": {
+      "sha256": "82145396de191f706846edb0fd04d42202e44c902225d5b7c65bc96263127da3",
+      "bytes": 2732
+    },
+    "scope": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    }
+  },
+  "tests": {
+    "regression": 68,
+    "reader": 8,
+    "failures": 0
+  },
+  "typecheck": {
+    "baseline": 127,
+    "candidate": 127,
+    "new_locations_or_missing_type_conditions": 0
+  },
+  "production_mutations": false,
+  "upstream_requests": 0
+}

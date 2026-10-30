@@ -1,13 +1,15 @@
 /** Server-only public official GETs. Bounded memory, body, time, concurrency; no bindings or credentials. */
 const allowed=new Set(['www.twse.com.tw','openapi.twse.com.tw','mops.twse.com.tw','mopsov.twse.com.tw','www.tpex.org.tw']);
+// Each injected transport owns its cache; comparison modes cannot reuse each other's responses.
+export function createOfficialPublicReader(requestUpstream:typeof fetch=(input,init)=>fetch(input,init)){
 const entries=new Map<string,{at:number;bytes:number;task:Promise<any>}>();let active=0;
-export function officialPublicRead(url:string,format:'json'|'html'='json',timeoutMs=2500){
+return function officialPublicRead(url:string,format:'json'|'html'='json',timeoutMs=2500){
  const u=new URL(url);if(u.protocol!=='https:'||!allowed.has(u.hostname)||u.username||u.password)throw Error('OFFICIAL_PUBLIC_HOST_REJECTED');
  const hit=entries.get(url);if(hit&&Date.now()-hit.at<900000)return hit.task;
  if(active>=8)return Promise.reject(Error('OFFICIAL_PUBLIC_BUSY'));
  active++;const started=Date.now(),entry={at:started,bytes:0,task:null as any};
  entry.task=(async()=>{let response:Response|undefined;
-  try{response=await fetch(url,{redirect:'manual',headers:{Accept:format==='json'?'application/json':'text/html'},signal:AbortSignal.timeout(timeoutMs)});
+  try{response=await requestUpstream(url,{redirect:'manual',headers:{Accept:format==='json'?'application/json':'text/html'},signal:AbortSignal.timeout(timeoutMs)});
    if(!response.ok)throw Error('OFFICIAL_PUBLIC_HTTP_'+response.status);
    if(!new RegExp(format==='json'?'application/json|text/json':'text/html','i').test(response.headers.get('content-type')||''))throw Error('OFFICIAL_PUBLIC_CONTENT_TYPE_INVALID');
    const reader=response.body?.getReader();if(!reader)throw Error('OFFICIAL_PUBLIC_BODY_EMPTY');const chunks:Uint8Array[]=[];let length=0;
@@ -20,3 +22,5 @@ export function officialPublicRead(url:string,format:'json'|'html'='json',timeou
  })();
  entries.delete(url);entries.set(url,entry);while(entries.size>48||[...entries.values()].reduce((n,e)=>n+e.bytes,0)>8000000)entries.delete(entries.keys().next().value!);return entry.task;
 }
+}
+export const officialPublicRead=createOfficialPublicReader();
