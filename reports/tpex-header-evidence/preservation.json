@@ -1,0 +1,32 @@
+[
+  {
+    "path": "lib/official-online-market.ts",
+    "sha256": "9b7d0074e985aac5106f0fc32a0f99ce3d17496508707b8ae575266e4bab7085",
+    "identicalToPR69": true
+  },
+  {
+    "path": "lib/official-fetch.ts",
+    "sha256": "8b8a409276b99885be8b3c29dccb85fe451d3fa1f79be937423137b1099cc2ae",
+    "identicalToPR69": true
+  },
+  {
+    "path": "lib/source-http-diagnostics.ts",
+    "sha256": "9e2d1027856fc048992bb9aa56783dccc118fa69c8e8544150538a0a36a97d8c",
+    "identicalToPR69": true
+  },
+  {
+    "path": "worker/index.ts",
+    "sha256": "bf2903ac9612c3f8ed0fb6d077f78fb223daf26e6a1c5dddade78bf954bed814",
+    "identicalToPR69": true
+  },
+  {
+    "path": "lib/data-integrity.ts",
+    "sha256": "c992553afd4a60c99dc6d99f0526dae02737a104ccd4cc8f1d7b97279860d5d2",
+    "identicalToPR69": true
+  },
+  {
+    "path": "lib/stock-chart-state.ts",
+    "sha256": "8853829a8c185b73e0f2c286ea363a9b6793632254b694bfecc6b4e39872512a",
+    "identicalToPR69": true
+  }
+]

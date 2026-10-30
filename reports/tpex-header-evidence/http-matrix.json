@@ -1,0 +1,120 @@
+{
+  "overallStatus": "SITES_RUNTIME_NOT_TESTED",
+  "productionStatus": "BLOCKED_PRODUCTION_SAFETY",
+  "base": "149a7afbc316ef70ec395d28454e52d8d0ad6b9b",
+  "runtimeCapabilities": {
+    "supportedSitesHttpInvocation": false,
+    "codexNetworkPolicyCurrent": true,
+    "policyEnforced": true,
+    "tpexAllowed": false,
+    "misAllowed": false
+  },
+  "liveUpstreamCalls": 0,
+  "providerChanged": false,
+  "variants": {
+    "A": "Existing exact caller headers; CSV diagnostic and OpenAPI provider differ",
+    "B": "Browser UA + Accept + Accept-Language",
+    "C": "Only UA changed from A"
+  },
+  "results": [
+    {
+      "target": "11370",
+      "A": "SITES_RUNTIME_NOT_TESTED",
+      "B": "SITES_RUNTIME_NOT_TESTED",
+      "C": "SITES_RUNTIME_NOT_TESTED",
+      "statusCode": null,
+      "contentType": null,
+      "location": null,
+      "stockRows": null,
+      "samples": {
+        "3105": null,
+        "6173": null,
+        "6274": null
+      },
+      "tradeDate": null,
+      "requestTime": null,
+      "executionEnvironment": null,
+      "attempts": 0
+    },
+    {
+      "target": "11371",
+      "A": "SITES_RUNTIME_NOT_TESTED",
+      "B": "SITES_RUNTIME_NOT_TESTED",
+      "C": "SITES_RUNTIME_NOT_TESTED",
+      "statusCode": null,
+      "contentType": null,
+      "location": null,
+      "stockRows": null,
+      "samples": {
+        "3105": null,
+        "6173": null,
+        "6274": null
+      },
+      "tradeDate": null,
+      "requestTime": null,
+      "executionEnvironment": null,
+      "attempts": 0
+    },
+    {
+      "target": "MIS",
+      "A": "SITES_RUNTIME_NOT_TESTED",
+      "B": "SITES_RUNTIME_NOT_TESTED",
+      "C": "SITES_RUNTIME_NOT_TESTED",
+      "statusCode": null,
+      "contentType": null,
+      "location": null,
+      "stockRows": null,
+      "samples": {
+        "3105": null,
+        "6173": null,
+        "6274": null
+      },
+      "tradeDate": null,
+      "requestTime": null,
+      "executionEnvironment": null,
+      "attempts": 0
+    },
+    {
+      "target": "tpex_mainboard_quotes",
+      "A": "SITES_RUNTIME_NOT_TESTED",
+      "B": "SITES_RUNTIME_NOT_TESTED",
+      "C": "SITES_RUNTIME_NOT_TESTED",
+      "statusCode": null,
+      "contentType": null,
+      "location": null,
+      "stockRows": null,
+      "samples": {
+        "3105": null,
+        "6173": null,
+        "6274": null
+      },
+      "tradeDate": null,
+      "requestTime": null,
+      "executionEnvironment": null,
+      "attempts": 0
+    },
+    {
+      "target": "tpex_mainboard_daily_close_quotes",
+      "A": "SITES_RUNTIME_NOT_TESTED",
+      "B": "SITES_RUNTIME_NOT_TESTED",
+      "C": "SITES_RUNTIME_NOT_TESTED",
+      "statusCode": null,
+      "contentType": null,
+      "location": null,
+      "stockRows": null,
+      "samples": {
+        "3105": null,
+        "6173": null,
+        "6274": null
+      },
+      "tradeDate": null,
+      "requestTime": null,
+      "executionEnvironment": null,
+      "attempts": 0
+    }
+  ],
+  "headersActuallyTransmittedInSites": "UNKNOWN",
+  "headersOverriddenBySites": "UNKNOWN",
+  "causality": "NOT_ESTABLISHED",
+  "productionMutations": 0
+}

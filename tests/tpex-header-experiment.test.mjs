@@ -1,0 +1,10 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';
+import {TARGETS,BROWSER_UA,requestPlan,classifyResponse} from '../scripts/tpex-header-experiment.mjs';
+for(const target of Object.keys(TARGETS))test('A/B/C exact comparison '+target,()=>{
+ const a=requestPlan(target,'A'),b=requestPlan(target,'B'),c=requestPlan(target,'C');assert.equal(a.url,b.url);assert.equal(a.url,c.url);assert.deepEqual(a.headers,TARGETS[target].headers);assert.equal(c.headers['User-Agent'],BROWSER_UA);assert.deepEqual({...c.headers,'User-Agent':a.headers['User-Agent']},a.headers);assert.equal(b.headers['Accept-Language'],'zh-TW,zh;q=0.9,en;q=0.8');assert.equal(a.redirect,'manual');assert.equal(a.maxAttempts,1);assert.equal(a.providerEnabled,false);
+ const source=readFileSync('lib/source-http-diagnostics.ts','utf8')+readFileSync('lib/official-online-market.ts','utf8');assert(source.includes(a.url));
+});
+test('arbitrary URL and unknown variant rejected; MIS is not authorized',()=>{assert.throws(()=>requestPlan('https://example.com','A'));assert.throws(()=>requestPlan('MIS','A'));assert.throws(()=>requestPlan('11370','D'));});
+for(const code of [403,302,404,429,500,503])test('HTTP classification keeps exact reason '+code,()=>{const r=classifyResponse(code,'application/json','{}');assert.equal(r.reason,'HTTP_'+code);assert.equal(r.validJson,false);});
+for(const [ct,body,reason]of [['text/html','<html>error</html>','NON_JSON_RESPONSE'],['application/json','<html>error</html>','NON_JSON_RESPONSE'],['application/json','invalid','INVALID_JSON'],['application/json','[]','OFFICIAL_MARKET_VALIDATION_REQUIRED']])test('synthetic body cannot masquerade as valid market '+reason,()=>{const r=classifyResponse(200,ct,body);assert.equal(r.reason,reason);assert.equal(r.status,'PARTIAL_DATA');});
+test('no HTTP implementation, credentials, or browser route is added by the offline plan',()=>{const s=readFileSync('scripts/tpex-header-experiment.mjs','utf8');assert(!/\bfetch\s*\(/.test(s));assert(!/Cookie|Authorization|Bearer/.test(s));});

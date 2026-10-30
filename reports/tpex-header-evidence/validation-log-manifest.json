@@ -1,0 +1,32 @@
+[
+  {
+    "commandLog": "/tmp/tpex-header-tests.log",
+    "bytes": 46215,
+    "sha256": "af89c61bab9f1840d437342d3ccd2219b75646c76fc56f8e17f89f6a2cf01bc3"
+  },
+  {
+    "commandLog": "/tmp/tpex-header-reader-tests.log",
+    "bytes": 11804,
+    "sha256": "b111dc32260a895dfd8f0a188d734a2b8672dae9b54db587b6a6f96c77449607"
+  },
+  {
+    "commandLog": "/tmp/tpex-header-types.log",
+    "bytes": 17768,
+    "sha256": "9031d4b097ae0c15ad6625dd10331de4e74b5058ae3dca7340ec23478a544996"
+  },
+  {
+    "commandLog": "/tmp/tpex-header-lint.log",
+    "bytes": 833656,
+    "sha256": "c740d45e967ada6aec04ea0223ae45e6b65542738c2bfb1d8671d6216792715f"
+  },
+  {
+    "commandLog": "/tmp/tpex-header-scoped-lint.log",
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "commandLog": "/tmp/tpex-header-build.log",
+    "bytes": 2732,
+    "sha256": "fc714bb8a4f0c9d5502e5d96390d0762062a9a01daf6fb90fcf252c88f538522"
+  }
+]
