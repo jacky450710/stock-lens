@@ -92,3 +92,18 @@ test('unchanged Locked v32 HMAC client code receives matching OTC summary/quote 
   assert.equal(h.sqlite.prepare('SELECT total_changes() n').get().n,before);
  }finally{h.sqlite.close();globalThis.__v2env=previousEnv;}
 });
+
+test('403 fallback cannot publish HTML, wrong-date, malformed or invalid OHLC responses',async()=>{
+ for(const reply of [()=>new Response('<html>denied</html>',{headers:{'Content-Type':'text/html'}}),()=>Response.json(captured.rows.map(row=>({...row,Date:'99991231'}))),()=>new Response('{broken',{headers:{'Content-Type':'application/json'}}),()=>Response.json(captured.rows.map(row=>({...row,High:'1'})))]){
+  const m=await loadRuntime('lib/official-online-market.ts',true),requests=[];
+  globalThis.fetch=async input=>{requests.push(String(input));return String(input)===endpoint?new Response(null,{status:403}):reply();};
+  const result=await m.officialOnline('price','TPEx');assert.deepEqual(requests,[endpoint,alternative]);assert.equal(result.publication,null);assert.equal(result.online.networkSucceeded,false);assert(result.online.errorCode);
+ }
+});
+test('ordinary network or JSON-format errors never activate the new 403 fallback',async()=>{
+ for(const reply of [()=>{throw new TypeError('synthetic network failure');},()=>new Response('{broken',{headers:{'Content-Type':'application/json'}})]){
+  const m=await loadRuntime('lib/official-online-market.ts',true),requests=[];
+  globalThis.fetch=async input=>{requests.push(String(input));return reply();};
+  const result=await m.officialOnline('price','TPEx');assert.deepEqual(requests,[endpoint]);assert.equal(result.publication,null);assert.equal(result.online.networkSucceeded,false);
+ }
+});

@@ -52,7 +52,7 @@ test('actual monthly parser still rejects wrong symbol identity in the injected 
  const h=await tpexProviderExperiment(async()=>Response.json({...monthly,title:'6274 wrong symbol'}),{enabled:true,strategy:'browser-compatible'});
  try{await assert.rejects(()=>h.provider.tpexMonthlyLatest('6173',date),/IDENTITY_INVALID/);}finally{h.close();}
 });
-test('actual provider retains 403/429 and does not fall back; monthly timeout classification remains bounded',async()=>{
- for(const status of [403,429]){let calls=0;const h=await tpexProviderExperiment(async()=>{calls++;return new Response(null,{status});},{enabled:true,strategy:'browser-compatible'});try{const r=await h.provider.officialOnline('price','TPEx');assert.equal(r.publication,null);assert.equal(r.online.httpStatus,status);assert.equal(calls,1);}finally{h.close();}}
+test('actual provider bounds 403 fallback and never retries 429; monthly timeout classification remains bounded',async()=>{
+ for(const status of [403,429]){let calls=0;const h=await tpexProviderExperiment(async()=>{calls++;return new Response(null,{status});},{enabled:true,strategy:'browser-compatible'});try{const r=await h.provider.officialOnline('price','TPEx');assert.equal(r.publication,null);assert.equal(r.online.httpStatus,status);assert.equal(calls,status===403?2:1);}finally{h.close();}}
  const h=await tpexProviderExperiment(async()=>{throw new DOMException('synthetic timeout','TimeoutError');},{enabled:true,strategy:'browser-compatible'});try{await assert.rejects(()=>h.provider.tpexMonthlyLatest('6173',date),{name:'TimeoutError'});}finally{h.close();}
 });
