@@ -17,7 +17,7 @@ export function createTpexHeaderFetch(
   return (input, init) => {
     const url = new URL(input instanceof Request ? input.url : String(input));
     if (options.enabled !== true || options.strategy !== 'browser-compatible' ||
-        url.origin !== 'https://www.tpex.org.tw' || !paths.has(url.pathname)) {
+        url.origin !== 'https://www.tpex.org.tw' || url.username || url.password || !paths.has(url.pathname)) {
       return upstream(input, init);
     }
     const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
