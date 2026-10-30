@@ -1,16 +1,20 @@
+import {validDate} from './data-integrity';
 import {assertInstitutionalShares} from './institutional-units';
 // Market data only, never credentials/member state. Survives SPA remounts; new page
 // requests still pass the normal member boundary. No browser input enters D1.
 const resumes=new Map<string,{at:number;anchor:string;calendar:string[];rows:any[]}>();
 export async function loadInstitutionalHistory(symbol:string,through:string,signal:AbortSignal,onPage:(state:any)=>void,read:typeof fetch=fetch){
- const hit=resumes.get(symbol),rows=new Map<string,any>((hit&&Date.now()-hit.at<900000?hit.rows:[]).map(r=>[r.date,r]));let calendar:string[]|null=null,anchor='',pages=0,requested:string[]|null=null;
+ const hit=resumes.get(symbol),rows=new Map<string,any>((hit&&Date.now()-hit.at<900000?hit.rows:[]).map(r=>[r.date,r]));let calendar:string[]|null=null,anchor='',market:string|null=null,pages=0,requested:string[]|null=null;
  const failures=new Map<string,any>();const attempted=new Set<string>(),emit=(errors:any[]=[])=>{const days=[...rows.values()].filter(d=>calendar!.includes(d.date)).sort((a,b)=>a.date.localeCompare(b.date)),missingDates=calendar!.filter(d=>!rows.has(d));if(resumes.size>=16&&!resumes.has(symbol))resumes.delete(resumes.keys().next().value!);resumes.set(symbol,{at:Date.now(),anchor,calendar:calendar!,rows:days});const state={symbol,days,calendarDates:calendar,date:anchor,pages,missingDates,errors,unit:'shares',verified:true,market:days[0]?.market};onPage(state);return state;};
  // Max 20 bounded pages/run, each expected date attempted at most once/run.
  // A later explicit entry resumes only missing dates after rechecking the anchor.
  while(pages<20){
   const query=requested?'&dates='+encodeURIComponent(requested.join(',')):'&before=';
   const r=await read('/api/institutional?symbol='+encodeURIComponent(symbol)+query,{cache:'no-store',signal}),j=await r.json();if(!r.ok||!j.history)throw Error(j.errorCode||'INSTITUTIONAL_HISTORY_UNAVAILABLE');const h=j.history;pages++;
-  if(h.symbol!==symbol||!h.calendarVerified||!Array.isArray(h.calendarDates)||h.calendarDates.length!==60||!Array.isArray(h.days)||!Array.isArray(h.pageDates)||h.pageDates.length<1||h.pageDates.length>4||h.through<through||anchor&&h.through!==anchor||new Set(h.pageDates).size!==h.pageDates.length)throw Error('INSTITUTIONAL_HISTORY_IDENTITY_INVALID');
+  if(!['上市','上櫃'].includes(h.market)||!validDate(h.through)||h.symbol!==symbol||!h.calendarVerified||!Array.isArray(h.calendarDates)||h.calendarDates.length!==60||!Array.isArray(h.days)||!Array.isArray(h.pageDates)||h.pageDates.length<1||h.pageDates.length>4||h.through<through||anchor&&h.through!==anchor||new Set(h.pageDates).size!==h.pageDates.length)throw Error('INSTITUTIONAL_HISTORY_IDENTITY_INVALID');
+  if(new Set(h.calendarDates).size!==60||h.calendarDates.at(-1)!==h.through||h.calendarDates.some((d:string,i:number)=>!validDate(d)||i>0&&d<=h.calendarDates[i-1]))throw Error('INSTITUTIONAL_HISTORY_CALENDAR_INVALID');
+  if(new Set(h.days.map((d:{date:string})=>d.date)).size!==h.days.length)throw Error('INSTITUTIONAL_DUPLICATE_DATE_CONFLICT');
+  if(market&&market!==h.market)throw Error('INSTITUTIONAL_HISTORY_ROW_IDENTITY_INVALID');market=h.market;
   anchor=h.through;if(calendar&&JSON.stringify(calendar)!==JSON.stringify(h.calendarDates))throw Error('INSTITUTIONAL_HISTORY_CALENDAR_CHANGED');calendar=h.calendarDates;
   if(h.pageDates.some((d:string)=>!calendar!.includes(d))||requested&&JSON.stringify([...requested].sort())!==JSON.stringify([...h.pageDates].sort()))throw Error('INSTITUTIONAL_HISTORY_PAGE_INVALID');
   for(const date of h.pageDates)attempted.add(date);
@@ -18,7 +22,7 @@ export async function loadInstitutionalHistory(symbol:string,through:string,sign
   for(const e of h.errors||[])failures.set(e.date,e);for(const d of h.days)failures.delete(d.date);
   const state=emit([...failures.values()]);
   // A transient failed date must not truncate all older, independently verifiable dates.
-  const fatal=h.errors?.find((e:any)=>!['OFFICIAL_INSTITUTIONAL_SYMBOL_MISSING','OFFICIAL_INSTITUTIONAL_TIMEOUT','OFFICIAL_PUBLIC_BUSY','OFFICIAL_PUBLIC_BODY_TIMEOUT'].includes(e.errorCode));if(fatal)throw Error(fatal.errorCode);
+  const fatal=h.errors?.find((e:any)=>!['OFFICIAL_INSTITUTIONAL_SYMBOL_MISSING','OFFICIAL_INSTITUTIONAL_TIMEOUT','OFFICIAL_PUBLIC_TIMEOUT','OFFICIAL_PUBLIC_BUSY','OFFICIAL_PUBLIC_BODY_TIMEOUT'].includes(e.errorCode)&&!/^OFFICIAL_PUBLIC_HTTP_5\d\d$/.test(e.errorCode));if(fatal)throw Error(fatal.errorCode);
   if(!state.missingDates.length)return {...state,through:anchor,complete:true};
   requested=state.missingDates.filter(d=>!attempted.has(d)).slice(-4).reverse();
   if(!requested.length){const retry=[...failures.values()].find(e=>e.errorCode!=='OFFICIAL_INSTITUTIONAL_SYMBOL_MISSING');if(retry)throw Error(retry.errorCode);return {...state,through:anchor,complete:false};}
