@@ -1,0 +1,29 @@
+{
+  "base": "88d5333deaf232c2c7c792eb6573446fb32707ac",
+  "test_results": {
+    "wiring": 14,
+    "combined": 33,
+    "failures": 0
+  },
+  "upstream_requests": 0,
+  "production_changes": false,
+  "product_code_changes": false,
+  "status": [
+    "SITES_RUNTIME_NOT_TESTED",
+    "BLOCKED_PRODUCTION_SAFETY"
+  ],
+  "log_hashes": {
+    "tests": {
+      "sha256": "c2a0d6f128c997b23ba917c0900ce28282217e679b1f667143170b86fa01b86a",
+      "bytes": 11173
+    },
+    "regression": {
+      "sha256": "db8419b14070e9df7e11aba30f34e599c0849cefd645016c214778bf71e79933",
+      "bytes": 23633
+    },
+    "lint": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    }
+  }
+}
