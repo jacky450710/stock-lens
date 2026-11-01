@@ -57,7 +57,7 @@ test('an older successful HTTP200 cannot overwrite newer verified data and failu
 });
 test('a recently populated but older edge entry cannot bypass the monotonic in-isolate date guard',async()=>{
  const m=await loadRuntime('lib/official-online-market.ts',true);let stored,calls=0;
- globalThis.caches={default:{match:async()=>undefined,put:async(key,value)=>{assert(String(key).includes('reference-v3'));stored=await value.json();}}};
+ globalThis.caches={default:{match:async()=>undefined,put:async(key,value)=>{assert(String(key).includes('reference-v4'));stored=await value.json();}}};
  globalThis.fetch=async()=>{calls++;return Response.json(captured.rows);};await m.officialOnline('price','TPEx');
  Date.now=()=>clock()+130000;const old=structuredClone(stored);old.value.date='2026-10-21';old.value.rows=old.value.rows.map(r=>({...r,tradeDate:'2026-10-21',date:'2026-10-21',officialChangeEvidence:{...r.officialChangeEvidence,tradeDate:'2026-10-21'}}));old.value.rootHash=Buffer.from(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(old.value.rows)))).toString('hex');old.checkedAt=Date.now();
  globalThis.caches.default.match=async()=>Response.json(old);

@@ -11,6 +11,7 @@ export async function readOrdinaryMarketArray(response:Response,timeoutMs=4500){
    if(!depth){const row=JSON.parse(token);totalRows++;if(totalRows>50000)throw Error('OFFICIAL_ONLINE_SOURCE_COUNT_LIMIT');const symbol=String(row.SecuritiesCompanyCode||row.Code||row['證券代號']||'').trim();if(!symbol)throw Error('TPEX_ONLINE_SYMBOL_SCHEMA_UNVERIFIED');if(/^[1-9]\d{3}$/.test(symbol)){rows.push(row);if(rows.length>3000)throw Error('OFFICIAL_ONLINE_COUNT_LIMIT');}else excludedRows++;token='';state='comma';}continue;
   }
   if(/\s/.test(ch))continue;
+  if(state==='start'&&ch==='<')throw Error('OFFICIAL_RESPONSE_HTML');
   if(state==='start'&&ch==='['){state='value';continue;}
   if(state==='value'&&ch==='{' ){token=ch;depth=1;afterComma=false;continue;}
   if(state==='value'&&ch===']'&&!afterComma||state==='comma'&&ch===']'){state='done';continue;}

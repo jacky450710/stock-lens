@@ -41,11 +41,11 @@ test('redirected real T86 body still must match its requested day',async()=>{
  const m=await loadRuntime('lib/official-institutional-page.ts',true);globalThis.fetch=async input=>{const u=new URL(input);if(u.pathname.includes('holidaySchedule'))return Response.json(calendar);return u.pathname==='/rwd/zh/fund/T86'?new Response(null,{status:307,headers:{Location:'/fund/T86'}}):Response.json(payload(dates.at(-2)));};
  const r=await m.officialInstitutionalPage('2330','上市',dates.at(-1),undefined,[dates.at(-1)]);assert.equal(r.days.length,0);assert.equal(r.errors.length,1);assert.match(r.errors[0].errorCode,/DATE|NETWORK/);
 });
-test('latest TPEx institutional OpenAPI302 uses modern dailyTrade with exact date; historical fallback cannot relabel latest array',async()=>{
+test('latest TPEx institutional prefers modern dailyTrade with exact date; historical fallback cannot relabel latest array',async()=>{
  const {latestCompletedDate}=await loadRuntime('lib/data-integrity.ts'),target=latestCompletedDate();
  const fields=['代號','名稱',...Array.from({length:21},(_,i)=>'synthetic '+i),'三大法人買賣超股數合計'],values=['6173','Synthetic control',...Array(22).fill('0')];for(const [i,v] of [[8,100],[9,80],[10,20],[11,30],[12,20],[13,10],[20,50],[21,45],[22,5],[23,35]])values[i]=String(v);
  const seen=[];globalThis.fetch=async input=>{const u=new URL(input);seen.push(u.pathname);if(u.pathname.startsWith('/openapi/'))return new Response(null,{status:302,headers:{Location:'/errors'}});assert.equal(u.searchParams.get('sect'),'EW');assert.equal(u.searchParams.get('id'),'');return Response.json({stat:'ok',date:target.replaceAll('-',''),tables:[{fields,totalCount:1,data:[values]}]});};
- const online=await loadRuntime('lib/official-online-market.ts',true),r=await online.officialOnline('institutional','TPEx');assert.deepEqual(seen,['/openapi/v1/tpex_3insti_daily_trading','/www/zh-tw/insti/dailyTrade']);assert.equal(r.publication.date,target);assert.equal(r.publication.rows[0].total,35);
+ const online=await loadRuntime('lib/official-online-market.ts',true),r=await online.officialOnline('institutional','TPEx');assert.deepEqual(seen,['/www/zh-tw/insti/dailyTrade']);assert.equal(r.publication.date,target);assert.equal(r.publication.rows[0].total,35);
  const history=await loadRuntime('lib/institutional-tpex-history.ts',true);assert.throws(()=>history.normalizeTpexDay('2026-10-21',[{Date:'20261022',Code:'6173',Name:'Synthetic', 'ForeignInvestors-Difference':20,'InvestmentTrust-Difference':10,'Dealers-Difference':5,TotalDifference:35}]),/DATE_MISMATCH/);
 });
 test('bounded enrichment leaves next pages for continuation when a cold four-date page consumed its budget',async()=>{

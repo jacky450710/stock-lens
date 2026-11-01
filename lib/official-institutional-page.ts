@@ -1,3 +1,4 @@
+import {tpexFormatFailure} from './tpex-http-evidence';
 import {readInstitutionalProgress,retainInstitutionalProgress} from './institutional-progress-cache';
 import {officialPublicRead} from './official-public-read';
 import {normalizeTwseDay} from './institutional-market-history';
@@ -13,11 +14,11 @@ export async function officialTradingCalendar(through:string){if(!validDate(thro
 const dayCache=new Map<string,{task:Promise<any>;bytes:number;at:number}>();
 async function officialDay(market:string,date:string,timeoutMs=3500){const key=market+':'+date,hit=dayCache.get(key);if(hit&&Date.now()-hit.at<900000)return {...await hit.task,cacheMode:'isolate'};const entry={task:null as any,bytes:0,at:Date.now()};
  entry.task=(async()=>{try{
-  const edge=(globalThis as any).caches?.default,cacheKey='https://stock-lens-v2-premium-preview-jacky.jacky-peggy-6679.chatgpt.site/__institutional-day/v2/'+encodeURIComponent(key),url=market==='上市'?`https://www.twse.com.tw/rwd/zh/fund/T86?date=${date.replaceAll('-','')}&selectType=ALLBUT0999&response=json`:tpexHistoryURL(date).toString();
+  const edge=(globalThis as any).caches?.default,cacheKey='https://stock-lens-v2-premium-preview-jacky.jacky-peggy-6679.chatgpt.site/__institutional-day/v3/'+encodeURIComponent(key),url=market==='上市'?`https://www.twse.com.tw/rwd/zh/fund/T86?date=${date.replaceAll('-','')}&selectType=ALLBUT0999&response=json`:tpexHistoryURL(date).toString();
   let day:any=null;
   if(edge)try{const response=await edge.match(cacheKey);if(response){const text=await response.text();if(text.length<=2000000){const saved=JSON.parse(text);if(saved.tradeDate===date&&saved.market===(market==='上市'?'TWSE':'TPEx')&&saved.url===url&&Date.now()-Date.parse(saved.fetchedAt)<900000&&saved.rows.length===saved.recordCount&&saved.rows.length<=3000){for(const r of saved.rows){assertInstitutionalShares(r);if(r.date!==date||r.market!==market)throw Error('INSTITUTIONAL_CACHE_IDENTITY_INVALID');}day={...saved,cacheMode:'edge'};}}}}catch{}
   if(!day){let raw:unknown,sourceUrl=url;try{raw=await officialPublicRead(url,'json',timeoutMs);}catch(e){
-    if(market!=='上櫃'||!(e instanceof Error)||e.message!=='OFFICIAL_PUBLIC_HTTP_302')throw e;
+    if(market!=='上櫃'||!tpexFormatFailure(e))throw e;
     // Latest OpenAPI can fill a historical request only if its own publication
     // date equals the requested date. Never relabel today's data as history.
     sourceUrl='https://www.tpex.org.tw/openapi/v1/tpex_3insti_daily_trading';raw=await officialPublicRead(sourceUrl,'json',Math.min(timeoutMs,2500));

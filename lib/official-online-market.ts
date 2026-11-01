@@ -1,3 +1,4 @@
+import {tpexFormatFailure} from './tpex-http-evidence';
 import {normalizeOtcMarket,otcCoverage} from './otc-market-adapter';
 import {sourceFugleOtcFallback} from './source-fugle-otc';
 import {readOrdinaryMarketArray} from './bounded-market-array';
@@ -50,6 +51,7 @@ async function json(url:string,timeoutMs=4500){
  if(['/openapi/v1/tpex_mainboard_daily_close_quotes','/openapi/v1/tpex_mainboard_quotes'].includes(new URL(url).pathname)){const parsed=await readOrdinaryMarketArray(response);return {data:parsed.rows,status:response.status,url,sourceSummary:{totalRows:parsed.totalRows,excludedNonOrdinary:parsed.excludedRows}};}
  const reader=response.body?.getReader();if(!reader)throw Error('OFFICIAL_ONLINE_BODY_EMPTY');const decode=new TextDecoder('utf-8',{fatal:true});let text='',bytes=0;const deadline=Date.now()+timeoutMs;
  try{for(;;){let timer:any;const r:any=await Promise.race([reader.read(),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('OFFICIAL_ONLINE_BODY_TIMEOUT')),Math.max(0,deadline-Date.now()));})]).finally(()=>clearTimeout(timer));if(r.done)break;bytes+=r.value.byteLength;if(bytes>2000000)throw Error('OFFICIAL_ONLINE_BYTE_LIMIT');text+=decode.decode(r.value,{stream:true});}text+=decode.decode();}finally{await reader.cancel().catch(()=>{});}
+ if(new URL(url).hostname==='www.tpex.org.tw'&&/^\s*</.test(text))throw Error('OFFICIAL_RESPONSE_HTML');
  let data:any;try{data=JSON.parse(text);}catch{throw Error('OFFICIAL_ONLINE_JSON_INVALID');}return {data,status:response.status,url};
 }
 function result(s:State,mode:string,network:boolean,dataset:string){return {publication:s.value,online:{protocol:OFFICIAL_ONLINE_VERSION,dataset,market:dataset.split(':')[1],mode,networkSucceeded:network,checkedAt:new Date(s.checkedAt).toISOString(),lastSuccessAt:s.value?.fetchedAt||null,tradeDate:s.value?.date||null,source:s.value?.source||endpoints[dataset as keyof typeof endpoints]||null,httpStatus:s.httpStatus,errorCode:s.errorCode,recordCount:s.value?.recordCount||0,sourceRecordCount:s.value?.sourceRecordCount||0,excluded:s.value?.excluded||{},completeness:'partial',persisted:false,networkMs:s.networkMs,verifyMs:s.verifyMs,cacheScope:'source-isolate',crossIsolateSingleFlight:false,autoRetry:false,...(dataset==='price:TPEx'?{otcCoverage:otcCoverage(s.value,s.errorCode)}:{})}};}
@@ -94,18 +96,18 @@ export async function officialOnline(kind:Kind,market:Market,force=false){
  active++;
  const task=(async()=>{const start=performance.now();let status:number|null=null,networkMs=0,verifyMs=0;
   try{
-   const edge=(globalThis as any).caches?.default,cacheKey='https://stock-lens-v2-premium-preview-jacky.jacky-peggy-6679.chatgpt.site/__official-online-cache/'+(market==='TPEx'?'reference-v3/':'')+key;
+   const edge=(globalThis as any).caches?.default,cacheKey='https://stock-lens-v2-premium-preview-jacky.jacky-peggy-6679.chatgpt.site/__official-online-cache/'+(market==='TPEx'?'reference-v4/':'')+key;
    if(edge)try{const response=await edge.match(cacheKey);if(response){const saved:State=await response.json();if(saved.value&&Date.now()-saved.checkedAt<(force?30000:120000)&&allowedPublicationSource(key,saved.value.source,saved.value.date)&&saved.value.recordCount===saved.value.rows?.length&&saved.value.recordCount<=3000&&saved.value.rootHash===await sha(JSON.stringify(saved.value.rows))&&validDate(saved.value.date)&&saved.value.date<=latestCompletedDate()&&(!hit?.value||saved.value.date>=hit.value.date)){if(key==='price:TPEx')saved.value.rows=saved.value.rows.map((r:any)=>priceIntegrity(r,{market:'上櫃',tradeDate:saved.value!.date}));cache.set(key,saved);return {...result(saved,force?'force-rate-limited':'edge-cache',false,key),online:{...result(saved,force?'force-rate-limited':'edge-cache',false,key).online,cacheScope:'edge-and-isolate'}};}}}catch{/* Optional cache cannot bypass official validation or break the official read. */}
-   let response:any;try{response=await json(endpoints[key as keyof typeof endpoints]);}catch(e){
+   let response:any;try{response=await json(key==='institutional:TPEx'?tpexHistoryURL(latestCompletedDate()).toString():endpoints[key as keyof typeof endpoints]);if(key==='institutional:TPEx')normalizeTpexDay(latestCompletedDate(),response.data);}catch(e){
     if(market!=='TPEx')throw e;
-    if(kind==='price'&&['OFFICIAL_REDIRECT_ERROR_PAGE','OFFICIAL_ONLINE_HTTP_403'].includes(errorCode(e))){
+    if(kind==='price'&&(tpexFormatFailure(e)||errorCode(e)==='OFFICIAL_ONLINE_HTTP_403')){
      try{response=await json('https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes');}catch(second){
-      if(errorCode(e)!=='OFFICIAL_REDIRECT_ERROR_PAGE'||errorCode(second)!=='OFFICIAL_REDIRECT_ERROR_PAGE')throw second;
+      if(!tpexFormatFailure(e)||!tpexFormatFailure(second))throw second;
       const date=latestCompletedDate(),url=new URL('https://www.tpex.org.tw/www/zh-tw/afterTrading/dailyQuotes');url.search=new URLSearchParams({date:date.replaceAll('-','/'),id:'',response:'json'}).toString();response=await json(url.toString(),2500);
       if(disclosureDate(response.data?.date)!==date)throw Error('TPEX_PRICE_DATE_MISMATCH');
      }
-    }else if(kind==='institutional'&&errorCode(e)==='OFFICIAL_REDIRECT_ERROR_PAGE'){
-     const date=latestCompletedDate();response=await json(tpexHistoryURL(date).toString(),2500);normalizeTpexDay(date,response.data);
+    }else if(kind==='institutional'&&tpexFormatFailure(e)){
+     response=await json(endpoints['institutional:TPEx'],2500);
     }else throw e;
    }status=response.status;networkMs=Math.round(performance.now()-start);const begin=performance.now(),p=parse(response.data,kind,market);if(response.sourceSummary){p.sourceRecordCount=response.sourceSummary.totalRows;p.excluded.EXCLUDED_NON_ORDINARY=response.sourceSummary.excludedNonOrdinary;}
    if(kind==='price'&&market==='TWSE')try{

@@ -65,7 +65,7 @@ test('actual bounded public reader: isolated strategies cannot share cached resp
  const a=await legacy(urls[3]),b=await browser(urls[3]);assert.equal(a.ua,null);assert.equal(b.ua,TPEX_EXPERIMENT_USER_AGENT);assert.equal(calls,2);
  await browser(urls[3]);assert.equal(calls,2);
  const bad=createOfficialPublicReader(createTpexHeaderFetch(async()=>new Response('<html>error</html>',{headers:{'Content-Type':'text/html'}}),{enabled:true,strategy:'browser-compatible'}));
- await assert.rejects(()=>bad(urls[3]),/CONTENT_TYPE_INVALID/);
+ await assert.rejects(()=>bad(urls[3]),/OFFICIAL_RESPONSE_HTML/);
 });
 test('retained three-stock official payload: both transports produce identical validated quotes; synthetic failure does not publish',async()=>{
  const {readFileSync}=await import('node:fs');const {runtime}=await import('./v2-runtime.mjs');const db=runtime(),old=globalThis.fetch;

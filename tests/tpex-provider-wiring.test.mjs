@@ -25,7 +25,8 @@ function checkHeaders(strategy,path,init){
 for(const strategy of ['legacy','browser-compatible'])for(const path of paths){
  test('isolated actual provider '+strategy+' '+path,async()=>{
   const calls=[];const h=await tpexProviderExperiment(async(input,init)=>{
-   const u=new URL(input);calls.push(u.pathname);assert.equal(u.origin,origin);checkHeaders(strategy,u.pathname,init);
+   const u=new URL(input);calls.push(u.pathname);assert.equal(u.origin,origin);checkHeaders(strategy,path===paths[2]?paths[2]:u.pathname,init);
+   if(path===paths[2]&&u.pathname===paths[4])return new Response(null,{status:302,headers:{Location:'/errors'}});
    if(path===paths[1]&&u.pathname===paths[0])return new Response(null,{status:302,headers:{Location:'/errors'}});
    assert.equal(u.pathname,path);
    if(path===paths[3]){assert.equal(u.searchParams.get('code'),'6173');assert.equal(u.searchParams.get('date'),'2026/10/01');assert.equal(u.searchParams.get('response'),'json');return Response.json(monthly);}
@@ -36,7 +37,7 @@ for(const strategy of ['legacy','browser-compatible'])for(const path of paths){
    if(path===paths[3]){const r=await h.provider.tpexMonthlyLatest('6173',date);assert.equal(r.length,1);assert.equal(r[0].volume,100001);assert.equal(r[0].turnoverValue,500010);await h.provider.tpexMonthlyLatest('6173',date);}
    else if(path===paths[4]){const r=h.provider.normalizeTpexDay(date,await h.provider.institutionalSource('TPEx',date));assert.equal(r.rows[0].total,35);assert.equal(r.rows[0].foreign,20);}
    else{const r=await h.provider.officialOnline(path===paths[2]?'institutional':'price','TPEx');assert.equal(r.publication.date,date);assert.equal(r.publication.source,origin+path);assert.equal(r.publication.recordCount,path===paths[2]?1:3);assert.equal(r.publication.completeness,'partial');}
-   assert.deepEqual(calls,path===paths[1]?[paths[0],paths[1]]:[path]);
+   assert.deepEqual(calls,path===paths[1]?[paths[0],paths[1]]:path===paths[2]?[paths[4],paths[2]]:[path]);
   }finally{h.close();}
  });
 }

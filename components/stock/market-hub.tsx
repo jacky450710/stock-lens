@@ -4,6 +4,7 @@ import {safeFlowTime,flowStatusLine} from '@/lib/flow-presentation';
 import {requestNativeMarketUpdate,nativeUpdateMessage,NATIVE_UPDATE_STATUS,NATIVE_PUBLICATION_CHANGED} from '@/lib/native-market-refresh-client';
 import {ViewportDock} from './viewport-dock';
 import {stockQuery} from '@/lib/stock-client-cache';
+import {incompleteMarketData} from '@/lib/institutional-cache-policy';
 
 import {anomalyDescription,anomalyTooltip,scoreTooltip} from '@/lib/anomaly-display';
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -79,7 +80,7 @@ export function MarketHub({
           localStorage.getItem("stock-lens-market-history-v36-leaders-v2") || "null",
         ),
         savedHeatmap = JSON.parse(
-          localStorage.getItem("stock-lens-market-heatmap-v26-full-universe") || localStorage.getItem("stock-lens-market-heatmap-v34-classification-v3") || "null",
+          localStorage.getItem("stock-lens-market-heatmap-v66-verified-markets") || "null",
         ),
         savedStar = JSON.parse(localStorage.getItem("stock-lens-star-map-complete-v2") || "null");
       if (savedStar?.historyComplete && savedStar?.rows?.length && savedStar?.sectorFrames?.length >= 10)
@@ -159,10 +160,9 @@ export function MarketHub({
       if(generation!==heatmapGeneration.current)return;
       setHeatmap(j);
       try {
-        localStorage.setItem(
-          "stock-lens-market-heatmap-v26-full-universe",
-          JSON.stringify(j),
-        );
+        const key="stock-lens-market-heatmap-v66-verified-markets";
+        if(incompleteMarketData(j))localStorage.removeItem(key);
+        else localStorage.setItem(key,JSON.stringify(j));
       } catch {}
 
     } catch {}
