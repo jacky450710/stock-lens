@@ -1,0 +1,96 @@
+{
+  "role": "source",
+  "productionBase": "359e3cb4a154b2c6bffc939ffbf48dc0f699d5e8",
+  "tests": {
+    "source": 219,
+    "locked": 45,
+    "rolling": 18
+  },
+  "typescript": {
+    "source": [
+      127,
+      127,
+      0
+    ],
+    "locked": [
+      137,
+      137,
+      0
+    ],
+    "exit": 2
+  },
+  "lint": {
+    "source": {
+      "before": [
+        1668,
+        194
+      ],
+      "after": [
+        1667,
+        194
+      ],
+      "new": [
+        0,
+        0
+      ]
+    },
+    "locked": {
+      "before": [
+        1299,
+        168
+      ],
+      "after": [
+        1298,
+        168
+      ],
+      "new": [
+        0,
+        0
+      ]
+    },
+    "exit": 1
+  },
+  "noSqlSchemaHostingBindingMemberHmacSecretWriterAutomationChanges": true,
+  "logs": [
+    {
+      "file": "reports/v63-v34-cache-header-repair/logs/v63-regression-final.log.gz",
+      "originalSha256": "9445cf61a3c079b44bfea088b8137e8fbeb8c0b58c2f1078e45f31383e1ed35d",
+      "safeSha256": "9445cf61a3c079b44bfea088b8137e8fbeb8c0b58c2f1078e45f31383e1ed35d"
+    },
+    {
+      "file": "reports/v63-v34-cache-header-repair/logs/v63-stall-before.log.gz",
+      "originalSha256": "3c11d6bdc1f70f0a623f94e127e6a76ce0470e342ea23b9a692a6d6f5079f444",
+      "safeSha256": "3c11d6bdc1f70f0a623f94e127e6a76ce0470e342ea23b9a692a6d6f5079f444"
+    },
+    {
+      "file": "reports/v63-v34-cache-header-repair/logs/v63-build-final.log.gz",
+      "originalSha256": "47383668cd2cf0f2eadf9bcedfe343b1376858476ac6018d44e8041b5e5bb558",
+      "safeSha256": "47383668cd2cf0f2eadf9bcedfe343b1376858476ac6018d44e8041b5e5bb558"
+    },
+    {
+      "file": "reports/v63-v34-cache-header-repair/logs/v63-base-ts.log.gz",
+      "originalSha256": "9031d4b097ae0c15ad6625dd10331de4e74b5058ae3dca7340ec23478a544996",
+      "safeSha256": "9031d4b097ae0c15ad6625dd10331de4e74b5058ae3dca7340ec23478a544996"
+    },
+    {
+      "file": "reports/v63-v34-cache-header-repair/logs/v63-ts-final.log.gz",
+      "originalSha256": "9031d4b097ae0c15ad6625dd10331de4e74b5058ae3dca7340ec23478a544996",
+      "safeSha256": "9031d4b097ae0c15ad6625dd10331de4e74b5058ae3dca7340ec23478a544996"
+    },
+    {
+      "file": "reports/v63-v34-cache-header-repair/logs/v63-base-lint.log.gz",
+      "originalSha256": "1da68c1803173e51ea9dc290d748cd862ab7539dde7792065af95e13284f0f68",
+      "safeSha256": "1da68c1803173e51ea9dc290d748cd862ab7539dde7792065af95e13284f0f68"
+    },
+    {
+      "file": "reports/v63-v34-cache-header-repair/logs/v63-lint-final.log.gz",
+      "originalSha256": "c112e70ed3d38492d0fef5defe863d333d3bf4a4fc2710b2cd04ef1b1ea2822f",
+      "safeSha256": "c112e70ed3d38492d0fef5defe863d333d3bf4a4fc2710b2cd04ef1b1ea2822f"
+    },
+    {
+      "file": "reports/v63-v34-cache-header-repair/logs/v63-v34-rolling-compatibility.log.gz",
+      "originalSha256": "e03648114c6c551a89dd7cd154854e858abd942cfba8d2a09e08ce497c88f443",
+      "safeSha256": "e03648114c6c551a89dd7cd154854e858abd942cfba8d2a09e08ce497c88f443"
+    }
+  ]
+}

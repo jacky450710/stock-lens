@@ -1,3 +1,4 @@
+import {tpexOfficialFetch} from './tpex-request-headers';
 import {boundedText} from './premium-batch-writer';
 import {parseTpexPublishedCsv,tpexCsvRecords} from './tpex-published-csv';
 import {disclosureDate} from './fundamental-normalization';
@@ -6,7 +7,7 @@ import {disclosureDate} from './fundamental-normalization';
 export const TPEX_PUBLISHED_PRICE='https://www.tpex.org.tw/web/stock/aftertrading/DAILY_CLOSE_quotes/stk_quote_result.php?l=zh-tw&o=data';
 export const TPEX_PUBLISHED_INSTITUTIONAL='https://www.tpex.org.tw/web/stock/3insti/DAILY_TradE/3itrade_hedge_result.php?l=zh-tw&o=data&se=EW&t=D';
 export async function publishedTpexCsv(kind:'price'|'institutional'){
- const r=await fetch(kind==='price'?TPEX_PUBLISHED_PRICE:TPEX_PUBLISHED_INSTITUTIONAL,{redirect:'manual',headers:{Accept:'text/csv','User-Agent':'StockLensV2/2.0'},signal:AbortSignal.timeout(8000)});
+ const r=await tpexOfficialFetch(kind==='price'?TPEX_PUBLISHED_PRICE:TPEX_PUBLISHED_INSTITUTIONAL,{redirect:'manual',headers:{Accept:'text/csv','User-Agent':'StockLensV2/2.0'},signal:AbortSignal.timeout(8000)});
  if(!r.ok)throw Error('TPEX_PUBLISHED_HTTP_'+r.status);
  if(!/(?:text|application)\/(?:csv|x-csv|octet-stream)|text\/plain/i.test(r.headers.get('content-type')||''))throw Error('TPEX_PUBLISHED_CONTENT_TYPE_INVALID');
  const text=await boundedText(r,2_000_000);if(/<\s*(?:!doctype|html|script|body)\b/i.test(text))throw Error('TPEX_PUBLISHED_HTML');

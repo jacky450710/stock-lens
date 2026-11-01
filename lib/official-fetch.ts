@@ -1,5 +1,6 @@
+import {tpexOfficialFetch} from './tpex-request-headers';
 /** One same-origin official redirect only; never forward credentials or follow arbitrary hosts. */
-export async function fetchOfficialJson(url:string,options:RequestInit={},requestUpstream:typeof fetch=fetch){
+export async function fetchOfficialJson(url:string,options:RequestInit={},requestUpstream:typeof fetch=tpexOfficialFetch){
  const target=new URL(url);if(target.protocol!=='https:'||!['www.tpex.org.tw','www.twse.com.tw'].includes(target.hostname))throw Error('OFFICIAL_HOST_REJECTED');
  const init={...options,redirect:'manual' as RequestRedirect};let response=await requestUpstream(target,init),calls=1;
  // The original Sites updater uses this adapter too. One fixed same-official-host

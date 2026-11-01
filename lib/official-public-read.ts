@@ -1,7 +1,8 @@
+import {tpexOfficialFetch} from './tpex-request-headers';
 /** Server-only public official GETs. Bounded memory, body, time, concurrency; no bindings or credentials. */
 const allowed=new Set(['www.twse.com.tw','openapi.twse.com.tw','mops.twse.com.tw','mopsov.twse.com.tw','www.tpex.org.tw']);
 // Each injected transport owns its cache; comparison modes cannot reuse each other's responses.
-export function createOfficialPublicReader(requestUpstream:typeof fetch=(input,init)=>fetch(input,init)){
+export function createOfficialPublicReader(requestUpstream:typeof fetch=tpexOfficialFetch){
 const entries=new Map<string,{at:number;bytes:number;task:Promise<any>}>();let active=0;
 return function officialPublicRead(url:string,format:'json'|'html'='json',timeoutMs=2500){
  const u=new URL(url);if(u.protocol!=='https:'||!allowed.has(u.hostname)||u.username||u.password)throw Error('OFFICIAL_PUBLIC_HOST_REJECTED');

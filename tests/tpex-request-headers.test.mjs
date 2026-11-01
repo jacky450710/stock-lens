@@ -73,8 +73,9 @@ test('retained three-stock official payload: both transports produce identical v
  try{
   for(const strategy of ['legacy','browser-compatible']){
    let calls=0;const wire=async(input,init)=>{calls++;assert.equal(String(input),urls[0]);const headers=new Headers(init.headers);assert.equal(headers.get('User-Agent'),strategy==='legacy'?'StockLensV2/2.0':TPEX_EXPERIMENT_USER_AGENT);return Response.json(retained.rows);};
-   globalThis.fetch=createTpexHeaderFetch(wire,{enabled:true,strategy});
-   const provider=await loadRuntime('lib/official-online-market.ts',true);const result=await provider.officialOnline('price','TPEx');
+   const {tpexProviderExperiment}=await import('./tpex-provider-experiment.mjs');
+   const h=await tpexProviderExperiment(wire,{enabled:true,strategy});
+   const result=await h.provider.officialOnline('price','TPEx');h.close();
    assert.equal(calls,1);assert.equal(result.publication.date,retained.date);assert.equal(result.publication.recordCount,3);assert.equal(result.publication.completeness,'partial');publications.push(result.publication);
   }
   assert.deepEqual(publications[0].rows,publications[1].rows);assert.equal(publications[0].rootHash,publications[1].rootHash);
