@@ -1,3 +1,4 @@
+import {incompleteInstitutional} from './institutional-cache-policy';
 import {revenueWindow} from './revenue-window';
 import {quoteOnlyAnalysisValid} from './stock-analysis-data';
 import {marketReaderEnvironment} from './site-mode';
@@ -23,7 +24,7 @@ export function assertMarketReaderConfigured(){const vars=marketReaderEnvironmen
 }
 export async function readLockedMarket(resource:MarketResource,symbol='',options:Record<string,string>={}){
  assertMarketReaderConfigured();const vars=marketReaderEnvironment() as any,optionKey=JSON.stringify(Object.entries(options).sort()),key=resource+':'+symbol+':'+optionKey,hit=cache.get(key);
- if(options.refresh!=='1'&&hit&&Date.now()-hit.at<10000)return hit.value;
+ if(options.refresh!=='1'&&hit&&!incompleteInstitutional(hit.value)&&Date.now()-hit.at<10000)return hit.value;
  if(pending.has(key))return pending.get(key)!;
  if((cooldown.get(key)||0)>Date.now())throw new MarketReaderError('MARKET_READER_COOLDOWN');
  if(pending.size>=4)throw new MarketReaderError('MARKET_READER_BUSY');
@@ -37,7 +38,7 @@ export async function readLockedMarket(resource:MarketResource,symbol='',options
   if(!macEqual(response.headers.get('X-Market-Reader-Signature')||'',await readerMac(vars.LOCKED_V2_READER_SECRET,nonce+'\n'+text)))throw new MarketReaderError('MARKET_READER_RESPONSE_UNTRUSTED');
   let value:any;try{value=JSON.parse(text);}catch{throw new MarketReaderError('MARKET_READER_RESPONSE_INVALID');}
   if(value.protocol!==MARKET_READER_VERSION||value.sourceSiteId!==MARKET_READER_SOURCE_ID||value.clientSiteId!==MARKET_READER_CLIENT_ID||value.resource!==resource||value.symbol!==symbol||!value.data)throw new MarketReaderError('MARKET_READER_RESPONSE_INVALID');
-  if(cache.size>=32)cache.delete(cache.keys().next().value!);cache.set(key,{at:Date.now(),value});return value;
+  if(cache.size>=32)cache.delete(cache.keys().next().value!);if(!incompleteInstitutional(value))cache.set(key,{at:Date.now(),value});else cache.delete(key);return value;
  }catch(e){if(cooldown.size>=64)cooldown.clear();cooldown.set(key,Date.now()+30000);throw e;}})().finally(()=>pending.delete(key));pending.set(key,task);return task;
 }
 export function marketResource(request:Request):MarketResource|null{

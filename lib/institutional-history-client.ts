@@ -4,7 +4,7 @@ import {assertInstitutionalShares} from './institutional-units';
 // requests still pass the normal member boundary. No browser input enters D1.
 const resumes=new Map<string,{at:number;anchor:string;calendar:string[];rows:any[]}>();
 export async function loadInstitutionalHistory(symbol:string,through:string,signal:AbortSignal,onPage:(state:any)=>void,read:typeof fetch=fetch){
- const hit=resumes.get(symbol),rows=new Map<string,any>((hit&&Date.now()-hit.at<900000?hit.rows:[]).map(r=>[r.date,r]));let calendar:string[]|null=null,anchor='',market:string|null=null,pages=0,requested:string[]|null=hit&&Date.now()-hit.at<900000?hit.calendar.filter(d=>!rows.has(d)).slice(-1):null;
+ const hit=resumes.get(symbol),rows=new Map<string,any>((hit&&hit.anchor===through&&Date.now()-hit.at<900000?hit.rows:[]).map(r=>[r.date,r]));let calendar:string[]|null=null,anchor='',market:string|null=null,pages=0,requested:string[]|null=hit&&hit.anchor===through&&Date.now()-hit.at<900000?hit.calendar.filter(d=>!rows.has(d)).slice(-4).reverse():null;
  if(requested&&!requested.length)requested=null;
  const failures=new Map<string,any>();const attempted=new Set<string>(),emit=(errors:any[]=[])=>{const days=[...rows.values()].filter(d=>calendar!.includes(d.date)).sort((a,b)=>a.date.localeCompare(b.date)),missingDates=calendar!.filter(d=>!rows.has(d));if(resumes.size>=16&&!resumes.has(symbol))resumes.delete(resumes.keys().next().value!);resumes.set(symbol,{at:Date.now(),anchor,calendar:calendar!,rows:days});const state={symbol,days,calendarDates:calendar,date:anchor,pages,missingDates,errors,unit:'shares',verified:true,market:days[0]?.market};onPage(state);return state;};
  // Max 20 bounded pages/run, each expected date attempted at most once/run.
@@ -19,11 +19,13 @@ export async function loadInstitutionalHistory(symbol:string,through:string,sign
   anchor=h.through;if(calendar&&JSON.stringify(calendar)!==JSON.stringify(h.calendarDates))throw Error('INSTITUTIONAL_HISTORY_CALENDAR_CHANGED');calendar=h.calendarDates;
   if(h.pageDates.some((d:string)=>!calendar!.includes(d))||requested&&JSON.stringify([...requested].sort())!==JSON.stringify([...h.pageDates].sort()))throw Error('INSTITUTIONAL_HISTORY_PAGE_INVALID');
   for(const date of h.pageDates)attempted.add(date);
+  if(h.retainedDays!==undefined&&(!Array.isArray(h.retainedDays)||h.retainedDays.length>60||new Set(h.retainedDays.map((d:{date:string})=>d.date)).size!==h.retainedDays.length))throw Error('INSTITUTIONAL_HISTORY_ROW_IDENTITY_INVALID');
+  for(const d of h.retainedDays||[]){assertInstitutionalShares(d);if(d.id!==symbol||d.market!==h.market||!calendar!.includes(d.date)||!d.source)throw Error('INSTITUTIONAL_HISTORY_ROW_IDENTITY_INVALID');const old=rows.get(d.date);if(old&&['foreign','trust','dealer','total','source','market'].some(k=>old[k]!==d[k]))throw Error('INSTITUTIONAL_DUPLICATE_DATE_CONFLICT');rows.set(d.date,d);failures.delete(d.date);}
   for(const d of h.days){assertInstitutionalShares(d);if(d.id!==symbol||!h.pageDates.includes(d.date)||d.market!==h.market||!d.source)throw Error('INSTITUTIONAL_HISTORY_ROW_IDENTITY_INVALID');const old=rows.get(d.date);if(old&&['foreign','trust','dealer','total','source','market'].some(k=>old[k]!==d[k]))throw Error('INSTITUTIONAL_DUPLICATE_DATE_CONFLICT');rows.set(d.date,d);}
   for(const e of h.errors||[])failures.set(e.date,e);for(const d of h.days)failures.delete(d.date);
   const state=emit([...failures.values()]);
   // A transient failed date must not truncate all older, independently verifiable dates.
-  const fatal=h.errors?.find((e:any)=>!['OFFICIAL_INSTITUTIONAL_SYMBOL_MISSING','OFFICIAL_INSTITUTIONAL_TIMEOUT','OFFICIAL_PUBLIC_TIMEOUT','OFFICIAL_PUBLIC_BUSY','OFFICIAL_PUBLIC_BODY_TIMEOUT'].includes(e.errorCode)&&!/^OFFICIAL_PUBLIC_HTTP_5\d\d$/.test(e.errorCode));if(fatal)throw Error(fatal.errorCode);
+  const fatal=h.errors?.find((e:{errorCode:string})=>/HTTP_(?:401|403|429)$|RATE_LIMIT|AUTH|REDIRECT|CONTENT_TYPE/.test(e.errorCode));if(fatal)throw Error(fatal.errorCode);
   if(!state.missingDates.length)return {...state,through:anchor,complete:true};
   requested=state.missingDates.filter(d=>!attempted.has(d)).slice(-4).reverse();
   if(!requested.length){const retry=[...failures.values()].find(e=>e.errorCode!=='OFFICIAL_INSTITUTIONAL_SYMBOL_MISSING');if(retry)throw Error(retry.errorCode);return {...state,through:anchor,complete:false};}

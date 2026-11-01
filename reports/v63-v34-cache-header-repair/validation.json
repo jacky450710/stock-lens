@@ -1,0 +1,86 @@
+{
+  "role": "locked",
+  "productionBase": "a51074edbad2621723724934bf9f6ece1dfd351b",
+  "tests": {
+    "source": 219,
+    "locked": 45,
+    "rolling": 18
+  },
+  "typescript": {
+    "source": [
+      127,
+      127,
+      0
+    ],
+    "locked": [
+      137,
+      137,
+      0
+    ],
+    "exit": 2
+  },
+  "lint": {
+    "source": {
+      "before": [
+        1668,
+        194
+      ],
+      "after": [
+        1667,
+        194
+      ],
+      "new": [
+        0,
+        0
+      ]
+    },
+    "locked": {
+      "before": [
+        1299,
+        168
+      ],
+      "after": [
+        1298,
+        168
+      ],
+      "new": [
+        0,
+        0
+      ]
+    },
+    "exit": 1
+  },
+  "noSqlSchemaHostingBindingMemberHmacSecretWriterAutomationChanges": true,
+  "logs": [
+    {
+      "file": "reports/v63-v34-cache-header-repair/logs/v34-regression-final.log.gz",
+      "originalSha256": "8b0a2a6c43a6acd6ff4d352575fe9647fe9f209ae1825c5fe743374c46f68b46",
+      "safeSha256": "8b0a2a6c43a6acd6ff4d352575fe9647fe9f209ae1825c5fe743374c46f68b46"
+    },
+    {
+      "file": "reports/v63-v34-cache-header-repair/logs/v34-build-final.log.gz",
+      "originalSha256": "8c9327e6965366f2be0b1b784e06d012fcd16db36b3a9b31a45d475b97b35cf0",
+      "safeSha256": "8c9327e6965366f2be0b1b784e06d012fcd16db36b3a9b31a45d475b97b35cf0"
+    },
+    {
+      "file": "reports/v63-v34-cache-header-repair/logs/v34-base-ts.log.gz",
+      "originalSha256": "8d3c3b914766dc338495c808f071d99e83be1a5e8fd0f7e7ded8c8a124da868b",
+      "safeSha256": "8d3c3b914766dc338495c808f071d99e83be1a5e8fd0f7e7ded8c8a124da868b"
+    },
+    {
+      "file": "reports/v63-v34-cache-header-repair/logs/v34-ts-final.log.gz",
+      "originalSha256": "8d3c3b914766dc338495c808f071d99e83be1a5e8fd0f7e7ded8c8a124da868b",
+      "safeSha256": "8d3c3b914766dc338495c808f071d99e83be1a5e8fd0f7e7ded8c8a124da868b"
+    },
+    {
+      "file": "reports/v63-v34-cache-header-repair/logs/v34-base-lint.log.gz",
+      "originalSha256": "2986a87654e09767f9de1aa83ef6726d682c4ff0a1fed4cd9bf750a9eb298ed1",
+      "safeSha256": "2986a87654e09767f9de1aa83ef6726d682c4ff0a1fed4cd9bf750a9eb298ed1"
+    },
+    {
+      "file": "reports/v63-v34-cache-header-repair/logs/v34-lint-final.log.gz",
+      "originalSha256": "a0e91031ba215cd5a877c749dd8731235803edb5a1d3beb45ecd30b5e679bffd",
+      "safeSha256": "a0e91031ba215cd5a877c749dd8731235803edb5a1d3beb45ecd30b5e679bffd"
+    }
+  ]
+}

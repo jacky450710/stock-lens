@@ -1,0 +1,26 @@
+# Partial-history progress and TPEx transport repair
+
+## Reproduced failure and fix
+
+Using the exact Source v62 base, the new focused regression reproduces three failures: partial stockQuery results reused for15minutes; a date-specific invalid publication stops at7observed dates; the first Source page does not return verified retained progress. After repair, the retained-real T86 replay reaches59/60when one deliberately invalid date is injected. The missing date is preserved and no complete-period or914conclusion is produced. This reproduces a failure class, not proof of the production10/26root cause; that date's actual HTTP/status evidence is unavailable.
+
+- Partial institutional analysis results bypass browser/session final-result caching and Locked's signed-response TTL cache. Individual verified daily rows remain cached. In-flight coalescing remains bounded and every Locked admission/entitlement check remains intact.
+- Reentry selects up to4missing dates instead of1and invalidates stale client anchors. Source initial pages choose missing dates and return validated retainedDays; client validates identity/market/calendar/units/duplicates on all of them. Date-specific errors are recorded and other dates continue, at most once/date/run,20pages/run. Each Source page remains4dates/2concurrent official calls with existing deadlines.401/403/429/rate-limit/redirect/media-type failures stop the client. No timeout/validation failure is reclassified as a holiday.
+- Source production TPEx fetches default to a server-identified Mozilla-compatible UA, JSON/text/CSV Accept, zh-TW Accept-Language and official root Referer. This does not claim a Chrome/browser identity, include Cookie/Authorization or bypass challenges. Covers official-fetch, official-public-read and existing CSV fallback; current/monthly/dated institutional routes flow through these adapters. TWSE and all other origins remain exact passthrough. Existing isolated comparison factory remains opt-in; explicit legacy production transport is available as tpexOfficialFetch(input,init,'legacy').
+- Three shared modules have identical Source/Locked hashes: institutional-cache-policy, institutional-history-client, stock-client-cache. No TPEx direct fetch is added to Locked; it continues through Source HMAC.
+
+## Verification
+
+Source219/219; Locked45/45; actual Source62+newLocked and newSource+newLocked paired contracts18/18 (2parents+16subcases). Tests include actual HMAC/Gateway behavior with local PGlite, retained official samples and synthetic faults. They are not hosted membership or official Runtime acceptance. Retained real T86 series spans60dates2026-07-28..2026-10-22; selected TPEx retained samples cover3stocks, not a full market/current publication. New Locked shared-client fault cases use explicitly synthetic shares/calendar.
+
+Both Production Builds pass. Source TS127→127; Locked137→137; new0, existing exit2. Lint Source1668errors/194warnings→1667/194; Locked1299/168→1298/168; new0, existing exit1. Same Node/dependencies/config as each deployed baseline, comparison ignores shifted line numbers. An accidentally displaced use-client directive was restored before final checks. Two ignored, generated legacy test bundles were removed from Source work/ to compare the same input scope as the clean baseline; no tracked file or lint rule changed.
+
+One old request-count assertion changed7→6because resumed batches now use4dates; all60-row/date/sum/complete assertions remain. The test harness initially copied into Locked referenced Source-only retained fixtures; replaced with an explicitly synthetic, self-contained client/cache contract, while real retained replay remains in Source and the paired harness.
+
+Commands: Source uses /tmp/v63-regression-command.sh (full related208suite list plus tests/institutional-cache-stall.test.mjs and tests/tpex-production-headers.test.mjs); Locked node --test includes institutional-cache-stall, institutional-periods, institutional-period-identity, client-api-error-preservation, locked-v2-market-reader, locked-v2-runtime-config, locked-v2-json-errors, locked-fail-closed, locked-worker-boundary, locked-v2-postgres-integration. Shared offline guard blocks non-loopback external fetches. Static: npx --no-install tsc --noEmit --pretty false --incremental false; npm run lint; npm run build; git diff --check. Full command list and log hashes retained alongside this report.
+
+## Publication boundary
+
+Owner explicitly authorizes exact Source and Locked release after verification. No SQL/schema/migration/binding/settings/Secrets/member/HMAC changes, no Writer/Automation activation. Hosted migration journal/backup remains unverified; code/package zeroSQLdiff is not a pending-migration receipt. Publication metadata will be recorded separately after native deployment. Code rollback targets Sourcev62/359e3cb4 and Lockedv33/a51074ed; no rollback executed.
+
+SourceRuntime is not tested: changing Headers is not proof that TPEx403/302has improved. Official refusal must remain visible and no simulated HTTP200may be claimed as recovery. No real member session or mobile/Safari acceptance. Do not retry known network-policy-blocked domains or enable diagnostics merely to produce a success claim.
