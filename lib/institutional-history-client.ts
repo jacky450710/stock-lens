@@ -4,11 +4,10 @@ import {assertInstitutionalShares} from './institutional-units';
 // requests still pass the normal member boundary. No browser input enters D1.
 const resumes=new Map<string,{at:number;anchor:string;calendar:string[];rows:any[]}>();
 export async function loadInstitutionalHistory(symbol:string,through:string,signal:AbortSignal,onPage:(state:any)=>void,read:typeof fetch=fetch){
- const hit=resumes.get(symbol),rows=new Map<string,any>((hit&&hit.anchor===through&&Date.now()-hit.at<900000?hit.rows:[]).map(r=>[r.date,r]));let calendar:string[]|null=null,anchor='',market:string|null=null,pages=0,requested:string[]|null=hit&&hit.anchor===through&&Date.now()-hit.at<900000?hit.calendar.filter(d=>!rows.has(d)).slice(-4).reverse():null;
- if(requested&&!requested.length)requested=null;
+ const hit=resumes.get(symbol),rows=new Map<string,any>((hit&&hit.anchor===through&&Date.now()-hit.at<900000?hit.rows:[]).map(r=>[r.date,r]));let calendar:string[]|null=null,anchor='',market:string|null=null,pages=0,requested:string[]|null=null;
  const failures=new Map<string,any>();const attempted=new Set<string>(),emit=(errors:any[]=[])=>{const days=[...rows.values()].filter(d=>calendar!.includes(d.date)).sort((a,b)=>a.date.localeCompare(b.date)),missingDates=calendar!.filter(d=>!rows.has(d));if(resumes.size>=16&&!resumes.has(symbol))resumes.delete(resumes.keys().next().value!);resumes.set(symbol,{at:Date.now(),anchor,calendar:calendar!,rows:days});const state={symbol,days,calendarDates:calendar,date:anchor,pages,missingDates,errors,unit:'shares',verified:true,market:days[0]?.market};onPage(state);return state;};
  // Max 20 bounded pages/run, each expected date attempted at most once/run.
- // A later explicit entry resumes only missing dates after rechecking the anchor.
+ // Bootstrap the current official calendar before sending any old resume dates.
  while(pages<20){
   const query=requested?'&dates='+encodeURIComponent(requested.join(',')):'&before=';
   const r=await read('/api/institutional?symbol='+encodeURIComponent(symbol)+query,{cache:'no-store',signal}),j=await r.json();if(!r.ok||!j.history)throw Error(j.errorCode||'INSTITUTIONAL_HISTORY_UNAVAILABLE');const h=j.history;pages++;

@@ -149,11 +149,14 @@ export function MarketHub({
       loading.current = false;
     }
   }
+  const heatmapGeneration=useRef(0);
   async function loadHeatmap(force = false) {
+    const generation=++heatmapGeneration.current;
     try {
       const j = await request(
         `/api/market-heatmap${force ? "?refresh=1" : ""}`,
       );
+      if(generation!==heatmapGeneration.current)return;
       setHeatmap(j);
       try {
         localStorage.setItem(
@@ -215,8 +218,7 @@ export function MarketHub({
       try {
         // Owner-authorized Source updates use the same bounded native controller.
         if(!memberNavigation)await requestNativeMarketUpdate(true);
-        const sourceUpdated = await load(true);
-        if (sourceUpdated) await loadHeatmap(true);
+        await Promise.all([load(true),loadHeatmap(true)]);
         if (tab === "waterfall") await loadHistory(true);
         if (tab === "ranking") { await loadAnomalySnapshot(true); window.dispatchEvent(new Event("stock-lens-anomaly-updated")); }
       } finally {
@@ -345,7 +347,7 @@ export function MarketHub({
             snapshot={heatmap}
             anomalies={flow?.anomalies || []}
             onPick={onAnalyze}
-            onRefresh={() => refreshFn.current()}
+            onRefresh={() => {if(refreshing)return;setRefreshing(true);void loadHeatmap(true).finally(()=>setRefreshing(false));}}
             refreshing={refreshing}
           />
         )}{" "}

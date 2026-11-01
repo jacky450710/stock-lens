@@ -9,7 +9,7 @@ test('partial analysis with missingDates is never returned from TTL cache; compl
  globalThis.fetch=async()=>{calls++;return Response.json({history:{days:dates.map(real),calendarDates:dates,missingDates:[],complete:true}});};
  await c.stockQuery('complete','/offline',{},900000);await c.stockQuery('complete','/offline',{},900000);assert.equal(calls,3);
 });
-test('date-specific invalid publication cannot stop older sessions; resume requests4missing dates rather than1',async()=>{
+test('date-specific invalid publication cannot stop older sessions; reentry bootstraps calendar before missing-date batches',async()=>{
  const c=await loadRuntime('lib/institutional-history-client.ts',true),bad=dates.at(-5);let seen=[],last;
  const read=async url=>{const u=new URL(url,'https://isolated.invalid'),requested=u.searchParams.get('dates')?.split(','),pageDates=requested||dates.slice(-4).reverse();seen.push(pageDates);return Response.json({history:{symbol:'2330',market:'上市',through:dates.at(-1),calendarVerified:true,calendarDates:dates,pageDates,days:pageDates.filter(d=>d!==bad).map(real),errors:pageDates.includes(bad)?[{date:bad,errorCode:'OFFICIAL_INSTITUTIONAL_INVALID_ROWS'}]:[]}});};
  await assert.rejects(()=>c.loadInstitutionalHistory('2330',dates.at(-1),new AbortController().signal,s=>{last=s;},read),/OFFICIAL_INSTITUTIONAL_INVALID_ROWS/);
@@ -18,7 +18,7 @@ test('date-specific invalid publication cannot stop older sessions; resume reque
  const c2=await loadRuntime('lib/institutional-history-client.ts',true);let pages=0;
  await assert.rejects(()=>c2.loadInstitutionalHistory('2330',dates.at(-1),new AbortController().signal,()=>{},async url=>{if(++pages===2)throw Error('SYNTHETIC_INTERRUPTION');return read(url);}),/SYNTHETIC_INTERRUPTION/);
  let first;
- await assert.rejects(()=>c2.loadInstitutionalHistory('2330',dates.at(-1),new AbortController().signal,()=>{},async url=>{first=new URL(url,'https://isolated.invalid').searchParams.get('dates')?.split(',');throw Error('CAPTURE');}),/CAPTURE/);assert.equal(first.length,4);
+ await assert.rejects(()=>c2.loadInstitutionalHistory('2330',dates.at(-1),new AbortController().signal,()=>{},async url=>{first=new URL(url,'https://isolated.invalid').searchParams.get('dates')?.split(',');throw Error('CAPTURE');}),/CAPTURE/);assert.equal(first,undefined,'first reentry bootstraps the current calendar before selecting4missing dates');
 });
 test('fresh Source page returns all verified progress and selects missing dates on reload without D1 writes',async()=>{
  const entries=new Map(),oldCaches=globalThis.caches;globalThis.caches={default:{match:async k=>entries.get(String(k))?.clone(),put:async(k,r)=>entries.set(String(k),r.clone())}};

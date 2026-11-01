@@ -1,0 +1,101 @@
+{
+  "role": "source",
+  "productionBase": "39395dcdd7f8559d416068a198d58d713b47eb9e",
+  "tests": {
+    "source": 228,
+    "locked": 47,
+    "rolling": 18
+  },
+  "typescript": {
+    "source": {
+      "before": 127,
+      "after": 127,
+      "added": 0
+    },
+    "locked": {
+      "before": 137,
+      "after": 137,
+      "added": 0
+    },
+    "exit": 2
+  },
+  "lint": {
+    "source": {
+      "before": [
+        1667,
+        194
+      ],
+      "after": [
+        1667,
+        194
+      ],
+      "added": [
+        0,
+        0
+      ]
+    },
+    "locked": {
+      "before": [
+        1298,
+        168
+      ],
+      "after": [
+        1298,
+        168
+      ],
+      "added": [
+        0,
+        0
+      ]
+    },
+    "exit": 1
+  },
+  "noSqlSchemaBindingSecretsWriterAutomationChange": true,
+  "logs": [
+    {
+      "path": "reports/v64-v35-calendar-heatmap/logs/v64-source-release.log.gz",
+      "rawSha256": "1498f1aac7918ea1d7f5a978af17cb0db9f39c76b35a0d979d5c7325be96c283",
+      "safeSha256": "1498f1aac7918ea1d7f5a978af17cb0db9f39c76b35a0d979d5c7325be96c283"
+    },
+    {
+      "path": "reports/v64-v35-calendar-heatmap/logs/v64-calendar-before.log.gz",
+      "rawSha256": "a47755bd50f096707fe5646ec541dd14dbde7560e81af3e2c1c172a48eee2b57",
+      "safeSha256": "271c73fb5c2cbc7a4898abba9f80805b72b20fa6f35af18f3b702c46ebae2d35"
+    },
+    {
+      "path": "reports/v64-v35-calendar-heatmap/logs/v64-build-handoff.log.gz",
+      "rawSha256": "bd406c06dfa325050b8b0da9e4d20e7f7e4636c70a7927dfad7760d8b6001855",
+      "safeSha256": "bd406c06dfa325050b8b0da9e4d20e7f7e4636c70a7927dfad7760d8b6001855"
+    },
+    {
+      "path": "reports/v64-v35-calendar-heatmap/logs/v64-base-ts.log.gz",
+      "rawSha256": "9031d4b097ae0c15ad6625dd10331de4e74b5058ae3dca7340ec23478a544996",
+      "safeSha256": "9031d4b097ae0c15ad6625dd10331de4e74b5058ae3dca7340ec23478a544996"
+    },
+    {
+      "path": "reports/v64-v35-calendar-heatmap/logs/v64-ts-release.log.gz",
+      "rawSha256": "9031d4b097ae0c15ad6625dd10331de4e74b5058ae3dca7340ec23478a544996",
+      "safeSha256": "9031d4b097ae0c15ad6625dd10331de4e74b5058ae3dca7340ec23478a544996"
+    },
+    {
+      "path": "reports/v64-v35-calendar-heatmap/logs/v64-base-lint.log.gz",
+      "rawSha256": "de30eeff83f183d8696ce55a746597c3835ff741d5f59feb7a7aa6ef1d2211fd",
+      "safeSha256": "de30eeff83f183d8696ce55a746597c3835ff741d5f59feb7a7aa6ef1d2211fd"
+    },
+    {
+      "path": "reports/v64-v35-calendar-heatmap/logs/v64-lint-release.log.gz",
+      "rawSha256": "bc6b411e7a13f554d04606a1cc28ca27b426f96eb45823be8d70d6df41ac0d12",
+      "safeSha256": "bc6b411e7a13f554d04606a1cc28ca27b426f96eb45823be8d70d6df41ac0d12"
+    },
+    {
+      "path": "reports/v64-v35-calendar-heatmap/logs/v64-v35-cross-version.log.gz",
+      "rawSha256": "720459a45ec60c4747d30854c632053aa5a700fef338a16b76fe6b99609fab26",
+      "safeSha256": "720459a45ec60c4747d30854c632053aa5a700fef338a16b76fe6b99609fab26"
+    },
+    {
+      "path": "reports/v64-v35-calendar-heatmap/logs/v64-last-targeted.log.gz",
+      "rawSha256": "61adb7b8bdd3a4c76040c518f763814778dfa5babb2d710a9158537179363ef7",
+      "safeSha256": "61adb7b8bdd3a4c76040c518f763814778dfa5babb2d710a9158537179363ef7"
+    }
+  ]
+}

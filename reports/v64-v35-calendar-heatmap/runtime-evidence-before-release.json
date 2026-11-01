@@ -1,0 +1,48 @@
+{
+  "returned": 32,
+  "limit": 100,
+  "events": [
+    {
+      "event": "sites_official_online",
+      "dataset": "institutional:TWSE",
+      "httpStatus": 200,
+      "officialDate": "2026-10-30",
+      "records": 1079
+    },
+    {
+      "event": "official_online_http",
+      "httpStatus": 200,
+      "path": "/rwd/zh/fund/T86"
+    },
+    {
+      "event": "sites_official_online",
+      "dataset": "price:TPEx",
+      "httpStatus": 302,
+      "errorCode": "OFFICIAL_REDIRECT_ERROR_PAGE"
+    },
+    {
+      "event": "official_analysis_http",
+      "httpStatus": 302,
+      "errorCode": "OFFICIAL_PUBLIC_HTTP_302",
+      "path": "/openapi/v1/mopsfin_t187ap14_O"
+    },
+    {
+      "event": "sites_official_online",
+      "dataset": "institutional:TPEx",
+      "httpStatus": 302,
+      "errorCode": "OFFICIAL_REDIRECT_ERROR_PAGE"
+    },
+    {
+      "event": "official_analysis_http",
+      "httpStatus": 302,
+      "errorCode": "OFFICIAL_PUBLIC_HTTP_302",
+      "path": "/openapi/v1/mopsfin_t187ap05_O"
+    },
+    {
+      "event": "official_analysis_http",
+      "httpStatus": 302,
+      "errorCode": "OFFICIAL_PUBLIC_HTTP_302",
+      "path": "/openapi/v1/tpex_mainboard_peratio_analysis"
+    }
+  ]
+}
