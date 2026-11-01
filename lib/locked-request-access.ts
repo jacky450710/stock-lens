@@ -31,7 +31,7 @@ export async function checkLockedRequest(request:Request,policy?:ApiAccess):Prom
  try{
   assertSiteConfiguration();
   const url=new URL(request.url),path=canonicalPath(url.pathname);
-  const operationalRefresh=url.searchParams.get('refresh')==='1'&&['/api/market-heatmap','/api/market-flow','/api/institutional-anomaly'].includes(path);
+  const operationalRefresh=url.searchParams.get('refresh')==='1'&&(['/api/market-flow','/api/institutional-anomaly'].includes(path)||path==='/api/market-heatmap'&&!['GET','HEAD'].includes(request.method));
   const access=policy??(operationalRefresh?'admin':LOCKED_API_POLICY[path])??'denied';
   if(access==='denied'||access==='source-only')throw new AccessError('此部署不提供此介面',403,'LOCKED_API_DISABLED');
   if(access==='authentication'||access==='mode')return null;

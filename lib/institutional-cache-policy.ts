@@ -11,3 +11,11 @@ export function incompleteInstitutional(value:unknown,depth=0):boolean{
  const ds=record(record(r.datasets)?.institutional),resolved=record(r.resolvedInstitutionalData);
  return [r.data,r.history,r.flowAnalysis,ds?.value,resolved?.value].some(v=>incompleteInstitutional(v,depth+1));
 }
+
+/** Missing markets must reach Source again; individual official caches keep their rate limits. */
+export function incompleteMarketData(value:unknown):boolean{
+ if(incompleteInstitutional(value))return true;
+ const root=record(value),data=record(root?.data)||root;if(!data||!Array.isArray(data.stocks))return false;
+ const coverage=record(data.marketCoverage),dates=record(data.marketDates);if(!coverage&&!dates)return false;
+ return ['TWSE','TPEx'].some(m=>{const c=record(coverage?.[m]);return dates&&!dates[m]||coverage&&(!c||Number(c.count)===0||c.completeness==='unavailable');});
+}

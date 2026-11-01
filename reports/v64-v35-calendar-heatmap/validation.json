@@ -1,0 +1,86 @@
+{
+  "role": "locked",
+  "productionBase": "4bfb9eea54ea035524d8e2b8b9d181156d5bb0de",
+  "tests": {
+    "source": 228,
+    "locked": 47,
+    "rolling": 18
+  },
+  "typescript": {
+    "source": {
+      "before": 127,
+      "after": 127,
+      "added": 0
+    },
+    "locked": {
+      "before": 137,
+      "after": 137,
+      "added": 0
+    },
+    "exit": 2
+  },
+  "lint": {
+    "source": {
+      "before": [
+        1667,
+        194
+      ],
+      "after": [
+        1667,
+        194
+      ],
+      "added": [
+        0,
+        0
+      ]
+    },
+    "locked": {
+      "before": [
+        1298,
+        168
+      ],
+      "after": [
+        1298,
+        168
+      ],
+      "added": [
+        0,
+        0
+      ]
+    },
+    "exit": 1
+  },
+  "noSqlSchemaBindingSecretsWriterAutomationChange": true,
+  "logs": [
+    {
+      "path": "reports/v64-v35-calendar-heatmap/logs/v35-locked-handoff.log.gz",
+      "rawSha256": "66309fea0170b70215158e6f899681b8077dd58ef4c44dab0396af1eb742c4f1",
+      "safeSha256": "66309fea0170b70215158e6f899681b8077dd58ef4c44dab0396af1eb742c4f1"
+    },
+    {
+      "path": "reports/v64-v35-calendar-heatmap/logs/v35-build-handoff.log.gz",
+      "rawSha256": "34cff4a92cfe9f830e43dca6bc2777e46682120bedb41400225a3d91e9d66bf2",
+      "safeSha256": "34cff4a92cfe9f830e43dca6bc2777e46682120bedb41400225a3d91e9d66bf2"
+    },
+    {
+      "path": "reports/v64-v35-calendar-heatmap/logs/v35-base-ts.log.gz",
+      "rawSha256": "8d3c3b914766dc338495c808f071d99e83be1a5e8fd0f7e7ded8c8a124da868b",
+      "safeSha256": "8d3c3b914766dc338495c808f071d99e83be1a5e8fd0f7e7ded8c8a124da868b"
+    },
+    {
+      "path": "reports/v64-v35-calendar-heatmap/logs/v35-ts-release.log.gz",
+      "rawSha256": "8d3c3b914766dc338495c808f071d99e83be1a5e8fd0f7e7ded8c8a124da868b",
+      "safeSha256": "8d3c3b914766dc338495c808f071d99e83be1a5e8fd0f7e7ded8c8a124da868b"
+    },
+    {
+      "path": "reports/v64-v35-calendar-heatmap/logs/v35-base-lint.log.gz",
+      "rawSha256": "f05448840cc572929aff291f347cf28066bdd6d2c46a9922024dfb9a0020584a",
+      "safeSha256": "f05448840cc572929aff291f347cf28066bdd6d2c46a9922024dfb9a0020584a"
+    },
+    {
+      "path": "reports/v64-v35-calendar-heatmap/logs/v35-lint-release.log.gz",
+      "rawSha256": "995b55246c40a97b9636558ac40d2f6e71b0bc00a35a8a2d98b9c4a2333e37b4",
+      "safeSha256": "995b55246c40a97b9636558ac40d2f6e71b0bc00a35a8a2d98b9c4a2333e37b4"
+    }
+  ]
+}
