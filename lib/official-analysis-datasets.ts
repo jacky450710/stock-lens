@@ -47,18 +47,24 @@ const observedHistory=new Map<string,{at:number;days:any[];calendarDates:string[
 export async function onlineInstitutionalHistory(symbol:string,market:string,latest:string,retained:any[]=[],calendar:string[]=[]){
  if(!['上市','上櫃'].includes(market))throw Error('INSTITUTIONAL_HISTORY_IDENTITY_INVALID');
  void calendar; // A retained calendar cannot replace the fresh verified official calendar.
- const verifiedCalendar=await officialTradingCalendar(latest);latest=verifiedCalendar.through;
+ const started=Date.now(),verifiedCalendar=await officialTradingCalendar(latest);latest=verifiedCalendar.through;
  const scope=market+':'+symbol,old=observedHistory.get(scope);
  const candidates=[...(old&&Date.now()-old.at<900000?old.days:[]),...retained,...await readInstitutionalProgress(symbol,market,latest),...observedOfficialInstitutional(symbol,latest)];
  const byDate=new Map<string,(typeof candidates)[number]>();
  for(const row of candidates){if(row.market!==market||row.id!==symbol||!row.source||row.date>latest)continue;assertInstitutionalShares(row);const prior=byDate.get(row.date);if(prior&&['foreign','trust','dealer','total','source','market'].some(k=>prior[k]!==row[k]))throw Error('INSTITUTIONAL_DUPLICATE_DATE_CONFLICT');byDate.set(row.date,row);}
- const batch=verifiedCalendar.dates.filter(d=>!byDate.has(d)).slice(-4).reverse();
- const page=batch.length?await officialInstitutionalPage(symbol,market,latest,undefined,batch):null;
- for(const row of page?.days||[])byDate.set(row.date,row);
+ // Three bounded four-date pages at most. Save progress after every page; no
+ // browser/background timer and no larger public Reader pagination contract.
+ const planned=verifiedCalendar.dates.filter(d=>!byDate.has(d)).slice(-12).reverse(),errors:{date:string;errorCode:string}[]=[],attemptedDates:string[]=[];
+ for(let offset=0;offset<planned.length;offset+=4){
+  if(offset>0&&Date.now()-started>1500)break; // Reserve up to 7s for two 3.5s waves.
+  const batch=planned.slice(offset,offset+4),page=await officialInstitutionalPage(symbol,market,latest,undefined,batch);
+  attemptedDates.push(...batch);errors.push(...page.errors);for(const row of page.days)byDate.set(row.date,row);
+  if(page.errors.some(e=>/HTTP_(?:401|403|429)$|RATE_LIMIT|AUTH|REDIRECT|CONTENT_TYPE/.test(e.errorCode)))break;
+ }
  const history=verifiedCalendar.dates.flatMap(date=>byDate.has(date)?[byDate.get(date)]:[]),missingDates=verifiedCalendar.dates.filter(d=>!byDate.has(d));
  if(observedHistory.size>=16&&!observedHistory.has(scope))observedHistory.delete(observedHistory.keys().next().value!);
  observedHistory.set(scope,{at:Date.now(),days:history,calendarDates:verifiedCalendar.dates});
- return {days:history,calendarDates:verifiedCalendar.dates,calendarVerified:true,errors:page?.errors||[],missingDates,complete:missingDates.length===0,windows:verifiedPeriods(history,verifiedCalendar.dates,latest,true),persisted:false};
+ return {days:history,calendarDates:verifiedCalendar.dates,calendarVerified:true,errors,attemptedDates,missingDates,complete:missingDates.length===0,windows:verifiedPeriods(history,verifiedCalendar.dates,latest,true),persisted:false};
 }
 export async function enrichOfficialAnalysis(detail:any){
  const symbol=detail.id,market=detail.market,errors:any[]=[];const ds={...detail.datasets};

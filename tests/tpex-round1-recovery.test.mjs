@@ -46,9 +46,9 @@ test('TPEx 403 fallback denied too retains failure, and primary 429 never retrie
 test('blocked official routes retain the true status and back off even on force; bounded next attempt only after 60s',async()=>{
  const m=await loadRuntime('lib/official-online-market.ts',true);let calls=0;
  globalThis.fetch=async()=>{calls++;return new Response(null,{status:302,headers:{Location:'/errors'}});};
- let r=await m.officialOnline('price','TPEx');assert.equal(calls,2);assert.equal(r.publication,null);assert.equal(r.online.httpStatus,302);assert.equal(r.online.errorCode,'OFFICIAL_REDIRECT_ERROR_PAGE');
- r=await m.officialOnline('price','TPEx',true);assert.equal(calls,2);assert.equal(r.online.networkSucceeded,false);
- Date.now=()=>clock()+61000;await m.officialOnline('price','TPEx');assert.equal(calls,4);
+ let r=await m.officialOnline('price','TPEx');assert.equal(calls,3);assert.equal(r.publication,null);assert.equal(r.online.httpStatus,302);assert.equal(r.online.errorCode,'OFFICIAL_REDIRECT_ERROR_PAGE');
+ r=await m.officialOnline('price','TPEx',true);assert.equal(calls,3);assert.equal(r.online.networkSucceeded,false);
+ Date.now=()=>clock()+61000;await m.officialOnline('price','TPEx');assert.equal(calls,6);
 });
 test('an older successful HTTP200 cannot overwrite newer verified data and failure never creates a new date',async()=>{
  const m=await loadRuntime('lib/official-online-market.ts',true);globalThis.fetch=async()=>Response.json(captured.rows);const first=await m.officialOnline('price','TPEx');

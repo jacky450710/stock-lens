@@ -1,0 +1,49 @@
+{
+  "base": "856bf4ac0068a25d86e485809f3bace95c57d9ed",
+  "sourceTests": {
+    "passed": 228,
+    "failed": 0
+  },
+  "newTests": {
+    "passed": 8,
+    "failed": 0
+  },
+  "signedLocked35Compatibility": {
+    "passed": 18,
+    "failed": 0
+  },
+  "productionBuild": "PASS",
+  "typescript": {
+    "baseline": 127,
+    "candidate": 127,
+    "new": 0,
+    "exit": 2
+  },
+  "lint": {
+    "baseline": {
+      "errors": 1667,
+      "warnings": 194
+    },
+    "candidate": {
+      "errors": 1667,
+      "warnings": 194
+    },
+    "new": 0,
+    "exit": 1
+  },
+  "diffCheck": "PASS",
+  "production60DayRecovery": "NOT_VERIFIED",
+  "productionOTCRecovery": "NOT_VERIFIED",
+  "writer": "disabled",
+  "D1Mutation": "none requested or performed",
+  "hashes": {
+    "build.log.gz": "8b97c244aed39db13791fdc481bca1b14d5204adc975b3d680c9d35d34b2b9ee",
+    "source.log.gz": "7acfb4f2cc32ec192a13d125284eb916ea3b2f4b28b90d57bd85d91f59519fc0",
+    "lint.log.gz": "1ebf26da11f31ac7b6694983639124efddc3f3a6a371c2612ca15d5e0f39de96",
+    "baseline-lint.log.gz": "bff55d4b639d3e3be31bf1e35562740faf637619740422dccbd734fcce9f7ba0",
+    "types.log.gz": "7e9717742956e9a93368c5eaa79f04ddb6243dbc76c58239c11004b8ea104fe8",
+    "targeted.log.gz": "b3415040a0f98259e0bf6c0f37aacc6ec1cb56bc058145fd27b983ad7c6336b1",
+    "baseline-types.log.gz": "7e9717742956e9a93368c5eaa79f04ddb6243dbc76c58239c11004b8ea104fe8",
+    "compatibility.log.gz": "58b59b605f60f08b42319fc729b7dd5a554c047692eb7a7a332e6b10dca8bd05"
+  }
+}

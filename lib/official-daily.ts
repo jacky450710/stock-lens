@@ -22,7 +22,7 @@ export function validatedOfficialPriceRows(parsed:ParsedDailyMarket[],market:str
 export function parseTpexPriceTable(payload:any,date:string){
   if(disclosureDate(payload?.date)!==date)throw Error('TPEX_PRICE_DATE_MISMATCH');
   const table=payload.tables?.find((t:any)=>t.fields?.some((f:string)=>f==='收盤'||f==='收盤價'));
-  if(!table)throw Error('TPEX_PRICE_SCHEMA_UNVERIFIED');
+  if(!table||!Array.isArray(table.data)||table.data.length>3000||table.totalCount!==undefined&&Number(table.totalCount)!==table.data.length)throw Error('TPEX_PRICE_SCHEMA_UNVERIFIED');
   const at=(names:string[])=>table.fields.findIndex((f:string)=>names.includes(f.trim()));
   const cols={Code:at(['代號','股票代號','證券代號']),Name:at(['名稱','股票名稱','證券名稱']),Close:at(['收盤','收盤價']),Open:at(['開盤','開盤價']),High:at(['最高','最高價']),Low:at(['最低','最低價']),TradingShares:at(['成交股數']),TransactionAmount:at(['成交金額','成交金額(元)','成交金額（元）']),Change:at(['漲跌','漲跌價差'])};
   if(['Code','Close','Open','High','Low','TradingShares'].some(k=>cols[k as keyof typeof cols]<0))throw Error('TPEX_PRICE_FIELDS_UNVERIFIED');

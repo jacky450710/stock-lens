@@ -1,0 +1,436 @@
+{
+  "runtime": "Sites Source v64",
+  "retrievedAt": "2026-11-01T02:58:55.901Z",
+  "query": {
+    "since_minutes": 30,
+    "limit": 100
+  },
+  "count": 100,
+  "logComplete": false,
+  "explanation": "100-record platform cap reached. Selected safe existing Worker records, not new upstream probes.",
+  "events": [
+    {
+      "timestamp": 1793501041926,
+      "event": "sites_official_online",
+      "dataset": "price:TWSE",
+      "httpStatus": 200,
+      "officialDate": "2026-10-30",
+      "records": 1249
+    },
+    {
+      "timestamp": 1793501010022,
+      "event": "sites_official_online",
+      "dataset": "price:TWSE",
+      "httpStatus": 200,
+      "officialDate": "2026-10-30",
+      "records": 1249
+    },
+    {
+      "timestamp": 1793501009867,
+      "event": "official_institutional_page",
+      "symbol": "3443",
+      "market": "上市",
+      "through": "2026-10-30",
+      "pageDates": [
+        "2026-08-07",
+        "2026-08-06",
+        "2026-08-05",
+        "2026-08-04"
+      ],
+      "errors": [
+        {
+          "date": "2026-08-07",
+          "errorCode": "OFFICIAL_PUBLIC_HTTP_307"
+        },
+        {
+          "date": "2026-08-06",
+          "errorCode": "OFFICIAL_PUBLIC_HTTP_307"
+        },
+        {
+          "date": "2026-08-05",
+          "errorCode": "OFFICIAL_PUBLIC_HTTP_307"
+        },
+        {
+          "date": "2026-08-04",
+          "errorCode": "OFFICIAL_PUBLIC_HTTP_307"
+        }
+      ],
+      "sourceChecks": [
+        {
+          "date": "2026-08-07",
+          "errorCode": "OFFICIAL_PUBLIC_HTTP_307"
+        },
+        {
+          "date": "2026-08-06",
+          "errorCode": "OFFICIAL_PUBLIC_HTTP_307"
+        },
+        {
+          "date": "2026-08-05",
+          "errorCode": "OFFICIAL_PUBLIC_HTTP_307"
+        },
+        {
+          "date": "2026-08-04",
+          "errorCode": "OFFICIAL_PUBLIC_HTTP_307"
+        }
+      ],
+      "records": 0
+    },
+    {
+      "timestamp": 1793501009669,
+      "event": "official_institutional_page",
+      "symbol": "3443",
+      "market": "上市",
+      "through": "2026-10-30",
+      "pageDates": [
+        "2026-08-13",
+        "2026-08-12",
+        "2026-08-11",
+        "2026-08-10"
+      ],
+      "errors": [
+        {
+          "date": "2026-08-13",
+          "errorCode": "OFFICIAL_PUBLIC_HTTP_307"
+        },
+        {
+          "date": "2026-08-12",
+          "errorCode": "OFFICIAL_PUBLIC_HTTP_307"
+        },
+        {
+          "date": "2026-08-11",
+          "errorCode": "OFFICIAL_PUBLIC_HTTP_307"
+        },
+        {
+          "date": "2026-08-10",
+          "errorCode": "OFFICIAL_PUBLIC_HTTP_307"
+        }
+      ],
+      "sourceChecks": [
+        {
+          "date": "2026-08-13",
+          "errorCode": "OFFICIAL_PUBLIC_HTTP_307"
+        },
+        {
+          "date": "2026-08-12",
+          "errorCode": "OFFICIAL_PUBLIC_HTTP_307"
+        },
+        {
+          "date": "2026-08-11",
+          "errorCode": "OFFICIAL_PUBLIC_HTTP_307"
+        },
+        {
+          "date": "2026-08-10",
+          "errorCode": "OFFICIAL_PUBLIC_HTTP_307"
+        }
+      ],
+      "records": 0
+    },
+    {
+      "timestamp": 1793501008864,
+      "event": "official_institutional_page",
+      "symbol": "3443",
+      "market": "上市",
+      "through": "2026-10-30",
+      "pageDates": [
+        "2026-08-19",
+        "2026-08-18",
+        "2026-08-17",
+        "2026-08-14"
+      ],
+      "errors": [
+        {
+          "date": "2026-08-19",
+          "errorCode": "OFFICIAL_PUBLIC_HTTP_307"
+        },
+        {
+          "date": "2026-08-17",
+          "errorCode": "OFFICIAL_PUBLIC_HTTP_307"
+        },
+        {
+          "date": "2026-08-14",
+          "errorCode": "OFFICIAL_PUBLIC_HTTP_307"
+        }
+      ],
+      "sourceChecks": [
+        {
+          "date": "2026-08-19",
+          "errorCode": "OFFICIAL_PUBLIC_HTTP_307"
+        },
+        {
+          "date": "2026-08-17",
+          "errorCode": "OFFICIAL_PUBLIC_HTTP_307"
+        },
+        {
+          "date": "2026-08-14",
+          "errorCode": "OFFICIAL_PUBLIC_HTTP_307"
+        },
+        {
+          "date": "2026-08-18",
+          "httpStatus": 200,
+          "cacheMode": "official-http"
+        }
+      ],
+      "records": 1
+    },
+    {
+      "timestamp": 1793501007561,
+      "event": "official_institutional_page",
+      "symbol": "3443",
+      "market": "上市",
+      "through": "2026-10-30",
+      "pageDates": [
+        "2026-08-25",
+        "2026-08-24",
+        "2026-08-21",
+        "2026-08-20"
+      ],
+      "sourceChecks": [
+        {
+          "date": "2026-08-25",
+          "httpStatus": 200,
+          "cacheMode": "official-http"
+        },
+        {
+          "date": "2026-08-24",
+          "httpStatus": 200,
+          "cacheMode": "official-http"
+        },
+        {
+          "date": "2026-08-20",
+          "httpStatus": 200,
+          "cacheMode": "official-http"
+        },
+        {
+          "date": "2026-08-21",
+          "httpStatus": 200,
+          "cacheMode": "official-http"
+        }
+      ],
+      "records": 4
+    },
+    {
+      "timestamp": 1793501005633,
+      "event": "official_institutional_page",
+      "symbol": "3443",
+      "market": "上市",
+      "through": "2026-10-30",
+      "pageDates": [
+        "2026-08-31",
+        "2026-08-28",
+        "2026-08-27",
+        "2026-08-26"
+      ],
+      "sourceChecks": [
+        {
+          "date": "2026-08-28",
+          "httpStatus": 200,
+          "cacheMode": "official-http"
+        },
+        {
+          "date": "2026-08-31",
+          "httpStatus": 200,
+          "cacheMode": "official-http"
+        },
+        {
+          "date": "2026-08-27",
+          "httpStatus": 200,
+          "cacheMode": "official-http"
+        },
+        {
+          "date": "2026-08-26",
+          "httpStatus": 200,
+          "cacheMode": "official-http"
+        }
+      ],
+      "records": 4
+    },
+    {
+      "timestamp": 1793501003377,
+      "event": "official_institutional_page",
+      "symbol": "3443",
+      "market": "上市",
+      "through": "2026-10-30",
+      "pageDates": [
+        "2026-09-04",
+        "2026-09-03",
+        "2026-09-02",
+        "2026-09-01"
+      ],
+      "sourceChecks": [
+        {
+          "date": "2026-09-03",
+          "httpStatus": 200,
+          "cacheMode": "official-http"
+        },
+        {
+          "date": "2026-09-04",
+          "httpStatus": 200,
+          "cacheMode": "official-http"
+        },
+        {
+          "date": "2026-09-02",
+          "httpStatus": 200,
+          "cacheMode": "official-http"
+        },
+        {
+          "date": "2026-09-01",
+          "httpStatus": 200,
+          "cacheMode": "official-http"
+        }
+      ],
+      "records": 4
+    },
+    {
+      "timestamp": 1793501001174,
+      "event": "official_institutional_page",
+      "symbol": "3443",
+      "market": "上市",
+      "through": "2026-10-30",
+      "pageDates": [
+        "2026-09-10",
+        "2026-09-09",
+        "2026-09-08",
+        "2026-09-07"
+      ],
+      "sourceChecks": [
+        {
+          "date": "2026-09-09",
+          "httpStatus": 200,
+          "cacheMode": "official-http"
+        },
+        {
+          "date": "2026-09-10",
+          "httpStatus": 200,
+          "cacheMode": "official-http"
+        },
+        {
+          "date": "2026-09-08",
+          "httpStatus": 200,
+          "cacheMode": "official-http"
+        },
+        {
+          "date": "2026-09-07",
+          "httpStatus": 200,
+          "cacheMode": "official-http"
+        }
+      ],
+      "records": 4
+    },
+    {
+      "timestamp": 1793500998935,
+      "event": "sites_official_online",
+      "dataset": "institutional:TWSE",
+      "httpStatus": 200,
+      "officialDate": "2026-10-30",
+      "records": 1079
+    },
+    {
+      "timestamp": 1793500997973,
+      "event": "official_institutional_page",
+      "symbol": "3443",
+      "market": "上市",
+      "through": "2026-10-30",
+      "pageDates": [
+        "2026-09-16",
+        "2026-09-15",
+        "2026-09-14",
+        "2026-09-11"
+      ],
+      "sourceChecks": [
+        {
+          "date": "2026-09-16",
+          "httpStatus": 200,
+          "cacheMode": "official-http"
+        },
+        {
+          "date": "2026-09-15",
+          "httpStatus": 200,
+          "cacheMode": "official-http"
+        },
+        {
+          "date": "2026-09-14",
+          "httpStatus": 200,
+          "cacheMode": "official-http"
+        },
+        {
+          "date": "2026-09-11",
+          "httpStatus": 200,
+          "cacheMode": "official-http"
+        }
+      ],
+      "records": 4
+    },
+    {
+      "timestamp": 1793500995562,
+      "event": "official_institutional_page",
+      "symbol": "3443",
+      "market": "上市",
+      "through": "2026-10-30",
+      "pageDates": [
+        "2026-09-22",
+        "2026-09-21",
+        "2026-09-18",
+        "2026-09-17"
+      ],
+      "sourceChecks": [
+        {
+          "date": "2026-09-22",
+          "httpStatus": 200,
+          "cacheMode": "official-http"
+        },
+        {
+          "date": "2026-09-21",
+          "httpStatus": 200,
+          "cacheMode": "official-http"
+        },
+        {
+          "date": "2026-09-18",
+          "httpStatus": 200,
+          "cacheMode": "official-http"
+        },
+        {
+          "date": "2026-09-17",
+          "httpStatus": 200,
+          "cacheMode": "official-http"
+        }
+      ],
+      "records": 4
+    },
+    {
+      "timestamp": 1793500993637,
+      "event": "official_institutional_page",
+      "symbol": "3443",
+      "market": "上市",
+      "through": "2026-10-30",
+      "pageDates": [
+        "2026-09-30",
+        "2026-09-29",
+        "2026-09-24",
+        "2026-09-23"
+      ],
+      "sourceChecks": [
+        {
+          "date": "2026-09-29",
+          "httpStatus": 200,
+          "cacheMode": "official-http"
+        },
+        {
+          "date": "2026-09-30",
+          "httpStatus": 200,
+          "cacheMode": "official-http"
+        },
+        {
+          "date": "2026-09-24",
+          "httpStatus": 200,
+          "cacheMode": "official-http"
+        },
+        {
+          "date": "2026-09-23",
+          "httpStatus": 200,
+          "cacheMode": "official-http"
+        }
+      ],
+      "records": 4
+    }
+  ]
+}

@@ -14,9 +14,9 @@ test('retained real T86: separate Source module per page accumulates60sessions; 
  assert.equal(edge.dated,60);const analysis=await loadRuntime('lib/official-analysis-datasets.ts',true),result=await analysis.onlineInstitutionalHistory('2330','上市',dates.at(-1));assert.equal(result.days.length,60);assert.equal(result.complete,true);assert.deepEqual(result.missingDates,[]);assert.equal(edge.dated,60);assert(result.windows.every(w=>w.complete));assert.equal(db.prepare('SELECT total_changes() n').get().n,before);
  const source=await loadRuntime('lib/official-institutional-page.ts',true),cached=await source.officialInstitutionalPage('2330','上市',dates.at(-1),undefined,dates.slice(-4));assert(cached.sourceChecks.every(c=>c.cacheMode==='verified-stock-cache'&&c.httpStatus===null));assert.equal(edge.dated,60);
 });
-test('six retained days survive Source reload and grow to10then14 instead of restarting at six',async()=>{
+test('six retained days survive Source reload and grow by bounded12-date increments instead of restarting at six',async()=>{
  const edge=setup(),source=await loadRuntime('lib/official-institutional-page.ts',true);await source.officialInstitutionalPage('2330','上市',dates.at(-1),undefined,dates.slice(-4));await source.officialInstitutionalPage('2330','上市',dates.at(-1),undefined,dates.slice(-6,-4));
- assert.equal(edge.dated,6);for(const n of [10,14]){const analysis=await loadRuntime('lib/official-analysis-datasets.ts',true),result=await analysis.onlineInstitutionalHistory('2330','上市',dates.at(-1));assert.equal(result.days.length,n);assert.equal(result.complete,false);assert.equal(result.missingDates.length,60-n);}assert.equal(edge.dated,14);
+ assert.equal(edge.dated,6);for(const n of [18,30]){const analysis=await loadRuntime('lib/official-analysis-datasets.ts',true),result=await analysis.onlineInstitutionalHistory('2330','上市',dates.at(-1));assert.equal(result.days.length,n);assert.equal(result.complete,false);assert.equal(result.missingDates.length,60-n);}assert.equal(edge.dated,30);
 });
 test('cache integrity/identity/age fail closed and cache does not claim durable storage',async()=>{
  const edge=setup(),source=await loadRuntime('lib/official-institutional-page.ts',true);await source.officialInstitutionalPage('2330','上市',dates.at(-1),undefined,dates.slice(-4));

@@ -13,6 +13,7 @@ export async function fetchOfficialJson(url:string,options:RequestInit={},reques
  if([301,302,303,307,308].includes(response.status)){
   if(calls>=2){await response.body?.cancel();throw Object.assign(Error('OFFICIAL_REDIRECT_LIMIT'),{httpStatus:response.status});}
   const location=response.headers.get('location');
+  if(target.hostname==='www.twse.com.tw'&&target.pathname==='/rwd/zh/fund/T86'){const safe=location?new URL(location,target):null;console.info(JSON.stringify({event:'official_twse_redirect',httpStatus:response.status,origin:target.origin,path:target.pathname,redirectOrigin:safe?.origin||null,redirectPath:safe?.pathname||null,redirectQueryKeys:safe?[...safe.searchParams.keys()]:[],followed:false}));}
   if(target.hostname==='www.tpex.org.tw'){const safe=location?new URL(location,target):null;console.warn(JSON.stringify({event:'official_tpex_redirect',httpStatus:response.status,origin:target.origin,path:target.pathname,contentType:response.headers.get('content-type'),redirectOrigin:safe?.origin||null,redirectPath:safe?.pathname||null,redirectQueryKeys:safe?[...safe.searchParams.keys()]:[],followed:false}));}if(!location)throw Object.assign(Error('OFFICIAL_REDIRECT_MISSING'),{httpStatus:response.status});
   const next=new URL(location,target);
   let pathname:string;try{pathname=decodeURIComponent(next.pathname);}catch{throw Object.assign(Error('OFFICIAL_REDIRECT_REJECTED'),{httpStatus:response.status});}

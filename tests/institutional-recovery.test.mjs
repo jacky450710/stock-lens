@@ -45,7 +45,7 @@ test('synthetic TPEx analysis backfill now reaches real shared dailyTrade adapte
   for(const [i,value]of [[8,100],[9,80],[10,20],[11,30],[12,20],[13,10],[20,50],[21,45],[22,5],[23,35]])values[i]=String(value);
   return Response.json({stat:'ok',date,tables:[{fields,totalCount:1,data:[values]}]});
  };
- try{const m=await loadRuntime('lib/official-analysis-datasets.ts',true),first=await m.onlineInstitutionalHistory('6173','上櫃',dates.at(-1));assert.equal(first.days.length,4);assert.equal(first.complete,false);assert(first.days.every(r=>r.market==='上櫃'&&r.total===35));const next=await m.onlineInstitutionalHistory('6173','上櫃',dates.at(-1));assert.equal(next.days.length,8);assert.equal(new Set(requests).size,8);assert.equal(next.missingDates.length,52);assert(next.windows.filter(w=>w.period>=10).every(w=>w.total===null));}finally{globalThis.fetch=old;}
+ try{const m=await loadRuntime('lib/official-analysis-datasets.ts',true),first=await m.onlineInstitutionalHistory('6173','上櫃',dates.at(-1));assert.equal(first.days.length,12);assert.equal(first.complete,false);assert(first.days.every(r=>r.market==='上櫃'&&r.total===35));const next=await m.onlineInstitutionalHistory('6173','上櫃',dates.at(-1));assert.equal(next.days.length,24);assert.equal(new Set(requests).size,24);assert.equal(next.missingDates.length,36);assert(next.windows.filter(w=>w.period>=30).every(w=>w.total===null));}finally{globalThis.fetch=old;}
 });
 test('conflicting market or duplicate-date values never merge into a complete model',()=>{
  const rows=dates.map(d=>actual.get(d));assert.throws(()=>periods.institutionalPeriods([...rows,{...rows[0],total:rows[0].total+1,foreign:rows[0].foreign+1}],dates,dates.at(-1),true),/DUPLICATE_DATE_CONFLICT/);

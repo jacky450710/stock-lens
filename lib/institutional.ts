@@ -87,9 +87,16 @@ export function parseTwseT86(j: any): NormalizedInstitutional[] {
     .filter((r: NormalizedInstitutional) => /^\d{4,6}$/.test(r.id));
 }
 
+/** Alternate table envelope only when the publisher supplies the same explicit schema. */
+type TpexReport={stat?:string;date?:string;fields?:string[];aaData?:unknown[][];iTotalRecords?:number|string;tables?:{fields?:string[];data?:unknown[][];totalCount?:number|string}[]};
+export function tpexReportEnvelope(raw:TpexReport){
+ if(Array.isArray(raw?.tables)||!Array.isArray(raw?.aaData))return raw;
+ if(!Array.isArray(raw.fields)||raw.fields.length!==24||raw.iTotalRecords===undefined)throw Error('TPEX_HISTORY_SCHEMA_INVALID');
+ return {...raw,tables:[{fields:raw.fields,data:raw.aaData,totalCount:raw.iTotalRecords}]};
+}
 export function parseTpex(rows: any[] | any): NormalizedInstitutional[] {
   if (!Array.isArray(rows)) {
-    const report=rows, table=report?.tables?.[0];
+    const report=tpexReportEnvelope(rows), table=report?.tables?.[0];
     if(report?.stat!=='ok'||!table||!Array.isArray(table.data))throw Error('TPEX_HISTORY_SCHEMA_INVALID');
     // Official dailyTrade CSV grouped headers verified against the JSON 24-column layout.
     if(table.fields?.length!==24||table.fields[0]!=='代號'||table.fields[23]!=='三大法人買賣超股數合計')throw Error('TPEX_HISTORY_COLUMNS_CHANGED');

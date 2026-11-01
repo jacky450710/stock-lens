@@ -1,3 +1,4 @@
+import {fetchOfficialJson} from './official-fetch';
 import {tpexOfficialFetch} from './tpex-request-headers';
 /** Server-only public official GETs. Bounded memory, body, time, concurrency; no bindings or credentials. */
 const allowed=new Set(['www.twse.com.tw','openapi.twse.com.tw','mops.twse.com.tw','mopsov.twse.com.tw','www.tpex.org.tw']);
@@ -10,7 +11,10 @@ return function officialPublicRead(url:string,format:'json'|'html'='json',timeou
  if(active>=8)return Promise.reject(Error('OFFICIAL_PUBLIC_BUSY'));
  active++;const started=Date.now(),entry={at:started,bytes:0,task:null as any};
  entry.task=(async()=>{let response:Response|undefined;
-  try{response=await requestUpstream(url,{redirect:'manual',headers:{Accept:format==='json'?'application/json':'text/html'},signal:AbortSignal.timeout(timeoutMs)});
+  try{const init:RequestInit={redirect:'manual',headers:{Accept:format==='json'?'application/json':'text/html'},signal:AbortSignal.timeout(timeoutMs)};
+   // Dated T86 may move within TWSE. Reuse the one-hop, same-origin guard;
+   // never follow cross-host, challenge or error redirects. Other readers stay unchanged.
+   response=await (format==='json'&&u.hostname==='www.twse.com.tw'&&u.pathname==='/rwd/zh/fund/T86'?fetchOfficialJson(url,init,requestUpstream):requestUpstream(url,init));
    if(!response.ok)throw Error('OFFICIAL_PUBLIC_HTTP_'+response.status);
    if(!new RegExp(format==='json'?'application/json|text/json':'text/html','i').test(response.headers.get('content-type')||''))throw Error('OFFICIAL_PUBLIC_CONTENT_TYPE_INVALID');
    const reader=response.body?.getReader();if(!reader)throw Error('OFFICIAL_PUBLIC_BODY_EMPTY');const chunks:Uint8Array[]=[];let length=0;

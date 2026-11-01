@@ -1,6 +1,8 @@
 import {TPEX_PUBLISHED_INSTITUTIONAL} from './tpex-official-published';
 import {finalizeInstitutionalHistory} from './institutional-market-history';
-import {parseTpex} from './institutional';
+import {parseTpex,tpexReportEnvelope} from './institutional';
+import {assertInstitutionalShares} from './institutional-units';
+import {disclosureDate} from './fundamental-normalization';
 import {readSnapshot,writeSnapshot,snapshotKeys} from './server-snapshot';
 import {institutionalSource} from './institutional-source';
 import catalog from './data/stocks.json';
@@ -15,13 +17,20 @@ export function isTpexNoData(date:string,raw:any){
 export function tpexHistoryURL(date:string){
  if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||new Date(date).toISOString().slice(0,10)!==date)throw Error('INVALID_INSTITUTIONAL_DATE');
  const url=new URL('https://www.tpex.org.tw/www/zh-tw/insti/dailyTrade');
- url.search=new URLSearchParams({date:date.replaceAll('-','/'),type:'Daily',response:'json'}).toString();return url;
+ url.search=new URLSearchParams({date:date.replaceAll('-','/'),type:'Daily',sect:'EW',id:'',response:'json'}).toString();return url;
 }
 export function normalizeTpexDay(date:string,raw:any){
- const actual=String(raw?.date||'').replaceAll('/','');
- if(actual!==date.replaceAll('-',''))throw Error('TPEX_HISTORY_DATE_MISMATCH');
+ if(Array.isArray(raw)){
+  if(!raw.length||raw.length>3000)throw Error('TPEX_HISTORY_SCHEMA_INVALID');
+  const rows=parseTpex(raw);if(rows.length!==raw.length||rows.some(r=>r.date!==date))throw Error('TPEX_HISTORY_DATE_MISMATCH');
+  const ids=new Set<string>();for(const r of rows){assertInstitutionalShares(r);if(ids.has(r.id))throw Error('TPEX_DUPLICATE_SYMBOL');ids.add(r.id);}
+  return {market:'TPEx',tradeDate:date,status:'READY',source:'https://www.tpex.org.tw/openapi/v1/tpex_3insti_daily_trading',fetchedAt:new Date().toISOString(),recordCount:rows.length,rows,quarantine:[]};
+ }
+ raw=tpexReportEnvelope(raw);
+ const actual=disclosureDate(raw?.date);
+ if(actual!==date)throw Error('TPEX_HISTORY_DATE_MISMATCH');
  const table=raw.tables?.[0];
- if(raw.stat!=='ok'||!Array.isArray(table?.data)||!table.data.length)throw Error('TPEX_HISTORY_NO_CONFIRMED_DATA: '+JSON.stringify(raw).slice(0,1000));
+ if(raw.stat!=='ok'||!Array.isArray(table?.data)||!table.data.length)throw Error('TPEX_HISTORY_NO_CONFIRMED_DATA');
  const rows=parseTpex(raw).filter(r=>/^[1-9]\d{3}$/.test(r.id));
  if(Number(table.totalCount)!==table.data.length)throw Error('TPEX_HISTORY_PAGINATION_INCOMPLETE');
  if(!rows.length||rows.some(r=>r.date!==date))throw Error('TPEX_HISTORY_EMPTY_OR_MIXED_DATE');
