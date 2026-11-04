@@ -11,7 +11,7 @@ export function tpexReadFailure(error:unknown,dataset:string):TpexQuoteAttempt{
  */
 export async function resolveTpexStockQuote(symbol:string,hooks:{online:()=>Promise<any>;monthly:()=>Promise<any>;native:()=>Promise<any>;retained:()=>Promise<any>}){
  const attempts:TpexQuoteAttempt[]=[];let online:any=null;
- const valid=(quote:any)=>{if(!quote)return null;const q=validateLiveQuote(quote);if(q.id!==symbol||q.market!=='上櫃'||q.canonical!==true)throw Error('TPEX_QUOTE_IDENTITY_INVALID');return q;};
+ const valid=(quote:any)=>{if(!quote)return null;const q=validateLiveQuote(quote);if(q.id!==symbol||q.market!=='上櫃'||q.canonical!==true&&!(q.provider==='mis-personal'&&q.quoteType==='official-live'&&q.canonical===false))throw Error('TPEX_QUOTE_IDENTITY_INVALID');return q;};
  for(const dataset of ['online','monthly','native','retained'] as const){
   try{const value=await hooks[dataset]();if(dataset==='online'){online=value?.online;const quote=valid(value?.quote);if(quote)return {quote,online,attempts};if(online?.errorCode)attempts.push({dataset:'quote:TPEx',errorCode:online.errorCode,httpStatus:online.httpStatus||null});}
    else{const quote=valid(value);if(quote){const metadata={...quote.onlineSource,mode:dataset==='monthly'?'official-stock-month':'historical-cache',networkSucceeded:dataset==='monthly',tradeDate:quote.tradeDate,source:quote.source,lastSuccessAt:quote.fetchedAt,httpStatus:dataset==='monthly'?200:attempts[0]?.httpStatus||null,errorCode:dataset==='monthly'?null:attempts[0]?.errorCode||null};return {quote:{...quote,onlineSource:metadata},online:metadata,attempts};}}

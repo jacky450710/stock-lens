@@ -1,3 +1,4 @@
+import {verifiedMisReference} from './provider-reference';
 import {verifiedOfficialChange} from './official-change-reference';
 import {validDate,sourcePriority} from './data-integrity';
 export const LIVE_VERSION='live-integrity-v1';
@@ -7,7 +8,7 @@ export function validateLiveQuote(input:any,previous:any=null,now=new Date()){
  const q={...input};if(!/^\d{4,6}$/.test(q.id)||!['上市','上櫃'].includes(q.market))throw Error('LIVE_IDENTITY_INVALID');
  const stamp=Date.parse(q.time),date=taipeiDate(new Date(stamp));if(!Number.isFinite(stamp)||stamp>now.getTime()+60000||!validDate(q.tradeDate)||q.tradeDate!==date||date>taipeiDate(now))throw Error('LIVE_DATE_INVALID');
  if(![q.price,q.open,q.high,q.low,q.volume].every(Number.isFinite)||q.price<=0||q.open<=0||q.low<=0||q.high<Math.max(q.open,q.price)||q.low>Math.min(q.open,q.price)||q.volume<0)throw Error('LIVE_OHLCV_INVALID');
- const official=verifiedOfficialChange(q);
+ const official=verifiedOfficialChange(q)||verifiedMisReference(q);
  if(!official&&q.previous!==null&&q.previous!==undefined&&(!Number.isFinite(q.previous)||q.previous<=0||!validDate(q.previousTradeDate)||q.previousTradeDate>=date))throw Error('LIVE_PREVIOUS_REFERENCE_INVALID');
  if(previous&&(stamp<Date.parse(previous.time)||q.id!==previous.id||q.market!==previous.market||stamp===Date.parse(previous.time)&&sourcePriority(q.source)<sourcePriority(previous.source)||date===previous.tradeDate&&q.volume<previous.volume))throw Error('LIVE_TRUSTED_DOWNGRADE');
  const prior=official?.reference??q.previous??null,change=official?.change??(prior===null?null:q.price-prior);return {...q,...(official||{}),previous:prior,previousTradeDate:official?null:q.previousTradeDate,change,changePct:official?.percent??(prior===null?null:change!/prior*100),changePercent:official?.percent??(prior===null?null:change!/prior*100),changeUnavailable:prior===null,integrityVersion:LIVE_VERSION};

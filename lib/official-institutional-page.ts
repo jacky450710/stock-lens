@@ -41,6 +41,7 @@ export async function officialInstitutionalPage(symbol:string,market:string,thro
  if(!/^\d{4}$/.test(symbol)||!['上市','上櫃'].includes(market))throw Error('INSTITUTIONAL_HISTORY_IDENTITY_INVALID');const calendar=await officialTradingCalendar(through);through=calendar.through;if(before&&(!validDate(before)||before>through||before<calendar.dates[0]))throw Error('INSTITUTIONAL_PAGE_RANGE_INVALID');
  if(requestedDates&&(!requestedDates.length||requestedDates.length>4||new Set(requestedDates).size!==requestedDates.length||requestedDates.some(d=>!calendar.dates.includes(d))))throw Error('INSTITUTIONAL_PAGE_RANGE_INVALID');
  const retained=new Map((await readInstitutionalProgress(symbol,market,through)).map(row=>[row.date,row]));
+ if(market==='上櫃'&&personalFinmindAllowed())try{const rows=(await personalFinmindInstitutional(symbol,through)).filter(r=>calendar.dates.includes(r.date));for(const row of rows){assertInstitutionalShares(row);if(!retained.has(row.date))retained.set(row.date,row);}await retainInstitutionalProgress(symbol,market,through,rows);}catch{/* Per-dataset429/403 cooldown stays authoritative; missing rows remain partial. */}
  const missing=calendar.dates.filter(date=>!retained.has(date));
  const dates=requestedDates?[...requestedDates].sort().reverse():before?calendar.dates.filter(d=>d<=before).slice(-4).reverse():(missing.length?missing:calendar.dates).slice(-4).reverse(),records:any[]=[],errors:any[]=[],checks:any[]=[];let next=0;
  const timeoutMs=dates.filter(date=>!retained.has(date)).length<=1?6000:3500;

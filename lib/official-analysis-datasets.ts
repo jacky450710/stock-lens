@@ -1,4 +1,4 @@
-import {personalFinmindAllowed,personalFinmindRows} from './personal-finmind';
+import {personalFinmindAllowed,personalFinmindRows,personalFinmindInstitutional} from './personal-finmind';
 import {normalizeFinmindRevenue,normalizeFinmindPer} from './finmind-fundamentals-normalization';
 import {readInstitutionalProgress} from './institutional-progress-cache';
 import {assertInstitutionalShares} from './institutional-units';
@@ -48,10 +48,11 @@ export function fiscalReport(raw:any,symbol:string,source:string){
 }
 export async function onlineFinancial(symbol:string,market:string){const source=market==='上櫃'?'https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap14_O':'https://openapi.twse.com.tw/v1/opendata/t187ap14_L';return fiscalReport(await officialPublicRead(source),symbol,source);}
 const observedHistory=new Map<string,{at:number;days:any[];calendarDates:string[]}>();
-export async function onlineInstitutionalHistory(symbol:string,market:string,latest:string,retained:any[]=[],calendar:string[]=[]){
+export async function onlineInstitutionalHistory(symbol:string,market:string,latest:string,retained:any[]=[],calendar:string[]=[],preferPersonal=false){
  if(!['上市','上櫃'].includes(market))throw Error('INSTITUTIONAL_HISTORY_IDENTITY_INVALID');
  void calendar; // A retained calendar cannot replace the fresh verified official calendar.
  const started=Date.now(),verifiedCalendar=await officialTradingCalendar(latest);latest=verifiedCalendar.through;
+ if(preferPersonal&&market==='上櫃'&&personalFinmindAllowed()){const rows=await personalFinmindInstitutional(symbol,latest),days=verifiedCalendar.dates.flatMap(date=>{const r=rows.find(r=>r.date===date);return r?[r]:[];}),missingDates=verifiedCalendar.dates.filter(date=>!days.some(r=>r.date===date));return {days,calendarDates:verifiedCalendar.dates,calendarVerified:true,errors:[],attemptedDates:[],missingDates,complete:missingDates.length===0,windows:verifiedPeriods(days,verifiedCalendar.dates,latest,true),persisted:false};}
  const scope=market+':'+symbol,old=observedHistory.get(scope);
  const candidates=[...(old&&Date.now()-old.at<900000?old.days:[]),...retained,...await readInstitutionalProgress(symbol,market,latest),...observedOfficialInstitutional(symbol,latest)];
  const byDate=new Map<string,(typeof candidates)[number]>();
@@ -72,7 +73,9 @@ export async function onlineInstitutionalHistory(symbol:string,market:string,lat
 }
 export async function enrichOfficialAnalysis(detail:any){
  const symbol=detail.id,market=detail.market,errors:any[]=[];const ds={...detail.datasets};
- const jobs=await Promise.allSettled([onlineRevenue(symbol,market,detail.revenueHistory||[]).then(async r=>{if(market==='上櫃'&&!r.rows.length&&personalFinmindAllowed())return personalRevenueFallback(symbol);return r;}),onlineValuation(symbol,market),onlineFinancial(symbol,market),onlineInstitutionalHistory(symbol,market,detail.latestQuoteDate||detail.latestPriceDate||detail.bars.at(-1).date,detail.institutionalHistory||[],detail.institutionalCalendar||[])]);
+ const personal=market==='上櫃'&&personalFinmindAllowed()&&['finmind-personal','yahoo-personal','mis-personal'].includes(detail.latestOfficialQuote?.provider),latest=detail.latestQuoteDate||detail.latestPriceDate||detail.bars.at(-1)?.date;
+ const revenueJob=personal?personalRevenueFallback(symbol):onlineRevenue(symbol,market,detail.revenueHistory||[]),valuationJob=personal?personalFinmindRows('TaiwanStockPER',symbol,latestCompletedDate()).then(rows=>normalizeFinmindPer(rows,symbol)):onlineValuation(symbol,market);
+ const jobs=await Promise.allSettled([revenueJob,valuationJob,personal?Promise.resolve(null):onlineFinancial(symbol,market),personal?Promise.allSettled([revenueJob,valuationJob]).then(()=>onlineInstitutionalHistory(symbol,market,latest,detail.institutionalHistory||[],detail.institutionalCalendar||[],true)):onlineInstitutionalHistory(symbol,market,latest,detail.institutionalHistory||[],detail.institutionalCalendar||[])]);
  let result={...detail,datasets:ds};
  jobs.forEach((r,i)=>{if(r.status==='rejected'){errors.push({dataset:['revenue','valuation','financial','institutional'][i],errorCode:code(r.reason)});return;}const value=r.value as any;if(value?.errors?.length)errors.push(...value.errors.map((e:any)=>({...e,dataset:['revenue','valuation','financial','institutional'][i]})));
   if(i===0&&value.rows.length){ds.revenue=node('revenue',value,value.source,value.latestMonth,value.status==='partial'?'OFFICIAL_REVENUE_HISTORY_PARTIAL':null);result={...result,revenue:value.rows,revenueHistory:value.rows,revenueMonth:value.latestMonth,revenueTrends:revenueTrends(value.rows)};}
