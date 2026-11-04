@@ -2,7 +2,7 @@ import {incompleteMarketData} from './institutional-cache-policy';
 import {revenueWindow} from './revenue-window';
 import {quoteOnlyAnalysisValid} from './stock-analysis-data';
 import {marketReaderEnvironment} from './site-mode';
-import catalog from './data/stocks.json';
+import catalog,{registerStockIdentity} from './stock-universe';
 import hosting from '../.openai/hosting.json';
 import {boundedText} from './premium-batch-writer';
 import {assertDataset} from './dataset-validation';
@@ -15,6 +15,7 @@ import {STOCK_ANALYSIS_CONTRACT,MARKET_READER_SOURCE_ID,MARKET_READER_CLIENT_ID,
 // Cold Source reads may verify two immutable daily publications (2s head +
 // 4s pages each) and signed 2s history. One bounded 16s request; never retry.
 export const SOURCE_READ_TIMEOUT_MS=16000;
+export const OTC_DETAIL_READ_TIMEOUT_MS=24000;
 const cache=new Map<string,{at:number;value:any}>(),pending=new Map<string,Promise<any>>(),cooldown=new Map<string,number>();
 export function assertMarketReaderConfigured(){const vars=marketReaderEnvironment() as any;
  if(hosting.project_id!==MARKET_READER_CLIENT_ID||vars.LOCKED_V2_MARKET_READS_ENABLED!=='1')throw new MarketReaderError('MARKET_READER_DISABLED');
@@ -23,7 +24,7 @@ export function assertMarketReaderConfigured(){const vars=marketReaderEnvironmen
  if(typeof vars.LOCKED_V2_READER_DISPATCH_TOKEN!=='string'||!vars.LOCKED_V2_READER_DISPATCH_TOKEN)throw new MarketReaderError('MARKET_READER_TRANSPORT_NOT_AUTHORIZED');
 }
 export async function readLockedMarket(resource:MarketResource,symbol='',options:Record<string,string>={}){
- assertMarketReaderConfigured();const vars=marketReaderEnvironment() as any,optionKey=JSON.stringify(Object.entries(options).sort()),key='reader-v72:'+resource+':'+symbol+':'+optionKey,hit=cache.get(key);
+ assertMarketReaderConfigured();const vars=marketReaderEnvironment() as any,optionKey=JSON.stringify(Object.entries(options).sort()),key='reader-v73:'+resource+':'+symbol+':'+optionKey,hit=cache.get(key);
  if(options.refresh!=='1'&&hit&&!incompleteMarketData(hit.value)&&Date.now()-hit.at<10000)return hit.value;
  if(pending.has(key))return pending.get(key)!;
  if((cooldown.get(key)||0)>Date.now())throw new MarketReaderError('MARKET_READER_COOLDOWN');
@@ -31,13 +32,15 @@ export async function readLockedMarket(resource:MarketResource,symbol='',options
  const task=(async()=>{try{
   const url=new URL(vars.LOCKED_V2_MARKET_READER_URL);url.searchParams.set('resource',resource);if(resource==='stock'||resource==='secondary')url.searchParams.set('contract',STOCK_ANALYSIS_CONTRACT);if(symbol)url.searchParams.set('symbol',symbol);for(const [key,value]of Object.entries(options).sort()){if(!(key==='refresh'&&value==='1')&&!(resource==='intraday'&&key==='timeframe'&&['15','60'].includes(value))&&!(resource==='revenue'&&(key==='anchor'&&/^\d{4}-(0[1-9]|1[0-2])$/.test(value)||key==='months'&&/^\d{4}-\d{2}(?:,\d{4}-\d{2}){0,3}$/.test(value)))&&!(resource==='institutional'&&(key==='before'&&(value===''||/^\d{4}-\d{2}-\d{2}$/.test(value))||key==='dates'&&/^\d{4}-\d{2}-\d{2}(?:,\d{4}-\d{2}-\d{2}){0,3}$/.test(value)))&&(!['kind','etf','period'].includes(key)||resource!=='etf'))throw new MarketReaderError('MARKET_READER_REQUEST_INVALID',400);url.searchParams.set(key,value);}
   const time=String(Date.now()),nonce=crypto.randomUUID();let response:Response;
-  try{response=await fetch(url,{method:'GET',redirect:'manual',signal:AbortSignal.timeout(SOURCE_READ_TIMEOUT_MS),headers:{'Accept':'application/json','OAI-Sites-Authorization':'Bearer '+vars.LOCKED_V2_READER_DISPATCH_TOKEN,'X-Market-Reader-Client':MARKET_READER_CLIENT_ID,'X-Market-Reader-Time':time,'X-Market-Reader-Nonce':nonce,'X-Market-Reader-Signature':await readerMac(vars.LOCKED_V2_READER_SECRET,readerRequestText(time,nonce,url.pathname+url.search))}});}
+  try{response=await fetch(url,{method:'GET',redirect:'manual',signal:AbortSignal.timeout(['stock','secondary'].includes(resource)&&catalog.stocks.find(s=>s.id===symbol)?.market==='上櫃'?OTC_DETAIL_READ_TIMEOUT_MS:SOURCE_READ_TIMEOUT_MS),headers:{'Accept':'application/json','OAI-Sites-Authorization':'Bearer '+vars.LOCKED_V2_READER_DISPATCH_TOKEN,'X-Market-Reader-Client':MARKET_READER_CLIENT_ID,'X-Market-Reader-Time':time,'X-Market-Reader-Nonce':nonce,'X-Market-Reader-Signature':await readerMac(vars.LOCKED_V2_READER_SECRET,readerRequestText(time,nonce,url.pathname+url.search))}});}
   catch(e){throw new MarketReaderError((e as Error)?.name==='TimeoutError'||(e as Error)?.name==='AbortError'?'MARKET_READER_TIMEOUT':'MARKET_READER_NETWORK_ERROR');}
   if(!response.ok)throw new MarketReaderError(response.status===401||response.status===403?'MARKET_READER_AUTH_REJECTED':response.status===429?'MARKET_READER_RATE_LIMITED':'MARKET_READER_UPSTREAM_UNAVAILABLE',503,response.status);
   const text=await boundedText(response,6000000);
   if(!macEqual(response.headers.get('X-Market-Reader-Signature')||'',await readerMac(vars.LOCKED_V2_READER_SECRET,nonce+'\n'+text)))throw new MarketReaderError('MARKET_READER_RESPONSE_UNTRUSTED');
   let value:any;try{value=JSON.parse(text);}catch{throw new MarketReaderError('MARKET_READER_RESPONSE_INVALID');}
   if(value.protocol!==MARKET_READER_VERSION||value.sourceSiteId!==MARKET_READER_SOURCE_ID||value.clientSiteId!==MARKET_READER_CLIENT_ID||value.resource!==resource||value.symbol!==symbol||!value.data)throw new MarketReaderError('MARKET_READER_RESPONSE_INVALID');
+  if(value.resource==='search'&&Array.isArray(value.data.stocks)){for(const s of value.data.stocks)if(/^[1-9]\d{3}$/.test(s.id)&&['上市','上櫃'].includes(s.market))registerStockIdentity({...s,identitySource:'signed Source catalogue'});}
+  if(value.symbol&&value.data?.market==='上櫃'&&!catalog.stocks.some(s=>s.id===value.symbol))registerStockIdentity({id:value.symbol,name:value.data.name||value.symbol,fullName:value.data.name||value.symbol,market:'上櫃',identitySource:'authenticated signed Source stock'});
   if(cache.size>=32)cache.delete(cache.keys().next().value!);if(!incompleteMarketData(value))cache.set(key,{at:Date.now(),value});else cache.delete(key);return value;
  }catch(e){if(cooldown.size>=64)cooldown.clear();cooldown.set(key,Date.now()+30000);throw e;}})().finally(()=>pending.delete(key));pending.set(key,task);return task;
 }
