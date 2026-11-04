@@ -2,9 +2,9 @@
 import {assertInstitutionalShares} from './institutional-units';
 import {validDate} from './data-integrity';
 type Row={id:string;market:string;date:string;source:string;fetchedAt:string;foreign:number;trust:number;dealer:number;total:number;[key:string]:unknown};
-const protocol='institutional-progress-v1',historyTTL=6*3600000,latestTTL=900000;
+const protocol='institutional-progress-v67',historyTTL=6*3600000,latestTTL=900000;
 const memory=new Map<string,Row[]>();
-const key=(symbol:string,market:string,through:string)=>'https://stock-lens-v2-premium-preview-jacky.jacky-peggy-6679.chatgpt.site/__institutional-progress/v1/'+encodeURIComponent(market)+'/'+symbol+'/'+through;
+const key=(symbol:string,market:string,through:string)=>'https://stock-lens-v2-premium-preview-jacky.jacky-peggy-6679.chatgpt.site/__institutional-progress/v67/'+encodeURIComponent(market)+'/'+symbol+'/'+through;
 const digest=async(rows:Row[])=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(rows)))),v=>v.toString(16).padStart(2,'0')).join('');
 function checked(rows:Row[],symbol:string,market:string,through:string){
  if(!Array.isArray(rows)||rows.length>60)throw Error('INSTITUTIONAL_PROGRESS_INVALID');

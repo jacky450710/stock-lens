@@ -1,0 +1,22 @@
+{
+  "source": {
+    "typescript": {
+      "added": 0,
+      "diagnostics": []
+    },
+    "lint": {
+      "added": 0,
+      "diagnostics": []
+    }
+  },
+  "locked": {
+    "typescript": {
+      "added": 0,
+      "diagnostics": []
+    },
+    "lint": {
+      "added": 0,
+      "diagnostics": []
+    }
+  }
+}

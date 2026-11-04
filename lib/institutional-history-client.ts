@@ -1,3 +1,4 @@
+import {VERIFIED_2026_CLOSURES} from './institutional-calendar-evidence';
 import {validDate} from './data-integrity';
 import {assertInstitutionalShares} from './institutional-units';
 // Market data only, never credentials/member state. Survives SPA remounts; new page
@@ -12,7 +13,7 @@ export async function loadInstitutionalHistory(symbol:string,through:string,sign
   const query=requested?'&dates='+encodeURIComponent(requested.join(',')):'&before=';
   const r=await read('/api/institutional?symbol='+encodeURIComponent(symbol)+query,{cache:'no-store',signal}),j=await r.json();if(!r.ok||!j.history)throw Error(j.errorCode||'INSTITUTIONAL_HISTORY_UNAVAILABLE');const h=j.history;pages++;
   if(!['上市','上櫃'].includes(h.market)||!validDate(h.through)||h.symbol!==symbol||!h.calendarVerified||!Array.isArray(h.calendarDates)||h.calendarDates.length!==60||!Array.isArray(h.days)||!Array.isArray(h.pageDates)||h.pageDates.length<1||h.pageDates.length>4||h.through<through||anchor&&h.through!==anchor||new Set(h.pageDates).size!==h.pageDates.length)throw Error('INSTITUTIONAL_HISTORY_IDENTITY_INVALID');
-  if(new Set(h.calendarDates).size!==60||h.calendarDates.at(-1)!==h.through||h.calendarDates.some((d:string,i:number)=>!validDate(d)||i>0&&d<=h.calendarDates[i-1]))throw Error('INSTITUTIONAL_HISTORY_CALENDAR_INVALID');
+  if(new Set(h.calendarDates).size!==60||h.calendarDates.at(-1)!==h.through||h.calendarDates.some((d:string,i:number)=>!validDate(d)||VERIFIED_2026_CLOSURES.includes(d)||i>0&&d<=h.calendarDates[i-1]))throw Error('INSTITUTIONAL_HISTORY_CALENDAR_INVALID');
   if(new Set(h.days.map((d:{date:string})=>d.date)).size!==h.days.length)throw Error('INSTITUTIONAL_DUPLICATE_DATE_CONFLICT');
   if(market&&market!==h.market)throw Error('INSTITUTIONAL_HISTORY_ROW_IDENTITY_INVALID');market=h.market;
   anchor=h.through;if(calendar&&JSON.stringify(calendar)!==JSON.stringify(h.calendarDates))throw Error('INSTITUTIONAL_HISTORY_CALENDAR_CHANGED');calendar=h.calendarDates;
