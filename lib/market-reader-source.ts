@@ -1,3 +1,4 @@
+import {personalOtcQuote,personalYahooHistory,personalMisUniverse} from './personal-otc-market';
 import {personalFinmindAllowed,personalFinmindQuote,personalFinmindHistory,personalFinmindObserved} from './personal-finmind';
 import {publicUpdateAvailability} from './source-update-health';
 import {nativePublicationVersions} from './native-publication';
@@ -65,7 +66,7 @@ async function stockQuoteRead(symbol:string,fresh=false){
  const key=symbol,hit=tpexQuoteTasks.get(key);if(hit&&hit.until>Date.now())return hit.task.then(value=>{const online={...value.online,mode:'quote-memory-cache',networkSucceeded:false};return {...value,online,quote:{...value.quote,onlineSource:online}};});
  const entry={until:Date.now()+30000,task:null as any};let alternativeFailure:ReturnType<typeof tpexReadFailure>|null=null;
  entry.task=resolveTpexStockQuote(symbol,{
-  online:async()=>{const value=onlineStockResult(await officialOnline('price','TPEx',fresh),symbol);if(!value.quote&&personalFinmindAllowed()&&/^(?:OFFICIAL_REDIRECT_ERROR_PAGE|OFFICIAL_RESPONSE_HTML|OFFICIAL_(?:ONLINE_|PUBLIC_)?HTTP_403)$/.test(value.online?.errorCode||''))try{const quote=await personalFinmindQuote(symbol);return {quote,online:quote.onlineSource};}catch(e){alternativeFailure=tpexReadFailure(e,'personal-finmind');console.warn(JSON.stringify({event:'personal_finmind_quote_failed',symbol,...alternativeFailure,persisted:false}));}return value;},
+  online:async()=>{const value=onlineStockResult(await officialOnline('price','TPEx',fresh),symbol);if(!value.quote&&personalFinmindAllowed()&&/^(?:OFFICIAL_REDIRECT_ERROR_PAGE|OFFICIAL_RESPONSE_HTML|OFFICIAL_(?:ONLINE_|PUBLIC_)?HTTP_403)$/.test(value.online?.errorCode||''))try{const quote=await personalFinmindQuote(symbol);return {quote,online:quote.onlineSource};}catch(e){alternativeFailure=tpexReadFailure(e,'personal-finmind');try{const quote=await personalOtcQuote(symbol);return {quote,online:quote.onlineSource};}catch(vendor){alternativeFailure=tpexReadFailure(vendor,'personal-otc');}console.warn(JSON.stringify({event:'personal_finmind_quote_failed',symbol,...alternativeFailure,persisted:false}));}return value;},
   monthly:()=>tpexMonthlyQuote(symbol,stock.name),native:()=>nativeQuoteAfter(symbol,'1900-01-01'),retained:()=>retainedTpexQuote(symbol),
  }).catch(async e=>{if(alternativeFailure){e.attempts=[...(e.attempts||[]),alternativeFailure];e.datasetFailures=e.attempts;}entry.until=Date.now()+15000;throw e;});
  if(tpexQuoteTasks.size>=32)tpexQuoteTasks.delete(tpexQuoteTasks.keys().next().value!);tpexQuoteTasks.set(key,entry);return entry.task;
@@ -130,6 +131,7 @@ export async function publishedMarketResource(resource:MarketResource,symbol:str
   const missing=(['TWSE','TPEx'] as const).filter((_,i)=>!markets[i].publication);
   const base=missing.length?await readFullHeatmap(null,{markets:missing}):null,data=onlineHeatmap(base,markets);
   if(markets[1].online.mode==='personal-observed-subset')console.info(JSON.stringify({event:'personal_finmind_heatmap_ready',tradeDate:data.marketDates.TPEx,records:data.marketCoverage.TPEx.count,completeness:'partial',samples:data.stocks.filter((r:{market:string})=>r.market==='上櫃').map((r:{symbol:string;close:number;previousClose:number|null;changePercent:number|null})=>({symbol:r.symbol,close:r.close,previousClose:r.previousClose,changePercent:r.changePercent})),persisted:false}));
+  if(personalFinmindAllowed()&&(!markets[1].publication||markets[1].online.mode==='personal-observed-subset'))data.supplementalOtcQuotes=await personalMisUniverse();
   if(!data.stocks?.length)throw new MarketReaderError('MARKET_READER_SNAPSHOT_MISSING');return {data,effectiveDate:data.dataDate,snapshotUpdatedAt:data.fetchedAt};
  }
  if(resource==='flow-summary'||resource==='flow-history'){
@@ -147,10 +149,10 @@ export async function publishedMarketResource(resource:MarketResource,symbol:str
   const market=catalog.stocks.find(s=>s.id===symbol)!.market,live=await safeStockQuoteRead(symbol,fresh);let quote=live.quote;if(!quote&&market==='上市')try{quote=await nativeQuoteAfter(symbol,'1900-01-01');}catch{}
   if(!quote)throw Object.assign(new MarketReaderError(live.online.errorCode||'MARKET_READER_SNAPSHOT_MISSING',503,live.online.httpStatus||null),{datasetFailures:live.attempts});
   try{
-   const bars=await (market==='上櫃'?quote.provider==='finmind-personal'?personalFinmindHistory(symbol,quote.tradeDate):tpexOfficialHistory(symbol,quote.tradeDate):officialHistoryReadthrough(symbol,quote.tradeDate)),last=bars.at(-1)!;
-   if((['open','high','low','volume'] as const).some(k=>last[k]!==quote[k])||last.close!==quote.price)throw Error('OFFICIAL_HISTORY_QUOTE_CONFLICT');
+   const bars=await (market==='上櫃'?quote.provider==='finmind-personal'?personalFinmindHistory(symbol,quote.tradeDate):quote.provider==='yahoo-personal'||quote.provider==='mis-personal'?(await personalYahooHistory(symbol)).bars:tpexOfficialHistory(symbol,quote.tradeDate):officialHistoryReadthrough(symbol,quote.tradeDate)),last=bars.at(-1)!;
+   if(quote.provider!=='mis-personal'&&((['open','high','low','volume'] as const).some(k=>last[k]!==quote[k])||last.close!==quote.price))throw Error('OFFICIAL_HISTORY_QUOTE_CONFLICT');
    const stock=catalog.stocks.find(s=>s.id===symbol)!;
-   resolved={data:{id:symbol,name:stock.name,market:stock.market,source:quote.provider==='finmind-personal'?quote.source:market==='上櫃'?'TPEx 官方月成交行情':'TWSE 官方月成交行情',bars,latestOfficialQuote:quote,latestPriceDate:quote.tradeDate,historyFallback:quote.provider==='finmind-personal'?'personal-finmind-history':'official-monthly-read-through',historyReadThrough:{verified:true,to:quote.tradeDate,persistence:'response-only'}},dataDate:quote.tradeDate,updatedAt:Date.now(),generation:'response-only'};
+   resolved={data:{id:symbol,name:stock.name,market:stock.market,source:['finmind-personal','yahoo-personal','mis-personal'].includes(quote.provider)?quote.source:market==='上櫃'?'TPEx 官方月成交行情':'TWSE 官方月成交行情',bars,latestOfficialQuote:quote,latestPriceDate:quote.tradeDate,historyFallback:quote.provider==='finmind-personal'?'personal-finmind-history':['yahoo-personal','mis-personal'].includes(quote.provider)?'personal-yahoo-history':'official-monthly-read-through',historyReadThrough:{verified:true,to:quote.tradeDate,persistence:'response-only'}},dataDate:quote.tradeDate,updatedAt:Date.now(),generation:'response-only'};
   }catch(e){const code=e instanceof Error&&/^(?:OFFICIAL_HISTORY|TPEX_HISTORY|OFFICIAL_PUBLIC)_[A-Z0-9_]+$/.test(e.message)?e.message:'OFFICIAL_HISTORY_UNAVAILABLE';console.warn(JSON.stringify({event:'stock_history_unavailable',symbol,market,dataset:'rawPrice',errorCode:code,httpStatus:Number(code.match(/HTTP_(\d{3})/)?.[1])||null,quoteDate:quote.tradeDate,persisted:false}));if(resource==='stock'||resource==='secondary'){const data=withStockAnalysisData({id:symbol,name:catalog.stocks.find(s=>s.id===symbol)!.name,market,bars:[],quote,latestOfficialQuote:quote,summaryOnly:true,analysis:null,historyReadError:code,datasetFailures:[{dataset:'rawPrice',errorCode:code,httpStatus:Number(code.match(/HTTP_(\d{3})/)?.[1])||null}],source:quote.source});const enriched=resource==='secondary'&&market==='上櫃'?await enrichOfficialAnalysis({...data,latestPriceDate:quote.tradeDate}).then(withStockAnalysisData).catch(()=>data):data;return {data:enriched,effectiveDate:quote.tradeDate,snapshotUpdatedAt:null};}throw new MarketReaderError(code);}
  }
  if(!resolved)throw new MarketReaderError('MARKET_READER_SNAPSHOT_MISSING');
@@ -168,7 +170,8 @@ export async function publishedMarketResource(resource:MarketResource,symbol:str
    }}catch{detail={...detail,nativeReadError:'NATIVE_PUBLICATION_UNAVAILABLE'};}
   const live=await safeStockQuoteRead(symbol,fresh),latest=live.quote;
   if(latest&&latest.tradeDate>=(detail.latestOfficialQuote?.tradeDate||detail.bars.at(-1).date)){
-   const last=detail.bars.at(-1);if(data.market==='上櫃'&&last?.date===latest.tradeDate&&(['open','high','low','volume'].some(k=>last[k]!==latest[k])||last.close!==latest.price)){
+   if(data.market==='上櫃'&&['yahoo-personal','mis-personal'].includes(latest.provider)&&detail.bars[0]?.provider!=='yahoo-personal')try{detail=await onlineHistory(detail,latest);}catch{}
+   const last=detail.bars.at(-1);if(data.market==='上櫃'&&latest.provider!=='mis-personal'&&last?.date===latest.tradeDate&&(['open','high','low','volume'].some(k=>last[k]!==latest[k])||last.close!==latest.price)){
     const errorCode='TPEX_HISTORY_QUOTE_CONFLICT';console.warn(JSON.stringify({event:'tpex_stock_history_conflict',symbol,date:latest.tradeDate,errorCode,persisted:false}));
     if(resource==='stock'||resource==='secondary'){const quoteOnly=withStockAnalysisData({id:symbol,name:data.name,market:data.market,bars:[],analysis:null,quote:latest,latestOfficialQuote:latest,summaryOnly:true,historyReadError:errorCode,source:latest.source,datasetFailures:[{dataset:'rawPrice:TPEx',errorCode,httpStatus:200}]});return {data:quoteOnly,effectiveDate:latest.tradeDate,snapshotUpdatedAt:null};}
     throw Object.assign(new MarketReaderError(errorCode),{datasetFailures:[{dataset:'rawPrice:TPEx',errorCode,httpStatus:200}]});

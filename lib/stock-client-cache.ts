@@ -5,12 +5,12 @@ import {validateDataset} from './dataset-validation';
 import {validateLiveQuote} from './live-market';
 import {latestCompletedDate} from './data-integrity';
 const cache=new Map<string,{at:number;data:any}>(),pending=new Map<string,Promise<any>>();
-const summaryKey=(id:string)=>`stock-summary-v69:${id}`;
-const fullKey=(id:string)=>`stock-public-detail-v69:${id}`;
+const summaryKey=(id:string)=>`stock-summary-v70:${id}`;
+const fullKey=(id:string)=>`stock-public-detail-v70:${id}`;
 export const isTrustedStockPayload=(data:any)=>data?.id&&data.bars?.length&&data.datasets?.rawPrice?.validation?.valid!==false&&!data.datasets?.rawPrice?.validation?.publicationFailed&&validateDataset('rawPrice',data.bars,{symbol:data.id,market:data.market}).valid;
 export function isTrustedStockSummary(data:any){if(isTrustedStockPayload(data))return true;try{const quote=validateLiveQuote(data?.quote||data?.latestOfficialQuote);return data?.summaryOnly===true&&quote.id===data.id&&quote.market===data.market&&quote.canonical===true;}catch{return false;}}
 function put(key:string,data:any,persist=false){
- const old=cache.get(key);if(incompleteMarketData(data)){cache.delete(key);if(persist&&typeof sessionStorage!=='undefined')try{sessionStorage.removeItem('stock-lens-public-cache:'+key);}catch{}return;}if(key.startsWith('stock-public-detail-v69:')&&!isTrustedStockPayload(data))return;
+ const old=cache.get(key);if(incompleteMarketData(data)){cache.delete(key);if(persist&&typeof sessionStorage!=='undefined')try{sessionStorage.removeItem('stock-lens-public-cache:'+key);}catch{}return;}if(key.startsWith('stock-public-detail-v70:')&&!isTrustedStockPayload(data))return;
  if(!(isTrustedStockPayload(data)||isTrustedStockSummary(data))||old?.data.priceDataDate&&data.priceDataDate&&data.priceDataDate<old.data.priceDataDate)return;
  const entry={at:Date.now(),data};cache.set(key,entry);
  if(cache.size>30)cache.delete(cache.keys().next().value!);
@@ -38,4 +38,4 @@ export function stockSummary(id:string,force=false){
  if(!force&&hit&&Date.now()-hit.at<30_000)return Promise.resolve(hit.data);
  return stockQuery(stockRequestKey(id,force?'summary-refresh':'summary'), '/api/stock-summary?id='+encodeURIComponent(id),{cache:force?'reload':'default'},0,isTrustedStockSummary).then(data=>{put(key,data,true);return data;});
 }
-export function stockRequestKey(id:string,dataset:string,effectiveDate=latestCompletedDate(),scope='public'){return `${scope}:v69:${id}:${dataset}:${effectiveDate}`;}
+export function stockRequestKey(id:string,dataset:string,effectiveDate=latestCompletedDate(),scope='public'){return `${scope}:v70:${id}:${dataset}:${effectiveDate}`;}
