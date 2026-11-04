@@ -1,5 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';import {loadRuntime,runtime} from './v2-runtime.mjs';
-const dates=Array.from({length:100},(_,i)=>new Date(Date.UTC(2026,6,15+i))).filter(d=>![0,6].includes(d.getUTCDay())).slice(-60).map(d=>d.toISOString().slice(0,10));
+const dates=Array.from({length:100},(_,i)=>new Date(Date.UTC(2026,6,15+i))).filter(d=>![0,6].includes(d.getUTCDay())&&!['2026-09-25','2026-09-28','2026-10-09','2026-10-26'].includes(d.toISOString().slice(0,10))).slice(-60).map(d=>d.toISOString().slice(0,10));
 const real=date=>({id:'2330',market:'上市',date,foreign:1,trust:2,dealer:3,total:6,source:'synthetic shares fixture'}),db=runtime(),original=fetch;
 test.afterEach(()=>{globalThis.fetch=original;});test.after(()=>db.close());
 test('partial analysis with missingDates is never returned from TTL cache; complete analysis remains cacheable',async()=>{

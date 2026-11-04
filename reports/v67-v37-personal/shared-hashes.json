@@ -1,0 +1,9 @@
+{
+  "lib/institutional-calendar-evidence.ts": "d172dc903a4917b9b56e6826c37c7595cd1242af492a5ead1e6687215cbc154a",
+  "lib/institutional-refresh-state.ts": "069629c7c11bedda5504337fcd325f30f5a276ac3d9c28668e696d82e38c3dbc",
+  "lib/institutional-history-client.ts": "c7c464eb714ec4e0c0204b176d554b863e96dee4044ef676f2282c38afe089bb",
+  "lib/institutional-periods.ts": "0e7efc22ed60cb86eee45a594cfb51dfc2e972e4c1b602750daee9c1376951c3",
+  "lib/stock-client-cache.ts": "6916882336d88f23b7b43c7d3206f1f3a4e3631a573815361adcb269a8c677b7",
+  "components/stock/stock-home.tsx": "d4190b72999a2eaba77a48fd9080af9424d6a650a5c61da0de63852bb4c1222f",
+  "components/stock/fund-health-beta.tsx": "b18f2260b7cd5a75fb5782df64c45780b8f87d135c1f7b322ee9f8211e23d15f"
+}
