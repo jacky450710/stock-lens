@@ -25,7 +25,7 @@ export async function loadInstitutionalHistory(symbol:string,through:string,sign
   for(const e of h.errors||[])failures.set(e.date,e);for(const d of h.days)failures.delete(d.date);
   const state=emit([...failures.values()]);
   // A transient failed date must not truncate all older, independently verifiable dates.
-  const fatal=h.errors?.find((e:{errorCode:string})=>/HTTP_(?:401|403|429)$|RATE_LIMIT|AUTH|REDIRECT|CONTENT_TYPE/.test(e.errorCode));if(fatal)throw Error(fatal.errorCode);
+  const fatal=h.errors?.find((e:{errorCode:string})=>/HTTP_(?:401|403|429)$|RATE_LIMIT|AUTH/.test(e.errorCode)||h.market==='上櫃'&&/REDIRECT|CONTENT_TYPE/.test(e.errorCode));if(fatal)throw Error(fatal.errorCode);
   if(!state.missingDates.length)return {...state,through:anchor,complete:true};
   requested=state.missingDates.filter(d=>!attempted.has(d)).slice(-4).reverse();
   if(!requested.length){const retry=[...failures.values()].find(e=>e.errorCode!=='OFFICIAL_INSTITUTIONAL_SYMBOL_MISSING');if(retry)throw Error(retry.errorCode);return {...state,through:anchor,complete:false};}
