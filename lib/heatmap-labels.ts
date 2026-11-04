@@ -14,7 +14,7 @@ function width(ctx: Measure, text: string, size: number, weight = 700) {
  const metric = ctx.measureText(text), result = Math.max(metric.width, (metric.actualBoundingBoxLeft || 0) + (metric.actualBoundingBoxRight || 0));
  if (cache.size >= 12000) cache.clear(); cache.set(key, result); return result;
 }
-export function fitHeatmapLabel(ctx: Measure, tile: {width: number; height: number}, stock: {name: string; symbol: string; turnoverValue: number; changePercent: number|null}, amount: (v: number) => string): TileText {
+export function fitHeatmapLabel(ctx: Measure, tile: {width: number; height: number}, stock: {name: string; symbol: string; turnoverValue: number; turnoverEstimated?:boolean; changePercent: number|null}, amount: (v: number) => string): TileText {
  const pad = tile.width >= 65 && tile.height >= 40 ? 5 : 2;
  const w = tile.width - pad * 2, h = tile.height - pad * 2;
  if (w < 5 || h < 10) return {mode: 'hidden', labels: []};
@@ -36,7 +36,7 @@ export function fitHeatmapLabel(ctx: Measure, tile: {width: number; height: numb
   const secondary = Math.max(9, Math.min(14, horizontal - 2));
   const append = (text: string) => {const row = label(text, secondary, y, 500); if (row.width <= w && y + row.height <= tile.height - pad) {labels.push(row); y += row.height + 3;}};
   if (name !== stock.symbol) append(stock.symbol);
-  if (tile.width >= 110 && tile.height >= 100) append(amount(stock.turnoverValue));
+  if (tile.width >= 110 && tile.height >= 100) append((stock.turnoverEstimated?'≈':'')+amount(stock.turnoverValue));
   if (labels.length > 1) append(stock.changePercent===null?'前收未驗證':(stock.changePercent > 0 ? '+' : '') + stock.changePercent.toFixed(2) + '%');
   return {mode: name === stock.symbol ? 'symbol' : 'horizontal', labels};
  }

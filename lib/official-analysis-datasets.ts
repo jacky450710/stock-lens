@@ -1,3 +1,5 @@
+import {personalFinmindAllowed,personalFinmindRows} from './personal-finmind';
+import {normalizeFinmindRevenue,normalizeFinmindPer} from './finmind-fundamentals-normalization';
 import {readInstitutionalProgress} from './institutional-progress-cache';
 import {assertInstitutionalShares} from './institutional-units';
 import {institutionalPeriods as verifiedPeriods} from './institutional-periods';
@@ -30,13 +32,15 @@ export async function onlineRevenue(symbol:string,market:string,retained:any[]=[
  const rows=revenueSeries([...combined.values()]).slice(-24).map(r=>{const evidence=combined.get(r.month);return {...r,asOfDate:evidence?.asOfDate||null,announcementDate:null,cumulativeRevenue:evidence?.cumulativeRevenue??null,cumulativeYoy:evidence?.cumulativeYoy??null,yoy:r.yoy??(Number.isFinite(evidence?.reportedYoy)?evidence.reportedYoy:null),mom:r.mom??(Number.isFinite(evidence?.reportedMom)?evidence.reportedMom:null)};});const missingMonths=months.filter(m=>!rows.some(r=>r.month===m));
  return {rows,...revenueTrends(rows),missingMonths,errors,status:missingMonths.length?'partial':'complete',latestMonth:rows.at(-1)?.month||null,source,persisted:false};
 }
-export async function onlineValuation(symbol:string,market:string){
+async function officialValuation(symbol:string,market:string){
  const source=market==='上櫃'?'https://www.tpex.org.tw/openapi/v1/tpex_mainboard_peratio_analysis':'https://www.twse.com.tw/rwd/zh/afterTrading/BWIBBU_d?selectType=ALL&response=json';const raw=await officialPublicRead(source);
  let rows:any[],date:string|null;
  if(market==='上櫃'){if(!Array.isArray(raw))throw Error('OFFICIAL_VALUATION_SCHEMA_INVALID');rows=raw;date=null;}else{date=disclosureDate(raw.date);if(raw.stat!=='OK'||!date||date>latestCompletedDate()||!Array.isArray(raw.fields)||!Array.isArray(raw.data))throw Error('OFFICIAL_VALUATION_DATE_OR_SCHEMA_INVALID');rows=raw.data.map((r:any[])=>({...Object.fromEntries(raw.fields.map((k:string,i:number)=>[k,r[i]])),Date:date}));}
  const matches=rows.filter(r=>String(r['證券代號']||r.SecuritiesCompanyCode||r.Code)===symbol);if(matches.length!==1)throw Error('OFFICIAL_VALUATION_SYMBOL_MISSING_OR_DUPLICATED');const row=matches[0],value=officialValuationMetrics(row,source);if(!value)throw Error('OFFICIAL_VALUATION_METRICS_UNAVAILABLE');
  return {...value,reportYearQuarter:row['財報年/季']||null,ttmEps:null,bookValuePerShare:null,announcementDate:null,limitations:['TTM_EPS_NOT_DISCLOSED_IN_DAILY_RATIOS','BOOK_VALUE_NOT_INFERRED_FROM_PRICE_RATIO','REPORT_ANNOUNCEMENT_DATE_NOT_PROVIDED']};
 }
+export async function onlineValuation(symbol:string,market:string){try{return await officialValuation(symbol,market);}catch(e){if(market!=='上櫃'||!personalFinmindAllowed())throw e;return normalizeFinmindPer(await personalFinmindRows('TaiwanStockPER',symbol,latestCompletedDate()),symbol);}}
+export async function personalRevenueFallback(symbol:string){return normalizeFinmindRevenue(await personalFinmindRows('TaiwanStockMonthRevenue',symbol,latestCompletedDate()),symbol);}
 export function fiscalReport(raw:any,symbol:string,source:string){
  if(!Array.isArray(raw))throw Error('OFFICIAL_FINANCIAL_SCHEMA_INVALID');const rows=raw.filter(r=>String(r['公司代號'])===symbol);if(rows.length!==1)throw Error('OFFICIAL_FINANCIAL_SYMBOL_MISSING_OR_DUPLICATED');const r=rows[0],year=Number(r['年度'])+(Number(r['年度'])<1911?1911:0),q=Number(r['季別']),eps=Number(r['基本每股盈餘(元)']),asOfDate=disclosureDate(r['出表日期']);
  if(!Number.isInteger(year)||year<2000||![1,2,3,4].includes(q)||r['基本每股盈餘(元)']==null||String(r['基本每股盈餘(元)']).trim()===''||!Number.isFinite(eps)||!asOfDate||asOfDate>today()||`${year}-${String(q*3).padStart(2,'0')}-01`>today())throw Error('OFFICIAL_FINANCIAL_PERIOD_OR_EPS_INVALID');
@@ -68,7 +72,7 @@ export async function onlineInstitutionalHistory(symbol:string,market:string,lat
 }
 export async function enrichOfficialAnalysis(detail:any){
  const symbol=detail.id,market=detail.market,errors:any[]=[];const ds={...detail.datasets};
- const jobs=await Promise.allSettled([onlineRevenue(symbol,market,detail.revenueHistory||[]),onlineValuation(symbol,market),onlineFinancial(symbol,market),onlineInstitutionalHistory(symbol,market,detail.latestQuoteDate||detail.latestPriceDate||detail.bars.at(-1).date,detail.institutionalHistory||[],detail.institutionalCalendar||[])]);
+ const jobs=await Promise.allSettled([onlineRevenue(symbol,market,detail.revenueHistory||[]).then(async r=>{if(market==='上櫃'&&!r.rows.length&&personalFinmindAllowed())return personalRevenueFallback(symbol);return r;}),onlineValuation(symbol,market),onlineFinancial(symbol,market),onlineInstitutionalHistory(symbol,market,detail.latestQuoteDate||detail.latestPriceDate||detail.bars.at(-1).date,detail.institutionalHistory||[],detail.institutionalCalendar||[])]);
  let result={...detail,datasets:ds};
  jobs.forEach((r,i)=>{if(r.status==='rejected'){errors.push({dataset:['revenue','valuation','financial','institutional'][i],errorCode:code(r.reason)});return;}const value=r.value as any;if(value?.errors?.length)errors.push(...value.errors.map((e:any)=>({...e,dataset:['revenue','valuation','financial','institutional'][i]})));
   if(i===0&&value.rows.length){ds.revenue=node('revenue',value,value.source,value.latestMonth,value.status==='partial'?'OFFICIAL_REVENUE_HISTORY_PARTIAL':null);result={...result,revenue:value.rows,revenueHistory:value.rows,revenueMonth:value.latestMonth,revenueTrends:revenueTrends(value.rows)};}

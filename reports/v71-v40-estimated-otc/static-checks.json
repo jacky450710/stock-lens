@@ -1,0 +1,24 @@
+{
+  "typeScript": {
+    "source": {
+      "existing": 127,
+      "new": 0
+    },
+    "locked": {
+      "existing": 137,
+      "new": 0
+    }
+  },
+  "lintChangedFiles": {
+    "source": {
+      "existingErrors": 77,
+      "newDiagnostics": 0
+    },
+    "locked": {
+      "existingErrors": 34,
+      "newDiagnostics": 0
+    }
+  },
+  "migrationBindingEnvironmentChanges": false,
+  "d1MutationsAuthorized": false
+}
