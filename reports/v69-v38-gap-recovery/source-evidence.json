@@ -1,0 +1,55 @@
+[
+  {
+    "date": "2026-08-17",
+    "source": "retained official T86 HTTP capture (not current Sites response)",
+    "url": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20260817&selectType=ALLBUT0999&response=json",
+    "sha256": "c858144a496341c86aaba0471636890eb411e906dee9b38c5a89314b679f7926",
+    "stockId": "2330",
+    "reportDate": "20260817",
+    "stat": "OK",
+    "totalNetShares": 2525734,
+    "caseA": "EXCLUDED_FOR_THIS_RETAINED_STOCK_ROW",
+    "productionFailureClass": "UNKNOWN_WITH_REPRODUCED_CODE_DEFECTS"
+  },
+  {
+    "date": "2026-09-02",
+    "source": "retained official T86 HTTP capture (not current Sites response)",
+    "url": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20260902&selectType=ALLBUT0999&response=json",
+    "sha256": "d307bdc512c204f3896c5efb153f43dfe18ae3aa1a82e39c3e370b1842125786",
+    "stockId": "2330",
+    "reportDate": "20260902",
+    "stat": "OK",
+    "totalNetShares": -12751244,
+    "caseA": "EXCLUDED_FOR_THIS_RETAINED_STOCK_ROW",
+    "productionFailureClass": "UNKNOWN_WITH_REPRODUCED_CODE_DEFECTS"
+  },
+  {
+    "date": "2026-09-04",
+    "source": "retained official T86 HTTP capture (not current Sites response)",
+    "url": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20260904&selectType=ALLBUT0999&response=json",
+    "sha256": "4d4509154b7f5f1ab09b9674475899810b2451d2787dc88557f9aa56cdb7c98c",
+    "stockId": "2330",
+    "reportDate": "20260904",
+    "stat": "OK",
+    "totalNetShares": 1969801,
+    "caseA": "EXCLUDED_FOR_THIS_RETAINED_STOCK_ROW",
+    "productionFailureClass": "UNKNOWN_WITH_REPRODUCED_CODE_DEFECTS"
+  },
+  {
+    "date": "2026-10-02",
+    "source": "retained official T86 HTTP capture (not current Sites response)",
+    "url": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20261002&selectType=ALLBUT0999&response=json",
+    "sha256": "c82914f85dec8cc6a03fcd8f05b736506d9785aa01a6f6480e8a08ced92c588b",
+    "stockId": "2330",
+    "reportDate": "20261002",
+    "stat": "OK",
+    "totalNetShares": -5343414,
+    "caseA": "EXCLUDED_FOR_THIS_RETAINED_STOCK_ROW",
+    "productionFailureClass": "UNKNOWN_WITH_REPRODUCED_CODE_DEFECTS"
+  },
+  {
+    "date": "2026-10-23",
+    "status": "NO_RETAINED_BODY",
+    "productionFailureClass": "UNKNOWN"
+  }
+]
