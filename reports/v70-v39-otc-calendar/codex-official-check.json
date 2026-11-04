@@ -1,0 +1,23 @@
+[
+  {
+    "environment": "Codex (NOT Sites Runtime)",
+    "target": "t86-20261023",
+    "url": "https://www.twse.com.tw/rwd/zh/fund/T86?date=20261023&selectType=ALLBUT0999&response=json",
+    "status": 200,
+    "contentType": "application/json;charset=UTF-8",
+    "location": null,
+    "bytes": 61,
+    "sha256": "b32125d0522389d773814d2be85a9d7363b2c21185aab3d55708a2a8014a18a9",
+    "durationMs": 1010,
+    "stat": "很抱歉，沒有符合條件的資料!",
+    "date": null,
+    "records": 0,
+    "sample2330": null
+  },
+  {
+    "environment": "Codex (NOT Sites Runtime)",
+    "target": "calendar-2026",
+    "url": "https://www.twse.com.tw/holidaySchedule/holidaySchedule?response=json&queryYear=2026",
+    "errorType": "TimeoutError"
+  }
+]

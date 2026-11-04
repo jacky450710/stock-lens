@@ -1,0 +1,6 @@
+{
+  "lib/institutional-calendar-evidence.ts": "afe83e960d0fb1a2f040bcd0747a91aa1eb469ba90422215546d7c74c05bbef2",
+  "lib/stock-analysis-data.ts": "30baddb3bc70fe1ed50bdb7961159752f271bfb57316a94b642b89333929f99a",
+  "lib/stock-client-cache.ts": "c0e7f005b395727c7a205c12d25ceeb28b6ddacfdaa5ef5ab183d2e8b5bdad3a",
+  "components/stock/market-heatmap.tsx": "fc9e0ee0c747b4408c0afdf9258099978056440a03dc7d43515d8a92d650e84f"
+}

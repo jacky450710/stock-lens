@@ -23,7 +23,7 @@ export function assertMarketReaderConfigured(){const vars=marketReaderEnvironmen
  if(typeof vars.LOCKED_V2_READER_DISPATCH_TOKEN!=='string'||!vars.LOCKED_V2_READER_DISPATCH_TOKEN)throw new MarketReaderError('MARKET_READER_TRANSPORT_NOT_AUTHORIZED');
 }
 export async function readLockedMarket(resource:MarketResource,symbol='',options:Record<string,string>={}){
- assertMarketReaderConfigured();const vars=marketReaderEnvironment() as any,optionKey=JSON.stringify(Object.entries(options).sort()),key='reader-v69:'+resource+':'+symbol+':'+optionKey,hit=cache.get(key);
+ assertMarketReaderConfigured();const vars=marketReaderEnvironment() as any,optionKey=JSON.stringify(Object.entries(options).sort()),key='reader-v70:'+resource+':'+symbol+':'+optionKey,hit=cache.get(key);
  if(options.refresh!=='1'&&hit&&!incompleteMarketData(hit.value)&&Date.now()-hit.at<10000)return hit.value;
  if(pending.has(key))return pending.get(key)!;
  if((cooldown.get(key)||0)>Date.now())throw new MarketReaderError('MARKET_READER_COOLDOWN');
