@@ -1,7 +1,9 @@
+import {personalOtcResource} from './personal-otc-stock';
+import {refreshPersonalStockUniverse,ensurePersonalStockIdentity} from './personal-stock-universe';
 import {analyzeFlow} from './flow-analysis';
 import {mergeEstimatedOtcHeatmap} from './estimated-otc-heatmap';
 import {personalOtcQuote,personalYahooHistory,personalMisUniverse} from './personal-otc-market';
-import {personalFinmindAllowed,personalFinmindQuote,personalFinmindHistory,personalFinmindObserved} from './personal-finmind';
+import {personalFinmindAllowed,personalFinmindQuote,personalFinmindHistory} from './personal-finmind';
 import {publicUpdateAvailability} from './source-update-health';
 import {nativePublicationVersions} from './native-publication';
 import {analyze} from './analysis';
@@ -20,7 +22,7 @@ import {trustedAnalysisHistory,withStockAnalysisData} from './stock-analysis-dat
 import {marketReaderEnvironment} from './site-mode';
 import {claimReaderNonce} from './market-reader-replay';
 import hosting from '../.openai/hosting.json';
-import catalog from './data/stocks.json';
+import catalog from './stock-universe';
 import {readSnapshot} from './server-snapshot';
 import {readFullHeatmap} from './heatmap-snapshot-reader';
 import {CLASSIFICATION_VERSION} from './market-themes';
@@ -79,12 +81,13 @@ async function safePublishedStock(symbol:string){try{const saved=await published
 export async function publishedMarketResource(resource:MarketResource,symbol:string,options:URLSearchParams=new URLSearchParams()){
  if(options.has('timeframe')&&(resource!=='intraday'||!['15','60'].includes(options.get('timeframe')!)))throw new MarketReaderError('MARKET_READER_REQUEST_INVALID',400);
  const fresh=options.get('refresh')==='1';let quoteAttempt:any=null;
+ if(personalFinmindAllowed()&&catalog.stocks.find(s=>s.id===symbol)?.market==='上櫃'&&['stock','secondary','summary','quote','history','institutional','revenue'].includes(resource))return personalOtcResource(resource,symbol,options);
  const key=resource==='heatmap'?`market-heatmap:${CLASSIFICATION_VERSION}:${MARKET_RECORD_VERSION}:freshness-v2`
  :resource.startsWith('flow-')?`market-flow:${resource==='flow-summary'?'summary':'history'}:${CLASSIFICATION_VERSION}:${MARKET_RECORD_VERSION}:freshness-v2:anomaly-v1:leaders-v2`
  :resource==='star-map'?'star-map:complete:v2':resource==='intraday'?(options.get('timeframe')==='15'?'intraday15:':'intraday60:')+symbol
  :resource==='quote'?'live-quote:'+symbol:'stock:'+symbol;
  if(resource==='revenue'){const stock=catalog.stocks.find(s=>s.id===symbol);if(!stock)throw new MarketReaderError('MARKET_READER_SYMBOL_INVALID',400);const anchor=options.get('anchor')||undefined,months=options.has('months')?options.get('months')!.split(','):undefined;if(options.has('months')&&!anchor)throw new MarketReaderError('MARKET_READER_REQUEST_INVALID',400);const data=await officialRevenuePage(symbol,stock.market,anchor,months);return {data,effectiveDate:data.anchor,snapshotUpdatedAt:null};}
- if(resource==='search')return {data:{stocks:catalog.stocks,partial:false,source:'source-controlled stock catalog'},effectiveDate:null,snapshotUpdatedAt:null};
+ if(resource==='search'){await refreshPersonalStockUniverse();return {data:{stocks:catalog.stocks,partial:false,source:'source-controlled catalogue / FinMind stock identities'},effectiveDate:null,snapshotUpdatedAt:null};}
  if(resource==='status'){
   const [statusData,officialAnalysis,...online]=await Promise.all([onlineStoredStatus(),officialAnalysisStatus(),...(['TWSE','TPEx'] as const).flatMap(market=>[officialOnline('price',market,fresh),officialOnline('institutional',market,fresh)])]);
   const publicationChecks=await Promise.all((['price:TWSE','institutional:TWSE'] as const).map(async dataset=>{try{return {dataset,versions:await nativePublicationVersions(dataset),errorCode:null};}catch{return {dataset,versions:[],errorCode:'NATIVE_PUBLICATION_UNAVAILABLE'};}}));const publishedDatasets=publicationChecks.flatMap(p=>p.versions);const data:any={...statusData,officialAnalysis,publishedDatasets,publishedErrors:publicationChecks.filter(p=>p.errorCode).map(({dataset,errorCode})=>({dataset,errorCode})),nativePersistence:{protocol:'source-native-update-v1',enabled:(marketReaderEnvironment() as any).SOURCE_UPDATER_ENABLED==='1',requiresOwner:true,continuesAfterClose:false},publishedDates:{marketPriceDay:publishedDatasets.find(p=>p.dataset==='price:TWSE')?.tradeDate||null,institutionalDay:publishedDatasets.find(p=>p.dataset==='institutional:TWSE')?.tradeDate||null,stockHistory:null},historicalPersistence:'published-days-only'};data.officialOnline=online.map((r:any)=>r.online);data.updateAvailability=publicUpdateAvailability(publishedDatasets,data.officialOnline,(marketReaderEnvironment() as any).SOURCE_UPDATER_ENABLED==='1');data.latestOnlineTradeDate=online.flatMap((r:any)=>r.publication?.date?[r.publication.date]:[]).sort().at(-1)||null;
@@ -132,7 +135,7 @@ export async function publishedMarketResource(resource:MarketResource,symbol:str
   const otcTask=personalFinmindAllowed()?personalMisUniverse().catch(()=>null):Promise.resolve(null);
   const markets=await Promise.all([officialOnline('price','TWSE',fresh),officialOnline('price','TPEx',fresh)]);
   const supplemental=await otcTask;
-  if(!markets[1].publication){let observed=await personalFinmindObserved();if(!observed&&!supplemental?.quoteCount&&personalFinmindAllowed())try{await personalFinmindQuote('6173');observed=await personalFinmindObserved();}catch(e){console.warn(JSON.stringify({event:'personal_finmind_heatmap_seed_failed',...tpexReadFailure(e,'personal-finmind-price'),persisted:false}));}if(observed)markets[1]={publication:observed,online:{source:observed.source,tradeDate:observed.date,networkSucceeded:false,mode:'personal-observed-subset',errorCode:null,httpStatus:null,completeness:'partial'}};}
+
   const missing=(['TWSE','TPEx'] as const).filter((_,i)=>!markets[i].publication);
   const base=missing.length&&!supplemental?.quoteCount?await readFullHeatmap(null,{markets:missing}):null;let data=onlineHeatmap(base,markets);
   if(markets[1].online.mode==='personal-observed-subset')console.info(JSON.stringify({event:'personal_finmind_heatmap_ready',tradeDate:data.marketDates.TPEx,records:data.marketCoverage.TPEx.count,completeness:'partial',samples:data.stocks.filter((r:{market:string})=>r.market==='上櫃').map((r:{symbol:string;close:number;previousClose:number|null;changePercent:number|null})=>({symbol:r.symbol,close:r.close,previousClose:r.previousClose,changePercent:r.changePercent})),persisted:false}));
@@ -226,6 +229,7 @@ export async function marketReaderResponse(request:Request){try{
  if(client!==MARKET_READER_CLIENT_ID||!/^\d{13}$/.test(time)||Math.abs(Date.now()-Number(time))>30000||!/^[-a-zA-Z0-9]{16,80}$/.test(nonce)||!macEqual(signature,await readerMac(secret,readerRequestText(time,nonce,url.pathname+url.search))))throw new MarketReaderError('MARKET_READER_UNAUTHORIZED',403);
  if(url.pathname!==MARKET_READER_PATH||[...url.searchParams.keys()].some(k=>!['resource','symbol','kind','etf','period','contract','refresh','before','dates','anchor','months','timeframe'].includes(k)))throw new MarketReaderError('MARKET_READER_REQUEST_INVALID',400);
  const resource=url.searchParams.get('resource'),symbol=url.searchParams.get('symbol')||'';
+ if(/^[1-9]\d{3}$/.test(symbol)&&!catalog.stocks.some(s=>s.id===symbol))await ensurePersonalStockIdentity(symbol);
  if(!resourceValid(resource)||(symbolResource(resource)||resource==='etf'&&symbol)&&!catalog.stocks.some(s=>s.id===symbol)||!symbolResource(resource)&&resource!=='etf'&&symbol)throw new MarketReaderError('MARKET_READER_REQUEST_INVALID',400);
  if(url.searchParams.has('before')&&(resource!=='institutional'||url.searchParams.get('before')!==''&&!/^\d{4}-\d{2}-\d{2}$/.test(url.searchParams.get('before')||'')))throw new MarketReaderError('MARKET_READER_REQUEST_INVALID',400);
  if(url.searchParams.has('dates')&&(resource!=='institutional'||!/^\d{4}-\d{2}-\d{2}(?:,\d{4}-\d{2}-\d{2}){0,3}$/.test(url.searchParams.get('dates')||'')||url.searchParams.has('before')))throw new MarketReaderError('MARKET_READER_REQUEST_INVALID',400);

@@ -1,5 +1,6 @@
+import {ensurePersonalStockIdentity} from './personal-stock-universe';
 import {probeFugleOtc} from './source-fugle-otc';
-import catalog from './data/stocks.json';
+import catalog from './stock-universe';
 import {publishedMarketResource} from './market-reader-source';
 import {MarketReaderError,readerError,symbolResource,type MarketResource} from './market-reader-protocol';
 import {jsonUtf8} from './json-response';
@@ -27,6 +28,7 @@ export async function productMarketResponse(request:Request){try{
  // it never dispatches the former POST refresh/ETL implementation.
  if(request.method==='POST'&&(request.headers.get('origin')!==url.origin||Number(request.headers.get('content-length')||0)>0||request.body))throw new MarketReaderError('MARKET_READER_REQUEST_INVALID',403);
  const symbol=url.searchParams.get('id')||url.searchParams.get('symbol')||'';
+ if(/^[1-9]\d{3}$/.test(symbol)&&!catalog.stocks.some(s=>s.id===symbol))await ensurePersonalStockIdentity(symbol);
  if((symbolResource(resource)||resource==='etf'&&symbol)&&!catalog.stocks.some(s=>s.id===symbol))throw new MarketReaderError('MARKET_READER_SYMBOL_INVALID',400);
  if(url.pathname==='/api/institutional'&&url.searchParams.has('market')&&url.searchParams.get('market')!==(catalog.stocks.find(s=>s.id===symbol)?.market==='上櫃'?'TPEx':'TWSE'))throw new MarketReaderError('MARKET_READER_MARKET_INVALID',400);
  if(url.searchParams.has('capability')){if(request.method!=='GET'||url.pathname!=='/api/quote'||symbol!=='6173'||url.searchParams.get('capability')!=='fugle-otc')throw new MarketReaderError('MARKET_READER_REQUEST_INVALID',400);return jsonUtf8(await probeFugleOtc(),{headers:{'Cache-Control':'private, no-store'}});}

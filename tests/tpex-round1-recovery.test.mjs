@@ -1,3 +1,4 @@
+import {gunzipSync} from 'node:zlib';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -86,9 +87,9 @@ test('unchanged Locked v32 HMAC client code receives matching OTC summary/quote 
  const {persistenceHarness,frozenLockedClient}=await import('./native-persistence-harness.mjs');const previousEnv=globalThis.__v2env,h=await persistenceHarness();
  try{
   const client=await frozenLockedClient({LOCKED_V2_MARKET_READS_ENABLED:'1',LOCKED_V2_MARKET_READER_URL:h.m.MARKET_READER_ORIGIN+h.m.MARKET_READER_PATH,LOCKED_V2_READER_SECRET:h.vars.MARKET_READER_V2_SECRET,LOCKED_V2_READER_DISPATCH_TOKEN:'synthetic-transport-only'});
-  globalThis.fetch=async(input,init)=>{const u=new URL(input);if(u.origin===h.m.MARKET_READER_ORIGIN)return h.m.marketReaderResponse(new Request(u,init));if(u.href===endpoint)return Response.json(captured.rows);return new Response(null,{status:302,headers:{Location:'/errors'}});};
+  globalThis.fetch=async(input,init)=>{const u=new URL(input);if(u.origin===h.m.MARKET_READER_ORIGIN)return h.m.marketReaderResponse(new Request(u,init));if(u.hostname==='mis.twse.com.tw'){const ids=u.searchParams.get('ex_ch').split('|').map(s=>s.slice(4,-3));return Response.json({rtcode:'0000',msgArray:captured.rows.filter(r=>ids.includes(r.SecuritiesCompanyCode)).map(r=>({c:r.SecuritiesCompanyCode,n:r.CompanyName,ex:'otc',d:'20261022',t:'13:30:00',z:r.Close,o:r.Open,h:r.High,l:r.Low,v:String(Number(r.TradingShares)/1000),y:String(Number(r.Close)-Number(r.Change))}))});}if(u.pathname.includes('holidaySchedule'))return Response.json(JSON.parse(gunzipSync(readFileSync('tests/fixtures/official/twse-holidays-2026.json.gz'))));if(u.href===endpoint)return Response.json(captured.rows);return new Response(null,{status:302,headers:{Location:'/errors'}});};
   const before=h.sqlite.prepare('SELECT total_changes() n').get().n;
-  for(const raw of captured.rows){const id=raw.SecuritiesCompanyCode,q=(await client.readLockedMarket('quote',id)).data,s=(await client.readLockedMarket('summary',id)).data;assert.equal(q.price,Number(raw.Close));assert.equal(q.change,Number(raw.Change));assert.equal(s.quote.price,q.price);assert.equal(s.quote.changePercent,q.changePercent);assert.equal(s.quote.referenceMethod,'official-change');assert.equal(s.quote.previousTradeDate,null);assert.equal(q.tradeDate,captured.date);}
+  for(const raw of captured.rows){const id=raw.SecuritiesCompanyCode,q=(await client.readLockedMarket('quote',id)).data,s=(await client.readLockedMarket('summary',id)).data;assert.equal(q.price,Number(raw.Close));assert.equal(q.change,Number(raw.Change));assert.equal(s.quote.price,q.price);assert.equal(s.quote.changePercent,q.changePercent);assert.equal(s.quote.referenceMethod,'mis-y-with-official-calendar');assert.equal(s.quote.previousTradeDate,'2026-10-21');assert.equal(q.tradeDate,captured.date);}
   assert.equal(h.sqlite.prepare('SELECT total_changes() n').get().n,before);
  }finally{h.sqlite.close();globalThis.__v2env=previousEnv;}
 });

@@ -1,6 +1,6 @@
 import {adjustedWindow} from './adjusted-window';
 import {assertDataset} from './dataset-validation';
-import catalog from './data/stocks.json';
+import catalog from './stock-universe';
 /** Validate retained adjusted history against exactly its raw-date subset.
  * The older adjusted series never pretends to include new unadjusted days. */
 export function assertReaderHistory(data:any,symbol:string){
