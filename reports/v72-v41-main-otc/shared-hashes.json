@@ -1,0 +1,9 @@
+{
+  "lib/provider-reference.ts": "3187e9a09cec7528675fbddae1cfa8d037148d625b3d7cefcb45e85b6bb33ffa",
+  "lib/data-integrity.ts": "3992410b8a3e6390a420d69a1139cc1d5ca22c5f3fe87c3bb9d20171f341af9c",
+  "lib/live-market.ts": "7ec55a4855d51939a14a8900a42ad17ffb74f1f3a1398688b18f00bca18e56a3",
+  "lib/market-display-status.ts": "a0de724e65a07c3005a06223402613dc6c5a5e35bc1242c05fec42ac9db20fa6",
+  "lib/stock-client-cache.ts": "67dbf32376f5b426d2a4cd051372b1041bb68cb0e6b881b158b2eb7624a6402d",
+  "components/stock/market-heatmap.tsx": "02f941415e5567ca41fd54862f2804c788b75b67b4a1d17a39378dcfcdfbf4eb",
+  "components/stock/market-hub.tsx": "7e30623537860e607daf41b7f675c32592031d56f96c4b53b3cc38c27a764544"
+}

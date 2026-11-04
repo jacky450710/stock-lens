@@ -80,7 +80,7 @@ export function MarketHub({
           localStorage.getItem("stock-lens-market-history-v36-leaders-v2") || "null",
         ),
         savedHeatmap = JSON.parse(
-          localStorage.getItem("stock-lens-market-heatmap-v66-verified-markets") || "null",
+          localStorage.getItem("stock-lens-market-heatmap-v72-main-otc") || "null",
         ),
         savedStar = JSON.parse(localStorage.getItem("stock-lens-star-map-complete-v2") || "null");
       if (savedStar?.historyComplete && savedStar?.rows?.length && savedStar?.sectorFrames?.length >= 10)
@@ -160,7 +160,7 @@ export function MarketHub({
       if(generation!==heatmapGeneration.current)return;
       setHeatmap(j);
       try {
-        const key="stock-lens-market-heatmap-v66-verified-markets";
+        const key="stock-lens-market-heatmap-v72-main-otc";
         if(incompleteMarketData(j))localStorage.removeItem(key);
         else localStorage.setItem(key,JSON.stringify(j));
       } catch {}

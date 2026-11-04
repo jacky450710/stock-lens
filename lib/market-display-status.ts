@@ -2,7 +2,7 @@
 export function heatmapStatus(snapshot:any,dates:any){
  const markets=['TWSE','TPEx'].map(m=>{const coverage=snapshot.marketCoverage?.[m];const verifiedDates=dates.dates?.[m]||[];return {market:m,name:m==='TWSE'?'上市':'上櫃',date:verifiedDates.length?verifiedDates.join('／'):null,completeness:coverage?.completeness||'unverified',estimated:coverage?.estimatedCount>0,count:coverage?.recordCount??coverage?.count??null};});
  const short=(date:string|null)=>date?date.replace(/\d{4}-/g,'').replaceAll('-','/'):'尚無資料';
- const label=markets.map(m=>m.name+' '+short(m.date)+(m.estimated?'（估算成交值）':'')).join('｜');
+ const label=markets.map(m=>m.name+' '+short(m.date)+(m.estimated?' 已更新（估算成交值）':'')).join('｜');
  const notice=snapshot.upstreamUnavailable?'來源暫不可用':dates.partial?'部分市場缺資料':dates.mixed?'市場日期不同':markets.some(m=>m.completeness!=='complete')?'部分資料':null;
  return {label,notice,markets};
 }

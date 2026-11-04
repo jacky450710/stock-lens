@@ -1,3 +1,4 @@
+import {verifiedMisReference} from './provider-reference';
 import {verifiedOfficialChange} from './official-change-reference';
 /** Shared, provider-independent validation. No invalid generation becomes a D1 snapshot. */
 export const INTEGRITY_VERSION = 'integrity-v1';
@@ -24,7 +25,7 @@ export function priceIntegrity(input:any,expected:{symbol?:string;market?:string
   if(previousTradeDate&&(!validDate(previousTradeDate)||previousTradeDate>=tradeDate))throw Error('PRICE_PREVIOUS_DATE_MISMATCH');
   if(expected.previousTradeDate&&previousTradeDate!==expected.previousTradeDate)throw Error('PRICE_PREVIOUS_DATE_MISMATCH');
   // An undated provider reference is not proof of the previous trading session.
-  const official=verifiedOfficialChange({...input,symbol,market,tradeDate,close});
+  const official=verifiedOfficialChange({...input,symbol,market,tradeDate,close})||verifiedMisReference({...input,symbol,market,tradeDate,close});
   const previous=official?.reference??(previousClose!==null&&previousClose>0&&previousTradeDate?previousClose:null);
   const change=official?.change??(previous===null?null:close!-previous),changePercent=official?.percent??(previous===null?null:change!/previous*100);
   const issues:string[]=[];
