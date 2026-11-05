@@ -81,7 +81,7 @@ async function safePublishedStock(symbol:string){try{const saved=await published
 export async function publishedMarketResource(resource:MarketResource,symbol:string,options:URLSearchParams=new URLSearchParams()){
  if(options.has('timeframe')&&(resource!=='intraday'||!['15','60'].includes(options.get('timeframe')!)))throw new MarketReaderError('MARKET_READER_REQUEST_INVALID',400);
  const fresh=options.get('refresh')==='1';let quoteAttempt:any=null;
- if(personalFinmindAllowed()&&catalog.stocks.find(s=>s.id===symbol)?.market==='上櫃'&&['stock','secondary','summary','quote','history','institutional','revenue'].includes(resource))return personalOtcResource(resource,symbol,options);
+ if(personalFinmindAllowed()&&catalog.stocks.find(s=>s.id===symbol)?.market==='上櫃'&&['stock','secondary','summary','quote','history','institutional','revenue'].includes(resource))return personalOtcResource(resource,symbol,options).catch((e:unknown)=>{const code=e instanceof Error&&/^[A-Z0-9_]+$/.test(e.message)?e.message:'OTC_DATA_UNAVAILABLE',error=new MarketReaderError(code,503),failures=(e as {failures?:{source:string;code:string}[]})?.failures;error.datasetFailures=failures?.map(f=>({dataset:'rawPrice:'+f.source,errorCode:f.code,httpStatus:Number(f.code.match(/HTTP_(\d{3})/)?.[1])||null}));throw error;});
  const key=resource==='heatmap'?`market-heatmap:${CLASSIFICATION_VERSION}:${MARKET_RECORD_VERSION}:freshness-v2`
  :resource.startsWith('flow-')?`market-flow:${resource==='flow-summary'?'summary':'history'}:${CLASSIFICATION_VERSION}:${MARKET_RECORD_VERSION}:freshness-v2:anomaly-v1:leaders-v2`
  :resource==='star-map'?'star-map:complete:v2':resource==='intraday'?(options.get('timeframe')==='15'?'intraday15:':'intraday60:')+symbol
@@ -133,7 +133,7 @@ export async function publishedMarketResource(resource:MarketResource,symbol:str
  }
  if(resource==='heatmap'){
   const otcTask=personalFinmindAllowed()?personalMisUniverse().catch(()=>null):Promise.resolve(null);
-  const markets=await Promise.all([officialOnline('price','TWSE',fresh),officialOnline('price','TPEx',fresh)]);
+  const markets=await Promise.all([officialOnline('price','TWSE',fresh),personalFinmindAllowed()?Promise.resolve({publication:null,online:{dataset:'price:TPEx',market:'TPEx',mode:'provider-watchlist',source:'TWSE MIS OTC',errorCode:null,networkSucceeded:false,persisted:false}}):officialOnline('price','TPEx',fresh)]);
   const supplemental=await otcTask;
 
   const missing=(['TWSE','TPEx'] as const).filter((_,i)=>!markets[i].publication);
