@@ -24,7 +24,7 @@ export function assertMarketReaderConfigured(){const vars=marketReaderEnvironmen
  if(typeof vars.LOCKED_V2_READER_DISPATCH_TOKEN!=='string'||!vars.LOCKED_V2_READER_DISPATCH_TOKEN)throw new MarketReaderError('MARKET_READER_TRANSPORT_NOT_AUTHORIZED');
 }
 export async function readLockedMarket(resource:MarketResource,symbol='',options:Record<string,string>={}){
- assertMarketReaderConfigured();const vars=marketReaderEnvironment() as any,optionKey=JSON.stringify(Object.entries(options).sort()),key='reader-v73:'+resource+':'+symbol+':'+optionKey,hit=cache.get(key);
+ assertMarketReaderConfigured();const vars=marketReaderEnvironment() as any,optionKey=JSON.stringify(Object.entries(options).sort()),key='reader-v76:'+resource+':'+symbol+':'+optionKey,hit=cache.get(key);
  if(options.refresh!=='1'&&hit&&!incompleteMarketData(hit.value)&&Date.now()-hit.at<10000)return hit.value;
  if(pending.has(key))return pending.get(key)!;
  if((cooldown.get(key)||0)>Date.now())throw new MarketReaderError('MARKET_READER_COOLDOWN');
@@ -66,7 +66,7 @@ export async function lockedMarketResponse(request:Request,member:any){try{
  if(symbolResource(resource)||resource==='etf'&&symbol){
   const date=result.effectiveDate,entitlementDate=result.entitlementDate;
   if(!/^\d{4}-\d{2}-\d{2}$/.test(entitlementDate)||entitlementDate>latestCompletedDate())throw new MarketReaderError('MARKET_READER_ENTITLEMENT_DATE_INVALID');
-  if(['summary','stock','secondary','intraday','quote','history'].includes(resource)&&(!/^\d{4}-\d{2}-\d{2}$/.test(date)||date>(resource==='intraday'||resource==='quote'?taipeiDate():latestCompletedDate())))throw new MarketReaderError('MARKET_READER_DATE_INVALID');
+  if(['summary','stock','secondary','intraday','quote','history'].includes(resource)&&(!/^\d{4}-\d{2}-\d{2}$/.test(date)||date>(resource==='intraday'||resource==='quote'||resource==='summary'?taipeiDate():latestCompletedDate())))throw new MarketReaderError('MARKET_READER_DATE_INVALID');
   if(['stock','secondary','history','diagnostics'].includes(resource)&&date!==entitlementDate)throw new MarketReaderError('MARKET_READER_ENTITLEMENT_DATE_INVALID');
   const quoteOnly=['stock','secondary'].includes(resource)&&quoteOnlyAnalysisValid(data,symbol,catalog.stocks.find(s=>s.id===symbol)!.market,date);
   if(['stock','secondary'].includes(resource)&&!quoteOnly){if(data.id!==symbol||data.market!==catalog.stocks.find(s=>s.id===symbol)?.market||data.datasets?.rawPrice?.validation?.valid===false||data.datasets?.rawPrice?.validation?.publicationFailed||!Array.isArray(data.bars)||data.bars.length<60||data.bars.at(-1).date!==date)throw new MarketReaderError('MARKET_READER_STOCK_INVALID');assertDataset('rawPrice',data.bars,{symbol,market:data.market});}

@@ -14,7 +14,7 @@ function width(ctx: Measure, text: string, size: number, weight = 700) {
  const metric = ctx.measureText(text), result = Math.max(metric.width, (metric.actualBoundingBoxLeft || 0) + (metric.actualBoundingBoxRight || 0));
  if (cache.size >= 12000) cache.clear(); cache.set(key, result); return result;
 }
-export function fitHeatmapLabel(ctx: Measure, tile: {width: number; height: number}, stock: {name: string; symbol: string; turnoverValue: number; turnoverEstimated?:boolean; changePercent: number|null}, amount: (v: number) => string): TileText {
+export function fitHeatmapLabel(ctx: Measure, tile: {width: number; height: number}, stock: {name: string; symbol: string; turnoverValue: number; turnoverEstimated?:boolean;hasTrade?:boolean; changePercent: number|null}, amount: (v: number) => string): TileText {
  const pad = tile.width >= 65 && tile.height >= 40 ? 5 : 2;
  const w = tile.width - pad * 2, h = tile.height - pad * 2;
  if (w < 5 || h < 10) return {mode: 'hidden', labels: []};
@@ -37,7 +37,7 @@ export function fitHeatmapLabel(ctx: Measure, tile: {width: number; height: numb
   const append = (text: string) => {const row = label(text, secondary, y, 500); if (row.width <= w && y + row.height <= tile.height - pad) {labels.push(row); y += row.height + 3;}};
   if (name !== stock.symbol) append(stock.symbol);
   if (tile.width >= 110 && tile.height >= 100) append((stock.turnoverEstimated?'≈':'')+amount(stock.turnoverValue));
-  if (labels.length > 1) append(stock.changePercent===null?'前收未驗證':(stock.changePercent > 0 ? '+' : '') + stock.changePercent.toFixed(2) + '%');
+  if (labels.length > 1) append(stock.changePercent===null?'前收未驗證':(stock.hasTrade===false?'參 ':'')+(stock.changePercent > 0 ? '+' : '') + stock.changePercent.toFixed(2) + '%');
   return {mode: name === stock.symbol ? 'symbol' : 'horizontal', labels};
  }
  for (let size = Math.min(12, cap); size >= 9; size--) if (width(ctx, stock.symbol, size) <= w && size * 1.2 <= h) return {mode: 'symbol', labels: [label(stock.symbol, size, pad)]};
