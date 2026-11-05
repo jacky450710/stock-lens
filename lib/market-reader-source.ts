@@ -246,7 +246,7 @@ export async function marketReaderResponse(request:Request){try{
  let entitlementDate:string|null=null;
  if(symbol){
   if(resource==='revenue')entitlementDate=latestCompletedDate();
-  else if(resource==='institutional'||resource==='intraday')entitlementDate=result.effectiveDate&&result.effectiveDate>latestCompletedDate()?latestCompletedDate():result.effectiveDate;
+  else if(resource==='institutional'||resource==='intraday'||resource==='quote'||resource==='summary')entitlementDate=result.effectiveDate&&result.effectiveDate>latestCompletedDate()?latestCompletedDate():result.effectiveDate;
   else if(['summary','quote','stock','secondary','history','diagnostics'].includes(resource))entitlementDate=result.effectiveDate;
   else{
    const base=(await readSnapshot<any>('stock:'+symbol))?.data;entitlementDate=base?.bars?.at(-1)?.date||null;

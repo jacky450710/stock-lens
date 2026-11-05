@@ -1,0 +1,64 @@
+{
+  "environment": "LOCAL_HANDLER_REAL_NETWORK",
+  "startedAt": "2026-11-05T06:10:39.386Z",
+  "mockResponses": false,
+  "databaseUsed": false,
+  "status": "BLOCKED_EGRESS_POLICY",
+  "gatePassed": false,
+  "cases": [
+    {
+      "path": "/api/stock?symbol=6173",
+      "httpStatus": 503,
+      "contentType": "application/json; charset=utf-8",
+      "bytes": 378,
+      "hash": "b15ad44b4bdece4a7e45eafdef2eaa518adecb76daa39a3adfea7d259f621ed0",
+      "durationMs": 31,
+      "errorCode": "OTC_HISTORY_ALL_SOURCES_FAILED",
+      "datasetFailures": [
+        {
+          "dataset": "rawPrice:Yahoo",
+          "errorCode": "PERSONAL_DATASET_UNAVAILABLE",
+          "httpStatus": null
+        },
+        {
+          "dataset": "rawPrice:FinMind",
+          "errorCode": "LIVE_ACCEPTANCE_STOPPED_AFTER_EGRESS_FAILURE",
+          "httpStatus": null
+        }
+      ],
+      "pass": false
+    }
+  ],
+  "network": [
+    {
+      "host": "mis.twse.com.tw",
+      "path": "/stock/api/getStockInfo.jsp",
+      "status": null,
+      "errorName": "TypeError",
+      "causeCode": null,
+      "causeSummary": "Request was cancelled.",
+      "durationMs": 23
+    },
+    {
+      "host": "query1.finance.yahoo.com",
+      "path": "/v8/finance/chart/6173.TWO",
+      "status": null,
+      "errorName": "TypeError",
+      "causeCode": null,
+      "causeSummary": "Request was cancelled.",
+      "durationMs": 15
+    }
+  ],
+  "handlerImported": true,
+  "deniedHosts": [
+    "mis.twse.com.tw",
+    "query1.finance.yahoo.com",
+    "api.finmindtrade.com"
+  ],
+  "probeMode": "ONE_ACTUAL_HANDLER_CALL_NO_PROXY_BYPASS",
+  "skippedPaths": [
+    "/api/market-heatmap?refresh=1",
+    "/api/stock?symbol=6274",
+    "/api/stock?symbol=8086"
+  ]
+}

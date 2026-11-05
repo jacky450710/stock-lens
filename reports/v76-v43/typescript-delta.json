@@ -1,0 +1,14 @@
+{
+  "Source": {
+    "baseline": 127,
+    "candidate": 127,
+    "new": 0,
+    "newDiagnostics": []
+  },
+  "Locked": {
+    "baseline": 137,
+    "candidate": 137,
+    "new": 0,
+    "newDiagnostics": []
+  }
+}

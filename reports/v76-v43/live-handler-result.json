@@ -1,0 +1,37 @@
+{
+  "environment": "LOCAL_HANDLER_REAL_NETWORK",
+  "startedAt": "2026-11-05T06:04:31.312Z",
+  "mockResponses": false,
+  "databaseUsed": false,
+  "status": "BLOCKED_EGRESS_POLICY",
+  "gatePassed": false,
+  "cases": [
+    {
+      "path": "/api/market-heatmap?refresh=1",
+      "status": "NOT_EXECUTED",
+      "reason": "Required provider host excluded by enforced egress policy"
+    },
+    {
+      "path": "/api/stock?symbol=6173",
+      "status": "NOT_EXECUTED",
+      "reason": "Required provider host excluded by enforced egress policy"
+    },
+    {
+      "path": "/api/stock?symbol=6274",
+      "status": "NOT_EXECUTED",
+      "reason": "Required provider host excluded by enforced egress policy"
+    },
+    {
+      "path": "/api/stock?symbol=8086",
+      "status": "NOT_EXECUTED",
+      "reason": "Required provider host excluded by enforced egress policy"
+    }
+  ],
+  "network": [],
+  "handlerImported": true,
+  "deniedHosts": [
+    "mis.twse.com.tw",
+    "query1.finance.yahoo.com",
+    "api.finmindtrade.com"
+  ]
+}
