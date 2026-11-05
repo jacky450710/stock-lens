@@ -1,6 +1,6 @@
 import {incompleteMarketData} from './institutional-cache-policy';
 import {revenueWindow} from './revenue-window';
-import {quoteOnlyAnalysisValid} from './stock-analysis-data';
+import {degradedAnalysisValid,quoteOnlyAnalysisValid} from './stock-analysis-data';
 import {marketReaderEnvironment} from './site-mode';
 import catalog,{registerStockIdentity} from './stock-universe';
 import hosting from '../.openai/hosting.json';
@@ -64,12 +64,12 @@ export async function lockedMarketResponse(request:Request,member:any){try{
  if(url.searchParams.get('refresh')==='1')options.refresh='1';
  const result=await readLockedMarket(resource,symbol,options),data=result.data;
  if(symbolResource(resource)||resource==='etf'&&symbol){
-  const date=result.effectiveDate,entitlementDate=result.entitlementDate;
+  const date=result.effectiveDate,entitlementDate=result.entitlementDate,degraded=['stock','secondary'].includes(resource)&&degradedAnalysisValid(data,symbol,catalog.stocks.find(s=>s.id===symbol)!.market,date);
   if(!/^\d{4}-\d{2}-\d{2}$/.test(entitlementDate)||entitlementDate>latestCompletedDate())throw new MarketReaderError('MARKET_READER_ENTITLEMENT_DATE_INVALID');
-  if(['summary','stock','secondary','intraday','quote','history'].includes(resource)&&(!/^\d{4}-\d{2}-\d{2}$/.test(date)||date>(resource==='intraday'||resource==='quote'||resource==='summary'?taipeiDate():latestCompletedDate())))throw new MarketReaderError('MARKET_READER_DATE_INVALID');
-  if(['stock','secondary','history','diagnostics'].includes(resource)&&date!==entitlementDate)throw new MarketReaderError('MARKET_READER_ENTITLEMENT_DATE_INVALID');
+  if(['summary','stock','secondary','intraday','quote','history'].includes(resource)&&(!/^\d{4}-\d{2}-\d{2}$/.test(date)||date>(resource==='intraday'||resource==='quote'||resource==='summary'||degraded?taipeiDate():latestCompletedDate())))throw new MarketReaderError('MARKET_READER_DATE_INVALID');
+  if(['stock','secondary','history','diagnostics'].includes(resource)&&!degraded&&date!==entitlementDate)throw new MarketReaderError('MARKET_READER_ENTITLEMENT_DATE_INVALID');
   const quoteOnly=['stock','secondary'].includes(resource)&&quoteOnlyAnalysisValid(data,symbol,catalog.stocks.find(s=>s.id===symbol)!.market,date);
-  if(['stock','secondary'].includes(resource)&&!quoteOnly){if(data.id!==symbol||data.market!==catalog.stocks.find(s=>s.id===symbol)?.market||data.datasets?.rawPrice?.validation?.valid===false||data.datasets?.rawPrice?.validation?.publicationFailed||!Array.isArray(data.bars)||data.bars.length<60||data.bars.at(-1).date!==date)throw new MarketReaderError('MARKET_READER_STOCK_INVALID');assertDataset('rawPrice',data.bars,{symbol,market:data.market});}
+  if(['stock','secondary'].includes(resource)&&!quoteOnly&&!degraded){if(data.id!==symbol||data.market!==catalog.stocks.find(s=>s.id===symbol)?.market||data.datasets?.rawPrice?.validation?.valid===false||data.datasets?.rawPrice?.validation?.publicationFailed||!Array.isArray(data.bars)||data.bars.length<60||data.bars.at(-1).date!==date)throw new MarketReaderError('MARKET_READER_STOCK_INVALID');assertDataset('rawPrice',data.bars,{symbol,market:data.market});}
   if(['stock','secondary'].includes(resource)&&data.remoteMarket?.verified){
    let quote:any;try{quote=validateLiveQuote(data.latestOfficialQuote);}catch{throw new MarketReaderError('MARKET_READER_REMOTE_QUOTE_INVALID');}
    if(quote.id!==symbol||quote.market!==data.market||!quote.canonical||quote.quoteType!=='official-daily'||quote.tradeDate!==data.latestPriceDate||quote.tradeDate!==data.remoteMarket.date||quote.tradeDate>latestCompletedDate()||quote.tradeDate<date||data.technicalDataDate!==date||data.remoteMarket.protocol!=='stock-lens-market-reader-v1'||data.remoteMarket.completeness!=='partial'||!/^[a-f0-9]{64}$/.test(data.remoteMarket.rootHash||''))throw new MarketReaderError('MARKET_READER_REMOTE_QUOTE_INVALID');
@@ -83,7 +83,7 @@ export async function lockedMarketResponse(request:Request,member:any){try{
   await canReadStock(request,symbol,entitlementDate);
   // Only a complete successful primary analysis may consume a credit.
   if(url.pathname==='/api/stock'&&request.method==='POST'&&url.searchParams.get('detailRefresh')!=='1'){
-   if(!data.analysis&&!quoteOnly)throw new MarketReaderError('MARKET_READER_ANALYSIS_INCOMPLETE');if(data.analysisChargeable!==false){await finishAnalysis(member.id,symbol,date,request);}else{data.analysisCreditCharged=false;}
+   if(!data.analysis&&!quoteOnly&&!degraded)throw new MarketReaderError('MARKET_READER_ANALYSIS_INCOMPLETE');if(data.analysisChargeable!==false){await finishAnalysis(member.id,symbol,date,request);}else{data.analysisCreditCharged=false;}
   }
  }
 
