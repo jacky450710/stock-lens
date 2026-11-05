@@ -1,0 +1,2 @@
+source {"baselineErrors": 42, "headErrors": 42, "newDiagnostics": [], "removedDiagnostics": []}
+locked {"baselineErrors": 42, "headErrors": 42, "newDiagnostics": [], "removedDiagnostics": []}
