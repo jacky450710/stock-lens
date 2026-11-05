@@ -1,4 +1,5 @@
 'use client';
+import {isReadableStockResponse} from '@/lib/stock-client-cache';
 import {OtcChipsReadout,OtcQuoteReadout} from './otc-fallback-panels';
 import {IntegratedObservation} from './integrated-observation';
 import {applyInstitutionalContinuation,mergeInstitutionalRefresh} from '@/lib/institutional-refresh-state';
@@ -25,7 +26,7 @@ import {F1Cdp,SevenSteps,StockEtfEvidence} from '@/components/stock/stock-resear
 import {DecisionOverview} from '@/components/stock/decision-overview';
 import {StockNewsPanel} from '@/components/stock/stock-news-panel';
 import {ValuationRevenue} from '@/components/stock/revenue-trends';
-import {stockSummary,cachedStock,rememberStock,stockQuery,stockRequestKey,isTrustedStockPayload,isTrustedStockSummary} from '@/lib/stock-client-cache';
+import {stockSummary,cachedStock,rememberStock,stockQuery,stockRequestKey} from '@/lib/stock-client-cache';
 import {intradayTechnical,assertIntradayPublication,chartTimeLabel} from '@/lib/intraday-candles';
 import {IntradayChartStatus} from './intraday-chart-status';
 import {CandleChart} from './candle-chart';
@@ -131,7 +132,7 @@ export function StockHome({memberNavigation=false}:{memberNavigation?:boolean}){
   if(force){refreshLock.current=true;setRefreshingStock(true);setRefreshMessage('正在檢查官方更新，並讀取最近可信資料')}else{setBusy(true);const hit=cachedStock(id,memberNavigation);setData((old:any)=>old?.id===id?old:hit);setSummary(hit);setLiveQuote(null);setSelectedId(id)}
   setError('');setLimitState(null);setHoverIndex(null);
   void stockSummary(id,force).then(j=>{if(sequence===requestSequence.current){setSummary(j);setBusy(false)}}).catch(()=>{});
-  const read=async(refresh:boolean)=>{return stockQuery(stockRequestKey(id,refresh?'stock-refresh':'stock',undefined,requestScope),'/api/stock?id='+encodeURIComponent(id)+(refresh?'&refresh=1':''),{method:memberNavigation?'POST':'GET',cache:'no-store'},0,(value:any)=>isTrustedStockPayload(value)||isTrustedStockSummary(value))};
+  const read=async(refresh:boolean)=>{return stockQuery(stockRequestKey(id,refresh?'stock-refresh':'stock',undefined,requestScope),'/api/stock?id='+encodeURIComponent(id)+(refresh?'&refresh=1':''),{method:memberNavigation?'POST':'GET',cache:'no-store'},0,(value:any)=>isReadableStockResponse(value))};
   try{
    let j=await read(force);if(sequence!==requestSequence.current)return;rememberStock(j,memberNavigation);setData(j);setBusy(false);
    if(force||j.needsRevalidation){setRefreshMessage('目前資料截至 '+(j.priceDataDate||j.bars?.at(-1)?.date)+'；各來源更新進度請見市場資料狀態。')}
