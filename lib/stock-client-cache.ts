@@ -1,4 +1,5 @@
 'use client';
+import {degradedAnalysisValid} from './stock-analysis-data';
 import {incompleteMarketData} from './institutional-cache-policy';
 import {apiErrorMessage} from './client-api-error';
 import {validateDataset} from './dataset-validation';
@@ -39,3 +40,6 @@ export function stockSummary(id:string,force=false){
  return stockQuery(stockRequestKey(id,force?'summary-refresh':'summary'), '/api/stock-summary?id='+encodeURIComponent(id),{cache:force?'reload':'default'},0,isTrustedStockSummary).then(data=>{put(key,data,true);return data;});
 }
 export function stockRequestKey(id:string,dataset:string,effectiveDate=latestCompletedDate(),scope='public'){return `${scope}:v76:${id}:${dataset}:${effectiveDate}`;}
+
+/** A readable failure envelope is never a trusted/cacheable completed analysis. */
+export function isReadableStockResponse(data:Parameters<typeof degradedAnalysisValid>[0]){return isTrustedStockPayload(data)||isTrustedStockSummary(data)||degradedAnalysisValid(data,String(data?.id||''),String(data?.market||''),String((data?.quote as {tradeDate?:string})?.tradeDate||(data?.bars as {date:string}[])?.at(-1)?.date||latestCompletedDate()));}
