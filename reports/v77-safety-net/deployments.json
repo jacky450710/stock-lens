@@ -1,0 +1,22 @@
+{
+  "Source": {
+    "version": 77,
+    "revision": 23,
+    "commit": "968d5d7c6cfa6d651b2844ca03628f432193f167",
+    "deploymentId": "appgdep_6aec9caafba08191a8832cfc5650d45d",
+    "status": "succeeded",
+    "url": "https://stock-lens-v2-premium-preview-jacky.jacky-peggy-6679.chatgpt.site/"
+  },
+  "Locked": {
+    "version": 44,
+    "revision": 4,
+    "commit": "f29962cfe4b10aea51ed461237738f30c75c1319",
+    "deploymentId": "appgdep_6aec9c76bacc8191ac492395cff0f401",
+    "status": "succeeded",
+    "url": "https://stock-lens-deployment-probe.jacky-peggy-6679.chatgpt.site/"
+  },
+  "runtimeDatasetVerification": "NOT_VERIFIED",
+  "mobileSafari": "NOT_TESTED",
+  "writer": "DISABLED",
+  "automation": "NOT_ENABLED"
+}
