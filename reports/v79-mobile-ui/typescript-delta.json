@@ -1,0 +1,12 @@
+{
+  "Source": {
+    "existing": 127,
+    "candidate": 127,
+    "new": []
+  },
+  "Locked": {
+    "existing": 137,
+    "candidate": 137,
+    "new": []
+  }
+}
