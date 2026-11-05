@@ -1,0 +1,6 @@
+{
+  "components/stock/stock-home.tsx": "9fbd2e4ecf7599e6288fed3ef71f779e997b4c0118afea6f4ea33db2b2a59b38",
+  "components/stock/otc-fallback-panels.tsx": "3d6cb6bc7a983b3c2562c1505e4d18a6a592002f03d81a0fdeb9d30d43917353",
+  "lib/otc-fallback-presentation.ts": "07b605db0c52cfcdf5d10901d672f41ae1b84b2e8e2f91ce3201f7f9bf58da43",
+  "lib/stock-analysis-data.ts": "1c9c7770334b6ba99dbaf2bc781e6d860a1c4b064ccb3441fc17c231760c5f09"
+}

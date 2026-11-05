@@ -1,0 +1,5 @@
+type Group={label:string;net:number|null};
+type Window={period:number;complete:boolean;availableDays:number;investors:Group[];partialInvestors:Group[];total:number|null;partialTotal:number|null};
+/** Display-only placeholders are never written to history, coverage, the 914 model or scoring inputs. */
+const safe=(n:unknown)=>typeof n==='number'&&Number.isSafeInteger(n)?n:0;
+export function otcFallbackPeriods(windows:Window[]=[]){return [3,5,10,20,30,60].map(period=>{const w=windows.find(w=>w.period===period),complete=w?.complete===true&&w.availableDays===period&&Number.isSafeInteger(w.total)&&['外資','投信','自營商'].every(label=>w.investors.some(g=>g.label===label&&Number.isSafeInteger(g.net))),groups=complete?w.investors:w?.partialInvestors;return {period,complete,availableDays:w?.availableDays||0,estimated:!complete,foreign:safe(groups?.find(g=>g.label==='外資')?.net),trust:safe(groups?.find(g=>g.label==='投信')?.net),dealer:safe(groups?.find(g=>g.label==='自營商')?.net),total:safe(complete?w.total:w?.partialTotal)};});}
