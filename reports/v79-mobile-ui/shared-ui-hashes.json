@@ -1,5 +1,6 @@
 {
   "app/mobile-readability.css": "26b23c6e24964cb8cddf46a8f9008f059a21076b7001d29e5a151d68cceebf66",
   "components/stock/market-data-status.tsx": "b7bf45021751935101659d4ee566b1f2cbfca502c57b1d2a6dd1291606785e60",
-  "components/stock/otc-fallback-panels.tsx": "4b74fc47e43d6f50da450f8e4466caa56a88c7a0603ca411af6fb76630825bf5"
+  "components/stock/otc-fallback-panels.tsx": "4b74fc47e43d6f50da450f8e4466caa56a88c7a0603ca411af6fb76630825bf5",
+  "components/stock/stock-home.tsx": "f00f27e9bc01a2695f5de64700f63c2646b9d0cc83c15172aaab92fe640526d4"
 }
