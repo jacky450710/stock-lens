@@ -1,2 +1,2 @@
-source {"baselineErrors": 3, "headErrors": 3, "newDiagnostics": [], "removedDiagnostics": []}
-locked {"baselineErrors": 3, "headErrors": 3, "newDiagnostics": [], "removedDiagnostics": []}
+source {"baselineErrors": 37, "headErrors": 37, "newDiagnostics": [], "removedDiagnostics": []}
+locked {"baselineErrors": 37, "headErrors": 37, "newDiagnostics": [], "removedDiagnostics": []}
