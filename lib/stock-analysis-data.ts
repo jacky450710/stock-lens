@@ -1,4 +1,4 @@
-import {priceIntegrity,validDate} from './data-integrity';
+import {latestCompletedDate,priceIntegrity,validDate} from './data-integrity';
 import {assertDataset,validateDataset} from './dataset-validation';
 import {validateLiveQuote} from './live-market';
 import {verifiedEps} from './fundamental-normalization';
@@ -41,3 +41,11 @@ export function stockAnalysisData(data:any){
 export function withStockAnalysisData(data:any){return {...data,...stockAnalysisData(data)};}
 
 export function quoteOnlyAnalysisValid(data:any,symbol:string,market:string,date:string){try{const quote=validateLiveQuote(data.quote||data.latestOfficialQuote);return data.id===symbol&&data.market===market&&data.summaryOnly===true&&data.analysisStatus==='unavailable'&&data.analysisChargeable===false&&data.analysis===null&&Array.isArray(data.bars)&&data.bars.length===0&&quote.id===symbol&&quote.market===market&&quote.tradeDate===date&&(quote.canonical===true||quote.provider==='mis-personal'&&quote.quoteType==='official-live'&&quote.canonical===false);}catch{return false;}}
+
+export function degradedAnalysisValid(data:Record<string,unknown>,symbol:string,market:string,date:string){
+ if(market!=='上櫃'||data?.degradedRead!==true||data.id!==symbol||data.market!==market||data.analysisChargeable!==false||!Array.isArray(data.bars)||data.bars.length>=60||!validDate(date))return false;
+ if(data.bars.length)return validateDataset('rawPrice',data.bars,{symbol,market}).valid&&data.bars.at(-1).date===date;
+ if(data.analysis!==null||data.summaryOnly!==true||!Array.isArray(data.datasetFailures)||!data.datasetFailures.some((r:unknown)=>!!r&&typeof r==='object'&&'dataset' in r&&r.dataset==='rawPrice'))return false;
+ if(!data.quote)return date===latestCompletedDate();
+ try{const q=validateLiveQuote(data.quote);return q.id===symbol&&q.market===market&&q.tradeDate===date;}catch{return false;}
+}

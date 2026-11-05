@@ -13,6 +13,7 @@ import {officialRevenuePage} from './official-revenue-page';
 import {tpexOfficialHistory} from './tpex-quote-history';
 import {tpexHeatmapQuote,referenceTpexQuote,tpexMonthlyQuote} from './tpex-shared-quote';
 import {officialInstitutionalPage} from './official-institutional-page';
+import {etfPriceObservation} from './etf-price-observation';
 import {officialEtfRead} from './official-etf-read';
 import {enrichOfficialAnalysis,onlineInstitutionalHistory,officialAnalysisStatus} from './official-analysis-datasets';
 import {officialOnline,onlineQuote,onlineHeatmap,onlineFlow,onlineHistory,onlineStockResult} from './official-online-market';
@@ -129,7 +130,7 @@ export async function publishedMarketResource(resource:MarketResource,symbol:str
  if(resource==='etf'){
   const kind=options.get('kind')||'passive',selected=options.get('etf')||undefined,period=options.get('period')||undefined;
   if(!['active','passive'].includes(kind)||selected&&!/^00\d{2,4}[A-Z]?$/.test(selected)||period&&!/^\d{4}-\d{2}-\d{2} → \d{4}-\d{2}-\d{2}$/.test(period))throw new MarketReaderError('MARKET_READER_REQUEST_INVALID',400);
-  const [retained,officialHoldings]=await Promise.all([readEtf(kind as 'active'|'passive',selected,symbol||undefined,period,false,{readOnly:true}),officialEtfRead(kind,selected,fresh)]);const data={...retained,officialHoldings};if(!data)throw new MarketReaderError('MARKET_READER_SNAPSHOT_MISSING');return {data,effectiveDate:null,snapshotUpdatedAt:null};
+  const [retained,officialHoldings,priceObservation]=await Promise.all([readEtf(kind as 'active'|'passive',selected,symbol||undefined,period,false,{readOnly:true}).catch(()=>null),officialEtfRead(kind,selected,fresh).catch(()=>({status:'unavailable',errorCode:'ETF_HOLDINGS_SOURCE_UNAVAILABLE'})),options.has('view')?etfPriceObservation():Promise.resolve(null)]);const data={...retained,kind,officialHoldings,priceObservation};if(!data)throw new MarketReaderError('MARKET_READER_SNAPSHOT_MISSING');return {data,effectiveDate:null,snapshotUpdatedAt:null};
  }
  if(resource==='heatmap'){
   const otcTask=personalFinmindAllowed()?personalMisUniverse().catch(()=>null):Promise.resolve(null);
@@ -246,7 +247,7 @@ export async function marketReaderResponse(request:Request){try{
  let entitlementDate:string|null=null;
  if(symbol){
   if(resource==='revenue')entitlementDate=latestCompletedDate();
-  else if(resource==='institutional'||resource==='intraday'||resource==='quote'||resource==='summary')entitlementDate=result.effectiveDate&&result.effectiveDate>latestCompletedDate()?latestCompletedDate():result.effectiveDate;
+  else if(resource==='institutional'||resource==='intraday'||resource==='quote'||resource==='summary'||result.data?.degradedRead===true)entitlementDate=result.effectiveDate&&result.effectiveDate>latestCompletedDate()?latestCompletedDate():result.effectiveDate;
   else if(['summary','quote','stock','secondary','history','diagnostics'].includes(resource))entitlementDate=result.effectiveDate;
   else{
    const base=(await readSnapshot<any>('stock:'+symbol))?.data;entitlementDate=base?.bars?.at(-1)?.date||null;
