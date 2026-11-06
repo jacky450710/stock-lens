@@ -1,0 +1,54 @@
+{
+  "source-regression": {
+    "tests": 262,
+    "pass": 262,
+    "fail": 0
+  },
+  "source-provider-crossday": {
+    "tests": 23,
+    "pass": 23,
+    "fail": 0
+  },
+  "locked-security": {
+    "tests": 52,
+    "pass": 52,
+    "fail": 0
+  },
+  "source-mobile-contract": {
+    "tests": 3,
+    "pass": 3,
+    "fail": 0
+  },
+  "locked-mobile-contract": {
+    "tests": 3,
+    "pass": 3,
+    "fail": 0
+  },
+  "build": {
+    "Source": "PASS",
+    "Locked": "PASS"
+  },
+  "typescript": {
+    "source": {
+      "baseline": 127,
+      "candidate": 127,
+      "new": []
+    },
+    "locked": {
+      "baseline": 137,
+      "candidate": 137,
+      "new": []
+    }
+  },
+  "lintChangedFiles": "source {\"baselineErrors\": 37, \"headErrors\": 37, \"newDiagnostics\": [], \"removedDiagnostics\": []}\nlocked {\"baselineErrors\": 9, \"headErrors\": 9, \"newDiagnostics\": [], \"removedDiagnostics\": []}\n",
+  "sharedHashes": {
+    "app/mobile-readability.css": "fa45e9ef4d9c0fd033108e75a07ef4e8a9a4039422751732c069fe6f1080fb63",
+    "components/stock/market-data-status.tsx": "f6b0c74d844ab18f146f9f1f8ec6b04449a1db655f83b3c7d36902a9d48eb3ab",
+    "lib/live-market.ts": "4c77629e64f4c7e167851d46c2ce3b7cbf49fb24b96799a056ac19b5c7a60c3f",
+    "lib/market-display-status.ts": "88dd147d48f1274325889d45cd946f913e38c0a22903ef55f4fc6fda0dba87f6"
+  },
+  "migrationAndConfigDiff": {
+    "tpex-header-evidence": [],
+    "locked-institutional-cache-continuation": []
+  }
+}

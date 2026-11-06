@@ -1,0 +1,11 @@
+✔ institutional main table has five nowrap columns, one unit label, signed integer lots and separate coverage without changing data (49.324839ms)
+✔ status dates/counts and source phrase stay atomic; long URLs remain accessible under a compact label (19.572626ms)
+✔ mobile CSS explicitly defeats legacy cell padding/font overrides and reserves safe-area dock space (0.513172ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 3
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 150.861627
