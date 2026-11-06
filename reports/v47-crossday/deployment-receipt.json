@@ -1,0 +1,365 @@
+{
+  "source": {
+    "version": 80,
+    "commit": "b3fa6872916d1ae74790028df1990ebca804348e",
+    "deploymentId": "appgdep_6aedaefdfab08191bdf478df7cf8029c",
+    "envRevision": 23,
+    "url": "https://stock-lens-v2-premium-preview-jacky.jacky-peggy-6679.chatgpt.site/",
+    "status": "succeeded"
+  },
+  "locked": {
+    "version": 47,
+    "commit": "420029518bcf500372e389fe65871d85024d22b7",
+    "deploymentId": "appgdep_6aedaf2c65b4819184b4c8443339b747",
+    "envRevision": 4,
+    "url": "https://stock-lens-deployment-probe.jacky-peggy-6679.chatgpt.site/",
+    "status": "succeeded"
+  },
+  "runtime": {
+    "providerAcquisitionAbove200": "VERIFIED: 267 and 269 valid rows from separate 300-code scans; not additive",
+    "mainHeatmapResponseAbove200": "NOT_VERIFIED",
+    "latestObservedPublication": {
+      "records": 0,
+      "observed": 50,
+      "errorCode": "OTC_BROAD_COVERAGE_INSUFFICIENT"
+    },
+    "restoredOld722": "NOT_VERIFIED; old 10-minute cache may already be gone",
+    "mobileVisual": "NOT_TESTED; no supported browser tool",
+    "logCompleteness": "queries reached limit100; not complete audit",
+    "events": [
+      {
+        "timestamp": 1793961787704,
+        "persisted": false,
+        "event": "personal_otc_http",
+        "provider": "MIS",
+        "contentType": "application/json;charset=UTF-8",
+        "httpStatus": 200
+      },
+      {
+        "timestamp": 1793961787882,
+        "persisted": false,
+        "event": "personal_otc_http",
+        "provider": "MIS",
+        "contentType": "application/json;charset=UTF-8",
+        "httpStatus": 200
+      },
+      {
+        "timestamp": 1793961788454,
+        "persisted": false,
+        "event": "personal_otc_http",
+        "provider": "MIS",
+        "contentType": "application/json;charset=UTF-8",
+        "errorCode": "MIS_IDENTITY_INVALID",
+        "httpStatus": 200
+      },
+      {
+        "timestamp": 1793961788632,
+        "persisted": false,
+        "event": "otc_broad_scan",
+        "dates": [
+          "2026-11-06"
+        ],
+        "errors": [
+          "MIS_IDENTITY_INVALID"
+        ],
+        "requested": 300,
+        "universeCount": 890,
+        "incoming": 273,
+        "retainedBase": 0,
+        "records": 267,
+        "minimumPublicationCount": 100
+      },
+      {
+        "timestamp": 1793961788632,
+        "persisted": false,
+        "event": "personal_otc_http",
+        "provider": "MIS",
+        "contentType": "application/json;charset=UTF-8",
+        "httpStatus": 200
+      },
+      {
+        "timestamp": 1793961800348,
+        "persisted": false,
+        "event": "personal_otc_http",
+        "provider": "MIS",
+        "contentType": "application/json;charset=UTF-8",
+        "httpStatus": 200
+      },
+      {
+        "timestamp": 1793961800355,
+        "persisted": false,
+        "event": "personal_otc_http",
+        "provider": "MIS",
+        "contentType": "application/json;charset=UTF-8",
+        "httpStatus": 200
+      },
+      {
+        "timestamp": 1793961800373,
+        "persisted": false,
+        "event": "personal_otc_http",
+        "provider": "MIS",
+        "contentType": "application/json;charset=UTF-8",
+        "httpStatus": 200
+      },
+      {
+        "timestamp": 1793961800378,
+        "persisted": false,
+        "event": "personal_otc_http",
+        "provider": "MIS",
+        "contentType": "application/json;charset=UTF-8",
+        "httpStatus": 200
+      },
+      {
+        "timestamp": 1793961800527,
+        "persisted": false,
+        "event": "personal_otc_http",
+        "provider": "MIS",
+        "contentType": "application/json;charset=UTF-8",
+        "httpStatus": 200
+      },
+      {
+        "timestamp": 1793961802197,
+        "persisted": false,
+        "event": "personal_otc_http",
+        "provider": "MIS",
+        "contentType": "application/json;charset=UTF-8",
+        "httpStatus": 200
+      },
+      {
+        "timestamp": 1793961802198,
+        "persisted": false,
+        "event": "personal_otc_http",
+        "provider": "MIS",
+        "contentType": "application/json;charset=UTF-8",
+        "errorCode": "MIS_IDENTITY_INVALID",
+        "httpStatus": 200
+      },
+      {
+        "timestamp": 1793961802198,
+        "persisted": false,
+        "event": "personal_otc_http",
+        "provider": "MIS",
+        "contentType": "application/json;charset=UTF-8",
+        "httpStatus": 200
+      },
+      {
+        "timestamp": 1793961802227,
+        "persisted": false,
+        "event": "otc_broad_scan",
+        "dates": [
+          "2026-11-06"
+        ],
+        "errors": [
+          "MIS_IDENTITY_INVALID"
+        ],
+        "requested": 300,
+        "universeCount": 890,
+        "incoming": 273,
+        "retainedBase": 0,
+        "records": 267,
+        "minimumPublicationCount": 100
+      },
+      {
+        "timestamp": 1793961802227,
+        "persisted": false,
+        "event": "personal_otc_http",
+        "provider": "MIS",
+        "contentType": "application/json;charset=UTF-8",
+        "httpStatus": 200
+      },
+      {
+        "timestamp": 1793961819720,
+        "persisted": false,
+        "event": "personal_otc_http",
+        "provider": "MIS",
+        "contentType": "text/plain; charset=UTF-8",
+        "errorCode": "PERSONAL_MIS_HTTP_520",
+        "httpStatus": 520
+      },
+      {
+        "timestamp": 1793961819789,
+        "persisted": false,
+        "event": "personal_otc_http",
+        "provider": "MIS",
+        "contentType": "application/json;charset=UTF-8",
+        "httpStatus": 200
+      },
+      {
+        "timestamp": 1793961820335,
+        "persisted": false,
+        "event": "personal_otc_http",
+        "provider": "MIS",
+        "contentType": "application/json;charset=UTF-8",
+        "httpStatus": 200
+      },
+      {
+        "timestamp": 1793961820404,
+        "persisted": false,
+        "event": "personal_otc_http",
+        "provider": "MIS",
+        "contentType": "application/json;charset=UTF-8",
+        "httpStatus": 200
+      },
+      {
+        "timestamp": 1793961820524,
+        "persisted": false,
+        "event": "personal_otc_http",
+        "provider": "MIS",
+        "contentType": "application/json;charset=UTF-8",
+        "httpStatus": 200
+      },
+      {
+        "timestamp": 1793961820676,
+        "persisted": false,
+        "event": "personal_otc_http",
+        "provider": "MIS",
+        "contentType": "application/json;charset=UTF-8",
+        "httpStatus": 200
+      },
+      {
+        "timestamp": 1793961820744,
+        "persisted": false,
+        "event": "personal_otc_http",
+        "provider": "MIS",
+        "contentType": "application/json;charset=UTF-8",
+        "httpStatus": 200
+      },
+      {
+        "timestamp": 1793961820744,
+        "persisted": false,
+        "event": "personal_otc_http",
+        "provider": "MIS",
+        "contentType": "application/json;charset=UTF-8",
+        "errorCode": "MIS_IDENTITY_INVALID",
+        "httpStatus": 200
+      },
+      {
+        "timestamp": 1793961820800,
+        "persisted": false,
+        "event": "personal_otc_http",
+        "provider": "MIS",
+        "contentType": "application/json;charset=UTF-8",
+        "httpStatus": 200
+      },
+      {
+        "timestamp": 1793961820868,
+        "persisted": false,
+        "event": "personal_otc_http",
+        "provider": "MIS",
+        "contentType": "application/json;charset=UTF-8",
+        "httpStatus": 200
+      },
+      {
+        "timestamp": 1793961821248,
+        "persisted": false,
+        "event": "otc_broad_scan",
+        "dates": [
+          "2026-11-06"
+        ],
+        "errors": [
+          "MIS_IDENTITY_INVALID"
+        ],
+        "requested": 300,
+        "universeCount": 890,
+        "incoming": 275,
+        "retainedBase": 0,
+        "records": 269,
+        "minimumPublicationCount": 100
+      },
+      {
+        "timestamp": 1793961821248,
+        "persisted": false,
+        "event": "personal_otc_http",
+        "provider": "MIS",
+        "contentType": "application/json;charset=UTF-8",
+        "httpStatus": 200
+      },
+      {
+        "timestamp": 1793961822557,
+        "persisted": false,
+        "event": "personal_otc_http",
+        "provider": "MIS",
+        "contentType": "application/json;charset=UTF-8",
+        "httpStatus": 200
+      },
+      {
+        "timestamp": 1793961822655,
+        "persisted": false,
+        "event": "otc_broad_scan",
+        "dates": [
+          "2026-11-06"
+        ],
+        "errors": [
+          "PERSONAL_MIS_HTTP_520",
+          "PERSONAL_MIS_HTTP_520",
+          "The operation was aborted due to timeout",
+          "The operation was aborted due to timeout"
+        ],
+        "requested": 150,
+        "universeCount": 890,
+        "incoming": 50,
+        "retainedBase": 0,
+        "records": 50,
+        "minimumPublicationCount": 100
+      },
+      {
+        "timestamp": 1793961822655,
+        "persisted": false,
+        "event": "personal_otc_http",
+        "provider": "MIS",
+        "errorCode": "PERSONAL_OTC_NETWORK_OR_PARSE_ERROR"
+      },
+      {
+        "timestamp": 1793961824457,
+        "persisted": false,
+        "event": "otc_heatmap_publication",
+        "errorCode": "OTC_BROAD_COVERAGE_INSUFFICIENT",
+        "records": 0,
+        "observed": 50,
+        "minimum": 100,
+        "retainedCount": 0
+      },
+      {
+        "timestamp": 1793961824457,
+        "persisted": false,
+        "event": "otc_broad_publication_rejected",
+        "observed": 50,
+        "minimum": 100
+      }
+    ],
+    "canceledRequests": [
+      {
+        "timestamp": 1793961821598,
+        "requestId": "0d49518961f543e24f2d7c83343d04a5",
+        "path": "/api/market-heatmap",
+        "outcome": "canceled",
+        "wallTimeMs": 2945,
+        "cpuTimeMs": 109
+      },
+      {
+        "timestamp": 1793961790181,
+        "requestId": "3f58c081765d0b0d187b5c8f74a37a82",
+        "path": "/api/data-status",
+        "outcome": "canceled",
+        "wallTimeMs": 3553,
+        "cpuTimeMs": 171
+      },
+      {
+        "timestamp": 1793961789903,
+        "requestId": "539a926005270cd034287e3179c5aceb",
+        "path": "/api/market-heatmap",
+        "outcome": "canceled",
+        "wallTimeMs": 3838,
+        "cpuTimeMs": 260
+      }
+    ]
+  },
+  "protection": {
+    "d1WriteOperationsIssued": false,
+    "migrationOperationsIssued": false,
+    "sqlSchemaBindingChanges": false,
+    "writerEnabled": false,
+    "automationEnabled": false,
+    "accessChanged": false
+  }
+}
