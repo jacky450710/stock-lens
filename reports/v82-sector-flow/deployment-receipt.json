@@ -1,0 +1,53 @@
+{
+  "source": {
+    "version": 82,
+    "commit": "b1af4a34c009e69320026fc44e405ef9ee3a84ed",
+    "deploymentId": "appgdep_6aee0e432d5c8191afe28ca58b62116b",
+    "revision": 23,
+    "url": "https://stock-lens-v2-premium-preview-jacky.jacky-peggy-6679.chatgpt.site",
+    "status": "succeeded"
+  },
+  "locked": {
+    "version": 49,
+    "commit": "af18816302f3d4d145721f3f7baf921844f2b5f1",
+    "deploymentId": "appgdep_6aee0e6e1ee881919e89625bb8a33a3c",
+    "revision": 4,
+    "url": "https://stock-lens-deployment-probe.jacky-peggy-6679.chatgpt.site",
+    "status": "succeeded"
+  },
+  "verification": {
+    "nativeVersionProvenance": "VERIFIED",
+    "affectedTests": "47/47",
+    "sourceCore": "263/263",
+    "lockedSecurity": "55/55",
+    "lockedNew": "10/10",
+    "extended": "65 PASS / 4 pre-existing FAIL; baseline53 PASS /6 FAIL",
+    "build": "both PASS",
+    "newTypeScriptDiagnostics": 0,
+    "newChangedFileLintDiagnostics": 0,
+    "sourceTypeScriptBaseline": 127,
+    "lockedTypeScriptBaseline": 137,
+    "workerErrorQuery": {
+      "projectId": "appgprj_6ac7d3e5dd448191a733e606cae4b7b2",
+      "sinceMinutes": 5,
+      "limit": 25,
+      "returnedEvents": 0,
+      "meaning": "No error events returned in this query; not proof of exercised UI"
+    },
+    "browserAndSafari": "PENDING; no supported browser executor",
+    "liveTwentySessionConstituentCoverage": "NOT_VERIFIED; no new provider, history backfill or simulated data introduced"
+  },
+  "protection": {
+    "d1WriteOrMigrationOperationIssued": false,
+    "providerChanged": false,
+    "readerOrHmacChanged": false,
+    "membershipOrQuotaChanged": false,
+    "writerOrAutomationEnabled": false,
+    "environmentOrSecretsChanged": false,
+    "sharingChanged": false
+  },
+  "prs": {
+    "source": "https://github.com/jacky450710/stock-lens/pull/73",
+    "locked": "https://github.com/jacky450710/stock-lens/pull/74"
+  }
+}
