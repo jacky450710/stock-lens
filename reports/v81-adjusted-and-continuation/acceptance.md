@@ -17,7 +17,7 @@
 | Suite | Result |
 |---|---|
 | Source affected regression command | 263/263 |
-| Adjustment, scan, provider, fallback, UI and retained adjusted-window suites | 45/45 |
+| Adjustment, scan, provider, fallback, UI and retained adjusted-window suites | 46/46 |
 | Locked security/Reader/period/cache/UI regression | 55/55 |
 | Source and Locked production build | PASS / PASS |
 | TypeScript baseline → candidate | Source127→127; Locked137→137; zero new |
@@ -31,7 +31,7 @@ node --test tests/v81-yahoo-adjusted.test.mjs tests/v81-fundamentals-status.test
 
 Both checkouts ran `npm run build`, `npx --no-install tsc --noEmit --pretty false --incremental false`, changed-file ESLint comparisons, and `git diff --check`. Whole-project TypeScript/lint are not green. Normalized TypeScript diagnostic identities, not just totals, are compared against Source7af9324 / Locked174ec20. Existing retained official fixtures and newly synthetic failure/adjustment scenarios are explicitly separate.
 
-New offline acceptance includes synthetic 242-row vendor adjustment OHLC, explicit factor1, null/missing factors, unchanged volume, daily/week/month chart selection, actual Source2330/1303 history responses against matching SELECT-only raw fixtures, adjusted arrays surviving real signed Source→Locked modules, and fresh-module Cache API replay300→600→890 without restarting already-current identifiers. The 890 figure belongs to the source-controlled test catalogue, not proof of production market completeness.
+New offline acceptance includes synthetic 242-row vendor adjustment OHLC, explicit factor1, null/missing factors, unchanged volume, daily/week/month chart selection, actual Source2330/1303 history responses against matching SELECT-only raw fixtures, adjusted arrays surviving real signed Source→Locked modules, and fresh-module Cache API replay300→600→890 without restarting already-current identifiers. Saturday/early-morning scans use the most recent eligible trading date: the new replay retains244 Friday rows and grows to544 on Saturday instead of resetting all records as missing. The 890 figure belongs to the source-controlled test catalogue, not proof of production market completeness.
 
 ## Safety and limits
 
