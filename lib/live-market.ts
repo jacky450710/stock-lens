@@ -7,7 +7,7 @@ export function quotePollDelay(now=new Date()){const local=new Date(now.getTime(
 export function validateLiveQuote(input:any,previous:any=null,now=new Date()){
  const q={...input};if(!/^\d{4,6}$/.test(q.id)||!['上市','上櫃'].includes(q.market))throw Error('LIVE_IDENTITY_INVALID');
  const stamp=Date.parse(q.time),date=taipeiDate(new Date(stamp));if(!Number.isFinite(stamp)||stamp>now.getTime()+60000||!validDate(q.tradeDate)||q.tradeDate!==date||date>taipeiDate(now))throw Error('LIVE_DATE_INVALID');
- const indicative=q.provider==='mis-personal'&&q.market==='上櫃'&&q.quoteType==='indicative-reference'&&q.canonical===false&&q.hasTrade===false&&['bid','ask','previous-reference'].includes(q.priceBasis);
+ const indicative=q.provider==='mis-personal'&&q.market==='上櫃'&&q.quoteType==='indicative-reference'&&q.canonical===false&&q.hasTrade===false&&['bid','ask','previous-reference','provider-pz-reference'].includes(q.priceBasis);
  if(indicative){if(!Number.isFinite(q.price)||q.price<=0||!Number.isSafeInteger(q.volume)||q.volume<0)throw Error('LIVE_REFERENCE_INVALID');if(![q.open,q.high,q.low].every(v=>v===null)&&(![q.open,q.high,q.low].every(Number.isFinite)||q.low<=0||q.high<q.low||q.open<q.low||q.open>q.high))throw Error('LIVE_REFERENCE_OHLC_INVALID');}
  else if(![q.price,q.open,q.high,q.low,q.volume].every(Number.isFinite)||q.price<=0||q.open<=0||q.low<=0||q.high<Math.max(q.open,q.price)||q.low>Math.min(q.open,q.price)||q.volume<0)throw Error('LIVE_OHLCV_INVALID');
  const official=verifiedOfficialChange(q)||verifiedMisReference(q);
