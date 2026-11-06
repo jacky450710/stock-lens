@@ -1,0 +1,101 @@
+{
+  "source": {
+    "version": 81,
+    "commit": "8382865e69f4edc49a6a3db38a2e48eb5bf9c155",
+    "deploymentId": "appgdep_6aedfa2122988191b18c77363155b2a0",
+    "revision": 23,
+    "url": "https://stock-lens-v2-premium-preview-jacky.jacky-peggy-6679.chatgpt.site",
+    "status": "succeeded"
+  },
+  "locked": {
+    "version": 48,
+    "commit": "8e15b976a314ce1edd418a658ee62a4598210e0f",
+    "deploymentId": "appgdep_6aedfa4929b88191b5b48bd06d142171",
+    "revision": 4,
+    "url": "https://stock-lens-deployment-probe.jacky-peggy-6679.chatgpt.site",
+    "status": "succeeded"
+  },
+  "evidence": [
+    {
+      "timestamp": 1793981060865,
+      "persisted": false,
+      "event": "otc_broad_scan",
+      "targetTradeDate": "2026-11-06",
+      "dates": [
+        "2026-11-06"
+      ],
+      "errors": [
+        "MIS_IDENTITY_INVALID"
+      ],
+      "requested": 300,
+      "universeCount": 890,
+      "missingBefore": 890,
+      "missingAfter": 621,
+      "incoming": 275,
+      "retainedBase": 0,
+      "records": 269,
+      "minimumPublicationCount": 100
+    },
+    {
+      "timestamp": 1793981060865,
+      "persisted": false,
+      "event": "otc_book_cache",
+      "phase": "write",
+      "status": "failed"
+    },
+    {
+      "timestamp": 1793981060865,
+      "persisted": false,
+      "event": "otc_book_cache",
+      "phase": "read",
+      "status": "invalid-or-failed"
+    },
+    {
+      "timestamp": 1793981061878,
+      "persisted": false,
+      "event": "otc_heatmap_publication",
+      "dates": [
+        "2026-11-06"
+      ],
+      "records": 266,
+      "retainedCount": 0
+    },
+    {
+      "timestamp": 1793981062721,
+      "persisted": false,
+      "event": "otc_heatmap_publication",
+      "dates": [
+        "2026-11-06"
+      ],
+      "records": 269,
+      "retainedCount": 0
+    }
+  ],
+  "runtime": {
+    "heatmapAssemblyCounts": [
+      266,
+      269
+    ],
+    "targetTradeDate": "2026-11-06",
+    "crossRequestAccumulation": "BLOCKED: Cache API read/write failed; underlying exception cause not available",
+    "adjustedStockApiCounts": "NOT_VERIFIED: no retained individual-stock adjustment events in the query",
+    "fundamentalCompleteness": "NOT_VERIFIED; Yahoo valuations do not supply institutional trading or complete monthly/fiscal statements",
+    "safariVisual": "NOT_TESTED",
+    "logCompleteness": "100-event limit reached; not full audit"
+  },
+  "tests": {
+    "source": 263,
+    "focused": 46,
+    "locked": 55,
+    "build": "both PASS",
+    "newTypes": 0,
+    "newChangedFileLint": 0
+  },
+  "protections": {
+    "d1WriteOrMigrationOperationIssued": false,
+    "writerEnabled": false,
+    "automationEnabled": false,
+    "secretsOrEnvironmentChanged": false,
+    "sharingChanged": false
+  }
+}
