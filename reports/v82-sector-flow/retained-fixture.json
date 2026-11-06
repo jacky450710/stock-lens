@@ -1,0 +1,211 @@
+{
+  "kind": "retained official fixture replay; not current website data",
+  "date": "2026-10-21",
+  "hashes": {
+    "twse-official-20261021": "7324c8cb60b1e17607bd380292628774c25751b54a7ce98dae154cdf1a04aaab",
+    "twse-t86-official-20261021": "2fb5a876d54dd43b91268753d58eb6ab0b849a7e5594e336b57e803eb08c2f01"
+  },
+  "totalMembers": 11,
+  "coveredMembers": 7,
+  "complete": false,
+  "members": [
+    {
+      "id": "2308",
+      "name": "台達電",
+      "price": 1625,
+      "priceDate": "2026-10-21",
+      "changePct": null,
+      "amount": -37.9594475,
+      "net": -2335966,
+      "flows": {
+        "total": -2335966,
+        "foreign": -2535120,
+        "trust": 353656,
+        "dealer": -154502
+      },
+      "availableDays": 1,
+      "complete": true,
+      "note": null
+    },
+    {
+      "id": "2301",
+      "name": "光寶科",
+      "price": 263.5,
+      "priceDate": "2026-10-21",
+      "changePct": null,
+      "amount": -3.355627705,
+      "net": -1273483,
+      "flows": {
+        "total": -1273483,
+        "foreign": -1104391,
+        "trust": -64993,
+        "dealer": -104099
+      },
+      "availableDays": 1,
+      "complete": true,
+      "note": null
+    },
+    {
+      "id": "6412",
+      "name": "群電",
+      "price": 73.6,
+      "priceDate": "2026-10-21",
+      "changePct": null,
+      "amount": -0.41613587199999996,
+      "net": -565402,
+      "flows": {
+        "total": -565402,
+        "foreign": -556224,
+        "trust": 0,
+        "dealer": -9178
+      },
+      "availableDays": 1,
+      "complete": true,
+      "note": null
+    },
+    {
+      "id": "6282",
+      "name": "康舒",
+      "price": 42.9,
+      "priceDate": "2026-10-21",
+      "changePct": null,
+      "amount": 0.7443454589999999,
+      "net": 1735071,
+      "flows": {
+        "total": 1735071,
+        "foreign": 1581517,
+        "trust": 0,
+        "dealer": 153554
+      },
+      "availableDays": 1,
+      "complete": true,
+      "note": null
+    },
+    {
+      "id": "3015",
+      "name": "全漢",
+      "price": 50.9,
+      "priceDate": "2026-10-21",
+      "changePct": null,
+      "amount": -0.005959371999999999,
+      "net": -11708,
+      "flows": {
+        "total": -11708,
+        "foreign": 52803,
+        "trust": -65000,
+        "dealer": 489
+      },
+      "availableDays": 1,
+      "complete": true,
+      "note": null
+    },
+    {
+      "id": "6203",
+      "name": "海韻電",
+      "price": null,
+      "priceDate": null,
+      "changePct": null,
+      "amount": null,
+      "net": null,
+      "flows": {
+        "total": null,
+        "foreign": null,
+        "trust": null,
+        "dealer": null
+      },
+      "availableDays": 0,
+      "complete": false,
+      "note": null
+    },
+    {
+      "id": "3078",
+      "name": "僑威",
+      "price": null,
+      "priceDate": null,
+      "changePct": null,
+      "amount": null,
+      "net": null,
+      "flows": {
+        "total": null,
+        "foreign": null,
+        "trust": null,
+        "dealer": null
+      },
+      "availableDays": 0,
+      "complete": false,
+      "note": null
+    },
+    {
+      "id": "3032",
+      "name": "偉訓",
+      "price": 73.9,
+      "priceDate": "2026-10-21",
+      "changePct": null,
+      "amount": 0.019584978,
+      "net": 26502,
+      "flows": {
+        "total": 26502,
+        "foreign": 28401,
+        "trust": 0,
+        "dealer": -1899
+      },
+      "availableDays": 1,
+      "complete": true,
+      "note": null
+    },
+    {
+      "id": "2457",
+      "name": "飛宏",
+      "price": 21.6,
+      "priceDate": "2026-10-21",
+      "changePct": null,
+      "amount": 0.00420876,
+      "net": 19485,
+      "flows": {
+        "total": 19485,
+        "foreign": 55285,
+        "trust": 0,
+        "dealer": -35800
+      },
+      "availableDays": 1,
+      "complete": true,
+      "note": null
+    },
+    {
+      "id": "8109",
+      "name": "博大",
+      "price": null,
+      "priceDate": null,
+      "changePct": null,
+      "amount": null,
+      "net": null,
+      "flows": {
+        "total": null,
+        "foreign": null,
+        "trust": null,
+        "dealer": null
+      },
+      "availableDays": 0,
+      "complete": false,
+      "note": null
+    },
+    {
+      "id": "3290",
+      "name": "東浦",
+      "price": null,
+      "priceDate": null,
+      "changePct": null,
+      "amount": null,
+      "net": null,
+      "flows": {
+        "total": null,
+        "foreign": null,
+        "trust": null,
+        "dealer": null
+      },
+      "availableDays": 0,
+      "complete": false,
+      "note": "Owner指定延伸觀察；非電源主業分類"
+    }
+  ]
+}

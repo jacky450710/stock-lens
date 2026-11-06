@@ -1,0 +1,18 @@
+✔ explicit power includes2308 and all11 requested symbols; no server fallback, multi-memberships are intentional (1.643603ms)
+✔ same member definitions drive periods1/5/20, latest-close amounts, leader shares and daily bars; no mixed AI stock (15.910693ms)
+✔ missing days/quotes never become zero or full coverage; a genuine zero remains valid (2.016154ms)
+✔ as-of historical views reject future prices, duplicate conflicting flows and mismatched institutional dates (1.405756ms)
+✔ sector bubble breadth denominator is configured members, never nonzero-count; no unrelated rows (23.215567ms)
+✔ quadrant focus4 deterministic collision-free layout stays in quadrant at mobile scroll-canvas dimensions (4.508836ms)
+✔ quadrant all deterministic collision-free layout stays in quadrant at mobile scroll-canvas dimensions (5.011893ms)
+✔ detail SSR contract renders full membership, 20 genuine bars, three period controls and source/coverage labels (not browser acceptance) (350.153703ms)
+✔ legacy sector candidate entry uses the same explicit power membership even when primary labels differ (11.290716ms)
+✔ retained official2026-10-21 MI_INDEX + T86 join keeps2308 in power with exact dated close and actual shares (not live evidence) (187.016125ms)
+ℹ tests 10
+ℹ suites 0
+ℹ pass 10
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 903.697957

@@ -1,0 +1,66 @@
+{
+  "affected": {
+    "tests": 47,
+    "pass": 47,
+    "fail": 0
+  },
+  "expanded": {
+    "tests": 69,
+    "pass": 65,
+    "fail": 4
+  },
+  "baseline": {
+    "tests": 59,
+    "pass": 53,
+    "fail": 6
+  },
+  "source-core": {
+    "tests": 263,
+    "pass": 263,
+    "fail": 0
+  },
+  "locked-security": {
+    "tests": 55,
+    "pass": 55,
+    "fail": 0
+  },
+  "locked-new": {
+    "tests": 10,
+    "pass": 10,
+    "fail": 0
+  },
+  "typescript": {
+    "source": {
+      "baseline": 127,
+      "candidate": 127,
+      "new": []
+    },
+    "locked": {
+      "baseline": 137,
+      "candidate": 137,
+      "new": []
+    }
+  },
+  "build": {
+    "Source": "PASS",
+    "Locked": "PASS"
+  },
+  "lintChangedFiles": "source {\"baselineErrors\": 20, \"headErrors\": 14, \"newDiagnostics\": [], \"removedDiagnostics\": [[[\"components/stock/fund-flow-map.tsx\", \"@typescript-eslint/no-explicit-any\", 2, \"Unexpected any. Specify a different type.\"], 6], [[\"components/stock/fund-flow-map.tsx\", \"react-hooks/exhaustive-deps\", 1, \"React Hook useMemo has an unnecessary dependency: 'taxonomyFilter'. Either exclude it or remove the dependency array.\"], 2]]}\nlocked {\"baselineErrors\": 20, \"headErrors\": 14, \"newDiagnostics\": [], \"removedDiagnostics\": [[[\"components/stock/fund-flow-map.tsx\", \"@typescript-eslint/no-explicit-any\", 2, \"Unexpected any. Specify a different type.\"], 6], [[\"components/stock/fund-flow-map.tsx\", \"react-hooks/exhaustive-deps\", 1, \"React Hook useMemo has an unnecessary dependency: 'taxonomyFilter'. Either exclude it or remove the dependency array.\"], 2]]}\n",
+  "sharedHashes": {
+    "lib/fund-sector-registry.ts": "77524fdb61eb575df3610a6d268b3491df637d46b06e30c44605b5629145a3e8",
+    "lib/fund-sector-model.ts": "6e838636b23168e9f40b1edd77708032ed6f09539c5ad0e3d73e26219ed084a8",
+    "lib/fund-bubble-layout.ts": "94c431439e42e67250c130fa5cf47c18ac187dd4fd6c47a6418e31a27efe7cf7",
+    "lib/sector-leaders.ts": "55cd8d4ced3239689e70c8b7fb253660d0f66638abd69dba4dca69bdd065ef0d",
+    "components/stock/fund-flow-map.tsx": "d24fe2f0b736987dc042e7769052a89fd7924d35c02b7e545a276ad9b6d219d2",
+    "components/stock/sector-flow-detail.tsx": "6c74b75e7e77d886f2cc74d0c22c9b6dd6c58f8264dd19a41165308d6b67a208",
+    "components/stock/sector-flow.css": "1c8e2f3cdd4bcecc1c1510d896ce1831c09ab23f0d5c8655ab8a7c38d9491d35"
+  },
+  "tpex-header-evidence": {
+    "protectedDiff": [],
+    "migrations": []
+  },
+  "locked-institutional-cache-continuation": {
+    "protectedDiff": [],
+    "migrations": []
+  }
+}
