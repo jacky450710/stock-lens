@@ -37,11 +37,11 @@ html[data-premium-preview] .mobile-dock :is(button, a) { min-height: 64px; }
 .premium-production .otc-institutional-card > p { margin: 10px 0 14px; padding: 0; line-height: 1.65; }
 .otc-institutional-scroll { width: 100%; max-width: 100%; min-width: 0; overflow-x: auto; overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; padding-bottom: 6px; }
 .otc-institutional-scroll:focus-visible { outline: 2px solid var(--mm-mint); outline-offset: -2px; }
-.otc-institutional-table { width: 100%; min-width: 360px; border-collapse: collapse; font-size: 14px; line-height: 1.6; }
-.otc-institutional-table :is(th, td) { padding: 9px 6px !important; font-size: inherit; line-height: inherit; white-space: nowrap; word-break: normal; font-variant-numeric: tabular-nums; text-align: right; border-bottom: 1px solid var(--mm-border); }
+.otc-institutional-table { width: 100%; min-width: 450px; border-collapse: collapse; font-size: 15px; line-height: 1.6; }
+.otc-institutional-table :is(th, td) { padding: 12px 8px !important; font-size: inherit; line-height: inherit; white-space: nowrap; word-break: normal; font-variant-numeric: tabular-nums; text-align: right; border-bottom: 1px solid var(--mm-border); }
 .otc-institutional-table tr > :first-child { width: 44px; min-width: 44px; text-align: left; }
 .otc-institutional-table td { min-width: 74px; }
-.otc-institutional-coverage { margin-top: 12px; font-size: 13px; line-height: 1.7; }
+.otc-institutional-coverage { margin-top: 20px; padding-bottom: 8px; font-size: 13px; line-height: 1.7; }
 .otc-institutional-coverage summary { min-height: 36px; padding-block: 6px; }
 .otc-institutional-coverage ul { margin: 8px 0 0; padding-left: 20px; }
 .premium-production .institutional-history-load { margin: 0; padding: 14px 16px 16px; gap: 10px; align-items: flex-start; }
@@ -60,9 +60,13 @@ html[data-premium-preview] .mobile-dock :is(button, a) { min-height: 64px; }
 .premium-production .heatmap-refresh { height: auto; min-height: 44px; padding: 10px 12px; line-height: 1.5; white-space: nowrap; margin-block: 2px; }
 .premium-production .premium-quote-date { height: auto; min-height: 28px; display: flex; align-items: center; flex-wrap: wrap; gap: 6px; line-height: 1.7; overflow: visible; }
 @media (max-width: 600px) {
-  .otc-institutional-table { font-size: 13px; }
+  .otc-institutional-table { font-size: 15px; }
   .market-data-status dl { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
   .market-data-status dl > div { display: grid; grid-template-columns: 76px minmax(0, 1fr); column-gap: 8px; align-items: start; }
   .market-data-status dt, .market-data-status dd { margin: 0; font-size: 13px; line-height: 1.65; }
   .market-data-status dt { white-space: nowrap; }
 }
+
+.otc-institutional-table th { font-weight: 700; }
+.otc-institutional-table td { font-weight: 600; }
+.otc-institutional-table tbody tr:nth-child(odd) { background: color-mix(in srgb, var(--mm-mint, #52dfba) 5%, transparent); }
