@@ -1,8 +1,9 @@
+import {inspectAdjustedWindow} from './adjusted-window';
 import {personalOtcResource} from './personal-otc-stock';
 import {refreshPersonalStockUniverse,ensurePersonalStockIdentity} from './personal-stock-universe';
 import {analyzeFlow} from './flow-analysis';
 import {mergeEstimatedOtcHeatmap} from './estimated-otc-heatmap';
-import {personalOtcQuote,personalYahooHistory,personalMisUniverse} from './personal-otc-market';
+import {personalOtcQuote,personalYahooHistory,personalMisUniverse,personalYahooListedHistory} from './personal-otc-market';
 import {personalFinmindAllowed,personalFinmindQuote,personalFinmindHistory} from './personal-finmind';
 import {publicUpdateAvailability} from './source-update-health';
 import {nativePublicationVersions} from './native-publication';
@@ -141,6 +142,7 @@ export async function publishedMarketResource(resource:MarketResource,symbol:str
   const base=missing.length?await readFullHeatmap(null,{markets:missing}).catch(()=>null):null;let data=onlineHeatmap(base,markets);
   if(markets[1].online.mode==='personal-observed-subset')console.info(JSON.stringify({event:'personal_finmind_heatmap_ready',tradeDate:data.marketDates.TPEx,records:data.marketCoverage.TPEx.count,completeness:'partial',samples:data.stocks.filter((r:{market:string})=>r.market==='上櫃').map((r:{symbol:string;close:number;previousClose:number|null;changePercent:number|null})=>({symbol:r.symbol,close:r.close,previousClose:r.previousClose,changePercent:r.changePercent})),persisted:false}));
   if(supplemental?.quoteCount){data=await mergeEstimatedOtcHeatmap(data,supplemental.quotes);data.otcWatchlist={requested:supplemental.requested,available:supplemental.quoteCount,errors:supplemental.errors};data.onlineSources=(data.onlineSources||[]).map((r:Record<string,unknown>)=>r.market==='TPEx'||r.market==='上櫃'?{...r,officialSourceStatus:{errorCode:r.errorCode,httpStatus:r.httpStatus},source:supplemental.source,tradeDate:data.marketDates.TPEx,mode:supplemental.scanSucceeded?'verified-provider-watchlist':'retained-provider-book',networkSucceeded:supplemental.scanSucceeded,errorCode:supplemental.scanSucceeded?null:supplemental.errors[0]||null,completeness:'partial'}:r);}
+  if(supplemental)data.otcScan={universeCount:supplemental.universeCount,currentQuoteCount:supplemental.freshCount,missingCount:Math.max(0,supplemental.universeCount-supplemental.freshCount),requested:supplemental.requested,nextRetryAt:supplemental.nextRetryAt,cacheKind:'temporary-edge-book; not D1'};
   const otc=data.stocks.filter((r:Record<string,unknown>)=>r.market==='上櫃'||r.market==='TPEx');if(personalFinmindAllowed()&&otc.length<100){data={...data,stocks:data.stocks.filter((r:Record<string,unknown>)=>r.market!=='上櫃'&&r.market!=='TPEx'),otcCoverageInsufficient:{observed:otc.length,minimum:100,errorCode:'OTC_BROAD_COVERAGE_INSUFFICIENT'},marketCoverage:{...data.marketCoverage,TPEx:{count:0,recordCount:0,observedCount:otc.length,completeness:'unavailable',errorCode:'OTC_BROAD_COVERAGE_INSUFFICIENT'}},marketDates:{...data.marketDates,TPEx:null}};data.count=data.stocks.length;data.marketTurnover=data.stocks.reduce((n:number,r:Record<string,unknown>)=>n+Number(r.turnoverValue),0);data.actualMarketTurnover=data.marketTurnover;data.estimatedMarketTurnover=0;data.estimatedCount=0;data.containsEstimatedTurnover=false;data.containsIndicativeReferences=false;data.dataDate=Object.values(data.marketDates).filter(v=>typeof v==='string').sort().at(-1)||null;console.warn(JSON.stringify({event:'otc_broad_publication_rejected',observed:otc.length,minimum:100,persisted:false}));}
   // Both clients derive treemap tiles from stocks. Do not duplicate the full universe in signed JSON.
   delete data.tiles;
@@ -210,6 +212,7 @@ export async function publishedMarketResource(resource:MarketResource,symbol:str
    return {data,effectiveDate:data.latestRawDate,snapshotUpdatedAt:resolved.updatedAt};
   }
   if(resource==='history'){
+   if(personalFinmindAllowed()&&detail.market==='上市'&&!detail.adjustedBars?.length)try{const vendor=await personalYahooListedHistory(symbol);const checked=inspectAdjustedWindow(detail.bars,{adjusted:vendor.adjusted,revision:vendor.adjustmentVersion},symbol,detail.market);detail={...detail,adjustedBars:checked.window?.adjusted||null,adjustmentVersion:checked.window?.revision||null,adjustmentTrace:{...checked.trace,provider:vendor.adjustmentTrace,reason:vendor.adjusted?checked.trace.reason:vendor.adjustmentTrace.reason}};}catch(e){detail.adjustmentTrace={reason:e instanceof Error?e.message:'YAHOO_ADJUSTMENT_UNAVAILABLE'};}
    const latest=detail.bars.at(-1).date,adjustedDate=detail.adjustedBars?.at(-1)?.date||null;
    const history={symbol,priceCalendar:detail.priceCalendar,gapBasis:detail.gapBasis,raw:detail.bars,adjusted:detail.adjustedBars,adjustmentStatus:detail.adjustedBars?.length?'VALIDATED':'DATA_UNAVAILABLE',adjustmentTrace:detail.adjustmentTrace,adjustmentVersion:detail.adjustmentVersion,latestDataDate:latest,adjustedLatestDataDate:adjustedDate,adjustmentCompleteness:detail.adjustedBars?.length===detail.bars.length&&adjustedDate===latest?'complete':'partial',storedHistoryDate:data.bars.at(-1).date};
    assertReaderHistory(history,symbol);return {data:history,effectiveDate:latest,snapshotUpdatedAt:resolved.updatedAt};

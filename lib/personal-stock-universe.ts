@@ -1,6 +1,8 @@
 import {marketReaderEnvironment} from './site-mode';
 import catalogue,{registerFinmindStockInfo,stockIdentity} from './stock-universe';
 let until=0,failedUntil=0,task:Promise<unknown>|null=null;
+/** Heatmap may reuse the search catalogue cache, never spend FinMind requests per tile. */
+export async function readRetainedStockUniverse(){const e=marketReaderEnvironment();if(e.STOCK_LENS_MODE!=='unlocked'||e.DATA_JOB_OWNER_PRIVATE!=='1')return;try{const r=await(globalThis as {caches?:{default?:Cache}}).caches?.default?.match('https://stock-lens-v2-premium-preview-jacky.jacky-peggy-6679.chatgpt.site/__stock-info/v73');if(r){const text=await r.text();if(text.length<=4000000){const data=JSON.parse(text);if(Number.isFinite(data.at)&&data.at<=Date.now()+5000&&Date.now()-data.at<21600000)registerFinmindStockInfo(data.rows);}}}catch{}}
 /** One catalogue read per6h; never invoked by heatmap/status or per-stock loops. */
 export async function refreshPersonalStockUniverse(){const e=marketReaderEnvironment();if(e.STOCK_LENS_MODE!=='unlocked'||e.DATA_JOB_OWNER_PRIVATE!=='1')return {source:'retained',count:catalogue.stocks.length};if(Date.now()<until||Date.now()<failedUntil)return {source:'retained',count:catalogue.stocks.length};if(task)return task;
  task=(async()=>{const edge=(globalThis as {caches?:{default?:Cache}}).caches?.default,key='https://stock-lens-v2-premium-preview-jacky.jacky-peggy-6679.chatgpt.site/__stock-info/v73';try{const hit=await edge?.match(key);if(hit){const text=await hit.text();if(text.length<=4000000){const data=JSON.parse(text);if(data.at<=Date.now()+5000&&Date.now()-data.at<21600000){const result=registerFinmindStockInfo(data.rows);until=data.at+21600000;return result;}}}}catch{}

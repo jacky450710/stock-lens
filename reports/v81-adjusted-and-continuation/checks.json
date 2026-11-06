@@ -1,0 +1,59 @@
+{
+  "source-regression": {
+    "tests": 263,
+    "pass": 263,
+    "fail": 0
+  },
+  "focused": {
+    "tests": 45,
+    "pass": 45,
+    "fail": 0
+  },
+  "locked-regression": {
+    "tests": 55,
+    "pass": 55,
+    "fail": 0
+  },
+  "build": {
+    "Source": "PASS",
+    "Locked": "PASS"
+  },
+  "typescript": {
+    "source": {
+      "baseline": 127,
+      "candidate": 127,
+      "new": []
+    },
+    "locked": {
+      "baseline": 137,
+      "candidate": 137,
+      "new": []
+    }
+  },
+  "lintChangedFiles": "source {\"baselineErrors\": 70, \"headErrors\": 70, \"newDiagnostics\": [], \"removedDiagnostics\": []}\nlocked {\"baselineErrors\": 42, \"headErrors\": 42, \"newDiagnostics\": [], \"removedDiagnostics\": []}\n",
+  "sharedHashes": {
+    "app/mobile-readability.css": "0b5b95bee4c6317bc7c75ffe3b270363567b3b29d79250eba9217f37ce97f6ea",
+    "components/stock/data-update-status.tsx": "2675681c2f93b522a92e839bb7a4820cb5fe86c3409049949bd140c4747f6f38",
+    "components/stock/stock-home.tsx": "e0a9050d932aecc24e81d20e343fdc4b82aeb6e6a3311cdb1a9ae91de44e7409",
+    "components/stock/otc-fallback-panels.tsx": "c604f3b7ebb6ac2577a4f37b88830845a01494ede621dcd2316070d676cace93",
+    "lib/institutional-cache-policy.ts": "7402c17f9a43eba1cb7a3cb69d61f8fc4e1cc979c7beb0284dff0ad2298778af"
+  },
+  "tpex-header-evidence": {
+    "protectedDiff": [],
+    "manifest": {
+      "d1": "DB",
+      "r2": null,
+      "project_id": "appgprj_6ac7d3e5dd448191a733e606cae4b7b2"
+    },
+    "archiveMigrations": []
+  },
+  "locked-institutional-cache-continuation": {
+    "protectedDiff": [],
+    "manifest": {
+      "project_id": "appgprj_6ad569d4c89c8191a573bd4568f3bcda",
+      "d1": null,
+      "r2": null
+    },
+    "archiveMigrations": []
+  }
+}
