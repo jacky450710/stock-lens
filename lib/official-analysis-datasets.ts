@@ -1,6 +1,7 @@
+import {institutionalHistoryAnchor} from './institutional-history-anchor';
 import {personalFinmindAllowed,personalFinmindRows,personalFinmindInstitutional} from './personal-finmind';
 import {normalizeFinmindRevenue,normalizeFinmindPer} from './finmind-fundamentals-normalization';
-import {readInstitutionalProgress} from './institutional-progress-cache';
+import {retainInstitutionalProgress,readInstitutionalProgress} from './institutional-progress-cache';
 import {assertInstitutionalShares} from './institutional-units';
 import {institutionalPeriods as verifiedPeriods} from './institutional-periods';
 import {officialTradingCalendar,observedOfficialInstitutional,officialInstitutionalPage} from './official-institutional-page';
@@ -52,18 +53,30 @@ export async function onlineInstitutionalHistory(symbol:string,market:string,lat
  if(!['上市','上櫃'].includes(market))throw Error('INSTITUTIONAL_HISTORY_IDENTITY_INVALID');
  void calendar; // A retained calendar cannot replace the fresh verified official calendar.
  const started=Date.now(),verifiedCalendar=await officialTradingCalendar(latest);latest=verifiedCalendar.through;
- if(preferPersonal&&market==='上櫃'&&personalFinmindAllowed()){const rows=await personalFinmindInstitutional(symbol,latest),days=verifiedCalendar.dates.flatMap(date=>{const r=rows.find(r=>r.date===date);return r?[r]:[];}),missingDates=verifiedCalendar.dates.filter(date=>!days.some(r=>r.date===date));return {days,calendarDates:verifiedCalendar.dates,calendarVerified:true,errors:[],attemptedDates:[],missingDates,complete:missingDates.length===0,windows:verifiedPeriods(days,verifiedCalendar.dates,latest,true),persisted:false};}
  const scope=market+':'+symbol,old=observedHistory.get(scope);
  const candidates=[...(old&&Date.now()-old.at<900000?old.days:[]),...retained,...await readInstitutionalProgress(symbol,market,latest),...observedOfficialInstitutional(symbol,latest)];
  const byDate=new Map<string,(typeof candidates)[number]>();
  for(const row of candidates){if(row.market!==market||row.id!==symbol||!row.source||row.date>latest)continue;assertInstitutionalShares(row);const prior=byDate.get(row.date);if(prior&&['foreign','trust','dealer','total','source','market'].some(k=>prior[k]!==row[k]))throw Error('INSTITUTIONAL_DUPLICATE_DATE_CONFLICT');byDate.set(row.date,row);}
+ // A vendor failure must not bypass independently verified progress/retained days.
+ let personalFailure:string|null=null;
+ if(preferPersonal&&market==='上櫃'&&personalFinmindAllowed())try{
+  const rows=await personalFinmindInstitutional(symbol,latest);
+  for(const row of rows)if(verifiedCalendar.dates.includes(row.date)){const previous=byDate.get(row.date);if(previous&&(['foreign','trust','dealer','total','market'] as const).some(k=>previous[k]!==row[k]))throw Error('INSTITUTIONAL_DUPLICATE_DATE_CONFLICT');byDate.set(row.date,row);}
+ }catch(e){if(e instanceof Error&&e.message==='INSTITUTIONAL_DUPLICATE_DATE_CONFLICT')throw e;personalFailure=code(e);}
  // Three bounded four-date pages at most. Save progress after every page; no
  // browser/background timer and no larger public Reader pagination contract.
- const planned=verifiedCalendar.dates.filter(d=>!byDate.has(d)).slice(-12).reverse(),errors:{date:string;errorCode:string}[]=[],attemptedDates:string[]=[];
+ const planned=preferPersonal&&market==='上櫃'&&personalFinmindAllowed()?[]:verifiedCalendar.dates.filter(d=>!byDate.has(d)).slice(-12).reverse(),errors:{date:string;errorCode:string}[]=personalFailure?[{date:latest,errorCode:personalFailure}]:[],attemptedDates:string[]=[];
  for(let offset=0;offset<planned.length;offset+=4){
   if(offset>0&&Date.now()-started>1500)break; // Reserve up to 7s for two 3.5s waves.
   const batch=planned.slice(offset,offset+4),page=await officialInstitutionalPage(symbol,market,latest,undefined,batch);
   attemptedDates.push(...batch);errors.push(...page.errors);for(const row of page.days)byDate.set(row.date,row);
+  if(page.errors.some(e=>/TIMEOUT|NETWORK|HTTP_(?:307|500|502|503|504)$/.test(e.errorCode))&&personalFinmindAllowed()){
+   try{const rows=await personalFinmindInstitutional(symbol,latest),accepted=rows.filter(r=>r.market===market&&verifiedCalendar.dates.includes(r.date));
+    for(const row of accepted){const prior=byDate.get(row.date);if(prior&&(['foreign','trust','dealer','total','market'] as const).some(k=>prior[k]!==row[k]))throw Error('INSTITUTIONAL_DUPLICATE_DATE_CONFLICT');if(!prior)byDate.set(row.date,row);}
+    await retainInstitutionalProgress(symbol,market,latest,accepted);break;
+   }catch(e){if(e instanceof Error&&e.message==='INSTITUTIONAL_DUPLICATE_DATE_CONFLICT')throw e;errors.push({date:latest,errorCode:code(e)});break;}
+  }
+
   if(page.errors.some(e=>/HTTP_(?:401|403|429)$|RATE_LIMIT|AUTH|REDIRECT|CONTENT_TYPE/.test(e.errorCode)))break;
  }
  const history=verifiedCalendar.dates.flatMap(date=>byDate.has(date)?[byDate.get(date)]:[]),missingDates=verifiedCalendar.dates.filter(d=>!byDate.has(d));
@@ -73,7 +86,7 @@ export async function onlineInstitutionalHistory(symbol:string,market:string,lat
 }
 export async function enrichOfficialAnalysis(detail:any){
  const symbol=detail.id,market=detail.market,errors:any[]=[];const ds={...detail.datasets};
- const personal=market==='上櫃'&&personalFinmindAllowed()&&['finmind-personal','yahoo-personal','mis-personal'].includes(detail.latestOfficialQuote?.provider),latest=detail.latestQuoteDate||detail.latestPriceDate||detail.bars.at(-1)?.date;
+ const personal=market==='上櫃'&&personalFinmindAllowed()&&['finmind-personal','yahoo-personal','mis-personal'].includes(detail.latestOfficialQuote?.provider),latest=institutionalHistoryAnchor(detail)||latestCompletedDate();
  const revenueJob=personal?personalRevenueFallback(symbol):onlineRevenue(symbol,market,detail.revenueHistory||[]),valuationJob=personal?personalFinmindRows('TaiwanStockPER',symbol,latestCompletedDate()).then(rows=>normalizeFinmindPer(rows,symbol)):onlineValuation(symbol,market);
  const jobs=await Promise.allSettled([revenueJob,valuationJob,personal?Promise.resolve(null):onlineFinancial(symbol,market),personal?Promise.allSettled([revenueJob,valuationJob]).then(()=>onlineInstitutionalHistory(symbol,market,latest,detail.institutionalHistory||[],detail.institutionalCalendar||[],true)):onlineInstitutionalHistory(symbol,market,latest,detail.institutionalHistory||[],detail.institutionalCalendar||[])]);
  let result={...detail,datasets:ds};

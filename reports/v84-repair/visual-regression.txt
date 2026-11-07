@@ -1,0 +1,193 @@
+✔ seven nodes use existing score and carry short status plus evidence (66.225548ms)
+✖ industry classification alone never invents a bullish industry outlook (22.547298ms)
+✔ institutional grouped bars retain each daily positive and negative value in lots (10.231332ms)
+✔ institutional 5/10/20/30 ranges map valid trading rows, not calendar days (41.356415ms)
+✔ bullish/bearish institutions remain opposite signed bars (12.010306ms)
+✔ partial daily groups remain null; missing history is not zero filled (12.213933ms)
+✔ invalid or failed publication never draws institutional/revenue snapshots (53.603268ms)
+✔ revenue 6/12/24M uses same resolved amounts and existing YoY/MoM (21.601601ms)
+✔ missing revenue month draws only available records, not zero/estimated values (14.688258ms)
+✔ PE low/fair/high marker reflects actual quartiles (43.438027ms)
+✖ negative EPS, missing or negative PE and insufficient peers never draw fake range (19.276351ms)
+✔ F1 levels reuse existing CDP formula and shared precise formatter (13.269947ms)
+✔ F1 marker clamps outside bounds without inventing a new level (18.970901ms)
+✔ F1 missing/unvalidated price never draws and flat levels stay finite (24.225641ms)
+✔ institutional tooltip retains one-share precision in lots (0.850153ms)
+✔ tap/hover selection clamps at ends and uses meaningful dates (0.26466ms)
+✔ mobile chart typography and sizing tokens are theme aware (0.494847ms)
+✔ PE renderer suppresses range when unavailable (28.789198ms)
+✔ F1 renderer shows all actual prices, names and checkpoint states (28.998946ms)
+✔ seven reasons start collapsed and statuses are visible (42.587388ms)
+✖ visuals use existing tab placement and no parallel data fetching (1.109755ms)
+ℹ tests 21
+ℹ suites 0
+ℹ pass 18
+ℹ fail 3
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 873.81561
+
+✖ failing tests:
+
+test at tests/stock-visuals.test.mjs:4:1
+✖ industry classification alone never invents a bullish industry outlook (22.547298ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + 'watch'
+  - 'unavailable'
+  
+      at TestContext.<anonymous> (file:///workspace/work/tpex-header-evidence/tests/stock-visuals.test.mjs:4:126)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1382:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:960:18)
+      at Test.postRun (node:internal/test_runner/test:1522:19)
+      at Test.run (node:internal/test_runner/test:1447:12)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'watch',
+    expected: 'unavailable',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests/stock-visuals.test.mjs:13:1
+✖ negative EPS, missing or negative PE and insufficient peers never draw fake range (19.276351ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + {
+  +   dataDate: '2026-11-05',
+  +   marker: 60.60606060606061,
+  +   median: 18,
+  +   pe: 20,
+  +   peerDate: '2026-11-05',
+  +   q1: 15,
+  +   q1Position: 45.45454545454545,
+  +   q3: 22,
+  +   q3Position: 66.66666666666666,
+  +   sampleCount: 7,
+  +   stale: undefined,
+  +   state: '合理區'
+  + }
+  - null
+  
+      at TestContext.<anonymous> (file:///workspace/work/tpex-header-evidence/tests/stock-visuals.test.mjs:13:142)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1382:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:960:18)
+      at Test.postRun (node:internal/test_runner/test:1522:19)
+      at Test.run (node:internal/test_runner/test:1447:12)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: { pe: 20, q1: 15, q3: 22, median: 18, marker: 60.60606060606061, q1Position: 45.45454545454545, q3Position: 66.66666666666666, state: '合理區', sampleCount: 7, dataDate: '2026-11-05', peerDate: '2026-11-05', stale: undefined },
+    expected: null,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests/stock-visuals.test.mjs:26:1
+✖ visuals use existing tab placement and no parallel data fetching (1.109755ms)
+  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /hidden=\{detailTab!=="overview"\}><SevenAspects data=\{resolved\}/. Input:
+  
+  "'use client';\n" +
+    "import {isReadableStockResponse} from '@/lib/stock-client-cache';\n" +
+    "import {OtcChipsReadout,OtcQuoteReadout} from './otc-fallback-panels';\n" +
+    "import {IntegratedObservation} from './integrated-observation';\n" +
+    "import {applyInstitutionalContinuation,mergeInstitutionalRefresh} from '@/lib/institutional-refresh-state';\n" +
+    "import {intradayErrorMessage} from '@/lib/intraday-source-policy';\n" +
+    "import {requestNativeMarketUpdate,NATIVE_PUBLICATION_CHANGED} from '@/lib/native-market-refresh-client';\n" +
+    "import {DataUpdateStatus} from './data-update-status';\n" +
+    '\n' +
+    "import {premiumAssessment} from '@/lib/premium-assessment';\n" +
+    "import {PremiumThemeToggle} from '../../preview/premium-theme';\n" +
+    "import {PremiumHero} from '@/preview/premium-hero';\n" +
+    "import {PremiumSevenSteps,PremiumAssessmentDetails,PremiumOverviewSignals,PremiumCompanyBusiness} from '@/preview/premium-seven-steps';\n" +
+    "import {PremiumInstitutionalChart} from '@/preview/premium-institutional';\n" +
+    "import {MidnightF1} from '@/preview/midnight-f1';\n" +
+    "import {MidnightPeerPe} from '@/preview/midnight-pe';\n" +
+    "import {formatPrice,formatVolume} from '@/lib/price-format';\n" +
+    "import {provisionalSeries,validateLiveQuote} from '@/lib/live-market';\n" +
+    "import {resolveStockData} from '@/lib/stock-resolved';\n" +
+    "import {SevenAspects} from '@/components/stock/visuals/seven-aspects';\n" +
+    "import {InstitutionalChart} from '@/components/stock/visuals/institutional-chart';\n" +
+    "import {RevenueChart} from '@/components/stock/visuals/revenue-chart';\n" +
+    "import {PeerPeChart} from '@/components/stock/visuals/peer-pe-chart';\n" +
+    "import {StockDetailTabs,type StockDetailTab,stockTabFromSearch,STOCK_TAB_STORAGE} from '@/components/stock/stock-detail-tabs';\n" +
+    "import {F1Cdp,SevenSteps,StockEtfEvidence} from '@/components/stock/stock-research-panels';\n" +
+    "import {DecisionOverview} from '@/components/stock/decision-overview';\n" +
+    "import {StockNewsPanel} from '@/components/stock/stock-news-panel';\n" +
+    "import {ValuationRevenue} from '@/components/stock/revenue-trends';\n" +
+    "import {stockSummary,cachedStock,rememberStock,stockQuery,stockRequestKey} from '@/lib/stock-client-cache';\n" +
+    "import {intradayTechnical,assertIntradayPublication,chartTimeLabel} from '@/lib/intraday-candles';\n" +
+    "import {IntradayChartStatus} from './intraday-chart-status';\n" +
+    "import {CandleChart} from './candle-chart';\n" +
+    "import {CHART_RANGES,visibleBarCount} from '@/lib/chart-range';\n" +
+    "import {formatIntradayPrice} from '@/lib/intraday-chart-presentation';\n" +
+    "import {adjustedHistoryState} from '@/lib/adjusted-history-state';\n" +
+    "import {stockChartView} from '@/lib/stock-chart-state';\n" +
+    "import {chineseStockName,visibleIndustry} from '@/lib/stock-display';\n" +
+    "import type {Timeframe} from '@/lib/timeframes';\n" +
+    "import {useCoreMode} from '@/lib/core-access';\n" +
+    "import {DeductionPanel} from '@/components/stock/deduction-panel';\n" +
+    "import {LivePrice} from '@/components/stock/live-price';\n" +
+    "import {useEffect,useState,useRef,useMemo,useId} from 'react';\n" +
+    "import {Search,Activity,RefreshCw,Info,BarChart3} from 'lucide-react';\n" +
+    "import {Table,TableBody,TableCell,TableHead,TableHeader,TableRow} from '@/components/ui/table';\n" +
+    "import {selectedBarIndex} from '@/lib/chart-selection';\n" +
+    "import {PatternPanel} from '@/components/stock/pattern-panel';\n" +
+    "import {FlowPanel} from '@/components/stock/flow-panel';\n" +
+    "import {InstitutionalPeriods} from '@/components/stock/fund-health-beta';\n" +
+    "import {TradePlanPanel} from '@/components/stock/trade-plan-panel';\n" +
+    "import {StockSearch} from '@/components/stock/stock-search';\n" +
+    "import {DayTheme} from '@/components/stock/day-theme';\n" +
+    "import {InstallApp} from '@/components/stock/install-app';\n" +
+    "import {Skeleton} from '@/components/ui/skeleton';\n" +
+    "import {MarketHub} from '@/components/stock/market-hub';\n" +
+    "import {AnalysisShare} from '@/components/stock/analysis-share';\n" +
+    '\n' +
+    "const fmt=(v:any,d=2)=>typeof v==='number'&&Number.isFinite(v)?v.toLocaleString('zh-TW',{maximumFractionDigits:d,minimumFractionDigits:d}):'—';\n" +
+    'function MemberBanner(){const mode=useCoreMode();return <div className="unlocked-banner"><span>{mode===\'unlocked\'?\'Stock Lens Premium · Unlocked・免登入\':mode===\'pending\'?\'確認會員狀態…\':mode===\'unauthorized\'?\'Stock Lens Premium · Locked・請登入或開通會員\':`Stock Lens Premium · Locked・${mode===\'trial\'?\'免費試用\':mode===\'admin\'?\'管理員\':\'授權會員\'}`}</span>{mode!==\'unlocked\'&&<a href="/account">{[\'trial\',\'member\',\'admin\'].includes(mode)?\'我的會員\':\'登入 / 註冊\'}</a>}</div>}\n' +
+    `function Panel({title,tag,children,className=''}:any){return <section className={'panel '+className}><div className="panel-head"><h2>{title}</h2>{tag&&<span>{tag}</span>}</div>{children}</section>}\n` +
+    `function Lines({series,colors=['#b45309','#087f8c'],bars=false}:any){const valid=(v:any)=>typeof v==='number'&&Number.isFinite(v),vals=series.flat().filter(valid),lo=Math.min(0,...vals),hi=Math.max(0,...vals),y=(v:number)=>115-(v-lo)/(hi-lo||1)*100;return <svg className="mini-chart" viewBox="0 0 300 130" role="img" aria-label="指標歷史走勢">{[20,65,115].map(n=><line key={n} x1="0" x2="300" y1={n} y2={n} stroke="#e4eaf3"/>)}{series.map((s:any[],j:number)=>{if(bars)return s.map((v,i)=>valid(v)?<rect key={i} x={i*300/s.length} y={Math.min(y(v),y(0))} width={Math.max(1,300/s.length-1)} height={Math.max(1,Math.abs(y(v)-y(0)))} fill={v>=0?'#d6364b':'#168348'}/>:null);let d='',drawing=false;for(let i=0;i<s.length;i++){if(!valid(s[i])){drawing=false;continue;}d+=(drawing?' L':' M')+i*300/Math.max(1,s.length-1)+','+y(s[i]);drawing=true;}return <path key={j} d={d} fill="none" stroke={colors[j]} strokeWidth="1.8"/>})}</svg>}\n` +
+    "export function StockHome({memberNavigation=false}:{memberNavigation?:boolean}){const [input,setInput]=useState('2383'),[sourceData,setData]=useState<any>(null),[busy,setBusy]=useState(false),[refreshingStock,setRefreshingStock]=useState(false),[refreshMessage,setRefreshMessage]=useState(''),[error,setError]=useState(''),[hoverIndex,setHoverIndex]=useState<number|null>(null),[activeView,setActiveView]=useState('today'),[limitState,setLimitState]=useState<'up'|'down'|null>(null);\n" +
+    " const clientScope=useId(),requestScope=memberNavigation?'private:'+clientScope:'public';\n" +
+    ' const requestSequence=useRef(0),refreshLock=useRef(false);\n' +
+    " const currentStock=useRef('');currentStock.current=sourceData?.id||'';\n" +
+    " useEffect(()=>{const receive=(event:Event)=>{const incoming=(event as CustomEvent).detail;if(!incoming||!Array.isArray(incoming.days)||!Array.isArray(incoming.calendarDates))return;setData((previous:any)=>previous?applyInstitutionalContinuation(previous,incoming):previous);};window.addEventListener('stock-lens-institutional-data',receive);return()=>window.removeEventListener('stock-lens-institutional-data',receive);},[]);\n" +
+    '\n' +
+    ' useEffect(()=>{if(memberNavigation)return;const published=()=>{if(currentStock.current)void load(currentStock.current);};window.addEventListener(NATIVE_PUBLICATION_CHANGED,published);return()=>window.removeEventListener(NATIVE_PUBLICATION_CHANGED,published)},[memberNavigation]);\n' +
+    " useEffect(()=>{if(!memberNavigation)return;const tab=new URLSearchParams(location.search).get('tab');if(tab&&['today','waterfall','ranking','watch'].includes(tab))setActiveView(tab)},[memberNavigation]);\n" +
+    " const [detailOpen,setDetailOpen]=useState(false),[selectedId,setSelectedId]=useState(''),[summary,setSummary]=useState<any>(null);\n" +
+    " const [visitedTabs,setVisitedTabs]=useState(()=>new Set<StockDetailTab>(['chips']));\n" +
+    " const [detailTab,setDetailTab]=useState<StockDetailTab>('chips'),[peerPe,setPeerPe]=useState<any>(null);\n" +
+    " const needsPeer=['fundamentals','overview','decision'].some(t=>visitedTabs.has(t as StockDetailTab)||detailTab===t),needsNews=visitedTabs.has('fundamentals')||detailTab==='fundamentals',needsAssessment=visitedTabs.has('overview')||visitedTabs.has('decision')||detailTab==='overview'||detailTab==='decision';\n" +
+    " useEffect(()=>{setDetailTab(stockTabFromSearch(location.search,(()=>{try{return localStorage.getItem(STOCK_TAB_STORAGE)}catch{return null}})()));if(!selectedId||!needsPeer)return;let active=true;const abort=new AbortController();stockQuery(stockRequestKey(selectedId,'peer-pe'),'/api/peer-pe?id='+encodeURIComponent(selectedId),{},300_000).then(j=>{if(active)setPeerPe(j)}).catch(()=>{if(active)setPeerPe({status:'unavailable',sampleCount:0})});return()=>{active=false;abort.abort()}},[selectedId,needsPeer]);\n" +
+    " function switchDetailTab(tab:StockDetailTab){setVisitedTabs(old=>old.has(tab)?old:new Set([...old,tab]));setDetailTab(tab);try{localStorage.setItem(STOCK_TAB_STORAGE,tab)}catch{}const url=new URL(location.href);url.searchParams.set('detailTab',tab);history.replaceState(history.state,'',url);const anchor=document.getElementById('stock-tabs-anchor');if(anchor&&anchor.getBoundingClientRect().top<0)anchor.scrollIntoView({block:'start',behavior:'instant'})}\n" +
+    " function openDecisionSection(key=''){switchDetailTab('decision');requestAnimationFrame(()=>{const target=document.getElementById('premium-decision-'+key)||document.getElementById('premium-decision-analysis');if(target instanceof HTMLDetailsElement)target.open=true;target?.scrollIntoView({block:'start',behavior:'instant'})})}\n" +
+    ' const [newsData,setNewsData]=useState<any>(null);\n' +
+    ' useEffect(()=>{setPeerPe(null);setNewsData(null);},[selectedId]);\n' +
+    ' const [liveQuote,setLiveQuote]=useState<any>(null);\n' +
+    " useEffect(()=>{if(!selectedId||!needsNews)return;let active=true,timer:ReturnType<typeof setTimeout>,attempts=0;const read=async()=>{try{const result=await stockQuery(stockRequestKey(selectedId,'news'),'/api/stock-news?id='+encodeURIComponent(selectedId),{cache:'no-store'},30_000);if(!active)return;setNewsData(result);if(result.needsRefresh&&attempts++<10)timer=setTimeout(read,3000)}catch{}};void read();return()=>{active=false;clearTimeout(timer)}},[selectedId,needsNews]);\n" +
+    " useEffect(()=>{if(!sourceData?.id||!sourceData.needsInstitutionalRefresh)return;let active=true,timer:ReturnType<typeof setTimeout>,attempts=0;const read=async()=>{try{const result=await stockQuery(stockRequestKey(sourceData.id,'secondary',sourceData.priceDataDate,requestScope),'/api/stock?id='+encodeURIComponent(sourceData.id)+'&secondary=1',{cache:'no-store'},3000);if(!active)return;"... 27291 more characters
+  
+      at TestContext.<anonymous> (file:///workspace/work/tpex-header-evidence/tests/stock-visuals.test.mjs:26:151)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1382:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:960:18)
+      at Test.postRun (node:internal/test_runner/test:1522:19)
+      at Test.run (node:internal/test_runner/test:1447:12)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: '\'use client\';\nimport {isReadableStockResponse} from \'@/lib/stock-client-cache\';\nimport {OtcChipsReadout,OtcQuoteReadout} from \'./otc-fallback-panels\';\nimport {IntegratedObservation} from \'./integrated-observation\';\nimport {applyInstitutionalContinuation,mergeInstitutionalRefresh} from \'@/lib/institutional-refresh-state\';\nimport {intradayErrorMessage} from \'@/lib/intraday-source-policy\';\nimport {requestNativeMarketUpdate,NATIVE_PUBLICATION_CHANGED} from \'@/lib/native-market-refresh-client\';\nimport {DataUpdateStatus} from \'./data-update-status\';\n\nimport {premiumAssessment} from \'@/lib/premium-assessment\';\nimport {PremiumThemeToggle} from \'../../preview/premium-theme\';\nimport {PremiumHero} from \'@/preview/premium-hero\';\nimport {PremiumSevenSteps,PremiumAssessmentDetails,PremiumOverviewSignals,PremiumCompanyBusiness} from \'@/preview/premium-seven-steps\';\nimport {PremiumInstitutionalChart} from \'@/preview/premium-institutional\';\nimport {MidnightF1} from \'@/preview/midnight-f1\';\nimport {MidnightPeerPe} from \'@/preview/midnight-pe\';\nimport {formatPrice,formatVolume} from \'@/lib/price-format\';\nimport {provisionalSeries,validateLiveQuote} from \'@/lib/live-market\';\nimport {resolveStockData} from \'@/lib/stock-resolved\';\nimport {SevenAspects} from \'@/components/stock/visuals/seven-aspects\';\nimport {InstitutionalChart} from \'@/components/stock/visuals/institutional-chart\';\nimport {RevenueChart} from \'@/components/stock/visuals/revenue-chart\';\nimport {PeerPeChart} from \'@/components/stock/visuals/peer-pe-chart\';\nimport {StockDetailTabs,type StockDetailTab,stockTabFromSearch,STOCK_TAB_STORAGE} from \'@/components/stock/stock-detail-tabs\';\nimport {F1Cdp,SevenSteps,StockEtfEvidence} from \'@/components/stock/stock-research-panels\';\nimport {DecisionOverview} from \'@/components/stock/decision-overview\';\nimport {StockNewsPanel} from \'@/components/stock/stock-news-panel\';\nimport {ValuationRevenue} from \'@/components/stock/revenue-trends\';\nimport {stockSummary,cachedStock,rememberStock,stockQuery,stockRequestKey} from \'@/lib/stock-client-cache\';\nimport {intradayTechnical,assertIntradayPublication,chartTimeLabel} from \'@/lib/intraday-candles\';\nimport {IntradayChartStatus} from \'./intraday-chart-status\';\nimport {CandleChart} from \'./candle-chart\';\nimport {CHART_RANGES,visibleBarCount} from \'@/lib/chart-range\';\nimport {formatIntradayPrice} from \'@/lib/intraday-chart-presentation\';\nimport {adjustedHistoryState} from \'@/lib/adjusted-history-state\';\nimport {stockChartView} from \'@/lib/stock-chart-state\';\nimport {chineseStockName,visibleIndustry} from \'@/lib/stock-display\';\nimport type {Timeframe} from \'@/lib/timeframes\';\nimport {useCoreMode} from \'@/lib/core-access\';\nimport {DeductionPanel} from \'@/components/stock/deduction-panel\';\nimport {LivePrice} from \'@/components/stock/live-price\';\nimport {useEffect,useState,useRef,useMemo,useId} from \'react\';\nimport {Search,Activity,RefreshCw,Info,BarChart3} from \'lucide-react\';\nimport {Table,TableBody,TableCell,TableHead,TableHeader,TableRow} from \'@/components/ui/table\';\nimport {selectedBarIndex} from \'@/lib/chart-selection\';\nimport {PatternPanel} from \'@/components/stock/pattern-panel\';\nimport {FlowPanel} from \'@/components/stock/flow-panel\';\nimport {InstitutionalPeriods} from \'@/components/stock/fund-health-beta\';\nimport {TradePlanPanel} from \'@/components/stock/trade-plan-panel\';\nimport {StockSearch} from \'@/components/stock/stock-search\';\nimport {DayTheme} from \'@/components/stock/day-theme\';\nimport {InstallApp} from \'@/components/stock/install-app\';\nimport {Skeleton} from \'@/components/ui/skeleton\';\nimport {MarketHub} from \'@/components/stock/market-hub\';\nimport {AnalysisShare} from \'@/components/stock/analysis-share\';\n\nconst fmt=(v:any,d=2)=>typeof v===\'number\'&&Number.isFinite(v)?v.toLocaleString(\'zh-TW\',{maximumFractionDigits:d,minimumFractionDigits:d}):\'—\';\nfunction MemberBanner(){const mode=useCoreMode();return <div className="unlocked-banner"><span>{mode===\'unlocked\'?\'Stock Lens Premium · Unlocked・免登入\':mode===\'pending\'?\'確認會員狀態…\':mode===\'unauthorized\'?\'Stock Lens Premium · Locked・請登入或開通會員\':`Stock Lens Premium · Locked・${mode===\'trial\'?\'免費試用\':mode===\'admin\'?\'管理員\':\'授權會員\'}`}</span>{mode!==\'unlocked\'&&<a href="/account">{[\'trial\',\'member\',\'admin\'].includes(mode)?\'我的會員\':\'登入 / 註冊\'}</a>}</div>}\nfunction Panel({title,tag,children,className=\'\'}:any){return <section className={\'panel \'+className}><div className="panel-head"><h2>{title}</h2>{tag&&<span>{tag}</span>}</div>{children}</section>}\nfunction Lines({series,colors=[\'#b45309\',\'#087f8c\'],bars=false}:any){const valid=(v:any)=>typeof v===\'number\'&&Number.isFinite(v),vals=series.flat().filter(valid),lo=Math.min(0,...vals),hi=Math.max(0,...vals),y=(v:number)=>115-(v-lo)/(hi-lo||1)*100;return <svg className="mini-chart" viewBox="0 0 300 130" role="img" aria-label="指標歷史走勢">{[20,65,115].map(n=><line key={n} x1="0" x2="300" y1={n} y2={n} stroke="#e4eaf3"/>)}{series.map((s:any[],j:number)=>{if(bars)return s.map((v,i)=>valid(v)?<rect key={i} x={i*300/s.length} y={Math.min(y(v),y(0))} width={Math.max(1,300/s.length-1)} height={Math.max(1,Math.abs(y(v)-y(0)))} fill={v>=0?\'#d6364b\':\'#168348\'}/>:null);let d=\'\',drawing=false;for(let i=0;i<s.length;i++){if(!valid(s[i])){drawing=false;continue;}d+=(drawing?\' L\':\' M\')+i*300/Math.max(1,s.length-1)+\',\'+y(s[i]);drawing=true;}return <path key={j} d={d} fill="none" stroke={colors[j]} strokeWidth="1.8"/>})}</svg>}\nexport function StockHome({memberNavigation=false}:{memberNavigation?:boolean}){const [input,setInput]=useState(\'2383\'),[sourceData,setData]=useState<any>(null),[busy,setBusy]=useState(false),[refreshingStock,setRefreshingStock]=useState(false),[refreshMessage,setRefreshMessage]=useState(\'\'),[error,setError]=useState(\'\'),[hoverIndex,setHoverIndex]=useState<number|null>(null),[activeView,setActiveView]=useState(\'today\'),[limitState,setLimitState]=useState<\'up\'|\'down\'|null>(null);\n const clientScope=useId(),requestScope=memberNavigation?\'private:\'+clientScope:\'public\';\n const requestSequence=useRef(0),refreshLock=useRef(false);\n const currentStock=useRef(\'\');currentStock.current=sourceData?.id||\'\';\n useEffect(()=>{const receive=(event:Event)=>{const incoming=(event as CustomEvent).detail;if(!incoming||!Array.isArray(incoming.days)||!Array.isArray(incoming.calendarDates))return;setData((previous:any)=>previous?applyInstitutionalContinuation(previous,incoming):previous);};window.addEventListener(\'stock-lens-institutional-data\',receive);return()=>window.removeEventListener(\'stock-lens-institutional-data\',receive);},[]);\n\n useEffect(()=>{if(memberNavigation)return;const published=()=>{if(currentStock.current)void load(currentStock.current);};window.addEventListener(NATIVE_PUBLICATION_CHANGED,published);return()=>window.removeEventListener(NATIVE_PUBLICATION_CHANGED,published)},[memberNavigation]);\n useEffect(()=>{if(!memberNavigation)return;const tab=new URLSearchParams(location.search).get(\'tab\');if(tab&&[\'today\',\'waterfall\',\'ranking\',\'watch\'].includes(tab))setActiveView(tab)},[memberNavigation]);\n const [detailOpen,setDetailOpen]=useState(false),[selectedId,setSelectedId]=useState(\'\'),[summary,setSummary]=useState<any>(null);\n const [visitedTabs,setVisitedTabs]=useState(()=>new Set<StockDetailTab>([\'chips\']));\n const [detailTab,setDetailTab]=useState<StockDetailTab>(\'chips\'),[peerPe,setPeerPe]=useState<any>(null);\n const needsPeer=[\'fundamentals\',\'overview\',\'decision\'].some(t=>visitedTabs.has(t as StockDetailTab)||detailTab===t),needsNews=visitedTabs.has(\'fundamentals\')||detailTab===\'fundamentals\',needsAssessment=visitedTabs.has(\'overview\')||visitedTabs.has(\'decision\')||detailTab===\'overview\'||detailTab===\'decision\';\n useEffect(()=>{setDetailTab(stockTabFromSearch(location.search,(()=>{try{return localStorage.getItem(STOCK_TAB_STORAGE)}catch{return null}})()));if(!selectedId||!needsPeer)return;let active=true;const abort=new AbortController();stockQuery(stockRequestKey(selectedId,\'peer-pe\'),\'/api/peer-pe?id=\'+encodeURIComponent(selectedId),{},300_000).then(j=>{if(active)setPeerPe(j)}).catch(()=>{if(active)setPeerPe({status:\'unavailable\',sampleCount:0})});return()=>{active=false;abort.abort()}},[selectedId,needsPeer]);\n function switchDetailTab(tab:StockDetailTab){setVisitedTabs(old=>old.has(tab)?old:new Set([...old,tab]));setDetailTab(tab);try{localStorage.setItem(STOCK_TAB_STORAGE,tab)}catch{}const url=new URL(location.href);url.searchParams.set(\'detailTab\',tab);history.replaceState(history.state,\'\',url);const anchor=document.getElementById(\'stock-tabs-anchor\');if(anchor&&anchor.getBoundingClientRect().top<0)anchor.scrollIntoView({block:\'start\',behavior:\'instant\'})}\n function openDecisionSection(key=\'\'){switchDetailTab(\'decision\');requestAnimationFrame(()=>{const target=document.getElementById(\'premium-decision-\'+key)||document.getElementById(\'premium-decision-analysis\');if(target instanceof HTMLDetailsElement)target.open=true;target?.scrollIntoView({block:\'start\',behavior:\'instant\'})})}\n const [newsData,setNewsData]=useState<any>(null);\n useEffect(()=>{setPeerPe(null);setNewsData(null);},[selectedId]);\n const [liveQuote,setLiveQuote]=useState<any>(null);\n useEffect(()=>{if(!selectedId||!needsNews)return;let active=true,timer:ReturnType<typeof setTimeout>,attempts=0;const read=async()=>{try{const result=await stockQuery(stockRequestKey(selectedId,\'news\'),\'/api/stock-news?id=\'+encodeURIComponent(selectedId),{cache:\'no-store\'},30_000);if(!active)return;setNewsData(result);if(result.needsRefresh&&attempts++<10)timer=setTimeout(read,3000)}catch{}};void read();return()=>{active=false;clearTimeout(timer)}},[selectedId,needsNews]);\n useEffect(()=>{if(!sourceData?.id||!sourceData.needsInstitutionalRefresh)return;let active=true,timer:ReturnType<typeof setTimeout>,attempts=0;const read=async()=>{try{const result=await stockQuery(stockRequestKey(sourceData.id,\'secondary\',sourceData.priceDataDate,requestScope),\'/api/stock?id=\'+encodeURIComponent(sourceData.id)+\'&secondary=1\',{cache:\'no-store\'},3000);if(!active)return;'... 27291 more characters,
+    expected: /hidden=\{detailTab!=="overview"\}><SevenAspects data=\{resolved\}/,
+    operator: 'match',
+    diff: 'simple'
+  }
