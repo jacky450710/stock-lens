@@ -29,3 +29,13 @@
 
 .sector-star-canvas .sector-origin{position:absolute;left:50%;top:50%;transform:translate(4px,3px);font-size:11px;color:var(--muted-foreground)}
 .sector-star-canvas .q:before{content:"● ";font-size:9px}
+
+/* v84: isolate detail headings from legacy horizontal card-header styles. */
+.sector-flow-detail>.sector-detail-header{display:block!important;width:100%;min-width:0}
+.sector-detail-header .sector-title-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;min-width:0}
+.sector-detail .sector-title-row h3{font-size:20px;font-weight:700;white-space:nowrap;margin:0;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.sector-title-row .sector-state{white-space:nowrap;flex-shrink:0}
+.sector-detail-header>p{display:block;width:100%;margin:12px 0 0;white-space:normal;overflow-wrap:anywhere}
+.premium-flow-summary>div{min-width:0;overflow:hidden}
+.premium-flow-summary>div small{display:block;font-size:12px!important;white-space:normal!important;overflow-wrap:anywhere;line-height:1.5}
+@media(max-width:760px){.premium-main #stock-analysis-start.stock-detail-safe-top{padding-top:max(56px,calc(env(safe-area-inset-top) + 20px));scroll-margin-top:16px}.sector-star-canvas .fund-bubble{transition:none!important;animation:none!important}}

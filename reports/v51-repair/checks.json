@@ -1,0 +1,70 @@
+{
+  "sourceAffected": {
+    "pass": 69,
+    "fail": 0
+  },
+  "sourceCore": {
+    "pass": 263,
+    "fail": 0
+  },
+  "locked": {
+    "pass": 85,
+    "fail": 0,
+    "skip": 2,
+    "skipReason": "Source-only provider integration; those modules are intentionally absent from Locked"
+  },
+  "visualExtended": {
+    "pass": 18,
+    "fail": 3,
+    "baselinePass": 18,
+    "baselineFail": 3
+  },
+  "build": {
+    "source": "PASS",
+    "locked": "PASS"
+  },
+  "typescript": {
+    "source": {
+      "baseline": 127,
+      "head": 127,
+      "new": 0
+    },
+    "locked": {
+      "baseline": 137,
+      "head": 137,
+      "new": 0
+    }
+  },
+  "changedFileLint": {
+    "source": {
+      "baselineDiagnosticCount": 139,
+      "head": 139,
+      "new": 0
+    },
+    "locked": {
+      "baselineDiagnosticCount": 88,
+      "head": 88,
+      "new": 0
+    }
+  },
+  "sharedHashes": {
+    "lib/stock-visual-data.ts": "9d06b9b710fb0e32e9cbd2dff4569a76e782210e3f8d532f0965fbe1ff46b387",
+    "lib/institutional-history-anchor.ts": "f1a005f0740f5af7d39f57d6395905fd2f1c009fc70b63bcb4ed060074965ad7",
+    "lib/fund-bubble-layout.ts": "502ea8494e0c40632c4385eec338bcabd254bb1e2bfc0568c8595d86519cd66e",
+    "components/stock/stock-home.tsx": "6d2342c09e7e05dfed39a0593c8770b0626a5a5777a8d549bba2946efeb9ccf9",
+    "components/stock/fund-flow-map.tsx": "657e7b43d538c47c120f1c187e5f23e46fd4d42f4778aaf387b259506d843875",
+    "components/stock/sector-flow-detail.tsx": "791c246652f6b13200cfca738c83e319e3ab2e6be259e73398e41c371054a3ad",
+    "components/stock/sector-flow.css": "55fd7b876f9ddbe83b72a671de7198f3907cd587dbd3575ca7db9f65b6c2d0fd",
+    "preview/premium-institutional.tsx": "d560685af543d4109a0f512aa1d974bae5c253227e7355e25a1ea8e2759c3a2e",
+    "tests/v84-stale-institutional-ui.test.mjs": "7964ac9a4e65b18027c0e32327d5568124e3260a392ee601b6978225bdbd8978"
+  },
+  "formalLogs": {
+    "limit": 100,
+    "returned": 100,
+    "minutes": 60,
+    "relevant2344Event": "NOT_FOUND_WITHIN_TRUNCATED_WINDOW; not evidence of absence"
+  },
+  "live2344LatestInstitutionalDate": "NOT_VERIFIED",
+  "mobileSafari": "PENDING",
+  "D1Operations": "NONE"
+}

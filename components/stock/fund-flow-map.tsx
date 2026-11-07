@@ -509,8 +509,7 @@ export function FundFlowMap({
             </div>
           )}
           <details className="flow-meta"><summary>資料詳情</summary>
-            金額為已知成分股小計，≈ 表示成分資料未齊。泡泡大小綜合法人資金規模與成交活躍度；X
-            軸為法人估算金額÷板塊成交金額，Y 軸為近 5 日與前 5
+            金額為已知成分股小計，≈ 表示成分資料未齊。泡泡大小與 X 軸依法人估算淨額絕對規模，Y 軸為近 5 日與前 5
             日平均資金強度差。法人金額以股數×可取得收盤價估算。
             {!historyReady && (
               <>
