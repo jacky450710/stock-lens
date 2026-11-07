@@ -1,0 +1,50 @@
+{
+  "source": {
+    "id": "appgdep_6aeec26b750c8191b39ef57e172ff1ee",
+    "project_id": "appgprj_6ac7d3e5dd448191a733e606cae4b7b2",
+    "title": "Stock Lens V2 – Premium Unlocked",
+    "version_id": "appgprj_6ac7d3e5dd448191a733e606cae4b7b2~appgver_4f15f8fe5a24819187f1f3b9469d0134",
+    "type": "publish",
+    "status": "succeeded",
+    "url": "https://stock-lens-v2-premium-preview-jacky.jacky-peggy-6679.chatgpt.site",
+    "has_mcp": false,
+    "screenshot_asset_pointer": null,
+    "provider_deployment_id": "site---6ac7d3e5dd448191a733e606cae4b7b2",
+    "failure_message": null,
+    "env_set_revision": 23,
+    "updated_at": "2026-11-07T06:17:33.657847+00:00",
+    "version": 84,
+    "commit": "5d1e1c2bc6aa60436eb8e500a97342e8219be448"
+  },
+  "locked": {
+    "id": "appgdep_6aeec29180fc8191b4ee2b9fb9336c67",
+    "project_id": "appgprj_6ad569d4c89c8191a573bd4568f3bcda",
+    "title": "Stock Lens – Deployment Probe",
+    "version_id": "appgprj_6ad569d4c89c8191a573bd4568f3bcda~appgver_dac65ce866f88191a8cb16982d2b2565",
+    "type": "publish",
+    "status": "succeeded",
+    "url": "https://stock-lens-deployment-probe.jacky-peggy-6679.chatgpt.site",
+    "has_mcp": false,
+    "screenshot_asset_pointer": null,
+    "provider_deployment_id": "site---6ad569d4c89c8191a573bd4568f3bcda",
+    "failure_message": null,
+    "env_set_revision": 4,
+    "updated_at": "2026-11-07T06:18:09.866351+00:00",
+    "version": 51,
+    "commit": "fc81de871992bdb4ca17fa14c5e378112004df5e"
+  },
+  "verification": {
+    "deployment": "Native succeeded and saved SHA/version matched",
+    "production2344LatestDate": "PENDING",
+    "productionOTCLatestDate": "PENDING",
+    "iPhoneSafari": "PENDING: no callable browser/CUA tool",
+    "postDeploymentErrors": {
+      "source": 0,
+      "locked": 0,
+      "minutes": 3,
+      "limit": 20,
+      "note": "Limited retained logs; not user-flow acceptance"
+    }
+  },
+  "formalD1Operations": "NONE"
+}
