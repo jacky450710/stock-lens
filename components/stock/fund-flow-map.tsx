@@ -7,7 +7,7 @@ import {mergeDatedRows} from "@/lib/sector-leaders";
 import {researchSectorFrame,sectorFlowDetail} from "@/lib/fund-sector-model";
 import {QUADRANTS,placeQuadrantBubbles} from "@/lib/fund-bubble-layout";
 import {SectorFlowDetail} from "./sector-flow-detail";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useRef } from "react";
 import {
   ChevronLeft,
   ChevronRight,
@@ -254,7 +254,10 @@ export function FundFlowMap({
         : signaled.filter((s) => s.resonance?.kind === resFilter),
     [signaled, resFilter],
   );
-  const placement=useMemo(()=>placeQuadrantBubbles(filtered.filter(s=>quadrantFilter==='all'||s.quadrant===quadrantFilter),focusMode),[filtered,quadrantFilter,focusMode]);
+  const canvasRef=useRef<HTMLDivElement>(null);
+  const [canvasWidth,setCanvasWidth]=useState(320),[bubblePage,setBubblePage]=useState(0);
+  useEffect(()=>{const node=canvasRef.current;if(!node)return;const sync=()=>setCanvasWidth(node.clientWidth||320);const observer=new ResizeObserver(sync);observer.observe(node);return ()=>observer.disconnect();},[view]);
+  const placement=useMemo(()=>placeQuadrantBubbles(filtered.filter(s=>quadrantFilter==='all'||s.quadrant===quadrantFilter),focusMode,canvasWidth,bubblePage),[filtered,quadrantFilter,focusMode,canvasWidth,bubblePage]);
   const visible=placement.nodes,
     selected = signaled.find((s) => s.name === selectedName) || visible[0] || signaled[0],
     hotspots = historyReady
@@ -413,18 +416,19 @@ export function FundFlowMap({
             ))}
           </div>
           <div className="quadrant-summary" role="group" aria-label="四象限板塊篩選"><button aria-pressed={quadrantFilter==='all'} onClick={()=>setQuadrantFilter('all')}>全部象限</button>{QUADRANTS.map(q=><button key={q.id} aria-pressed={quadrantFilter===q.id} onClick={()=>{setQuadrantFilter(q.id);setSelectedName('')}}>{q.label} <b>{filtered.filter(s=>s.quadrant===q.id).length}</b></button>)}<span>逆勢買超 {filtered.filter(s=>s.netAmount>0&&(sectorFlowDetail(s.name,normalized,current.date,1,kind)?.priceChange??0)<0).length} 個板塊</span></div>
-          <div className="bubble-density" role="group" aria-label="泡泡顯示密度"><button aria-pressed={focusMode} onClick={()=>setFocusMode(true)}>重點 · 每象限最多4個</button><button aria-pressed={!focusMode} onClick={()=>setFocusMode(false)}>全部</button><small>同象限內分離排布，精確強度見列表；手機可左右滑動星圖。</small></div>
+          <div className="bubble-density" role="group" aria-label="泡泡顯示密度"><button aria-pressed={focusMode} onClick={()=>setFocusMode(true)}>重點 · 每象限最多4個</button><button aria-pressed={!focusMode} onClick={()=>setFocusMode(false)}>全部</button><small>同象限內分離排布，精確強度見列表；四象限同屏；全部模式分頁顯示，每象限每頁最多4個。</small></div>
+          {!focusMode&&<div className="bubble-density"><button disabled={placement.currentPage===0} onClick={()=>setBubblePage(placement.currentPage-1)}>上一頁</button><span>{placement.currentPage+1} / {placement.pages}</span><button disabled={placement.currentPage+1>=placement.pages} onClick={()=>setBubblePage(placement.currentPage+1)}>下一頁</button></div>}
           {view === "map" ? (
-            <div className="star-scroll sector-star-scroll">
+            <div ref={canvasRef} className="star-scroll sector-star-scroll">
               {!visible.length&&<p className="flow-coverage-note" role="status">尚無足夠的逐日資料定位象限；可切換列表與板塊詳情查看已知資金。</p>}
               <div
                 className="star-canvas sector-star-canvas"
-                style={{minWidth:placement.width,height:placement.height}}
+                style={{height:placement.height}}
                 role="group"
                 aria-label={`${current.date} ${investorLabels[kind]}資金星圖`}
               >
                 <div className="axis axis-x" />
-                <div className="axis axis-y" />
+                <div className="axis axis-y" /><span className="sector-origin" aria-hidden="true">0</span>
                 <span className="q q1">
                   漲潮<small>加速流入</small>
                 </span>
@@ -464,7 +468,7 @@ export function FundFlowMap({
                             : s.resonance?.icon}
                         </i>
                       )}
-                      <b>{s.name}</b>
+                      <b title={s.name}>{s.name}</b>
                       <span>{s.coverageCount!==undefined&&s.coverageCount<s.count?'≈ ':''}{money(s.netAmount)}</span>
                     </button>
                   );
@@ -489,7 +493,7 @@ export function FundFlowMap({
                   }}
                 >
                   <span>
-                    <b>{s.name}</b>
+                    <b title={s.name}>{s.name}</b>
                     <small>
                       {s.major} → {s.theme}
                     </small>
@@ -533,7 +537,7 @@ export function FundFlowMap({
                 hotspots.map((s, i) => (
                   <button key={s.name} onClick={() => setSelectedName(s.name)}>
                     <em>{i + 1}</em>
-                    <b>{s.name}</b>
+                    <b title={s.name}>{s.name}</b>
                     <span>
                       近{period}日 {money(s.netAmount)}
                     </span>

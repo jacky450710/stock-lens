@@ -1,0 +1,53 @@
+{
+  "sourceAffected": {
+    "tests": 62,
+    "pass": 62
+  },
+  "sourceCore": {
+    "tests": 263,
+    "pass": 263
+  },
+  "lockedSecurityAndUI": {
+    "tests": 80,
+    "pass": 80
+  },
+  "extendedExisting": {
+    "tests": 22,
+    "pass": 18,
+    "fail": 4
+  },
+  "typescript": {
+    "source": {
+      "baseline": 127,
+      "head": 127,
+      "new": 0
+    },
+    "locked": {
+      "baseline": 137,
+      "head": 137,
+      "new": 0
+    }
+  },
+  "changedFileLint": {
+    "baseline": 12,
+    "head": 12,
+    "new": 0
+  },
+  "build": {
+    "source": "PASS",
+    "locked": "PASS"
+  },
+  "sharedHashes": {
+    "components/stock/fund-flow-map.tsx": "e9c28d60db07a1fc74b3bbd55f27848fc7e9bde86fe237d69fe4cf3e987eb758",
+    "components/stock/sector-flow-detail.tsx": "4fb013c8ea144a3361aabf4f847b17dbc9f29ee7e484ca473982a1f8f9bcd145",
+    "components/stock/sector-flow.css": "df208bea2c66f56a3762354daad3309fcdf2a1e3e5834274f569b55910c60dd7",
+    "lib/fund-bubble-layout.ts": "79f4573a7facc72b657a7453b0d095649202dbf189aa724fd1973e349c67565d",
+    "lib/fund-sector-model.ts": "55421b01a2629981a67bf1a4345d9dac0024909bf74337d4bdb72939ccfb49e2",
+    "lib/fund-sector-registry.ts": "4b3acd59b82b1f5575448bfddaa454bffe92db7095da5d73bdeb5eb4b80abf78",
+    "lib/industry-classification.ts": "a1bc2b66727450e8875e65adb670a6fb6ea138ead5b979efce4ebc27397c09f5",
+    "tests/fund-sector-v82.test.mjs": "c78a387b9a58ee126512920be9005b486d8d7e90a313ce6af306c7ce8efd70fc"
+  },
+  "browser": "UNAVAILABLE: environment capabilities=[]; no browser/cua tool in active inventory. No browser or Safari acceptance claimed.",
+  "D1Operations": "NONE",
+  "archiveMigrationArrays": []
+}

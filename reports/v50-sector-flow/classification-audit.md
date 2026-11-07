@@ -1,0 +1,200 @@
+# Complete local classification inventory
+
+All 126 exposed filters and 65 bubble baskets scanned across 2143 symbols. Sparse does not imply incorrect. Corporate business validation is incomplete; see references and UNKNOWN limits in JSON.
+
+| Filter | Members | Assessment |
+|---|---:|---|
+| official:10 | 31 | EXISTING_CLASSIFICATION_ONLY |
+| official:11 | 11 | EXISTING_CLASSIFICATION_ONLY |
+| official:12 | 44 | EXISTING_CLASSIFICATION_ONLY |
+| official:14 | 55 | EXISTING_CLASSIFICATION_ONLY |
+| official:15 | 28 | EXISTING_CLASSIFICATION_ONLY |
+| official:16 | 19 | EXISTING_CLASSIFICATION_ONLY |
+| official:17 | 31 | EXISTING_CLASSIFICATION_ONLY |
+| official:18 | 18 | EXISTING_CLASSIFICATION_ONLY |
+| official:20 | 52 | EXISTING_CLASSIFICATION_ONLY |
+| official:21 | 28 | EXISTING_CLASSIFICATION_ONLY |
+| official:22 | 61 | EXISTING_CLASSIFICATION_ONLY |
+| official:23 | 8 | EXISTING_CLASSIFICATION_ONLY |
+| official:24 | 96 | EXISTING_CLASSIFICATION_ONLY |
+| official:25 | 64 | EXISTING_CLASSIFICATION_ONLY |
+| official:26 | 68 | EXISTING_CLASSIFICATION_ONLY |
+| official:27 | 46 | EXISTING_CLASSIFICATION_ONLY |
+| official:28 | 104 | EXISTING_CLASSIFICATION_ONLY |
+| official:29 | 22 | EXISTING_CLASSIFICATION_ONLY |
+| official:30 | 11 | EXISTING_CLASSIFICATION_ONLY |
+| official:31 | 47 | EXISTING_CLASSIFICATION_ONLY |
+| official:32 | 0 | SPARSE_REQUIRES_REVIEW |
+| official:33 | 0 | SPARSE_REQUIRES_REVIEW |
+| official:34 | 0 | SPARSE_REQUIRES_REVIEW |
+| official:35 | 27 | EXISTING_CLASSIFICATION_ONLY |
+| official:36 | 13 | EXISTING_CLASSIFICATION_ONLY |
+| official:37 | 18 | EXISTING_CLASSIFICATION_ONLY |
+| official:38 | 11 | EXISTING_CLASSIFICATION_ONLY |
+| official:01 | 7 | EXISTING_CLASSIFICATION_ONLY |
+| official:02 | 24 | EXISTING_CLASSIFICATION_ONLY |
+| official:03 | 21 | EXISTING_CLASSIFICATION_ONLY |
+| official:04 | 42 | EXISTING_CLASSIFICATION_ONLY |
+| official:05 | 50 | EXISTING_CLASSIFICATION_ONLY |
+| official:06 | 16 | EXISTING_CLASSIFICATION_ONLY |
+| official:08 | 5 | EXISTING_CLASSIFICATION_ONLY |
+| official:09 | 7 | EXISTING_CLASSIFICATION_ONLY |
+| fine:晶圓代工 | 2 | SPARSE_REQUIRES_REVIEW |
+| fine:IC 設計 | 2 | SPARSE_REQUIRES_REVIEW |
+| fine:ASIC | 1 | SPARSE_REQUIRES_REVIEW |
+| fine:先進封裝 | 2 | SPARSE_REQUIRES_REVIEW |
+| fine:封裝測試 | 3 | SPARSE_REQUIRES_REVIEW |
+| fine:半導體設備 | 2 | SPARSE_REQUIRES_REVIEW |
+| fine:半導體材料 | 1 | SPARSE_REQUIRES_REVIEW |
+| fine:記憶體 | 6 | EXISTING_CLASSIFICATION_ONLY |
+| fine:測試介面 | 0 | SPARSE_REQUIRES_REVIEW |
+| fine:伺服器 ODM | 2 | SPARSE_REQUIRES_REVIEW |
+| fine:散熱／熱管理 | 8 | EXISTING_CLASSIFICATION_ONLY |
+| fine:精密樞紐／轉軸 | 1 | SPARSE_REQUIRES_REVIEW |
+| fine:液冷散熱零組件 | 2 | SPARSE_REQUIRES_REVIEW |
+| fine:電源供應 | 1 | SPARSE_REQUIRES_REVIEW |
+| fine:BBU 備援電池 | 0 | SPARSE_REQUIRES_REVIEW |
+| fine:高速連接器 | 0 | SPARSE_REQUIRES_REVIEW |
+| fine:機殼／機構件 | 0 | SPARSE_REQUIRES_REVIEW |
+| fine:網路交換器 | 1 | SPARSE_REQUIRES_REVIEW |
+| fine:PCB | 2 | SPARSE_REQUIRES_REVIEW |
+| fine:HDI | 0 | SPARSE_REQUIRES_REVIEW |
+| fine:IC 載板 | 2 | SPARSE_REQUIRES_REVIEW |
+| fine:ABF 載板 | 0 | SPARSE_REQUIRES_REVIEW |
+| fine:CCL | 1 | SPARSE_REQUIRES_REVIEW |
+| fine:鑽針與加工 | 1 | SPARSE_REQUIRES_REVIEW |
+| fine:PCB 設備 | 0 | SPARSE_REQUIRES_REVIEW |
+| fine:PCB 材料 | 0 | SPARSE_REQUIRES_REVIEW |
+| fine:光收發模組 | 0 | SPARSE_REQUIRES_REVIEW |
+| fine:光通訊零組件 | 3 | SPARSE_REQUIRES_REVIEW |
+| fine:矽光子 | 2 | SPARSE_REQUIRES_REVIEW |
+| fine:CPO | 2 | SPARSE_REQUIRES_REVIEW |
+| fine:網通設備 | 0 | SPARSE_REQUIRES_REVIEW |
+| fine:高速傳輸 | 0 | SPARSE_REQUIRES_REVIEW |
+| fine:無塵室工程 | 1 | SPARSE_REQUIRES_REVIEW |
+| fine:機電工程 | 1 | SPARSE_REQUIRES_REVIEW |
+| fine:重電設備 | 0 | SPARSE_REQUIRES_REVIEW |
+| fine:電力基礎設施 | 1 | SPARSE_REQUIRES_REVIEW |
+| fine:氣冷散熱 | 2 | SPARSE_REQUIRES_REVIEW |
+| fine:液冷散熱 | 2 | SPARSE_REQUIRES_REVIEW |
+| fine:水冷快接頭 QD | 1 | SPARSE_REQUIRES_REVIEW |
+| fine:冷板 Cold Plate | 3 | SPARSE_REQUIRES_REVIEW |
+| fine:均熱板 Vapor Chamber | 3 | SPARSE_REQUIRES_REVIEW |
+| fine:熱管 Heat Pipe | 3 | SPARSE_REQUIRES_REVIEW |
+| fine:散熱風扇 | 2 | SPARSE_REQUIRES_REVIEW |
+| fine:熱管理零組件 | 0 | SPARSE_REQUIRES_REVIEW |
+| fine:資料中心散熱 | 0 | SPARSE_REQUIRES_REVIEW |
+| fine:被動元件 | 0 | SPARSE_REQUIRES_REVIEW |
+| theme:AI 伺服器 | 6 | EXISTING_CLASSIFICATION_ONLY |
+| theme:AI 液冷 | 5 | EXISTING_CLASSIFICATION_ONLY |
+| theme:CoWoS | 1 | SPARSE_REQUIRES_REVIEW |
+| theme:先進封裝 | 2 | SPARSE_REQUIRES_REVIEW |
+| theme:矽光子 | 2 | SPARSE_REQUIRES_REVIEW |
+| theme:CPO | 2 | SPARSE_REQUIRES_REVIEW |
+| theme:低軌衛星 | 0 | SPARSE_REQUIRES_REVIEW |
+| theme:機器人 | 0 | SPARSE_REQUIRES_REVIEW |
+| theme:車用電子 | 0 | SPARSE_REQUIRES_REVIEW |
+| theme:資料中心 | 4 | EXISTING_CLASSIFICATION_ONLY |
+| theme:高速傳輸 | 0 | SPARSE_REQUIRES_REVIEW |
+| theme:先進製程 | 0 | SPARSE_REQUIRES_REVIEW |
+| theme:摺疊裝置 | 1 | SPARSE_REQUIRES_REVIEW |
+| theme:水冷快接頭 | 1 | SPARSE_REQUIRES_REVIEW |
+| research:電源及能源管理 | 10 | EXISTING_CLASSIFICATION_ONLY |
+| research:封裝散熱零組件 | 8 | EXISTING_CLASSIFICATION_ONLY |
+| research:液冷與熱交換 | 6 | EXISTING_CLASSIFICATION_ONLY |
+| research:AI Server／伺服器代工 | 9 | EXISTING_CLASSIFICATION_ONLY |
+| research:晶圓代工 | 8 | EXISTING_CLASSIFICATION_ONLY |
+| research:銅箔基板 CCL | 4 | EXISTING_CLASSIFICATION_ONLY |
+| research:高階 PCB／IC 載板 | 8 | EXISTING_CLASSIFICATION_ONLY |
+| research:高速網路／光通訊 CPO | 10 | EXISTING_CLASSIFICATION_ONLY |
+| research:DRAM／記憶體 | 9 | EXISTING_CLASSIFICATION_ONLY |
+| research:客製化 ASIC／矽智財 | 7 | EXISTING_CLASSIFICATION_ONLY |
+| research:半導體封裝測試 | 8 | EXISTING_CLASSIFICATION_ONLY |
+| research:塑化與石化 | 8 | EXISTING_CLASSIFICATION_ONLY |
+| research:生技與製藥 | 8 | EXISTING_CLASSIFICATION_ONLY |
+| research:半導體設備 | 6 | EXISTING_CLASSIFICATION_ONLY |
+| research:無塵室／廠務工程 | 4 | EXISTING_CLASSIFICATION_ONLY |
+| research:光通訊零組件 | 6 | EXISTING_CLASSIFICATION_ONLY |
+| research:網通設備 | 6 | EXISTING_CLASSIFICATION_ONLY |
+| research:BBU／電池模組 | 4 | EXISTING_CLASSIFICATION_ONLY |
+| research:工業自動化／機器人零組件 | 5 | EXISTING_CLASSIFICATION_ONLY |
+| research:重電設備 | 5 | EXISTING_CLASSIFICATION_ONLY |
+| research:貨櫃航運 | 3 | SPARSE_REQUIRES_REVIEW |
+| research:散裝航運 | 5 | EXISTING_CLASSIFICATION_ONLY |
+| research:銀行／金控 | 11 | EXISTING_CLASSIFICATION_ONLY |
+| research:車用電子 | 3 | SPARSE_REQUIRES_REVIEW |
+| research:面板／顯示器 | 4 | EXISTING_CLASSIFICATION_ONLY |
+| research:被動元件 | 6 | EXISTING_CLASSIFICATION_ONLY |
+| research:連接器／線束 | 5 | EXISTING_CLASSIFICATION_ONLY |
+| research:機殼／機構件 | 5 | EXISTING_CLASSIFICATION_ONLY |
+| research:鋼鐵 | 6 | EXISTING_CLASSIFICATION_ONLY |
+| research:食品飲料 | 8 | EXISTING_CLASSIFICATION_ONLY |
+| research:滑軌 | 2 | SPARSE_REQUIRES_REVIEW |
+
+| Bubble basket | Members | Assessment |
+|---|---:|---|
+| 電源及能源管理 | 10 | EXACT_MEMBERSHIP |
+| 封裝散熱零組件 | 8 | EXACT_MEMBERSHIP |
+| 液冷與熱交換 | 6 | EXACT_MEMBERSHIP |
+| AI Server／伺服器代工 | 9 | EXACT_MEMBERSHIP |
+| 晶圓代工 | 8 | EXACT_MEMBERSHIP |
+| 銅箔基板 CCL | 4 | EXACT_MEMBERSHIP |
+| 高階 PCB／IC 載板 | 8 | EXACT_MEMBERSHIP |
+| 高速網路／光通訊 CPO | 10 | EXACT_MEMBERSHIP |
+| DRAM／記憶體 | 9 | EXACT_MEMBERSHIP |
+| 客製化 ASIC／矽智財 | 7 | EXACT_MEMBERSHIP |
+| 半導體封裝測試 | 8 | EXACT_MEMBERSHIP |
+| 塑化與石化 | 8 | EXACT_MEMBERSHIP |
+| 生技與製藥 | 8 | EXACT_MEMBERSHIP |
+| 半導體設備 | 6 | EXACT_MEMBERSHIP |
+| 無塵室／廠務工程 | 4 | EXACT_MEMBERSHIP |
+| 光通訊零組件 | 6 | EXACT_MEMBERSHIP |
+| 網通設備 | 6 | EXACT_MEMBERSHIP |
+| BBU／電池模組 | 4 | EXACT_MEMBERSHIP |
+| 工業自動化／機器人零組件 | 5 | EXACT_MEMBERSHIP |
+| 重電設備 | 5 | EXACT_MEMBERSHIP |
+| 貨櫃航運 | 3 | SPARSE_REQUIRES_REVIEW |
+| 散裝航運 | 5 | EXACT_MEMBERSHIP |
+| 銀行／金控 | 11 | EXACT_MEMBERSHIP |
+| 車用電子 | 4 | EXACT_MEMBERSHIP |
+| 面板／顯示器 | 4 | EXACT_MEMBERSHIP |
+| 被動元件 | 6 | EXACT_MEMBERSHIP |
+| 連接器／線束 | 5 | EXACT_MEMBERSHIP |
+| 機殼／機構件 | 5 | EXACT_MEMBERSHIP |
+| 鋼鐵 | 6 | EXACT_MEMBERSHIP |
+| 食品飲料 | 8 | EXACT_MEMBERSHIP |
+| 滑軌 | 2 | SPARSE_REQUIRES_REVIEW |
+| 塑膠加工及電子材料 | 1 | SPARSE_REQUIRES_REVIEW |
+| 水下基礎 | 1 | SPARSE_REQUIRES_REVIEW |
+| 成熟製程晶圓代工 | 1 | SPARSE_REQUIRES_REVIEW |
+| 多層 PCB | 1 | SPARSE_REQUIRES_REVIEW |
+| 先進製程晶圓代工 | 1 | SPARSE_REQUIRES_REVIEW |
+| NOR Flash | 1 | SPARSE_REQUIRES_REVIEW |
+| 利基型DRAM | 1 | SPARSE_REQUIRES_REVIEW |
+| 高速網路交換器 | 1 | SPARSE_REQUIRES_REVIEW |
+| 高速PCB | 1 | SPARSE_REQUIRES_REVIEW |
+| 銅箔基板 | 1 | SPARSE_REQUIRES_REVIEW |
+| DRAM | 1 | SPARSE_REQUIRES_REVIEW |
+| 散熱風扇 | 1 | SPARSE_REQUIRES_REVIEW |
+| 晶圓針測與 IC 成品測試 | 1 | SPARSE_REQUIRES_REVIEW |
+| 無晶圓廠系統單晶片設計 | 1 | SPARSE_REQUIRES_REVIEW |
+| 散熱模組 | 3 | SPARSE_REQUIRES_REVIEW |
+| 高階PCB與IC載板 | 1 | SPARSE_REQUIRES_REVIEW |
+| 光電磊晶片 | 1 | SPARSE_REQUIRES_REVIEW |
+| 濕製程設備 | 2 | SPARSE_REQUIRES_REVIEW |
+| AI Server | 2 | SPARSE_REQUIRES_REVIEW |
+| 模組與SSD | 2 | SPARSE_REQUIRES_REVIEW |
+| 光纖被動元件 | 1 | SPARSE_REQUIRES_REVIEW |
+| 客製化積體電路設計服務 | 1 | SPARSE_REQUIRES_REVIEW |
+| 半導體封裝與測試 | 1 | SPARSE_REQUIRES_REVIEW |
+| 無塵室及機電工程 | 1 | SPARSE_REQUIRES_REVIEW |
+| 記憶體與邏輯封裝測試 | 1 | SPARSE_REQUIRES_REVIEW |
+| 光被動元件與光通訊模組 | 1 | SPARSE_REQUIRES_REVIEW |
+| 新藥研發與製造 | 1 | SPARSE_REQUIRES_REVIEW |
+| 半導體矽晶圓 | 1 | SPARSE_REQUIRES_REVIEW |
+| 生物相似藥與CDMO | 1 | SPARSE_REQUIRES_REVIEW |
+| 精密轉軸 | 1 | SPARSE_REQUIRES_REVIEW |
+| PCB 鑽針與銑刀 | 1 | SPARSE_REQUIRES_REVIEW |
+| IC載板 | 1 | SPARSE_REQUIRES_REVIEW |
+| 顯示驅動與記憶體封測 | 1 | SPARSE_REQUIRES_REVIEW |
+| NAND控制IC | 1 | SPARSE_REQUIRES_REVIEW |
