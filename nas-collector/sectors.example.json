@@ -1,0 +1,158 @@
+[
+  {
+    "name": "電源及能源管理",
+    "description": "電源供應、轉換與能源管理研究觀察；排除非電源主業的東浦。",
+    "classificationType": "optional research basket, not official exclusive industry",
+    "members": [
+      {
+        "symbol": "2308",
+        "name": "台達電",
+        "market": "TWSE"
+      },
+      {
+        "symbol": "2301",
+        "name": "光寶科",
+        "market": "TWSE"
+      },
+      {
+        "symbol": "6412",
+        "name": "群電",
+        "market": "TWSE"
+      },
+      {
+        "symbol": "6282",
+        "name": "康舒",
+        "market": "TWSE"
+      },
+      {
+        "symbol": "3015",
+        "name": "全漢",
+        "market": "TWSE"
+      },
+      {
+        "symbol": "6203",
+        "name": "海韻電",
+        "market": "TPEx"
+      },
+      {
+        "symbol": "3078",
+        "name": "僑威",
+        "market": "TPEx"
+      },
+      {
+        "symbol": "3032",
+        "name": "偉訓",
+        "market": "TWSE"
+      },
+      {
+        "symbol": "2457",
+        "name": "飛宏",
+        "market": "TWSE"
+      },
+      {
+        "symbol": "8109",
+        "name": "博大",
+        "market": "TPEx"
+      }
+    ]
+  },
+  {
+    "name": "晶圓代工",
+    "description": "涵蓋先進、成熟與化合物半導體製程，不將全部成員稱為先進製程。",
+    "classificationType": "optional research basket, not official exclusive industry",
+    "members": [
+      {
+        "symbol": "2330",
+        "name": "台積電",
+        "market": "TWSE"
+      },
+      {
+        "symbol": "2303",
+        "name": "聯電",
+        "market": "TWSE"
+      },
+      {
+        "symbol": "5347",
+        "name": "世界",
+        "market": "TPEx"
+      },
+      {
+        "symbol": "6770",
+        "name": "力積電",
+        "market": "TWSE"
+      },
+      {
+        "symbol": "3707",
+        "name": "漢磊",
+        "market": "TPEx"
+      },
+      {
+        "symbol": "2342",
+        "name": "茂矽",
+        "market": "TWSE"
+      },
+      {
+        "symbol": "3105",
+        "name": "穩懋",
+        "market": "TPEx"
+      },
+      {
+        "symbol": "8086",
+        "name": "宏捷科",
+        "market": "TPEx"
+      }
+    ]
+  },
+  {
+    "name": "DRAM／記憶體",
+    "description": "包含DRAM、Flash、控制IC、模組與記憶體封測，不把所有成員標成DRAM製造商。",
+    "classificationType": "optional research basket, not official exclusive industry",
+    "members": [
+      {
+        "symbol": "2408",
+        "name": "南亞科",
+        "market": "TWSE"
+      },
+      {
+        "symbol": "2344",
+        "name": "華邦電",
+        "market": "TWSE"
+      },
+      {
+        "symbol": "2337",
+        "name": "旺宏",
+        "market": "TWSE"
+      },
+      {
+        "symbol": "8299",
+        "name": "群聯",
+        "market": "TPEx"
+      },
+      {
+        "symbol": "3260",
+        "name": "威剛",
+        "market": "TPEx"
+      },
+      {
+        "symbol": "8271",
+        "name": "宇瞻",
+        "market": "TWSE"
+      },
+      {
+        "symbol": "4967",
+        "name": "十銓",
+        "market": "TWSE"
+      },
+      {
+        "symbol": "2451",
+        "name": "創見",
+        "market": "TWSE"
+      },
+      {
+        "symbol": "6239",
+        "name": "力成",
+        "market": "TWSE"
+      }
+    ]
+  }
+]

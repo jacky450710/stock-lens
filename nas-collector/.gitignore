@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+config.json
+sectors.json
+.env
+data/*
+!data/.gitkeep

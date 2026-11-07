@@ -1,0 +1,30 @@
+{
+  "version": "0.3.0",
+  "branch": "feat/nas-v03-data-pipeline",
+  "python": {
+    "tests": 35,
+    "pass": 35,
+    "fail": 0
+  },
+  "container": {
+    "tests": 35,
+    "pass": 35,
+    "fail": 0,
+    "network": "none",
+    "rootFilesystem": "read-only",
+    "user": "1026:100",
+    "architecture": "amd64",
+    "environment": "Codex isolated Docker; not Synology NAS"
+  },
+  "dockerBuild": "PASS",
+  "composeConfig": "PASS",
+  "pyCompile": "PASS",
+  "shellSyntax": "PASS",
+  "scope": "nas-collector/ only",
+  "liveNasHttp": "NOT_EXECUTED",
+  "fullTpexMarketCount": "NOT_REVERIFIED; original v0.2 output not supplied",
+  "realNasSixtyDayCoverage": "NOT_EXECUTED",
+  "r2Upload": "DISABLED_NOT_IMPLEMENTED",
+  "sitesDeployment": "NOT_EXECUTED",
+  "v02Migration": "NOT_IMPLEMENTED; existing unknown DB rejected"
+}

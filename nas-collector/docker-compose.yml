@@ -1,0 +1,29 @@
+services:
+  collector:
+    build:
+      context: .
+    image: stock-lens-nas-collector:0.3.0
+    user: "${PUID:-1026}:${PGID:-100}"
+    environment:
+      TZ: Asia/Taipei
+      PYTHONDONTWRITEBYTECODE: "1"
+      PYTHONUNBUFFERED: "1"
+    volumes:
+      - ./data:/app/data
+      - ./config.json:/app/config.json:ro
+      - ./sectors.json:/app/sectors.json:ro
+    command: ["run"]
+    restart: "no"
+    read_only: true
+    tmpfs:
+      - /tmp:size=32m,mode=1777
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 384m
+    cpus: 1.0
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "3"

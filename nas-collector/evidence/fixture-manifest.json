@@ -1,0 +1,26 @@
+[
+  {
+    "file": "tests/fixtures/2026-10-22-selected-quotes.json",
+    "sha256": "4db36a3ecdd04cd9e94a2a02647d7a13da01869d07911a87fb508eab5df0045a",
+    "kind": "retained official payload; not a new NAS HTTP test",
+    "fullMarketEvidence": false
+  },
+  {
+    "file": "tests/fixtures/twse-holidays-2026.json.gz",
+    "sha256": "4e43a4b68955c69bde871acae9b4da59162331c814099d8c47b5bf8d9b302169",
+    "kind": "retained official payload; not a new NAS HTTP test",
+    "fullMarketEvidence": "historical report only"
+  },
+  {
+    "file": "tests/fixtures/twse-official-20261021.json.gz",
+    "sha256": "228c5ef40d33c96b247b2255c762e50d00a33e1c440200f48b302a9972326c42",
+    "kind": "retained official payload; not a new NAS HTTP test",
+    "fullMarketEvidence": "historical report only"
+  },
+  {
+    "file": "tests/fixtures/twse-t86-official-20261021.json.gz",
+    "sha256": "fb9f4b264fa5fb9642b98e8124dcbc5ddbc84e50b1ce6274b92e8d1967b77ed4",
+    "kind": "retained official payload; not a new NAS HTTP test",
+    "fullMarketEvidence": "historical report only"
+  }
+]

@@ -1,0 +1,24 @@
+{
+  "database": "data/stock-lens-v03.sqlite3",
+  "raw_directory": "data/raw",
+  "calendar_file": "data/calendar.json",
+  "universe_file": "data/universe.json",
+  "sectors_file": "sectors.json",
+  "output_directory": "data",
+  "calendar_year": "auto",
+  "publication_cutoff": "16:30",
+  "minimum_quote_coverage": 0.8,
+  "backfill_days_per_run": 8,
+  "institutional_minimum_coverage": 0.8,
+  "minute_symbols": ["2330.TW", "6173.TWO", "6274.TWO"],
+  "extra_closures": [
+    {
+      "date": "2026-10-23",
+      "source": "Owner-confirmed closure in 2026-11-08 task; replace with retained official announcement URL/hash on NAS",
+      "evidence": "owner-confirmed",
+      "reason": "Owner stated this is an already confirmed emergency closure; not reverified by this collector package"
+    }
+  ],
+  "r2_enabled": false,
+  "sites_write_enabled": false
+}
