@@ -1,0 +1,120 @@
+✔ audits at least 100 exact-symbol classifications across listed and OTC stocks (1.332166ms)
+✔ regression coverage includes every priority supply-chain sector (0.328786ms)
+✔ reported mapping failures resolve through the same exact-key pipeline (1.605218ms)
+✖ MOPS codes after 20 are no longer shifted and allow broad industry only until detailed evidence exists (1.052936ms)
+✔ company name and ambiguous multi-theme business text never force a classification (2.628649ms)
+✖ unique strict business phrase is medium confidence and levels are not duplicated (0.494054ms)
+✔ fine sector with one stock stays one; a parent never manufactures five (1.915746ms)
+✔ never fabricate fine classification to fill five (5.11852ms)
+✔ qualified fine sector needs no parent expansion (0.450458ms)
+✔ no unrelated or low-confidence stocks to manufacture five (0.177467ms)
+✔ parent extension respects selected institutional date (0.177036ms)
+✔ full same-day history survives a one-row preview (7.53595ms)
+✔ shared formatter 9.85 (6.355362ms)
+✔ shared formatter 23.4 (0.21889ms)
+✔ shared formatter 288 (0.177196ms)
+✔ shared formatter 2025 (0.226702ms)
+✔ data completeness is validated, bounded and distinct from signal confidence (63.82561ms)
+✖ daily grid explicitly creates three top and two bottom cells (4.591945ms)
+✔ larger investor and company tokens; numbers have restrained hierarchy (0.159601ms)
+✖ overview is after fundamentals and before news (0.777701ms)
+✔ three scenario cards have condition and secondary observation, no guessed content (0.159109ms)
+✔ D1 star-map API reader repairs missing classification without changing market values (3.106819ms)
+ℹ tests 22
+ℹ suites 0
+ℹ pass 18
+ℹ fail 4
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 681.676723
+
+✖ failing tests:
+
+test at tests/classification-regression.test.mjs:25:1
+✖ MOPS codes after 20 are no longer shifted and allow broad industry only until detailed evidence exists (1.052936ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  'Low' !== 'Medium'
+  
+      at TestContext.<anonymous> (file:///workspace/work/tpex-header-evidence/tests/classification-regression.test.mjs:28:9)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1382:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:960:18)
+      at Test.postRun (node:internal/test_runner/test:1522:19)
+      at Test.run (node:internal/test_runner/test:1447:12)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'Low',
+    expected: 'Medium',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests/classification-regression.test.mjs:37:1
+✖ unique strict business phrase is medium confidence and levels are not duplicated (0.494054ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  'Low' !== 'Medium'
+  
+      at TestContext.<anonymous> (file:///workspace/work/tpex-header-evidence/tests/classification-regression.test.mjs:38:67)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1382:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:960:18)
+      at Test.postRun (node:internal/test_runner/test:1522:19)
+      at Test.run (node:internal/test_runner/test:1447:12)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'Low',
+    expected: 'Medium',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests/product-ui.test.mjs:13:1
+✖ daily grid explicitly creates three top and two bottom cells (4.591945ms)
+  AssertionError [ERR_ASSERTION]: The expression evaluated to a falsy value:
+  
+    assert.ok(s.includes("'daily-cell daily-wide'"))
+  
+      at TestContext.<anonymous> (file:///workspace/work/tpex-header-evidence/tests/product-ui.test.mjs:13:198)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1382:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:960:18)
+      at Test.postRun (node:internal/test_runner/test:1522:19)
+      at Test.run (node:internal/test_runner/test:1447:12)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+
+test at tests/product-ui.test.mjs:15:1
+✖ overview is after fundamentals and before news (0.777701ms)
+  AssertionError [ERR_ASSERTION]: The expression evaluated to a falsy value:
+  
+    assert.ok(s.indexOf('<DecisionOverview')>s.indexOf('<ValuationRevenue'))
+  
+      at TestContext.<anonymous> (file:///workspace/work/tpex-header-evidence/tests/product-ui.test.mjs:15:130)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1382:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:960:18)
+      at Test.postRun (node:internal/test_runner/test:1522:19)
+      at Test.run (node:internal/test_runner/test:1447:12)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }

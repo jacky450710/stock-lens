@@ -1,0 +1,32 @@
+✔ explicit power includes2308 and 10 power manufacturers; excludes unrelated3290; no server fallback, multi-memberships are intentional (1.259832ms)
+✔ same member definitions drive periods1/5/20, latest-close amounts, leader shares and daily bars; no mixed AI stock (10.763964ms)
+✔ missing days/quotes never become zero or full coverage; a genuine zero remains valid (5.521303ms)
+✔ as-of historical views reject future prices, duplicate conflicting flows and mismatched institutional dates (4.151365ms)
+✔ sector bubble breadth denominator is configured members, never nonzero-count; no unrelated rows (5.631099ms)
+✔ four quadrants same canvas width280 focustrue (1.385731ms)
+✔ four quadrants same canvas width280 focusfalse (0.800939ms)
+✔ four quadrants same canvas width320 focustrue (0.230669ms)
+✔ four quadrants same canvas width320 focusfalse (0.418792ms)
+✔ four quadrants same canvas width343 focustrue (0.327104ms)
+✔ four quadrants same canvas width343 focusfalse (0.353694ms)
+✔ four quadrants same canvas width375 focustrue (0.209687ms)
+✔ four quadrants same canvas width375 focusfalse (0.206792ms)
+✔ four quadrants same canvas width390 focustrue (0.283678ms)
+✔ four quadrants same canvas width390 focusfalse (0.236367ms)
+✔ four quadrants same canvas width430 focustrue (0.300694ms)
+✔ four quadrants same canvas width430 focusfalse (0.219551ms)
+✔ four quadrants same canvas width800 focustrue (0.443179ms)
+✔ four quadrants same canvas width800 focusfalse (0.184949ms)
+✔ detail SSR contract renders full membership, 20 genuine bars, three period controls and source/coverage labels (not browser acceptance) (120.623355ms)
+✔ legacy sector candidate entry uses the same explicit power membership even when primary labels differ (5.020587ms)
+✔ retained official2026-10-21 MI_INDEX + T86 join keeps2308 in power with exact dated close and actual shares (not live evidence) (52.701107ms)
+✔ signed buy/sell/change ordering and period/day selection retain same signed sums (3.609707ms)
+✔ curated membership no longer suppresses exact fine classification; unobserved defined members remain in denominator (1.457369ms)
+ℹ tests 24
+ℹ suites 0
+ℹ pass 24
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 386.200791

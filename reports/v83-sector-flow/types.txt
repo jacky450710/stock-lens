@@ -1,0 +1,131 @@
+app/api/admin/members/route.ts(1,19): error TS2307: Cannot find module 'cloudflare:workers' or its corresponding type declarations.
+app/api/consistency-audit/route.ts(1,19): error TS2307: Cannot find module 'cloudflare:workers' or its corresponding type declarations.
+app/api/consistency-audit/route.ts(7,38): error TS2304: Cannot find name 'D1Database'.
+app/api/etf-flow/route.ts(1,25): error TS2307: Cannot find module 'cloudflare:workers' or its corresponding type declarations.
+app/api/intraday/route.ts(6,29): error TS2307: Cannot find module 'cloudflare:workers' or its corresponding type declarations.
+app/api/market-flow/route.ts(165,51): error TS7006: Parameter 'p' implicitly has an 'any' type.
+app/api/market-flow/route.ts(173,50): error TS7006: Parameter 'p' implicitly has an 'any' type.
+app/api/market-flow/route.ts(183,26): error TS2367: This comparison appears to be unintentional because the types '"summary"' and '"history"' have no overlap.
+app/api/market-flow/route.ts(192,13): error TS7006: Parameter 'r' implicitly has an 'any' type.
+app/api/market-flow/route.ts(242,10): error TS7006: Parameter 'r' implicitly has an 'any' type.
+app/api/market-flow/route.ts(247,13): error TS7006: Parameter 'r' implicitly has an 'any' type.
+app/api/market-flow/route.ts(297,16): error TS7006: Parameter 'r' implicitly has an 'any' type.
+app/api/market-flow/route.ts(301,38): error TS2367: This comparison appears to be unintentional because the types '"summary"' and '"history"' have no overlap.
+app/api/market-flow/route.ts(308,17): error TS7006: Parameter 'r' implicitly has an 'any' type.
+app/api/market-flow/route.ts(336,14): error TS7006: Parameter 'r' implicitly has an 'any' type.
+app/api/market-flow/route.ts(345,26): error TS2367: This comparison appears to be unintentional because the types '"summary"' and '"history"' have no overlap.
+app/api/market-flow/route.ts(346,27): error TS2367: This comparison appears to be unintentional because the types '"summary"' and '"history"' have no overlap.
+app/api/market-flow/route.ts(350,15): error TS7006: Parameter 'x' implicitly has an 'any' type.
+app/api/market-flow/route.ts(375,9): error TS2367: This comparison appears to be unintentional because the types '"summary"' and '"history"' have no overlap.
+app/api/market-flow/route.ts(386,11): error TS2367: This comparison appears to be unintentional because the types '"summary"' and '"history"' have no overlap.
+app/api/market-flow/route.ts(404,26): error TS2339: Property 'raw' does not exist on type '{}'.
+app/api/market-flow/route.ts(413,8): error TS2367: This comparison appears to be unintentional because the types '"summary"' and '"history"' have no overlap.
+app/api/market-flow/route.ts(415,9): error TS2367: This comparison appears to be unintentional because the types '"summary"' and '"history"' have no overlap.
+app/api/market-heatmap/route.ts(2,19): error TS2307: Cannot find module 'cloudflare:workers' or its corresponding type declarations.
+app/api/member/route.ts(1,19): error TS2307: Cannot find module 'cloudflare:workers' or its corresponding type declarations.
+app/api/mode/route.ts(2,19): error TS2307: Cannot find module 'cloudflare:workers' or its corresponding type declarations.
+app/api/stock/route.ts(6,19): error TS2307: Cannot find module 'cloudflare:workers' or its corresponding type declarations.
+app/internal/market-data-export/route.ts(1,19): error TS2307: Cannot find module 'cloudflare:workers' or its corresponding type declarations.
+components/stock/candle-chart.tsx(24,119): error TS2532: Object is possibly 'undefined'.
+components/stock/resonance-chart.tsx(15,106): error TS7006: Parameter 'b' implicitly has an 'any' type.
+db/index.ts(1,21): error TS2307: Cannot find module 'cloudflare:workers' or its corresponding type declarations.
+lib/data-update-access.ts(2,19): error TS2307: Cannot find module 'cloudflare:workers' or its corresponding type declarations.
+lib/decision-scoring.ts(54,60): error TS7006: Parameter 'n' implicitly has an 'any' type.
+lib/decision-scoring.ts(54,62): error TS7006: Parameter 'b' implicitly has an 'any' type.
+lib/decision-scoring.ts(55,39): error TS7006: Parameter 'b' implicitly has an 'any' type.
+lib/decision-scoring.ts(55,41): error TS7006: Parameter 'i' implicitly has an 'any' type.
+lib/decision-scoring.ts(55,112): error TS7006: Parameter 'n' implicitly has an 'any' type.
+lib/decision-scoring.ts(55,114): error TS7006: Parameter 'r' implicitly has an 'any' type.
+lib/decision-scoring.ts(55,158): error TS7006: Parameter 'n' implicitly has an 'any' type.
+lib/decision-scoring.ts(55,160): error TS7006: Parameter 'r' implicitly has an 'any' type.
+lib/etf-backfill.ts(5,19): error TS2307: Cannot find module 'cloudflare:workers' or its corresponding type declarations.
+lib/etf-backfill.ts(11,30): error TS2304: Cannot find name 'D1Database'.
+lib/etf-backfill.ts(23,30): error TS2304: Cannot find name 'D1Database'.
+lib/etf-backfill.ts(47,30): error TS2304: Cannot find name 'D1Database'.
+lib/etf-holdings.ts(4,19): error TS2307: Cannot find module 'cloudflare:workers' or its corresponding type declarations.
+lib/etf-holdings.ts(62,39): error TS2552: Cannot find name 'D1Database'. Did you mean 'IDBDatabase'?
+lib/etf-holdings.ts(76,30): error TS2552: Cannot find name 'D1Database'. Did you mean 'IDBDatabase'?
+lib/etf-holdings.ts(82,35): error TS2552: Cannot find name 'D1Database'. Did you mean 'IDBDatabase'?
+lib/etf-holdings.ts(113,30): error TS2552: Cannot find name 'D1Database'. Did you mean 'IDBDatabase'?
+lib/etf-holdings.ts(124,30): error TS2552: Cannot find name 'D1Database'. Did you mean 'IDBDatabase'?
+lib/etf-holdings.ts(139,155): error TS7006: Parameter 'row' implicitly has an 'any' type.
+lib/etf-holdings.ts(162,103): error TS2345: Argument of type 'unknown' is not assignable to parameter of type 'string'.
+lib/etf-holdings.ts(163,51): error TS2345: Argument of type 'unknown' is not assignable to parameter of type 'string'.
+lib/etf-holdings.ts(174,183): error TS2552: Cannot find name 'D1Database'. Did you mean 'IDBDatabase'?
+lib/etf-source-evidence.ts(1,19): error TS2307: Cannot find module 'cloudflare:workers' or its corresponding type declarations.
+lib/etf-source-evidence.ts(3,30): error TS2552: Cannot find name 'D1Database'. Did you mean 'IDBDatabase'?
+lib/fundamental-read-transport.ts(1,19): error TS2307: Cannot find module 'cloudflare:workers' or its corresponding type declarations.
+lib/heatmap-read-transport.ts(2,19): error TS2307: Cannot find module 'cloudflare:workers' or its corresponding type declarations.
+lib/heatmap-snapshot-reader.ts(2,19): error TS2307: Cannot find module 'cloudflare:workers' or its corresponding type declarations.
+lib/heatmap-snapshot-reader.ts(18,30): error TS2304: Cannot find name 'D1Database'.
+lib/industry-audit.ts(19,29): error TS2345: Argument of type '{ name: string | undefined; changePercent: number; id: string; turnoverValue: number; market: string; primarySector: string; theme: string; subSector: string; tags: string[]; classificationSource: string; ... 20 more ...; industryStrengthStatus?: "unavailable" | undefined; }[]' is not assignable to parameter of type 'HeatmapStock[]'.
+  Type '{ name: string | undefined; changePercent: number; id: string; turnoverValue: number; market: string; primarySector: string; theme: string; subSector: string; tags: string[]; classificationSource: string; ... 20 more ...; industryStrengthStatus?: "unavailable" | undefined; }' is not assignable to type 'HeatmapStock'.
+    Types of property 'name' are incompatible.
+      Type 'string | undefined' is not assignable to type 'string'.
+        Type 'undefined' is not assignable to type 'string'.
+lib/institutional-anomaly-snapshot.ts(32,91): error TS18047: 'previous' is possibly 'null'.
+lib/institutional-anomaly-snapshot.ts(32,113): error TS18047: 'previous' is possibly 'null'.
+lib/institutional-history-store.ts(2,19): error TS2307: Cannot find module 'cloudflare:workers' or its corresponding type declarations.
+lib/institutional-history-store.ts(11,34): error TS2304: Cannot find name 'D1Database'.
+lib/institutional-history-sync.ts(1,19): error TS2307: Cannot find module 'cloudflare:workers' or its corresponding type declarations.
+lib/institutional-source.ts(3,19): error TS2307: Cannot find module 'cloudflare:workers' or its corresponding type declarations.
+lib/live-quote-service.ts(17,134): error TS2339: Property 'date' does not exist on type 'ParsedDailyMarket'.
+lib/market-snapshot-backfill.ts(4,19): error TS2307: Cannot find module 'cloudflare:workers' or its corresponding type declarations.
+lib/market-snapshot-backfill.ts(22,31): error TS2304: Cannot find name 'D1Database'.
+lib/market-snapshot-replication.ts(1,19): error TS2307: Cannot find module 'cloudflare:workers' or its corresponding type declarations.
+lib/market-snapshot-replication.ts(29,31): error TS2304: Cannot find name 'D1Database'.
+lib/market-snapshot-replication.ts(37,72): error TS2339: Property 'symbol' does not exist on type '{ referenceRecovered?: boolean | undefined; previousSource?: any; referenceValidatedAt?: any; originSnapshotKey?: any; originPublishedAt?: any; id: string; name: any; turnoverValue: any; turnover: any; ... 5 more ...; publicationGate: string; }'.
+lib/market-snapshot-replication.ts(37,87): error TS2339: Property 'market' does not exist on type '{ referenceRecovered?: boolean | undefined; previousSource?: any; referenceValidatedAt?: any; originSnapshotKey?: any; originPublishedAt?: any; id: string; name: any; turnoverValue: any; turnover: any; ... 5 more ...; publicationGate: string; }'.
+lib/market-snapshot-replication.ts(37,102): error TS2339: Property 'tradeDate' does not exist on type '{ referenceRecovered?: boolean | undefined; previousSource?: any; referenceValidatedAt?: any; originSnapshotKey?: any; originPublishedAt?: any; id: string; name: any; turnoverValue: any; turnover: any; ... 5 more ...; publicationGate: string; }'.
+lib/market-snapshot-replication.ts(38,80): error TS2339: Property 'symbol' does not exist on type '{ referenceRecovered?: boolean | undefined; previousSource?: any; referenceValidatedAt?: any; originSnapshotKey?: any; originPublishedAt?: any; id: string; name: any; turnoverValue: any; turnover: any; ... 5 more ...; publicationGate: string; }'.
+lib/market-snapshot-replication.ts(38,95): error TS2339: Property 'market' does not exist on type '{ referenceRecovered?: boolean | undefined; previousSource?: any; referenceValidatedAt?: any; originSnapshotKey?: any; originPublishedAt?: any; id: string; name: any; turnoverValue: any; turnover: any; ... 5 more ...; publicationGate: string; }'.
+lib/market-snapshot-replication.ts(38,110): error TS2339: Property 'tradeDate' does not exist on type '{ referenceRecovered?: boolean | undefined; previousSource?: any; referenceValidatedAt?: any; originSnapshotKey?: any; originPublishedAt?: any; id: string; name: any; turnoverValue: any; turnover: any; ... 5 more ...; publicationGate: string; }'.
+lib/market-snapshot-replication.ts(49,161): error TS7006: Parameter 'r' implicitly has an 'any' type.
+lib/market-snapshot-replication.ts(49,202): error TS7006: Parameter 'r' implicitly has an 'any' type.
+lib/market-source-proxy.ts(1,19): error TS2307: Cannot find module 'cloudflare:workers' or its corresponding type declarations.
+lib/membership.ts(1,19): error TS2307: Cannot find module 'cloudflare:workers' or its corresponding type declarations.
+lib/membership.ts(4,100): error TS2552: Cannot find name 'D1Database'. Did you mean 'IDBDatabase'?
+lib/peer-pe-store.ts(2,19): error TS2307: Cannot find module 'cloudflare:workers' or its corresponding type declarations.
+lib/peer-pe-store.ts(10,99): error TS2304: Cannot find name 'D1Database'.
+lib/premium-batch-writer.ts(2,19): error TS2307: Cannot find module 'cloudflare:workers' or its corresponding type declarations.
+lib/premium-batch-writer.ts(9,42): error TS2552: Cannot find name 'D1Database'. Did you mean 'IDBDatabase'?
+lib/premium-batch-writer.ts(145,147): error TS7006: Parameter 'r' implicitly has an 'any' type.
+lib/premium-data-replication.ts(1,19): error TS2307: Cannot find module 'cloudflare:workers' or its corresponding type declarations.
+lib/premium-data-replication.ts(17,95): error TS2304: Cannot find name 'D1Database'.
+lib/premium-data-replication.ts(19,44): error TS7006: Parameter 'g' implicitly has an 'any' type.
+lib/premium-data-replication.ts(26,22): error TS2304: Cannot find name 'D1Database'.
+lib/premium-data-replication.ts(51,29): error TS2304: Cannot find name 'D1Database'.
+lib/premium-data-update.ts(3,19): error TS2307: Cannot find module 'cloudflare:workers' or its corresponding type declarations.
+lib/premium-data-update.ts(20,48): error TS2304: Cannot find name 'D1Database'.
+lib/premium-data-update.ts(22,287): error TS7006: Parameter 'r' implicitly has an 'any' type.
+lib/premium-writer-diagnostics-source.ts(1,19): error TS2307: Cannot find module 'cloudflare:workers' or its corresponding type declarations.
+lib/premium-writer-diagnostics-source.ts(11,160): error TS2304: Cannot find name 'D1Database'.
+lib/premium-writer-verification.ts(1,19): error TS2307: Cannot find module 'cloudflare:workers' or its corresponding type declarations.
+lib/premium-writer-verification.ts(7,155): error TS2304: Cannot find name 'D1Database'.
+lib/revenue-history.ts(3,19): error TS2307: Cannot find module 'cloudflare:workers' or its corresponding type declarations.
+lib/revenue-history.ts(6,42): error TS2304: Cannot find name 'D1Database'.
+lib/server-snapshot.ts(2,19): error TS2307: Cannot find module 'cloudflare:workers' or its corresponding type declarations.
+lib/server-snapshot.ts(10,65): error TS2552: Cannot find name 'D1Database'. Did you mean 'IDBDatabase'?
+lib/site-mode.ts(1,19): error TS2307: Cannot find module 'cloudflare:workers' or its corresponding type declarations.
+lib/stock-consistency-audit.ts(5,19): error TS2307: Cannot find module 'cloudflare:workers' or its corresponding type declarations.
+lib/stock-consistency-audit.ts(17,30): error TS2304: Cannot find name 'D1Database'.
+lib/stock-news-cache.ts(1,19): error TS2307: Cannot find module 'cloudflare:workers' or its corresponding type declarations.
+lib/stock-news-cache.ts(20,60): error TS7006: Parameter 'n' implicitly has an 'any' type.
+lib/trusted-market-snapshot.ts(1,19): error TS2307: Cannot find module 'cloudflare:workers' or its corresponding type declarations.
+lib/trusted-market-snapshot.ts(49,30): error TS2304: Cannot find name 'D1Database'.
+lib/trusted-market-snapshot.ts(55,214): error TS2339: Property 'symbol' does not exist on type '{ referenceRecovered?: boolean | undefined; previousSource?: any; referenceValidatedAt?: any; originSnapshotKey?: any; originPublishedAt?: any; id: string; name: any; turnoverValue: any; turnover: any; ... 5 more ...; publicationGate: string; }'.
+lib/trusted-market-snapshot.ts(55,229): error TS2339: Property 'market' does not exist on type '{ referenceRecovered?: boolean | undefined; previousSource?: any; referenceValidatedAt?: any; originSnapshotKey?: any; originPublishedAt?: any; id: string; name: any; turnoverValue: any; turnover: any; ... 5 more ...; publicationGate: string; }'.
+lib/trusted-market-snapshot.ts(55,244): error TS2339: Property 'tradeDate' does not exist on type '{ referenceRecovered?: boolean | undefined; previousSource?: any; referenceValidatedAt?: any; originSnapshotKey?: any; originPublishedAt?: any; id: string; name: any; turnoverValue: any; turnover: any; ... 5 more ...; publicationGate: string; }'.
+lib/trusted-market-snapshot.ts(75,30): error TS2304: Cannot find name 'D1Database'.
+lib/trusted-market-snapshot.ts(78,168): error TS7006: Parameter 'r' implicitly has an 'any' type.
+lib/trusted-market-snapshot.ts(83,476): error TS7006: Parameter 'n' implicitly has an 'any' type.
+lib/trusted-market-snapshot.ts(83,478): error TS7006: Parameter 'r' implicitly has an 'any' type.
+lib/trusted-market-snapshot.ts(122,108): error TS2339: Property 'symbol' does not exist on type '{ referenceRecovered?: boolean | undefined; previousSource?: any; referenceValidatedAt?: any; originSnapshotKey?: any; originPublishedAt?: any; id: string; name: any; turnoverValue: any; turnover: any; ... 5 more ...; publicationGate: string; }'.
+lib/trusted-market-snapshot.ts(122,128): error TS2339: Property 'market' does not exist on type '{ referenceRecovered?: boolean | undefined; previousSource?: any; referenceValidatedAt?: any; originSnapshotKey?: any; originPublishedAt?: any; id: string; name: any; turnoverValue: any; turnover: any; ... 5 more ...; publicationGate: string; }'.
+lib/trusted-market-snapshot.ts(122,148): error TS2339: Property 'tradeDate' does not exist on type '{ referenceRecovered?: boolean | undefined; previousSource?: any; referenceValidatedAt?: any; originSnapshotKey?: any; originPublishedAt?: any; id: string; name: any; turnoverValue: any; turnover: any; ... 5 more ...; publicationGate: string; }'.
+lib/trusted-market-snapshot.ts(123,25): error TS2339: Property 'close' does not exist on type '{ referenceRecovered?: boolean | undefined; previousSource?: any; referenceValidatedAt?: any; originSnapshotKey?: any; originPublishedAt?: any; id: string; name: any; turnoverValue: any; turnover: any; ... 5 more ...; publicationGate: string; }'.
+lib/trusted-market-snapshot.ts(138,161): error TS2304: Cannot find name 'D1Database'.
+lib/v2-data.ts(17,19): error TS2307: Cannot find module 'cloudflare:workers' or its corresponding type declarations.
+lib/v2-data.ts(66,48): error TS2304: Cannot find name 'D1Database'.
+lib/writer-diagnostics-protocol.ts(1,19): error TS2307: Cannot find module 'cloudflare:workers' or its corresponding type declarations.
+supabase/functions/stock-source/index.ts(3,1): error TS2304: Cannot find name 'Deno'.
