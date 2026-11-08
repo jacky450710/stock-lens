@@ -2,7 +2,7 @@ services:
   collector:
     build:
       context: .
-    image: stock-lens-nas-collector:0.3.2
+    image: stock-lens-nas-collector:0.3.3
     user: "${PUID:-1026}:${PGID:-100}"
     environment:
       TZ: Asia/Taipei

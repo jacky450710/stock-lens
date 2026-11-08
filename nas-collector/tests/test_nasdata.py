@@ -26,8 +26,8 @@ class CalendarTests(unittest.TestCase):
         for day in ['2026-11-07','2026-11-08']:self.assertEqual(c.completed(dt.datetime.fromisoformat(day+'T12:00:00+08:00')),'2026-11-06')
     def test_weekday_holidays_and_emergency_extend_window(self):
         dates=annual().sessions('2026-10-30',60);self.assertEqual(len(dates),60)
-        for date in ['2026-09-25','2026-09-28','2026-10-09','2026-10-23','2026-10-26']:self.assertNotIn(date,dates)
-        self.assertEqual(annual().sessions('2026-10-30',5),['2026-10-22','2026-10-27','2026-10-28','2026-10-29','2026-10-30'])
+        for date in ['2026-09-25','2026-09-28','2026-10-09','2026-10-26']:self.assertNotIn(date,dates)
+        self.assertEqual(annual().sessions('2026-10-30',5),['2026-10-23','2026-10-27','2026-10-28','2026-10-29','2026-10-30'])
     def test_first_trading_days_not_misread_as_closures(self):
         self.assertTrue(annual().is_open('2026-01-02'));self.assertTrue(annual().is_open('2026-02-23'))
     def test_calendar_year_not_loaded_fails_closed(self):
@@ -73,7 +73,7 @@ class DBTests(unittest.TestCase):
     def setUp(self):self.tmp=tempfile.TemporaryDirectory();self.store=m.Store(pathlib.Path(self.tmp.name)/'db.sqlite');self.cal=annual();self.masters={'TWSE':master('2330','TWSE'),'TPEx':master('6173')}
     def tearDown(self):self.store.db.close();self.tmp.cleanup()
     def reader(self,url):
-        q=m.urllib.parse.parse_qs(m.urllib.parse.urlsplit(url).query);date=m.iso(q['date'][0]);market='TWSE' if 'twse.com' in url else 'TPEx';raw=t86(date) if market=='TWSE' else tpex(date);body=m.encoded(raw);return body,{'sha256':m.digest(body)}
+        q=m.urllib.parse.parse_qs(m.urllib.parse.urlsplit(url).query);date=m.iso(q['date'][0]);market='TWSE' if 'twse.com' in url else 'TPEx';raw=t86(date) if market=='TWSE' else tpex(date);body=m.encoded(raw);m.write(self.store.raw_dir/(m.digest(body)+'.body'),body);return body,{'sha256':m.digest(body)}
     def test_bounded_multiple_runs_60_reports_and_60_stock_days(self):
         for _ in range(9):out=m.backfill(self.store,self.cal,self.masters,'2026-11-06',self.reader,16)
         self.assertFalse(out['remaining']['TWSE']);self.assertFalse(out['remaining']['TPEx'])

@@ -1,0 +1,2 @@
+COMMAND: docker --host=unix:///var/run/docker.sock compose -f nas-collector/docker-compose.yml config --quiet
+EXIT: 0

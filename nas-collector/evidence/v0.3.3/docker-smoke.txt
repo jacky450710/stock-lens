@@ -1,0 +1,3 @@
+COMMAND: docker --host=unix:///var/run/docker.sock run --rm --network none --read-only --tmpfs /tmp:size=64m,mode=1777 --tmpfs /app/data:rw,uid=1026,gid=100,mode=0750 --mount type=bind,source=/workspace/scratch/nas-v033-offline-tests,target=/app/tests,readonly --entrypoint python stock-lens-nas-collector:0.3.3 /app/tests/smoke_universe.py
+EXIT: 0
+{"version": "0.3.3", "universePath": "/app/data/universe.json", "universeExists": true, "ordinaryStocks": 2, "encodings": ["cp950", "cp950"], "backfill": "PASS", "status": "PASS", "dataKind": "synthetic CP950 responses; NOT NAS/official HTTP evidence"}

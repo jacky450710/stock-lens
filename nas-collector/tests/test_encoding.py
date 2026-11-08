@@ -43,7 +43,7 @@ class EncodingTests(unittest.TestCase):
             out=io.StringIO()
             with patch.object(m.HTTP,'read',side_effect=reader),patch.object(sys,'argv',['main.py','--config',str(root/'config.json'),'universe']),contextlib.redirect_stdout(out):m.main()
             rows=m.load(root/'data/universe.json');summary=m.load(root/'data/universe.decode.json');self.assertEqual(len(rows),2);self.assertEqual(summary['ordinaryStocks'],2)
-            cal={'years':[2026],'annualSource':'synthetic calendar for isolated command test','annualSha256':'a'*64,'closures':[]};m.write(root/'data/calendar.json',m.encoded(cal))
+            raw={'stat':'OK','queryYear':2026,'data':[['2026-01-01','元旦','休市']]};cal=m.annual_calendar(raw,m.encoded(raw),'https://www.twse.com.tw/holidaySchedule/holidaySchedule?queryYear=2026');m.write(root/'data/calendar.json',m.encoded(cal))
             with patch.object(sys,'argv',['main.py','--config',str(root/'config.json'),'status','--symbols','2330,6173']),contextlib.redirect_stdout(io.StringIO()) as status:m.main()
             result=json.loads(status.getvalue());self.assertEqual(result['markets']['TPEx']['masterCount'],1)
             store=m.Store(root/'data/stock-lens-v03.sqlite3')

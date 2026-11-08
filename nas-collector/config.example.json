@@ -10,15 +10,13 @@
   "minimum_quote_coverage": 0.8,
   "backfill_days_per_run": 8,
   "institutional_minimum_coverage": 0.8,
-  "minute_symbols": ["2330.TW", "6173.TWO", "6274.TWO"],
-  "extra_closures": [
-    {
-      "date": "2026-10-23",
-      "source": "Owner-confirmed closure in 2026-11-08 task; replace with retained official announcement URL/hash on NAS",
-      "evidence": "owner-confirmed",
-      "reason": "Owner stated this is an already confirmed emergency closure; not reverified by this collector package"
-    }
+  "minute_symbols": [
+    "2330.TW",
+    "6173.TWO",
+    "6274.TWO"
   ],
+  "extra_closures": [],
   "r2_enabled": false,
-  "sites_write_enabled": false
+  "sites_write_enabled": false,
+  "suspension_sources": []
 }

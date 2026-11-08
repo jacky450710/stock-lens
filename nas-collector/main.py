@@ -1,10 +1,10 @@
 """Stock Lens NAS v0.3: explicit local ingestion; no Sites/D1/R2 writes."""
 from __future__ import annotations
-import argparse, contextlib, datetime as dt, decimal, fcntl, hashlib, html.parser
+import argparse, base64, contextlib, datetime as dt, decimal, fcntl, hashlib, html.parser
 import json, os, pathlib, re, sqlite3, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
 from zoneinfo import ZoneInfo
 
-VERSION = '0.3.2'
+VERSION = '0.3.3'
 TZ = ZoneInfo('Asia/Taipei')
 D = decimal.Decimal
 
@@ -63,44 +63,122 @@ def official_json(body,receipt):
     if decoding['replacementCount']:raise Invalid('OFFICIAL_JSON_ENCODING_DAMAGED')
     return json.loads(text)
 
-class Calendar:
-    def __init__(self, doc):
-        self.years = {int(y) for y in doc['years']}; self.closed = {}
-        if not self.years or not doc.get('annualSource') or not doc.get('annualSha256'):
-            raise Invalid('CALENDAR_PROVENANCE_REQUIRED')
-        for row in doc.get('closures', []):
-            date = iso(row['date'])
-            if not row.get('source') or row.get('evidence') not in ('official', 'owner-confirmed'):
-                raise Invalid('CLOSURE_EVIDENCE_REQUIRED')
-            self.closed[date] = row
-        self.doc = doc
-    def is_open(self, date):
-        d = dt.date.fromisoformat(iso(date))
-        if d.year not in self.years: raise Invalid('CALENDAR_YEAR_NOT_LOADED')
-        return d.weekday() < 5 and d.isoformat() not in self.closed
-    def sessions(self, through, count=60):
-        out = []; d = dt.date.fromisoformat(iso(through))
-        for _ in range(400):
-            if self.is_open(d.isoformat()): out.append(d.isoformat())
-            if len(out) == count: return out[::-1]
-            d -= dt.timedelta(days=1)
-        raise Invalid('CALENDAR_WINDOW_INSUFFICIENT')
-    def completed(self, now=None, cutoff='16:30'):
-        now = (now or dt.datetime.now(TZ)).astimezone(TZ)
-        date = now.date()
-        if now.strftime('%H:%M') < cutoff: date -= dt.timedelta(days=1)
-        return self.sessions(date.isoformat(), 1)[0]
+def official_source(url):
+    u=urllib.parse.urlsplit(url)
+    return u.scheme=='https' and u.hostname in {'www.twse.com.tw','openapi.twse.com.tw','www.tpex.org.tw','mops.twse.com.tw'} and not u.username and not u.password and u.port in (None,443)
 
-def annual_calendar(raw, body, source):
-    if str(raw.get('stat', '')).lower() != 'ok' or not raw.get('data'): raise Invalid('HOLIDAY_SCHEMA')
-    year = int(raw['queryYear']); closures = []
+def gregorian_year(value):
+    year=int(value);return year+1911 if year<1911 else year
+
+def annual_calendar(raw,body,source,expected_year=None):
+    if str(raw.get('stat','')).lower()!='ok' or not isinstance(raw.get('data'),list) or not raw['data']:raise Invalid('HOLIDAY_SCHEMA')
+    if not official_source(source):raise Invalid('HOLIDAY_SOURCE_NOT_OFFICIAL')
+    if official_json(body,{})!=raw:raise Invalid('HOLIDAY_RAW_HASH_PAYLOAD_MISMATCH')
+    hints=[]
+    if raw.get('queryYear') not in (None,''):hints.append(gregorian_year(raw['queryYear']))
+    title=re.search(r'(\d{2,4})\s*年',str(raw.get('title','')))
+    if title:hints.append(gregorian_year(title[1]))
     for row in raw['data']:
-        date = iso(row[0]); text = str(row[1]) + ' ' + str(row[2])
-        if int(date[:4]) != year: raise Invalid('HOLIDAY_YEAR')
-        # First/last trading sessions are not holidays. Empty reports never enter here.
-        if not re.search('開始交易|最後交易|恢復交易', text) and re.search('放假|補假|休市|無交易', text):
-            closures.append({'date': date, 'source': source, 'evidence': 'official', 'reason': text})
-    return {'years': [year], 'annualSource': source, 'annualSha256': digest(body), 'closures': closures}
+        if len(row)<3:raise Invalid('HOLIDAY_ROW_WIDTH')
+        if re.match(r'^\d{3,4}[-/]\d|^\d{7,8}$',str(row[0])):hints.append(int(iso(row[0])[:4]))
+    if not hints or len(set(hints))!=1:raise Invalid('HOLIDAY_RESPONSE_YEAR_AMBIGUOUS')
+    year=hints[0]
+    if expected_year is not None and year!=expected_year:raise Invalid('HOLIDAY_RESPONSE_YEAR_MISMATCH')
+    events={};duplicates=0
+    for row in raw['data']:
+        text=str(row[1])+' '+str(row[2]);value=str(row[0]).strip()
+        md=re.fullmatch(r'(\d{1,2})(?:月|/)(\d{1,2})日?',value)
+        date=iso(f'{year}-{int(md[1]):02}-{int(md[2]):02}') if md else iso(value)
+        if int(date[:4])!=year:raise Invalid('HOLIDAY_YEAR')
+        closed=not re.search('開始交易|最後交易|恢復交易',text) and bool(re.search('放假|補假|休市|無交易',text))
+        if date in events:
+            duplicates+=1
+            if events[date]['closed']!=closed:raise Invalid('HOLIDAY_CONTRADICTORY_DATE')
+            if text not in events[date]['reasons']:events[date]['reasons'].append(text)
+        else:events[date]={'closed':closed,'reasons':[text]}
+    closures=[{'date':d,'source':source,'evidence':'official','reason':'; '.join(v['reasons']),'year':year} for d,v in sorted(events.items()) if v['closed']]
+    record={'year':year,'source':source,'rawSha256':digest(body),'rawBase64':base64.b64encode(body).decode(),'duplicateRows':duplicates,'closureCount':len(closures)}
+    return {'schemaVersion':'calendar-v0.3.3','years':[year],'annualSource':[source],'annualSha256':[digest(body)],'yearRecords':[record],'closures':closures,'quarantinedClosures':[],'noticeEvidence':[]}
+
+def verify_notice(row,reader):
+    proof=row.get('officialAnnouncement',{})
+    required={'url','sha256','closedDates','scope','reviewedAt','reviewNote'}
+    if not required.issubset(proof) or proof.get('scope')!='ALL_MARKETS' or not proof.get('reviewNote'):raise Invalid('OFFICIAL_ANNOUNCEMENT_EVIDENCE_REQUIRED')
+    if not official_source(proof['url']) or not re.fullmatch(r'[a-f0-9]{64}',proof['sha256']):raise Invalid('OFFICIAL_ANNOUNCEMENT_REFERENCE_INVALID')
+    date=iso(row['date'])
+    if date not in [iso(d) for d in proof['closedDates']]:raise Invalid('ANNOUNCEMENT_DATE_NOT_REVIEWED')
+    reviewed=dt.datetime.fromisoformat(proof['reviewedAt'].replace('Z','+00:00'))
+    if reviewed.tzinfo is None or reviewed>dt.datetime.now(dt.timezone.utc):raise Invalid('ANNOUNCEMENT_REVIEW_TIME_INVALID')
+    body,receipt=reader(proof['url'])
+    if digest(body)!=proof['sha256'] or receipt['sha256']!=proof['sha256']:raise Invalid('ANNOUNCEMENT_HASH_MISMATCH')
+    return {'date':date,'source':proof['url'],'evidence':'official-notice','reason':row.get('reason',''),'proof':proof,'rawBase64':base64.b64encode(body).decode(),'verificationMethod':'OFFICIAL_DOCUMENT_HASH_AND_REVIEWED_SCOPE'}
+
+def build_calendar(reader,year,extras=()):
+    docs=[]
+    for y in [year-1,year]:
+        doc=None
+        # TWSE deployments can use ROC or Gregorian queryYear. Never accept an
+        # ignored parameter: independent response year must match before use.
+        for parameter in [y-1911,y]:
+            url='https://www.twse.com.tw/holidaySchedule/holidaySchedule?'+urllib.parse.urlencode({'response':'json','queryYear':parameter})
+            body,receipt=reader(url)
+            if receipt['sha256']!=digest(body):raise Invalid('HOLIDAY_RECEIPT_HASH_MISMATCH')
+            try:doc=annual_calendar(official_json(body,receipt),body,url,y);break
+            except Invalid as e:
+                if str(e) not in {'HOLIDAY_RESPONSE_YEAR_MISMATCH','HOLIDAY_RESPONSE_YEAR_AMBIGUOUS'}:raise
+        if doc is None:raise Invalid('HOLIDAY_RESPONSE_YEAR_MISMATCH')
+        docs.append(doc)
+    records=[r for d in docs for r in d['yearRecords']]
+    if len({r['rawSha256'] for r in records})!=len(records):raise Invalid('DUPLICATE_ANNUAL_SOURCE_HASH')
+    closed={r['date']:r for d in docs for r in d['closures']};quarantine=[];notices=[]
+    for row in extras:
+        try:
+            date=iso(row['date'])
+            if int(date[:4]) not in {year-1,year}:raise Invalid('EXTRA_CLOSURE_YEAR_OUT_OF_RANGE')
+            if date in closed:continue
+            verified=verify_notice(row,reader);notices.append(verified);closed[date]={k:v for k,v in verified.items() if k not in {'rawBase64','proof'}}
+        except (Invalid,ValueError,KeyError,urllib.error.URLError,TimeoutError) as e:quarantine.append({'date':row.get('date'),'reason':str(e),'suppliedSource':row.get('source'),'effect':'NOT_APPLIED_TO_TRADING_DAYS'})
+    doc={'schemaVersion':'calendar-v0.3.3','years':[year-1,year],'annualSource':[r['source'] for r in records],'annualSha256':[r['rawSha256'] for r in records],'yearRecords':records,'closures':[closed[d] for d in sorted(closed)],'quarantinedClosures':quarantine,'noticeEvidence':notices}
+    Calendar(doc);return doc,docs
+
+class Calendar:
+    def __init__(self,doc):
+        if not doc.get('yearRecords'):raise Invalid('CALENDAR_REBUILD_REQUIRED')
+        self.years={int(y) for y in doc['years']};self.closed={};self.quarantined=list(doc.get('quarantinedClosures',[]));seen=set();hashes=set()
+        for r in doc['yearRecords']:
+            year=int(r['year'])
+            if year in seen or r['rawSha256'] in hashes:raise Invalid('DUPLICATE_ANNUAL_SOURCE_HASH_OR_YEAR')
+            seen.add(year);hashes.add(r['rawSha256']);body=base64.b64decode(r['rawBase64'],validate=True)
+            if digest(body)!=r['rawSha256']:raise Invalid('CALENDAR_RAW_HASH_MISMATCH')
+            verified=annual_calendar(official_json(body,{}),body,r['source'],year)
+            for row in verified['closures']:self.closed[row['date']]=row
+        if seen!=self.years:raise Invalid('CALENDAR_YEAR_RECORDS_MISMATCH')
+        if doc.get('annualSha256')!=[r['rawSha256'] for r in doc['yearRecords']] or doc.get('annualSource')!=[r['source'] for r in doc['yearRecords']]:raise Invalid('CALENDAR_ANNUAL_METADATA_MISMATCH')
+        for r in doc.get('noticeEvidence',[]):
+            proof=r['proof'];body=base64.b64decode(r['rawBase64'],validate=True)
+            if int(iso(r['date'])[:4]) not in self.years:raise Invalid('EXTRA_CLOSURE_YEAR_OUT_OF_RANGE')
+            checked=verify_notice({'date':r['date'],'reason':r.get('reason',''),'officialAnnouncement':proof},lambda url:(body,{'sha256':digest(body)}))
+            self.closed[checked['date']]={k:v for k,v in checked.items() if k not in {'rawBase64','proof'}}
+        # Old/manual top-level additions cannot override authenticated annual data.
+        for row in doc.get('closures',[]):
+            date=iso(row['date'])
+            if date not in self.closed:self.quarantined.append({'date':date,'reason':'UNVERIFIED_CLOSURE_NOT_APPLIED','effect':'NOT_APPLIED_TO_TRADING_DAYS'})
+        self.doc=doc;self.fingerprint=digest(encoded({'years':sorted(self.years),'annualHashes':sorted(hashes),'closedDates':sorted(self.closed)}))
+    def is_open(self,date):
+        d=dt.date.fromisoformat(iso(date))
+        if d.year not in self.years:raise Invalid('CALENDAR_YEAR_NOT_LOADED')
+        return d.weekday()<5 and d.isoformat() not in self.closed
+    def sessions(self,through,count=60):
+        out=[];d=dt.date.fromisoformat(iso(through))
+        for _ in range(400):
+            if self.is_open(d.isoformat()):out.append(d.isoformat())
+            if len(out)==count:return out[::-1]
+            d-=dt.timedelta(days=1)
+        raise Invalid('CALENDAR_WINDOW_INSUFFICIENT')
+    def completed(self,now=None,cutoff='16:30'):
+        now=(now or dt.datetime.now(TZ)).astimezone(TZ);date=now.date()
+        if now.strftime('%H:%M')<cutoff:date-=dt.timedelta(days=1)
+        return self.sessions(date.isoformat(),1)[0]
 
 class IsinHTML(html.parser.HTMLParser):
     def __init__(self): super().__init__(); self.rows=[]; self.row=[]; self.cell=None
@@ -126,7 +204,9 @@ def isin_universe(text, source, asof, audit=None):
             if audit is not None:audit['damagedRecords']=audit.get('damagedRecords',0)+1
             continue
         if not re.fullmatch(r'ES[A-Z]{4}',r[ci]):raise Invalid('ISIN_CFI_INVALID')
-        result.append({'symbol':m[1], 'name':m[2], 'market':'TPEx' if r[mi]=='上櫃' else 'TWSE', 'cfi':r[ci], 'source':source, 'asOf':iso(asof)})
+        listing_index=next((i for i,c in enumerate(head) if c in ('上市日','上櫃日','掛牌日')),None)
+        listing=iso(r[listing_index]) if listing_index is not None and len(r)>listing_index and r[listing_index] else None
+        result.append({'listingDate':listing,'symbol':m[1], 'name':m[2], 'market':'TPEx' if r[mi]=='上櫃' else 'TWSE', 'cfi':r[ci], 'source':source, 'asOf':iso(asof)})
     if not result or len({r['symbol'] for r in result})!=len(result): raise Invalid('ISIN_EMPTY_OR_DUPLICATE')
     return result
 
@@ -245,6 +325,65 @@ def institutional(raw, market, date, master):
     if not out: raise Invalid('INSTITUTIONAL_EMPTY_NOT_A_HOLIDAY')
     return out
 
+def suspension_rows(raw,spec):
+    """Only explicitly mapped, dated official events; no guessed provider URL/schema."""
+    data=raw
+    for key in spec.get('dataPath',[]):data=data[key]
+    if not isinstance(data,list):raise Invalid('SUSPENSION_LIST_SCHEMA')
+    fields=spec['fields'];out=[]
+    for item in data:
+        if isinstance(item,list):
+            columns=raw.get('fields',[])
+            if len(item)!=len(columns):raise Invalid('SUSPENSION_ROW_WIDTH')
+            item=dict(zip(columns,item))
+        status=str(get(item,fields['status'])).strip()
+        if status not in spec.get('suspendedValues',['SUSPENDED','停止買賣','暫停交易']):continue
+        symbol=str(get(item,fields['symbol'])).strip()
+        if not re.fullmatch(r'[1-9]\d{3}',symbol):continue
+        start=iso(get(item,fields['startDate']));reason=str(get(item,fields['reason'])).strip()
+        end=iso(item[fields['endDate']]) if fields.get('endDate') and item.get(fields['endDate']) else None
+        resume=iso(item[fields['resumeDate']]) if fields.get('resumeDate') and item.get(fields['resumeDate']) else None
+        if end and end<start or resume and resume<=start:raise Invalid('SUSPENSION_DATE_RANGE')
+        out.append({'symbol':symbol,'market':spec['market'],'startDate':start,'endDate':end,'resumeDate':resume,'reason':reason,'status':'SUSPENDED'})
+    return out
+
+def collect_suspensions(reader,specs):
+    rows=[];sources=[]
+    if len(specs)>4:raise Invalid('SUSPENSION_SOURCE_LIMIT')
+    for spec in specs:
+        try:
+            if spec['market'] not in ['TWSE','TPEx'] or not official_source(spec['url']):raise Invalid('SUSPENSION_SOURCE_NOT_OFFICIAL')
+            body,receipt=reader(spec['url'])
+            if digest(body)!=receipt['sha256']:raise Invalid('SUSPENSION_SOURCE_HASH_MISMATCH')
+            parsed=suspension_rows(official_json(body,receipt),spec)
+            rows.extend([{**row,'source':spec['url'],'rawHash':receipt['sha256']} for row in parsed]);sources.append({'market':spec['market'],'source':spec['url'],'status':'VERIFIED_RESPONSE','records':len(parsed),'rawHash':receipt['sha256']})
+        except (Invalid,ValueError,KeyError,TypeError,urllib.error.URLError,TimeoutError) as e:sources.append({'market':spec.get('market'),'source':spec.get('url'),'status':'NOT_VERIFIED','errorCode':str(e)})
+    return rows,sources
+
+def reconcile_market(master,quotes,market,date,suspensions,sources=(),issues=()):
+    current={r['symbol']:r for r in quotes if r.get('date')==date};issue_map={r['symbol']:r for r in issues};result=[]
+    for symbol,identity in sorted(master.items()):
+        q=current.get(symbol);evidence=[r for r in suspensions if r['market']==market and r['symbol']==symbol and r['startDate']<=date and (not r['endDate'] or date<=r['endDate']) and (not r['resumeDate'] or date<r['resumeDate'])]
+        status='FETCH_FAILED';reason='MISSING_VALID_QUOTE_UNRESOLVED';proof=None
+        if q and q.get('close') is not None and q.get('verification')!='NO_TRADE':status='TRADING';reason='VERIFIED_QUOTE'
+        elif evidence:
+            # A valid quote contradicting a halt needs investigation, never hiding a trade.
+            status='SUSPENDED';reason='; '.join(sorted({e['reason'] for e in evidence}));proof=evidence
+        elif q and q.get('verification')=='NO_TRADE':status='NO_TRADE';reason='OFFICIAL_ZERO_VOLUME_RECORD'
+        elif identity.get('listingDate') and identity['listingDate']>date:status='NOT_YET_LISTED';reason='OFFICIAL_MASTER_LISTING_DATE_AFTER_TARGET'
+        elif symbol in issue_map:reason='QUOTE_RECORD_QUARANTINED:'+issue_map[symbol].get('reason','UNKNOWN')
+        result.append({'symbol':symbol,'name':identity['name'],'market':market,'date':date,'status':status,'reason':reason,'suspensionEvidence':proof,'quoteIssue':issue_map.get(symbol),'suspensionCheck':'CHECKED_RESPONSE' if any(s.get('market')==market and s.get('status')=='VERIFIED_RESPONSE' for s in sources) else 'UNVERIFIED_NO_APPLICABLE_OFFICIAL_LIST'})
+    counts={s:sum(r['status']==s for r in result) for s in ['TRADING','NO_TRADE','SUSPENDED','NOT_YET_LISTED','FETCH_FAILED']};eligible=len(master)-counts['SUSPENDED']-counts['NOT_YET_LISTED']
+    return {'market':market,'tradeDate':date,'masterCount':len(master),'counts':counts,'differenceCount':len(master)-counts['TRADING'],'difference':[r for r in result if r['status']!='TRADING'],'priceCoverage':counts['TRADING']/len(master) if master else None,'eligibleCount':eligible,'accountedCoverage':(counts['TRADING']+counts['NO_TRADE'])/eligible if eligible else None,'suspensionSources':[s for s in sources if s.get('market')==market],'completeAttribution':counts['FETCH_FAILED']==0}
+
+def reconcile_store(store,masters,date,reader,specs=()):
+    suspended,sources=collect_suspensions(reader,specs);markets=[]
+    for market,master in masters.items():
+        quotes=[json.loads(r[0]) for r in store.db.execute('SELECT data FROM quotes WHERE market=? AND date=?',(market,date))]
+        markets.append(reconcile_market(master,quotes,market,date,suspended,sources))
+    return {'version':VERSION,'tradeDate':date,'masterCount':sum(m['masterCount'] for m in markets),'pricedCount':sum(m['counts']['TRADING'] for m in markets),'differenceCount':sum(m['differenceCount'] for m in markets),'markets':markets,'status':'VERIFIED_ATTRIBUTION' if all(m['completeAttribution'] for m in markets) else 'PARTIAL_EVIDENCE','sourcePolicy':'Only configured and verified official suspension lists; no guessed suspension status','suspensionSourcesConfigured':len(specs)}
+
+
 SCHEMA='''
 PRAGMA foreign_keys=ON;
 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY,value TEXT NOT NULL);
@@ -258,7 +397,8 @@ CREATE TABLE IF NOT EXISTS aggregated_minutes(symbol TEXT,interval INTEGER,times
 CREATE TABLE IF NOT EXISTS minutes(symbol TEXT,interval INTEGER,timestamp INTEGER,data TEXT,source TEXT,raw_hash TEXT,PRIMARY KEY(symbol,interval,timestamp));
 '''
 class Store:
-    def __init__(self,path):
+    def __init__(self,path,raw_dir=None):
+        self.raw_dir=pathlib.Path(raw_dir) if raw_dir is not None else pathlib.Path(path).parent/'raw'
         pathlib.Path(path).parent.mkdir(parents=True,exist_ok=True);self.db=sqlite3.connect(path,timeout=10)
         tables={r[0] for r in self.db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")}
         if tables:
@@ -282,8 +422,11 @@ class Store:
             if r.get('unit')!='shares' or any(type(r.get(k)) is not int for k in ['foreign','foreignExDealer','foreignDealer','trust','dealer','total']) or r['foreign']+r['trust']+r['dealer']!=r['total'] or r['foreignExDealer']+r['foreignDealer']!=r['foreign']:raise Invalid('STORE_INSTITUTIONAL_CONTRACT')
         iso(date)
         rows=sorted(rows,key=lambda r:r['symbol']);content_hash=digest(encoded(rows))
-        old=self.db.execute('SELECT content_hash,revision FROM reports WHERE market=? AND date=?',(market,date)).fetchone()
-        if old and old[0]==content_hash and self.has_day(market,date):return 'UNCHANGED'
+        old=self.db.execute('SELECT content_hash,revision,source,raw_hash FROM reports WHERE market=? AND date=?',(market,date)).fetchone()
+        if old and old[0]==content_hash and old[2:]==(source,raw_hash):
+            try:
+                if self.has_day(market,date):return 'UNCHANGED'
+            except Invalid:pass  # A verified fresh report can repair corrupt stored rows.
         with self.db:
             self.db.execute('INSERT INTO reports VALUES(?,?,?,?,?,?,?) ON CONFLICT(market,date) DO UPDATE SET source=excluded.source,raw_hash=excluded.raw_hash,content_hash=excluded.content_hash,row_count=excluded.row_count,revision=excluded.revision',(market,date,source,raw_hash,content_hash,len(rows),(old[1]+1) if old else 1))
             self.db.execute('DELETE FROM institutions WHERE market=? AND date=?',(market,date))
@@ -292,12 +435,42 @@ class Store:
         return 'SAVED'
     def failure(self,market,date,code,now):
         with self.db:self.db.execute('INSERT INTO checkpoints VALUES(?,?,?,?,?,?) ON CONFLICT(market,date) DO UPDATE SET status=excluded.status,attempts=attempts+1,next_retry=excluded.next_retry,error=excluded.error',(market,date,'RETRYABLE',1,now+60,code))
-    def periods(self,market,symbol,dates):
-        rows={d:json.loads(r) for d,r in self.db.execute('SELECT date,data FROM institutions WHERE market=? AND symbol=? AND date<=?',(market,symbol,dates[-1]))}
-        result=[]
+    def audit_history(self,market,dates,symbols=None):
+        if not dates or dates!=sorted(set(dates)):raise Invalid('AUDIT_DATES_NOT_UNIQUE_SORTED')
+        day_counts={};valid={};failures=[];missing=[];target_symbols=set(symbols) if symbols is not None else None;proofs={};stored=0
+        for date in dates:
+            report=self.db.execute('SELECT source,raw_hash,content_hash,row_count,revision FROM reports WHERE market=? AND date=?',(market,date)).fetchone()
+            if not report:missing.append(date);continue
+            stored+=1
+            try:
+                source,raw_hash,content_hash,count,revision=report;u=urllib.parse.urlsplit(source);query=urllib.parse.parse_qs(u.query)
+                expected_host='www.twse.com.tw' if market=='TWSE' else 'www.tpex.org.tw';expected_path='/rwd/zh/fund/T86' if market=='TWSE' else '/www/zh-tw/insti/dailyTrade'
+                if u.scheme!='https' or u.hostname!=expected_host or u.path!=expected_path or iso(query.get('date',[''])[0])!=date:raise Invalid('REPORT_SOURCE_OR_DATE_INVALID')
+                if not re.fullmatch('[a-f0-9]{64}',raw_hash) or not re.fullmatch('[a-f0-9]{64}',content_hash) or revision<1:raise Invalid('REPORT_PROVENANCE_INVALID')
+                records=[]
+                for symbol,text in self.db.execute('SELECT symbol,data FROM institutions WHERE market=? AND date=? ORDER BY symbol',(market,date)):
+                    r=json.loads(text)
+                    if r.get('symbol')!=symbol or r.get('unit')!='shares' or any(type(r.get(k)) is not int for k in ['foreign','foreignExDealer','foreignDealer','trust','dealer','total']):raise Invalid('SQLITE_ROW_IDENTITY_OR_UNITS')
+                    if r['foreign']+r['trust']+r['dealer']!=r['total'] or r['foreignExDealer']+r['foreignDealer']!=r['foreign']:raise Invalid('SQLITE_INSTITUTIONAL_ACCOUNTING')
+                    records.append(r)
+                if len(records)!=count or digest(encoded(records))!=content_hash:raise Invalid('STORED_REPORT_CORRUPT')
+                raw_file=self.raw_dir/(raw_hash+'.body')
+                if not raw_file.is_file():raise Invalid('SOURCE_RAW_SNAPSHOT_MISSING')
+                body=raw_file.read_bytes()
+                if digest(body)!=raw_hash:raise Invalid('SOURCE_RAW_HASH_MISMATCH')
+                normalized=sorted(institutional(official_json(body,{}),market,date,{r['symbol']:{} for r in records}),key=lambda r:r['symbol'])
+                if normalized!=records:raise Invalid('SOURCE_SQLITE_VALUES_MISMATCH')
+                proof={'date':date,'source':source,'rawHash':raw_hash,'contentHash':content_hash,'revision':revision,'recordCount':count,'rawVerified':True}
+                for r in records:day_counts[r['symbol']]=day_counts.get(r['symbol'],0)+1
+                valid[date]={r['symbol']:r for r in records if target_symbols is None or r['symbol'] in target_symbols};proofs[date]=proof
+            except (Invalid,ValueError,KeyError,TypeError,OSError) as e:failures.append({'date':date,'errorCode':str(e)})
+        extra=[r[0] for r in self.db.execute('SELECT date FROM reports WHERE market=? AND date>=? AND date<=? ORDER BY date',(market,dates[0],dates[-1])) if r[0] not in dates]
+        return {'stockDayCounts':day_counts,'reportsStored':stored,'reportsVerified':len(valid),'missingReportDates':missing,'integrityFailures':failures,'outsideCalendarDates':extra,'sourceVerification':'RAW_BODY_HASH_AND_EXACT_VALUE_REPLAY','_rows':valid,'_proofs':proofs}
+    def periods(self,market,symbol,dates,audit=None):
+        audit=audit or self.audit_history(market,dates,[symbol]);rows={date:items[symbol] for date,items in audit['_rows'].items() if symbol in items};result=[]
         for n in [3,5,10,20,30,60]:
-            expected=dates[-n:];actual=[d for d in expected if d in rows]
-            result.append({'period':n,'availableDays':len(actual),'complete':len(expected)==n and len(actual)==n,'missingDates':[d for d in expected if d not in rows],**{k:sum(rows[d][k] for d in actual) if actual else None for k in ['foreign','trust','dealer','total']},'unit':'shares'})
+            expected=dates[-n:];actual=[d for d in expected if d in rows];sums={k:sum(rows[d][k] for d in actual) if actual else None for k in ['foreign','trust','dealer','total']}
+            result.append({'period':n,'availableDays':len(actual),'complete':len(expected)==n and len(actual)==n,'actualDates':actual,'expectedDates':expected,'missingDates':[d for d in expected if d not in rows],**sums,'unit':'shares','lots':{k:str(D(v)/1000) if v is not None else None for k,v in sums.items()},'sourceChecks':[audit['_proofs'][d] for d in actual]})
         return result
     def save_quotes(self,market,rows,source,raw_hash,expected_count=None,min_coverage=0.8):
         if not rows or len({r['date'] for r in rows})!=1 or len({r['symbol'] for r in rows})!=len(rows):raise Invalid('QUOTE_BATCH_INVALID')
@@ -315,7 +488,7 @@ class Store:
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs):return None
 class HTTP:
-    allowed={'www.twse.com.tw','www.tpex.org.tw','isin.twse.com.tw','query1.finance.yahoo.com'}
+    allowed={'www.twse.com.tw','openapi.twse.com.tw','mops.twse.com.tw','www.tpex.org.tw','isin.twse.com.tw','query1.finance.yahoo.com'}
     def __init__(self,raw_dir,timeout=10,max_bytes=20_000_000):self.raw_dir=pathlib.Path(raw_dir);self.timeout=timeout;self.max_bytes=max_bytes
     def read(self,url):
         u=urllib.parse.urlsplit(url)
@@ -349,11 +522,11 @@ def report_url(market,date):
 def backfill(store,calendar,masters,through,reader,max_days=8,deadline_seconds=100,now=time.time,min_coverage=0.8):
     dates=calendar.sessions(through,60);started=time.monotonic();result={'targetDates':dates,'attempted':[],'errors':[],'remaining':{}}
     # Round robin markets so a TPEx failure cannot starve TWSE (or vice versa).
-    blocked=set()
+    blocked=set();verified={m:set(store.audit_history(m,dates,[])['_rows']) for m in masters}
     candidates=[(m,d) for d in reversed(dates) for m in ('TWSE','TPEx') if m in masters]
     for market,date in candidates:
         if len(result['attempted'])>=max_days or time.monotonic()-started>=deadline_seconds:break
-        if market in blocked or store.has_day(market,date):continue
+        if market in blocked or date in verified[market]:continue
         cooldown=store.db.execute('SELECT MAX(next_retry) FROM checkpoints WHERE market=? AND date=?',(market,'__HOST__')).fetchone()[0]
         if cooldown and cooldown>now():continue
         checkpoint=store.db.execute('SELECT next_retry FROM checkpoints WHERE market=? AND date=?',(market,date)).fetchone()
@@ -363,14 +536,16 @@ def backfill(store,calendar,masters,through,reader,max_days=8,deadline_seconds=1
             url=report_url(market,date);body,receipt=reader(url)
             rows=institutional(official_json(body,receipt),market,date,masters[market])
             if len(rows)/len(masters[market])<min_coverage:raise Invalid('INSTITUTIONAL_MARKET_COVERAGE_LOW')
-            store.save_day(market,date,rows,url,receipt['sha256'])
+            if digest(body)!=receipt['sha256']:raise Invalid('REPORT_RAW_HASH_MISMATCH')
+            write(store.raw_dir/(receipt['sha256']+'.body'),body)
+            store.save_day(market,date,rows,url,receipt['sha256']);verified[market].add(date)
         except (Invalid,ValueError,urllib.error.URLError,TimeoutError) as e:
             code=str(e) if isinstance(e,Invalid) else type(e).__name__;store.failure(market,date,code,now());result['errors'].append({'market':market,'date':date,'reason':code})
             # Don't repeat a host-wide refusal for every historical day.
             if code in ('HTTP_401','HTTP_403','HTTP_429'):
                 blocked.add(market)
                 store.failure(market,'__HOST__',code,now()+3540)
-    for market in masters:result['remaining'][market]=[d for d in dates if not store.has_day(market,d)]
+    for market in masters:result['remaining'][market]=[d for d in dates if d not in verified[market]]
     return result
 
 def yahoo_minutes(raw,symbol,interval,calendar,through,now=None):
@@ -475,20 +650,27 @@ def run_job(config_path,cfg):
         jobs=[]
         for command,key in [('calendar','calendar_file'),('universe','universe_file')]:
             p=base/cfg[key]
-            if not p.exists() or time.time()-p.stat().st_mtime>86400:jobs.append([command])
+            refresh=not p.exists() or time.time()-p.stat().st_mtime>86400
+            if command=='calendar' and p.exists():
+                try:Calendar(load(p))
+                except (Invalid,ValueError,KeyError):refresh=True
+            if refresh:jobs.append([command])
         jobs.extend([['quotes'],['backfill','--max-days',str(cfg.get('backfill_days_per_run',8))]])
         symbols=cfg.get('minute_symbols',[])
         if len(symbols)>12:raise Invalid('MINUTE_SYMBOL_LIMIT_12_PER_JOB')
         for symbol in symbols:
             for interval in [15,30,60]:jobs.append(['minutes','--symbol',symbol,'--interval',str(interval)])
             jobs.append(['aggregate','--symbol',symbol])
-        jobs.extend([['export'],['status']]);out=[]
+        jobs.extend([['reconcile'],['export'],['status']]);out=[]
         for command in jobs:
             try:
                 r=subprocess.run([sys.executable,str(pathlib.Path(__file__).resolve()),'--config',str(config_path),*command],timeout=120,check=False)
                 out.append({'command':command,'exitCode':r.returncode})
                 if r.returncode and command[0] in ('calendar','universe'):
                     # Don't invent a calendar/master when bootstrap failed.
+                    if command[0]=='calendar':
+                        try:Calendar(load(base/cfg['calendar_file']))
+                        except (Invalid,ValueError,KeyError,OSError):break
                     if not (base/cfg[command[0]+'_file']).exists():break
             except subprocess.TimeoutExpired:out.append({'command':command,'exitCode':124})
         result={'job':out,'writer':'NAS SQLite only','sitesChanged':False,'r2Synced':False}
@@ -499,7 +681,7 @@ def run_job(config_path,cfg):
 def main():
     parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--config',default='config.json')
     sub=parser.add_subparsers(dest='command',required=True)
-    sub.add_parser('calendar');sub.add_parser('universe');sub.add_parser('run')
+    sub.add_parser('calendar');sub.add_parser('universe');sub.add_parser('run');sub.add_parser('reconcile')
     p=sub.add_parser('status');p.add_argument('--symbols',default='2330,6173,6274')
     p=sub.add_parser('aggregate');p.add_argument('--symbol',required=True)
     p=sub.add_parser('backfill');p.add_argument('--through');p.add_argument('--max-days',type=int,default=8)
@@ -515,7 +697,7 @@ def main():
     with open(lock,'a') as handle:
         try:fcntl.flock(handle,fcntl.LOCK_EX|fcntl.LOCK_NB)
         except BlockingIOError:raise Invalid('ANOTHER_RUN_ACTIVE')
-        http=HTTP(path('raw_directory'));store=Store(path('database'))
+        http=HTTP(path('raw_directory'));store=Store(path('database'),path('raw_directory'))
         try:
             if args.command=='backup':
                 dest=pathlib.Path(args.output)
@@ -525,12 +707,10 @@ def main():
                 print(json.dumps({'localSQLiteBackup':str(dest),'integrity_check':check,'sha256':digest(dest.read_bytes()),'notSitesD1':True}))
                 return
             if args.command=='calendar':
-                year=dt.datetime.now(TZ).year if cfg.get('calendar_year','auto')=='auto' else int(cfg['calendar_year']);docs=[]
-                for y in [year-1,year]:
-                    url='https://www.twse.com.tw/holidaySchedule/holidaySchedule?'+urllib.parse.urlencode({'response':'json','queryYear':y});body,receipt=http.read(url);docs.append(annual_calendar(official_json(body,receipt),body,url))
-                doc={'years':[year-1,year],'annualSource':[d['annualSource'] for d in docs],'annualSha256':[d['annualSha256'] for d in docs],'closures':[r for d in docs for r in d['closures']]}
-                for closure in cfg.get('extra_closures',[]):doc['closures'].append(closure)
-                Calendar(doc);write(path('calendar_file'),encoded(doc));print(json.dumps({'calendar':str(path('calendar_file')),'years':doc['years']}));return
+                year=dt.datetime.now(TZ).year if cfg.get('calendar_year','auto')=='auto' else int(cfg['calendar_year'])
+                doc,annuals=build_calendar(http.read,year,cfg.get('extra_closures',[]))
+                for annual in annuals:write(path('calendar_file').with_name('calendar-'+str(annual['years'][0])+'.json'),encoded(annual))
+                write(path('calendar_file'),encoded(doc));print(json.dumps({'calendar':str(path('calendar_file')),'years':doc['years'],'annualSha256':doc['annualSha256'],'quarantinedClosures':doc['quarantinedClosures'],'fingerprint':Calendar(doc).fingerprint},ensure_ascii=False));return
             if args.command=='universe':
                 rows,summary=collect_universe(http.read,dt.datetime.now(TZ).date().isoformat())
                 write(path('universe_file'),encoded(rows))
@@ -571,12 +751,15 @@ def main():
                     with store.db:store.db.executemany('INSERT OR REPLACE INTO aggregated_minutes VALUES(?,?,?,?,?,?)',[(args.symbol,interval,r['timestamp'],encoded(r).decode(),'local validated Yahoo15m aggregation',encoded(parents).decode()) for r in output])
                     checks.append(report)
                 print(json.dumps({'symbol':args.symbol,'checks':checks,'separateFromProviderNativeBars':True}))
+            elif args.command=='reconcile':
+                report=reconcile_store(store,masters,through,http.read,cfg.get('suspension_sources',[]));write(path('output_directory')/'reconciliation.json',encoded(report));print(json.dumps(report,ensure_ascii=False))
             elif args.command=='status':
-                dates=calendar.sessions(through,60);result={'version':VERSION,'targetTradeDate':through,'calendarSources':calendar.doc['annualSource'],'markets':{},'stocks':{}}
-                for market in masters:result['markets'][market]={'masterCount':len(masters[market]),'reportsPresent':sum(store.has_day(market,d) for d in dates),'target':60,'missingReportDates':[d for d in dates if not store.has_day(market,d)]}
-                for symbol in args.symbols.split(','):
+                dates=calendar.sessions(through,60);symbols=sorted({symbol for items in masters.values() for symbol in items}) if args.symbols=='all' else args.symbols.split(',');audits={market:store.audit_history(market,dates,symbols) for market in masters}
+                result={'version':VERSION,'targetTradeDate':through,'calendarSources':calendar.doc['annualSource'],'calendarFingerprint':calendar.fingerprint,'quarantinedClosures':calendar.quarantined,'markets':{},'stocks':{}}
+                for market,audit in audits.items():result['markets'][market]={'masterCount':len(masters[market]),'reportsPresent':audit['reportsVerified'],'target':60,'stocksWith60VerifiedDays':sum(audit['stockDayCounts'].get(s,0)==60 for s in masters[market]),**{k:v for k,v in audit.items() if not k.startswith('_')}}
+                for symbol in symbols:
                     market=next((m for m in masters if symbol in masters[m]),None)
-                    result['stocks'][symbol]={'market':market,'periods':store.periods(market,symbol,dates) if market else [],'reason':None if market else 'NOT_IN_VERIFIED_MASTER'}
+                    result['stocks'][symbol]={'market':market,'periods':store.periods(market,symbol,dates,audits[market]) if market else [],'reason':None if market else 'NOT_IN_VERIFIED_MASTER'}
                 result['minuteValidation']=[];seen=set()
                 for symbol,interval,metadata in store.db.execute('SELECT symbol,interval,metadata FROM minute_reports ORDER BY rowid DESC LIMIT 72'):
                     if (symbol,interval) in seen:continue
