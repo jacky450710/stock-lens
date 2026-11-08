@@ -4,7 +4,7 @@ import argparse, contextlib, datetime as dt, decimal, fcntl, hashlib, html.parse
 import json, os, pathlib, re, sqlite3, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
 from zoneinfo import ZoneInfo
 
-VERSION = '0.3.1'
+VERSION = '0.3.2'
 TZ = ZoneInfo('Asia/Taipei')
 D = decimal.Decimal
 
@@ -160,7 +160,7 @@ def universe(rows, market):
 
 def tpex_quotes(raw, master, expected):
     if not isinstance(raw, list): raise Invalid('TPEX_QUOTES_EXPECTED_ARRAY')
-    out=[]; excluded={}; seen=set()
+    out=[]; excluded={}; seen=set(); issues=[]
     for r in raw:
         symbol=str(r.get('SecuritiesCompanyCode',r.get('Code',''))).strip()
         reason='NOT_FOUR_DIGIT_COMMON_STOCK' if not re.fullmatch(r'[1-9]\d{3}', symbol) else 'NOT_IN_VERIFIED_TPEX_MASTER' if symbol not in master else None
@@ -169,21 +169,31 @@ def tpex_quotes(raw, master, expected):
         seen.add(symbol); date=iso(get(r,'Date','TradingDate'))
         if date!=expected: raise Invalid('QUOTE_DATE_MISMATCH')
         name=str(get(r,'CompanyName','Name')).strip()
-        shares=num(get(r,'TradingShares'),True); amount=num(get(r,'TransactionAmount'))
-        if shares<0 or amount<0: raise Invalid('NEGATIVE_VOLUME_OR_AMOUNT')
-        if shares==0:
-            if amount!=0:raise Invalid('NO_TRADE_AMOUNT_CONFLICT')
-            out.append({'symbol':symbol,'name':name,'date':date,'close':None,'shares':0,'turnover':str(amount),'change':None,'reference':None,'changePercent':None,'verification':'NO_TRADE'});continue
-        o,h,l,c=[num(get(r,k)) for k in ['Open','High','Low','Close']]
-        if not 0<l<=min(o,c)<=max(o,c)<=h: raise Invalid('OHLC_INVALID')
         try:
-            change=num(get(r,'Change')); ref=c-change
-            if ref<=0: raise Invalid('REFERENCE_NONPOSITIVE')
-            pct=str(change/ref*100); verification='OFFICIAL_CHANGE_REFERENCE'
-        except Invalid: change=None;ref=None;pct=None;verification='CHANGE_UNAVAILABLE'
-        out.append({'symbol':symbol,'name':name,'date':date,'open':str(o),'high':str(h),'low':str(l),'close':str(c),'shares':shares,'turnover':str(amount),'change':str(change) if change is not None else None,'reference':str(ref) if ref is not None else None,'changePercent':pct,'verification':verification})
-    if not out: raise Invalid('NO_VALID_COMMON_QUOTES')
-    return out, {'sourceRows':len(raw),'commonRows':len(out),'masterCount':len(master),'missingSymbols':sorted(set(master)-seen),'excluded':excluded}
+            values={}
+            for field,integer in [('TradingShares',True),('TransactionAmount',False),('Open',False),('High',False),('Low',False),('Close',False)]:
+                if field in ('Open','High','Low','Close') and values.get('TradingShares')==0:continue
+                try:values[field]=num(get(r,field),integer)
+                except Invalid as e:
+                    error=Invalid('QUOTE_FIELD_INVALID');error.details={'field':field,'valuePreview':str(r.get(field))[:64],'cause':str(e)};raise error from e
+            shares=values['TradingShares'];amount=values['TransactionAmount']
+            if shares<0 or amount<0:raise Invalid('NEGATIVE_VOLUME_OR_AMOUNT')
+            if shares==0:
+                if amount!=0:raise Invalid('NO_TRADE_AMOUNT_CONFLICT')
+                out.append({'symbol':symbol,'name':name,'date':date,'close':None,'shares':0,'turnover':str(amount),'change':None,'reference':None,'changePercent':None,'verification':'NO_TRADE'});continue
+            o,h,l,c=[values[k] for k in ['Open','High','Low','Close']]
+            if not 0<l<=min(o,c)<=max(o,c)<=h:raise Invalid('OHLC_INVALID')
+            try:
+                change=num(get(r,'Change'));ref=c-change
+                if ref<=0:raise Invalid('REFERENCE_NONPOSITIVE')
+                pct=str(change/ref*100);verification='OFFICIAL_CHANGE_REFERENCE'
+            except Invalid:change=None;ref=None;pct=None;verification='CHANGE_UNAVAILABLE'
+            out.append({'symbol':symbol,'name':name,'date':date,'open':str(o),'high':str(h),'low':str(l),'close':str(c),'shares':shares,'turnover':str(amount),'change':str(change) if change is not None else None,'reference':str(ref) if ref is not None else None,'changePercent':pct,'verification':verification})
+        except Invalid as e:
+            issue={'symbol':symbol,'reason':str(e),**getattr(e,'details',{})};issues.append(issue)
+    if not out:
+        error=Invalid('NO_VALID_COMMON_QUOTES');error.details={'invalidRows':len(issues),'issues':issues[:30]};raise error
+    return out, {'sourceRows':len(raw),'commonRows':len(out),'masterCount':len(master),'missingSymbols':sorted(set(master)-seen),'excluded':excluded,'invalidRows':len(issues),'issues':issues[:100],'complete':not issues and len(out)==len(master)}
 
 def twse_quotes(raw,master,expected):
     if raw.get('stat')!='OK' or iso(raw.get('date',''))!=expected:raise Invalid('TWSE_QUOTES_DATE_OR_STATUS')
@@ -374,21 +384,27 @@ def yahoo_minutes(raw,symbol,interval,calendar,through,now=None):
     if len(quotes)!=1 or not times:raise Invalid('YAHOO_EMPTY')
     q=quotes[0]
     if any(len(q.get(k,[]))!=len(times) for k in ['open','high','low','close','volume']):raise Invalid('YAHOO_ARRAY_ALIGNMENT')
-    now=now or dt.datetime.now(TZ);rows=[];gaps=[];seen=set();last=None;dates=set()
+    now=now or dt.datetime.now(TZ);rows=[];gaps=[];seen=set();last=None;dates=set();empty=0;excluded=0;closed_zero=0;conflicts={};rejected=[]
     for i,ts in enumerate(times):
         if not isinstance(ts,int) or ts in seen or last is not None and ts<=last:raise Invalid('YAHOO_TIMESTAMP_ORDER')
         seen.add(ts);last=ts;at=dt.datetime.fromtimestamp(ts,TZ);date=at.date().isoformat()
         if date>through:continue
-        if not calendar.is_open(date):raise Invalid('BAR_ON_CLOSED_DAY')
-        offset=at.hour*60+at.minute-540
-        if at.second or offset<0 or offset>=270 or offset%interval:raise Invalid('BAR_OUTSIDE_REGULAR_SESSION')
-        # Partial final 60m bar at13:00 ends at13:30. Overnight/weekends are not gaps.
+        is_open=calendar.is_open(date);offset=at.hour*60+at.minute-540
+        if at.second or offset<0 or offset>=270 or offset%interval:
+            excluded+=1;continue
         end=at+dt.timedelta(minutes=min(interval,270-offset))
         if end>now:continue
-        dates.add(date)
-        if any(q[k][i] is None for k in ['open','high','low','close','volume']):continue
-        o,h,l,c=[num(q[k][i]) for k in ['open','high','low','close']];v=num(q['volume'][i],True)
-        if v<0 or not 0<l<=min(o,c)<=max(o,c)<=h:raise Invalid('MINUTE_OHLCV_INVALID')
+        if is_open:dates.add(date)
+        if any(q[k][i] is None for k in ['open','high','low','close','volume']):empty+=1;continue
+        try:
+            o,h,l,c=[num(q[k][i]) for k in ['open','high','low','close']];v=num(q['volume'][i],True)
+            if v<0 or not 0<l<=min(o,c)<=max(o,c)<=h:raise Invalid('MINUTE_OHLCV_INVALID')
+        except Invalid as e:
+            rejected.append({'timestamp':ts,'date':date,'errorCode':str(e)});continue
+        if not is_open:
+            if v==0:closed_zero+=1;continue
+            info=conflicts.setdefault(date,{'date':date,'bars':0,'reason':'CALENDAR_CONFLICT_REQUIRES_OFFICIAL_RECONCILIATION','closureEvidence':calendar.closed.get(date)})
+            info['bars']+=1;continue
         rows.append({'timestamp':ts,'date':date,'time':at.isoformat(),'open':str(o),'high':str(h),'low':str(l),'close':str(c),'volume':v,'unit':'shares','basis':'Yahoo raw quote OHLCV'})
     valid={r['timestamp'] for r in rows}
     if dates:
@@ -398,8 +414,9 @@ def yahoo_minutes(raw,symbol,interval,calendar,through,now=None):
             for offset in range(0,270,interval):
                 at=base+dt.timedelta(minutes=offset);end=at+dt.timedelta(minutes=min(interval,270-offset))
                 if end<=now and int(at.timestamp()) not in valid:gaps.append(at.isoformat())
-    if not rows:raise Invalid('NO_COMPLETED_MINUTE_BARS')
-    return rows,{'intervalMinutes':interval,'records':len(rows),'first':rows[0]['time'],'last':rows[-1]['time'],'missingTimestamps':gaps,'complete':not gaps,'session':'09:00–13:30 Asia/Taipei','overnightExcluded':True}
+    if not rows:
+        error=Invalid('NO_COMPLETED_MINUTE_BARS');error.details={'calendarConflicts':list(conflicts.values()),'rejectedBars':rejected[:30],'emptyRows':empty,'outsideSessionRows':excluded,'closedZeroVolumeRows':closed_zero};raise error
+    return rows,{'intervalMinutes':interval,'records':len(rows),'first':rows[0]['time'],'last':rows[-1]['time'],'missingTimestamps':gaps,'complete':not gaps and not conflicts and not rejected,'calendarConflicts':list(conflicts.values()),'rejectedBars':rejected[:100],'emptyRows':empty,'outsideSessionRows':excluded,'closedZeroVolumeRows':closed_zero,'session':'09:00–13:30 Asia/Taipei','overnightExcluded':True}
 
 def aggregate_minutes(rows,target,base=15):
     if base!=15 or target not in (30,60):raise Invalid('AGGREGATION_INTERVAL')
@@ -536,7 +553,7 @@ def main():
                     try:
                         body,receipt=http.read(url);parser=tpex_quotes if market=='TPEx' else twse_quotes
                         rows,coverage=parser(official_json(body,receipt),masters[market],date);store.save_quotes(market,rows,url,receipt['sha256'],len(masters[market]),float(cfg.get('minimum_quote_coverage',0.8)));results[market]=coverage
-                    except (Invalid,ValueError,urllib.error.URLError,TimeoutError) as e:results[market]={'error':str(e),'previousTrustedVersionPreserved':True}
+                    except (Invalid,ValueError,urllib.error.URLError,TimeoutError) as e:results[market]={'error':str(e),'details':getattr(e,'details',{}),'previousTrustedVersionPreserved':True}
                 print(json.dumps(results))
                 if any('error' in r for r in results.values()):raise Invalid('QUOTE_MARKET_PARTIAL_CHECK_OUTPUT')
             elif args.command=='minutes':
@@ -560,6 +577,10 @@ def main():
                 for symbol in args.symbols.split(','):
                     market=next((m for m in masters if symbol in masters[m]),None)
                     result['stocks'][symbol]={'market':market,'periods':store.periods(market,symbol,dates) if market else [],'reason':None if market else 'NOT_IN_VERIFIED_MASTER'}
+                result['minuteValidation']=[];seen=set()
+                for symbol,interval,metadata in store.db.execute('SELECT symbol,interval,metadata FROM minute_reports ORDER BY rowid DESC LIMIT 72'):
+                    if (symbol,interval) in seen:continue
+                    seen.add((symbol,interval));result['minuteValidation'].append({'symbol':symbol,'interval':interval,**json.loads(metadata)})
                 print(json.dumps(result,ensure_ascii=False))
             elif args.command=='export':print(json.dumps(export(store,calendar,through,load(path('sectors_file')),path('output_directory'))))
         finally:store.db.close()
@@ -567,4 +588,4 @@ def main():
 if __name__=='__main__':
     try:main()
     except (Invalid,ValueError,KeyError,urllib.error.URLError,TimeoutError,sqlite3.Error,OSError) as e:
-        print(json.dumps({'errorCode':str(e),'version':VERSION,'persistedToSites':False},ensure_ascii=False),file=sys.stderr);sys.exit(1)
+        print(json.dumps({'errorCode':str(e),'version':VERSION,'persistedToSites':False,'details':getattr(e,'details',{})},ensure_ascii=False),file=sys.stderr);sys.exit(1)

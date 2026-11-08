@@ -1,8 +1,19 @@
-# Stock Lens NAS Collector v0.3.1
+# Stock Lens NAS Collector v0.3.2
 
 DS920+（Intel x86-64）獨立 Python／SQLite 採集模組。所有程式、容器設定與執行資料都在 `nas-collector/`，**不呼叫 Sites Save／Deploy、不操作正式 D1、會員、HMAC 或 Writer，也不啟用 R2 上傳**。
 
 v0.1／v0.2 原始 ZIP 未提供，因此本版是完整獨立交付，不是已驗證的舊 SQLite 原地升級。請保留舊版本與資料，使用新的 `data/stock-lens-v03.sqlite3`。程式遇到非 v0.3 schema 的既有資料庫會停止，不自動 migration、不覆寫舊表。
+
+## v0.3.2 NAS實機診斷修正
+
+Owner日誌證實容器已啟動、OOMKilled=false，失敗為子工作資料驗證後的ExitCode1，不是Docker建置失敗。最新日誌中名冊TWSE1058／TPEx897，雙市場法人報表已累積16/60日；個股紀錄與市場報表覆蓋仍分開計算。
+
+- 單筆普通股價格／成交量欄位無效時，隔離該筆並列出symbol、field、valuePreview及原因，不再讓一筆`INVALID_NUMBER`中斷其他有效行情。日期錯配、重複代號仍嚴格拒絕；80%行情發布門檻與舊完整快照保護維持。
+- 分鐘K先辨識空值占位。休市日空值／零量占位略過；有正成交量的有效K卻與日曆衝突時隔離並列出確切日期及closureEvidence，保留其他開盤日的有效K，整體標成部分資料。**不因Yahoo資料就偷偷修改官方／Owner日曆**。
+- 個別無效OHLCV隔離且列入缺口，時區、股票身分、時間戳順序、重複資料仍嚴格驗證。全部無效依然失敗，沒有製造價格或補零。
+- `status`新增minuteValidation，顯示各股／週期最近一次分鐘K驗證與calendarConflicts。若還有日期爭議，可從此取得實際觸發日期，而非只看到BAR_ON_CLOSED_DAY。
+
+更新保留config.json、sectors.json、整個data/，重新建置image後執行run即可。SQLite schema不變、不清除16日進度、不更動Sites／Writer／R2。詳見`NAS-RUNTIME-FIX-v0.3.2.md`。
 
 ## v0.3.1 編碼修正
 

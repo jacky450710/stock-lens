@@ -143,7 +143,10 @@ class MinuteTests(unittest.TestCase):
             if kind=='timezone':r['meta']['exchangeTimezoneName']='UTC'
             if kind=='symbol':r['meta']['symbol']='2330.TW'
             if kind=='negative':r['indicators']['quote'][0]['volume'][0]=-1
-            with self.assertRaises(m.Invalid):self.check(raw)
+            if kind in ['ohlc','negative']:
+                rows,report=self.check(raw);self.assertEqual(len(rows),17);self.assertEqual(len(report['rejectedBars']),1);self.assertFalse(report['complete']);self.assertTrue(all(r['volume']>=0 for r in rows))
+            else:
+                with self.assertRaises(m.Invalid):self.check(raw)
     def test_in_progress_bar_not_archived_as_final(self):
         rows,report=m.yahoo_minutes(minute(),'6173.TWO',15,annual(),'2026-11-06',dt.datetime.fromisoformat('2026-11-06T09:20:00+08:00'));self.assertEqual(len(rows),1);self.assertTrue(report['complete'])
     def test_http_host_and_redirect_guard_without_network(self):

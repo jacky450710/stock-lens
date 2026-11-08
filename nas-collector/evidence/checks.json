@@ -1,14 +1,14 @@
 {
-  "version": "0.3.1",
+  "version": "0.3.2",
   "branch": "feat/nas-v03-data-pipeline",
   "python": {
-    "tests": 46,
-    "pass": 46,
+    "tests": 55,
+    "pass": 55,
     "fail": 0
   },
   "container": {
-    "tests": 46,
-    "pass": 46,
+    "tests": 55,
+    "pass": 55,
     "fail": 0,
     "network": "none",
     "rootFilesystem": "read-only",
@@ -39,5 +39,23 @@
     "backfill": "PASS",
     "status": "PASS",
     "dataKind": "synthetic CP950 responses; NOT NAS/official HTTP evidence"
+  },
+  "SQLiteSchemaUnchanged": true,
+  "observedNasDiagnostic": {
+    "source": "Owner-provided DS920+ diagnostic; not direct Codex access",
+    "exitCode": 1,
+    "OOMKilled": false,
+    "engineError": "",
+    "runtimeError": "JOB_PARTIAL_CHECK_RUN_STATUS",
+    "TWSEMaster": 1058,
+    "TPExMaster": 897,
+    "latestReportsPerMarket": 16,
+    "stockAvailableDays": {
+      "2330": 16,
+      "6173": 13,
+      "6274": 16
+    },
+    "quoteError": "INVALID_NUMBER; exact original field not logged",
+    "minuteError": "BAR_ON_CLOSED_DAY; exact original date not logged"
   }
 }

@@ -1,4 +1,6 @@
-# v0.3／v0.3.1 驗收紀錄
+# v0.3～v0.3.2 驗收紀錄
+
+v0.3.2目前Python55/55、容器55/55 PASS；處理Owner提供的行情單筆數值錯誤與分鐘K日曆衝突，見`NAS-RUNTIME-FIX-v0.3.2.md`。未宣稱新版已在NAS實測完成，schema未改。
 
 v0.3.1編碼修正目前已通過Python46/46、非root／唯讀／斷網容器46/46；實際容器`/app/data/universe.json`產出與backfill/status的CP950模擬流程亦通過。見`ENCODING-FIX-v0.3.1.md`及`evidence/encoding-*`。以下表格保留初版v0.3的35項基準，不代表本次NAS實機驗收。
 
