@@ -4,7 +4,7 @@ import argparse, contextlib, datetime as dt, decimal, fcntl, hashlib, html.parse
 import json, os, pathlib, re, sqlite3, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
 from zoneinfo import ZoneInfo
 
-VERSION = '0.3.0'
+VERSION = '0.3.1'
 TZ = ZoneInfo('Asia/Taipei')
 D = decimal.Decimal
 
@@ -43,6 +43,25 @@ def get(row, *keys):
     for k in keys:
         if k in row and row[k] is not None and str(row[k]).strip() != '': return row[k]
     raise Invalid('MISSING_FIELD:' + keys[0])
+
+def decode_official_text(body, content_type=''):
+    """Publisher headers can omit/mislabel Big5. Keep original bytes for hashing."""
+    if not isinstance(body,bytes):raise Invalid('OFFICIAL_BODY_NOT_BYTES')
+    hint=re.search(br'charset\s*=\s*["\']?([A-Za-z0-9_-]+)',body[:4096],re.I)
+    declared=re.search(r'charset\s*=\s*["\']?([A-Za-z0-9_-]+)',content_type or '',re.I)
+    label=declared.group(1) if declared else hint.group(1).decode('ascii') if hint else None
+    for encoding in ['utf-8-sig','cp950','big5']:
+        try:
+            text=body.decode(encoding,errors='strict')
+            return text,{'encoding':encoding,'fallback':encoding!='utf-8-sig','replacementCount':text.count('\ufffd'),'declaredCharset':label}
+        except UnicodeDecodeError:continue
+    text=body.decode('cp950',errors='replace')
+    return text,{'encoding':'cp950','fallback':True,'replacementCount':text.count('\ufffd'),'declaredCharset':label,'replacementFallback':True}
+
+def official_json(body,receipt):
+    text,decoding=decode_official_text(body,receipt.get('contentType',''))
+    if decoding['replacementCount']:raise Invalid('OFFICIAL_JSON_ENCODING_DAMAGED')
+    return json.loads(text)
 
 class Calendar:
     def __init__(self, doc):
@@ -94,7 +113,7 @@ class IsinHTML(html.parser.HTMLParser):
         if tag in ('td','th') and self.cell is not None: self.row.append(''.join(self.cell).strip()); self.cell=None
         if tag=='tr' and self.row: self.rows.append(self.row)
 
-def isin_universe(text, source, asof):
+def isin_universe(text, source, asof, audit=None):
     p=IsinHTML(); p.feed(text); head=next((r for r in p.rows if any('CFI' in c for c in r) and any('市場別' in c for c in r)), None)
     if not head: raise Invalid('ISIN_HEADER_REQUIRED')
     ci=next(i for i,c in enumerate(head) if 'CFI' in c); mi=next(i for i,c in enumerate(head) if '市場別' in c)
@@ -103,9 +122,28 @@ def isin_universe(text, source, asof):
         if len(r)<=max(ci,mi): continue
         m=re.fullmatch(r'([1-9]\d{3})\s+(.+)', r[0])
         if not m or not r[ci].startswith('ES') or r[mi] not in ('上市','上櫃'): continue
+        if '\ufffd' in r[0]+r[ci]+r[mi]:
+            if audit is not None:audit['damagedRecords']=audit.get('damagedRecords',0)+1
+            continue
+        if not re.fullmatch(r'ES[A-Z]{4}',r[ci]):raise Invalid('ISIN_CFI_INVALID')
         result.append({'symbol':m[1], 'name':m[2], 'market':'TPEx' if r[mi]=='上櫃' else 'TWSE', 'cfi':r[ci], 'source':source, 'asOf':iso(asof)})
     if not result or len({r['symbol'] for r in result})!=len(result): raise Invalid('ISIN_EMPTY_OR_DUPLICATE')
     return result
+
+def collect_universe(reader,asof):
+    rows=[];checks=[]
+    for mode,market in [(2,'TWSE'),(4,'TPEx')]:
+        url='https://isin.twse.com.tw/isin/C_public.jsp?strMode='+str(mode)
+        body,receipt=reader(url);text,decoding=decode_official_text(body,receipt.get('contentType',''));audit={}
+        parsed=isin_universe(text,url,asof,audit)
+        if audit.get('damagedRecords'):raise Invalid('ISIN_TEXT_DAMAGED_RECORDS')
+        selected=[{**r,'rawHash':receipt['sha256']} for r in parsed if r['market']==market]
+        if not selected:raise Invalid('ISIN_MARKET_MISSING:'+market)
+        rows.extend(selected);checks.append({'market':market,'source':url,'rawHash':receipt['sha256'],'ordinaryStocks':len(selected),**decoding})
+    if len({r['symbol'] for r in rows})!=len(rows):raise Invalid('CROSS_MARKET_UNIVERSE_DUPLICATE')
+    # Validate BOTH markets before replacing any last-good universe file.
+    counts={market:len(universe(rows,market)) for market in ['TWSE','TPEx']}
+    return rows,{'ordinaryStocks':len(rows),'byMarket':counts,'sourceDecoding':checks}
 
 def universe(rows, market):
     out={}
@@ -313,7 +351,7 @@ def backfill(store,calendar,masters,through,reader,max_days=8,deadline_seconds=1
         result['attempted'].append([market,date])
         try:
             url=report_url(market,date);body,receipt=reader(url)
-            rows=institutional(json.loads(body),market,date,masters[market])
+            rows=institutional(official_json(body,receipt),market,date,masters[market])
             if len(rows)/len(masters[market])<min_coverage:raise Invalid('INSTITUTIONAL_MARKET_COVERAGE_LOW')
             store.save_day(market,date,rows,url,receipt['sha256'])
         except (Invalid,ValueError,urllib.error.URLError,TimeoutError) as e:
@@ -472,18 +510,15 @@ def main():
             if args.command=='calendar':
                 year=dt.datetime.now(TZ).year if cfg.get('calendar_year','auto')=='auto' else int(cfg['calendar_year']);docs=[]
                 for y in [year-1,year]:
-                    url='https://www.twse.com.tw/holidaySchedule/holidaySchedule?'+urllib.parse.urlencode({'response':'json','queryYear':y});body,receipt=http.read(url);docs.append(annual_calendar(json.loads(body),body,url))
+                    url='https://www.twse.com.tw/holidaySchedule/holidaySchedule?'+urllib.parse.urlencode({'response':'json','queryYear':y});body,receipt=http.read(url);docs.append(annual_calendar(official_json(body,receipt),body,url))
                 doc={'years':[year-1,year],'annualSource':[d['annualSource'] for d in docs],'annualSha256':[d['annualSha256'] for d in docs],'closures':[r for d in docs for r in d['closures']]}
                 for closure in cfg.get('extra_closures',[]):doc['closures'].append(closure)
                 Calendar(doc);write(path('calendar_file'),encoded(doc));print(json.dumps({'calendar':str(path('calendar_file')),'years':doc['years']}));return
             if args.command=='universe':
-                rows=[]
-                for mode in [2,4]:
-                    url='https://isin.twse.com.tw/isin/C_public.jsp?strMode='+str(mode);body,receipt=http.read(url)
-                    text=body.decode('big5') if 'big5' in receipt['contentType'].lower() else body.decode('utf-8-sig')
-                    rows.extend([{**r,'rawHash':receipt['sha256']} for r in isin_universe(text,url,dt.datetime.now(TZ).date().isoformat())])
-                if len({r['symbol'] for r in rows})!=len(rows):raise Invalid('CROSS_MARKET_UNIVERSE_DUPLICATE')
-                write(path('universe_file'),encoded(rows));print(json.dumps({'ordinaryStocks':len(rows),'byMarket':{m:len(universe(rows,m)) for m in ['TWSE','TPEx']}}));return
+                rows,summary=collect_universe(http.read,dt.datetime.now(TZ).date().isoformat())
+                write(path('universe_file'),encoded(rows))
+                write(path('universe_file').with_suffix('.decode.json'),encoded(summary))
+                print(json.dumps(summary,ensure_ascii=False));return
             calendar=Calendar(load(path('calendar_file')));through=calendar.completed(cutoff=cfg.get('publication_cutoff','16:30'));masters={m:universe(load(path('universe_file')),m) for m in ['TWSE','TPEx']}
             if args.command=='backfill':
                 if not 1<=args.max_days<=16:raise Invalid('MAX_DAYS_RANGE_1_16')
@@ -500,7 +535,7 @@ def main():
                     url='https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes' if market=='TPEx' else 'https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?'+urllib.parse.urlencode({'date':date.replace('-',''),'type':'ALLBUT0999','response':'json'})
                     try:
                         body,receipt=http.read(url);parser=tpex_quotes if market=='TPEx' else twse_quotes
-                        rows,coverage=parser(json.loads(body),masters[market],date);store.save_quotes(market,rows,url,receipt['sha256'],len(masters[market]),float(cfg.get('minimum_quote_coverage',0.8)));results[market]=coverage
+                        rows,coverage=parser(official_json(body,receipt),masters[market],date);store.save_quotes(market,rows,url,receipt['sha256'],len(masters[market]),float(cfg.get('minimum_quote_coverage',0.8)));results[market]=coverage
                     except (Invalid,ValueError,urllib.error.URLError,TimeoutError) as e:results[market]={'error':str(e),'previousTrustedVersionPreserved':True}
                 print(json.dumps(results))
                 if any('error' in r for r in results.values()):raise Invalid('QUOTE_MARKET_PARTIAL_CHECK_OUTPUT')
@@ -508,7 +543,7 @@ def main():
                 code=args.symbol.split('.')[0]
                 if args.symbol not in [code+('.TWO' if m=='TPEx' else '.TW') for m in masters if code in masters[m]]:raise Invalid('SYMBOL_NOT_IN_MASTER')
                 # Provider retention varies. Fifteen-minute data is not a one-year endpoint.
-                url='https://query1.finance.yahoo.com/v8/finance/chart/'+args.symbol+'?'+urllib.parse.urlencode({'interval':str(args.interval)+'m','range':'1mo','includePrePost':'false'});body,receipt=http.read(url);rows,checks=yahoo_minutes(json.loads(body),args.symbol,args.interval,calendar,through);store.save_minutes(args.symbol,args.interval,rows,url,receipt['sha256'],checks);print(json.dumps(checks))
+                url='https://query1.finance.yahoo.com/v8/finance/chart/'+args.symbol+'?'+urllib.parse.urlencode({'interval':str(args.interval)+'m','range':'1mo','includePrePost':'false'});body,receipt=http.read(url);rows,checks=yahoo_minutes(official_json(body,receipt),args.symbol,args.interval,calendar,through);store.save_minutes(args.symbol,args.interval,rows,url,receipt['sha256'],checks);print(json.dumps(checks))
             elif args.command=='aggregate':
                 start=int(dt.datetime.fromisoformat(calendar.sessions(through,60)[0]+'T00:00:00+08:00').timestamp());end=int(dt.datetime.fromisoformat(through+'T13:30:00+08:00').timestamp())
                 saved=store.db.execute('SELECT data,raw_hash FROM minutes WHERE symbol=? AND interval=15 AND timestamp>=? AND timestamp<? ORDER BY timestamp',(args.symbol,start,end)).fetchall()

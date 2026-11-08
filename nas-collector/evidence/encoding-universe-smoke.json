@@ -1,0 +1,13 @@
+{
+  "version": "0.3.1",
+  "universePath": "/app/data/universe.json",
+  "universeExists": true,
+  "ordinaryStocks": 2,
+  "encodings": [
+    "cp950",
+    "cp950"
+  ],
+  "backfill": "PASS",
+  "status": "PASS",
+  "dataKind": "synthetic CP950 responses; NOT NAS/official HTTP evidence"
+}

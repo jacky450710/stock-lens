@@ -1,14 +1,14 @@
 {
-  "version": "0.3.0",
+  "version": "0.3.1",
   "branch": "feat/nas-v03-data-pipeline",
   "python": {
-    "tests": 35,
-    "pass": 35,
+    "tests": 46,
+    "pass": 46,
     "fail": 0
   },
   "container": {
-    "tests": 35,
-    "pass": 35,
+    "tests": 46,
+    "pass": 46,
     "fail": 0,
     "network": "none",
     "rootFilesystem": "read-only",
@@ -26,5 +26,18 @@
   "realNasSixtyDayCoverage": "NOT_EXECUTED",
   "r2Upload": "DISABLED_NOT_IMPLEMENTED",
   "sitesDeployment": "NOT_EXECUTED",
-  "v02Migration": "NOT_IMPLEMENTED; existing unknown DB rejected"
+  "v02Migration": "NOT_IMPLEMENTED; existing unknown DB rejected",
+  "universeEncodingSmoke": {
+    "version": "0.3.1",
+    "universePath": "/app/data/universe.json",
+    "universeExists": true,
+    "ordinaryStocks": 2,
+    "encodings": [
+      "cp950",
+      "cp950"
+    ],
+    "backfill": "PASS",
+    "status": "PASS",
+    "dataKind": "synthetic CP950 responses; NOT NAS/official HTTP evidence"
+  }
 }

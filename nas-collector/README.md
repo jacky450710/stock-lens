@@ -1,8 +1,25 @@
-# Stock Lens NAS Collector v0.3
+# Stock Lens NAS Collector v0.3.1
 
 DS920+（Intel x86-64）獨立 Python／SQLite 採集模組。所有程式、容器設定與執行資料都在 `nas-collector/`，**不呼叫 Sites Save／Deploy、不操作正式 D1、會員、HMAC 或 Writer，也不啟用 R2 上傳**。
 
 v0.1／v0.2 原始 ZIP 未提供，因此本版是完整獨立交付，不是已驗證的舊 SQLite 原地升級。請保留舊版本與資料，使用新的 `data/stock-lens-v03.sqlite3`。程式遇到非 v0.3 schema 的既有資料庫會停止，不自動 migration、不覆寫舊表。
+
+## v0.3.1 編碼修正
+
+修正ISIN清單在Content-Type未標明Big5、標成CP950或誤標UTF-8時崩潰的問題：先嚴格UTF-8（含BOM），失敗後依序CP950／Big5，最後以CP950 replacement保留可讀文本。解碼替換若影響股票名稱、代號或CFI等關鍵欄位，仍拒絕該次清單並保留舊檔，不將亂碼資料發布成功。一般註解中的壞位元不會直接造成UnicodeDecodeError。相同解碼器亦用於官方網路JSON，JSON若含替換字元不予入庫。
+
+`data/universe.decode.json`會保存各市場的encoding、declaredCharset、replacementCount、筆數與原始Hash。`universe.json`仍是相同陣列格式，原有backfill／status可直接沿用；無SQLite schema變更。
+
+更新時保留自己的`config.json`、`sectors.json`及整個`data/`。替換v0.3.1程式後請重新建置容器（程式在image裡，不是只重啟就更新）：
+
+```sh
+docker compose build collector
+docker compose run --rm collector universe
+docker compose run --rm collector backfill --max-days 16
+docker compose run --rm collector status --symbols 2330,6173,6274
+```
+
+先檢查universe輸出的byMarket與sourceDecoding；不必刪SQLite或清空checkpoint。編碼修正不保證上游連線、全市場筆數或60日回補已在NAS實測完成。
 
 ## 功能與資料口徑
 
