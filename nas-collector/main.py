@@ -4,9 +4,12 @@ import argparse, base64, contextlib, datetime as dt, decimal, fcntl, hashlib, ht
 import json, os, pathlib, re, sqlite3, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
 from zoneinfo import ZoneInfo
 
-VERSION = '0.3.3'
+VERSION = '0.3.4'
 TZ = ZoneInfo('Asia/Taipei')
 D = decimal.Decimal
+
+# Retained official 2025/2026 full-year responses; provenance is documented in CALENDAR-FIX-v0.3.4.md.
+BUNDLED_CALENDARS = {2025: {'url': 'https://www.twse.com.tw/rwd/zh/holidaySchedule/holidaySchedule?response=json&date=20250101', 'sha256': '5c85396aa2c0bf45add08a257aa6343aac2d48f9d6bb54da17c7f88fefcb71f8', 'retrievedAt': '2026-11-08T10:03:02.780275+00:00', 'rawBase64': 'eyJzdGF0Ijoib2siLCJkYXRlIjoiMjAyNTAxMDEiLCJ0aXRsZSI6IjExNCDlubTluILloLTplovkvJHluILml6XmnJ8iLCJmaWVsZHMiOlsi5pel5pyfIiwi5ZCN56ixIiwi6Kqq5piOIl0sImRhdGEiOltbIjIwMjUtMDEtMDEiLCLkuK3oj6/msJHlnIvplovlnIvntIDlv7Xml6UiLCLkvp3opo/lrprmlL7lgYcx5pel44CCIl0sWyIyMDI1LTAxLTAyIiwi5ZyL5puG5paw5bm06ZaL5aeL5Lqk5piT5pelIiwi5ZyL5puG5paw5bm06ZaL5aeL5Lqk5piT44CCIl0sWyIyMDI1LTAxLTIyIiwi6L6y5puG5pil56+A5YmN5pyA5b6M5Lqk5piT5pelIiwi6L6y5puG5pil56+A5YmN5pyA5b6M5Lqk5piT44CCIl0sWyIyMDI1LTAxLTIzIiwi5biC5aC054Sh5Lqk5piT77yM5YOF6L6m55CG57WQ566X5Lqk5Ymy5L2c5qWtIiwiIl0sWyIyMDI1LTAxLTI0Iiwi5biC5aC054Sh5Lqk5piT77yM5YOF6L6m55CG57WQ566X5Lqk5Ymy5L2c5qWtIiwiIl0sWyIyMDI1LTAxLTI3Iiwi6L6y5puG6Zmk5aSV5YmN5LiA5pelIiwiMeaciDI35pel77yI5pif5pyf5LiA77yJ6Kq/5pW05pS+5YGH77yM5pa8MuaciDjml6XvvIjmmJ/mnJ/lha3vvInoo5zooYzkuIrnj63vvIzkvYbkuI3kuqTmmJPkuqbkuI3kuqTlibLjgIIiXSxbIjIwMjUtMDEtMjgiLCLovrLmm4bpmaTlpJUiLCLkvp3opo/lrprmlL7lgYcx5pel44CCIl0sWyIyMDI1LTAxLTI5Iiwi6L6y5puG5pil56+AIiwi5L6d6KaP5a6a5pa8MeaciDI55pel6IezMeaciDMx5pel5pS+5YGHM+aXpeOAgiJdLFsiMjAyNS0wMS0zMCIsIui+suabhuaYpeevgCIsIuS+neimj+WumuaWvDHmnIgyOeaXpeiHszHmnIgzMeaXpeaUvuWBhzPml6XjgIIiXSxbIjIwMjUtMDEtMzEiLCLovrLmm4bmmKXnr4AiLCLkvp3opo/lrprmlrwx5pyIMjnml6Xoh7Mx5pyIMzHml6XmlL7lgYcz5pel44CCIl0sWyIyMDI1LTAyLTAzIiwi6L6y5puG5pil56+A5b6M6ZaL5aeL5Lqk5piT5pelIiwi6L6y5puG5pil56+A5b6M6ZaL5aeL5Lqk5piT44CCIl0sWyIyMDI1LTAyLTI4Iiwi5ZKM5bmz57SA5b+15pelIiwi5L6d6KaP5a6a5pS+5YGHMeaXpeOAgiJdLFsiMjAyNS0wNC0wMyIsIuWFkuerpeevgOWPiuawkeaXj+aOg+Wik+evgCIsIuWFkuerpeevgOiIh+awkeaXj+aOg+Wik+evgOeCujTmnIg05pel77yI5pif5pyf5LqU77yJ77yM5L6d6KaP5a6a5pa85YmN5LiA5pelNOaciDPml6XvvIjmmJ/mnJ/lm5vvvInmlL7lgYfjgIIiXSxbIjIwMjUtMDQtMDQiLCLlhZLnq6Xnr4Dlj4rmsJHml4/mjoPlopPnr4AiLCLkvp3opo/lrprmlL7lgYcx5pel44CCIl0sWyIyMDI1LTA1LTAxIiwi5Yue5YuV56+AIiwi5L6d6KaP5a6a5pS+5YGHMeaXpeOAgiJdLFsiMjAyNS0wNS0zMCIsIuerr+WNiOevgCIsIuerr+WNiOevgOeCujXmnIgzMeaXpemBqemAouaYn+acn+WFre+8jOS+neimj+WumuaWvOWJjeS4gOaXpTXmnIgzMOaXpe+8iOaYn+acn+S6lO+8ieijnOWBh+OAgiJdLFsiMjAyNS0wNS0zMSIsIuerr+WNiOevgCIsIuS+neimj+WumuaUvuWBhzHml6XjgIIiXSxbIjIwMjUtMDktMjgiLCLlrZTlrZDoqpXovrDntIDlv7Xml6UvIOaVmeW4q+evgCIsIuS+neimj+WumuaUvuWBhzHml6XjgIIiXSxbIjIwMjUtMDktMjkiLCLlrZTlrZDoqpXovrDntIDlv7Xml6UvIOaVmeW4q+evgCIsIuWtlOWtkOiqlei+sOe0gOW/teaXpS/mlZnluKvnr4Dngro55pyIMjjml6XpganpgKLmmJ/mnJ/ml6XvvIzkvp3opo/lrprmlrzlvozkuIDml6U55pyIMjnml6XvvIjmmJ/mnJ/kuIDvvInoo5zlgYfjgIIiXSxbIjIwMjUtMTAtMDYiLCLkuK3np4vnr4AiLCLkvp3opo/lrprmlL7lgYcx5pel44CCIl0sWyIyMDI1LTEwLTEwIiwi5ZyL5oW25pelIiwi5L6d6KaP5a6a5pS+5YGHMeaXpeOAgiJdLFsiMjAyNS0xMC0yNCIsIuiHuueBo+WFieW+qeaaqOmHkemWgOWPpOWvp+mgreWkp+aNt+e0gOW/teaXpSIsIuiHuueBo+WFieW+qeaaqOmHkemWgOWPpOWvp+mgreWkp+aNt+e0gOW/teaXpeeCujEw5pyIMjXml6XpganpgKLmmJ/mnJ/lha3vvIzkvp3opo/lrprmlrzliY3kuIDml6UxMOaciDI05pel77yI5pif5pyf5LqU77yJ6KOc5YGH44CCIl0sWyIyMDI1LTEwLTI1Iiwi6Ie654Gj5YWJ5b6p5pqo6YeR6ZaA5Y+k5a+n6aCt5aSn5o2357SA5b+15pelIiwi5L6d6KaP5a6a5pS+5YGHMeaXpeOAgiJdLFsiMjAyNS0xMi0yNSIsIuihjOaGsue0gOW/teaXpSIsIuS+neimj+WumuaUvuWBhzHml6XjgIIiXV0sInF1ZXJ5WWVhciI6MjAyNSwidG90YWwiOjI0fQ=='}, 2026: {'url': 'https://www.twse.com.tw/rwd/zh/holidaySchedule/holidaySchedule?response=json&date=20260101', 'sha256': '7fefe785ea7155a5004a2eb74486ad865ea5c4b5f02ee0cffbbdacb1ca2ea390', 'retrievedAt': '2026-11-08T10:04:25.037036+00:00', 'rawBase64': 'eyJzdGF0Ijoib2siLCJkYXRlIjoiMjAyNjAxMDEiLCJ0aXRsZSI6IjExNSDlubTluILloLTplovkvJHluILml6XmnJ8iLCJmaWVsZHMiOlsi5pel5pyfIiwi5ZCN56ixIiwi6Kqq5piOIl0sImRhdGEiOltbIjIwMjYtMDEtMDEiLCLkuK3oj6/msJHlnIvplovlnIvntIDlv7Xml6UiLCLkvp3opo/lrprmlL7lgYcx5pel44CCIl0sWyIyMDI2LTAxLTAyIiwi5ZyL5puG5paw5bm06ZaL5aeL5Lqk5piT5pelIiwi5ZyL5puG5paw5bm06ZaL5aeL5Lqk5piT44CCIl0sWyIyMDI2LTAyLTExIiwi6L6y5puG5pil56+A5YmN5pyA5b6M5Lqk5piT5pelIiwi6L6y5puG5pil56+A5YmN5pyA5b6M5Lqk5piT44CCXHJcbiJdLFsiMjAyNi0wMi0xMiIsIuW4guWgtOeEoeS6pOaYk++8jOWDhei+pueQhue1kOeul+S6pOWJsuS9nOalrSIsIiJdLFsiMjAyNi0wMi0xMyIsIuW4guWgtOeEoeS6pOaYk++8jOWDhei+pueQhue1kOeul+S6pOWJsuS9nOalrSIsIiJdLFsiMjAyNi0wMi0xNSIsIui+suabhumZpOWkleWPiuaYpeevgCIsIuS+neimj+WumuaWvDLmnIgxNeaXpeiHszLmnIgxOeaXpeaUvuWBhzXml6XjgIIy5pyIMTXml6XpganpgKLmmJ/mnJ/ml6XvvIzmlrwy5pyIMjDml6XvvIjmmJ/mnJ/kupTvvInoo5zlgYfjgIIiXSxbIjIwMjYtMDItMTYiLCLovrLmm4bpmaTlpJXlj4rmmKXnr4AiLCLkvp3opo/lrprmlrwy5pyIMTXml6Xoh7My5pyIMTnml6XmlL7lgYc15pel44CCMuaciDE15pel6YGp6YCi5pif5pyf5pel77yM5pa8MuaciDIw5pel77yI5pif5pyf5LqU77yJ6KOc5YGH44CCIl0sWyIyMDI2LTAyLTE3Iiwi6L6y5puG6Zmk5aSV5Y+K5pil56+AIiwi5L6d6KaP5a6a5pa8MuaciDE15pel6IezMuaciDE55pel5pS+5YGHNeaXpeOAgjLmnIgxNeaXpemBqemAouaYn+acn+aXpe+8jOaWvDLmnIgyMOaXpe+8iOaYn+acn+S6lO+8ieijnOWBh+OAglxyXG5cclxuXHJcbiJdLFsiMjAyNi0wMi0xOCIsIui+suabhumZpOWkleWPiuaYpeevgCIsIuS+neimj+WumuaWvDLmnIgxNeaXpeiHszLmnIgxOeaXpeaUvuWBhzXml6XjgIIy5pyIMTXml6XpganpgKLmmJ/mnJ/ml6XvvIzmlrwy5pyIMjDml6XvvIjmmJ/mnJ/kupTvvInoo5zlgYfjgIIiXSxbIjIwMjYtMDItMTkiLCLovrLmm4bpmaTlpJXlj4rmmKXnr4AiLCLkvp3opo/lrprmlrwy5pyIMTXml6Xoh7My5pyIMTnml6XmlL7lgYc15pel44CCMuaciDE15pel6YGp6YCi5pif5pyf5pel77yM5pa8MuaciDIw5pel77yI5pif5pyf5LqU77yJ6KOc5YGH44CCIl0sWyIyMDI2LTAyLTIwIiwi6L6y5puG6Zmk5aSV5Y+K5pil56+AIiwi5L6d6KaP5a6a5pa8MuaciDE15pel6IezMuaciDE55pel5pS+5YGHNeaXpeOAgjLmnIgxNeaXpemBqemAouaYn+acn+aXpe+8jOaWvDLmnIgyMOaXpe+8iOaYn+acn+S6lO+8ieijnOWBh+OAgiJdLFsiMjAyNi0wMi0yMyIsIui+suabhuaYpeevgOW+jOmWi+Wni+S6pOaYk+aXpSIsIui+suabhuaYpeevgOW+jOmWi+Wni+S6pOaYk+OAgiJdLFsiMjAyNi0wMi0yNyIsIuWSjOW5s+e0gOW/teaXpSIsIuWSjOW5s+e0gOW/teaXpeeCujLmnIgyOOaXpemBqemAouaYn+acn+WFre+8jOaWvDLmnIgyN+aXpe+8iOaYn+acn+S6lO+8ieijnOWBh+OAgiJdLFsiMjAyNi0wMi0yOCIsIuWSjOW5s+e0gOW/teaXpSIsIuS+neimj+WumuaUvuWBhzHml6XjgIIiXSxbIjIwMjYtMDQtMDMiLCLlhZLnq6Xnr4Dlj4rmsJHml4/mjoPlopPnr4AiLCLlhZLnq6Xnr4Dngro05pyINOaXpemBqemAouaYn+acn+WFre+8jOaWvDTmnIgz5pel77yI5pif5pyf5LqU77yJ6KOc5YGH44CCIl0sWyIyMDI2LTA0LTA0Iiwi5YWS56ul56+A5Y+K5rCR5peP5o6D5aKT56+AIiwi5L6d6KaP5a6a5pS+5YGHMeaXpeOAgiJdLFsiMjAyNi0wNC0wNSIsIuWFkuerpeevgOWPiuawkeaXj+aOg+Wik+evgCIsIuS+neimj+WumuaUvuWBhzHml6XjgIIiXSxbIjIwMjYtMDQtMDYiLCLlhZLnq6Xnr4Dlj4rmsJHml4/mjoPlopPnr4AiLCLmsJHml4/mjoPlopPnr4Dngro05pyINeaXpemBqemAouaYn+acn+aXpe+8jOaWvDTmnIg25pel77yI5pif5pyf5LiA77yJ6KOc5YGH44CCIl0sWyIyMDI2LTA1LTAxIiwi5Yue5YuV56+AIiwi5L6d6KaP5a6a5pS+5YGHMeaXpeOAgiJdLFsiMjAyNi0wNi0xOSIsIuerr+WNiOevgCIsIuS+neimj+WumuaUvuWBhzHml6XjgIIiXSxbIjIwMjYtMDktMjUiLCLkuK3np4vnr4AiLCLkvp3opo/lrprmlL7lgYcx5pel44CCIl0sWyIyMDI2LTA5LTI4Iiwi5a2U5a2Q6KqV6L6w57SA5b+15pelLyDmlZnluKvnr4AiLCLkvp3opo/lrprmlL7lgYcx5pel44CCIl0sWyIyMDI2LTEwLTA5Iiwi5ZyL5oW25pelIiwi5ZyL5oW25pel54K6MTDmnIgxMOaXpemBqemAouaYn+acn+WFre+8jOaWvDEw5pyIOeaXpe+8iOaYn+acn+S6lO+8ieijnOWBh+OAgiJdLFsiMjAyNi0xMC0xMCIsIuWci+aFtuaXpSIsIuS+neimj+WumuaUvuWBhzHml6XjgIIiXSxbIjIwMjYtMTAtMjUiLCLoh7rngaPlhYnlvqnmmqjph5HploDlj6Tlr6fpoK3lpKfmjbfntIDlv7Xml6UiLCLkvp3opo/lrprmlL7lgYcx5pel44CCIl0sWyIyMDI2LTEwLTI2Iiwi6Ie654Gj5YWJ5b6p5pqo6YeR6ZaA5Y+k5a+n6aCt5aSn5o2357SA5b+15pelIiwi6Ie654Gj5YWJ5b6p5pqo6YeR6ZaA5Y+k5a+n6aCt5aSn5o2357SA5b+15pel54K6MTDmnIgyNeaXpemBqemAouaYn+acn+aXpe+8jOaWvDEw5pyIMjbml6XvvIjmmJ/mnJ/kuIDvvInoo5zlgYfjgIIiXSxbIjIwMjYtMTItMjUiLCLooYzmhrLntIDlv7Xml6UiLCLkvp3opo/lrprmlL7lgYcx5pel44CCIl1dLCJxdWVyeVllYXIiOjIwMjYsInRvdGFsIjoyN30='}}
 
 class Invalid(ValueError): pass
 
@@ -72,24 +75,38 @@ def gregorian_year(value):
 
 def annual_calendar(raw,body,source,expected_year=None):
     if str(raw.get('stat','')).lower()!='ok' or not isinstance(raw.get('data'),list) or not raw['data']:raise Invalid('HOLIDAY_SCHEMA')
+    if raw.get('total') is not None and int(raw['total'])!=len(raw['data']):raise Invalid('HOLIDAY_RESPONSE_TRUNCATED')
     if not official_source(source):raise Invalid('HOLIDAY_SOURCE_NOT_OFFICIAL')
     if official_json(body,{})!=raw:raise Invalid('HOLIDAY_RAW_HASH_PAYLOAD_MISMATCH')
+    # A response title/queryYear can be stale or describe only one partition.
+    # Full row dates are authoritative; metadata only resolves month/day rows.
     hints=[]
-    if raw.get('queryYear') not in (None,''):hints.append(gregorian_year(raw['queryYear']))
+    if raw.get('queryYear') not in (None,''):
+        try:hints.append(gregorian_year(raw['queryYear']))
+        except (TypeError,ValueError):pass
     title=re.search(r'(\d{2,4})\s*年',str(raw.get('title','')))
     if title:hints.append(gregorian_year(title[1]))
+    if raw.get('date'):
+        try:hints.append(int(iso(raw['date'])[:4]))
+        except Invalid:pass
+    metadata_years=set(hints);parsed=[]
     for row in raw['data']:
-        if len(row)<3:raise Invalid('HOLIDAY_ROW_WIDTH')
-        if re.match(r'^\d{3,4}[-/]\d|^\d{7,8}$',str(row[0])):hints.append(int(iso(row[0])[:4]))
-    if not hints or len(set(hints))!=1:raise Invalid('HOLIDAY_RESPONSE_YEAR_AMBIGUOUS')
-    year=hints[0]
-    if expected_year is not None and year!=expected_year:raise Invalid('HOLIDAY_RESPONSE_YEAR_MISMATCH')
+        if not isinstance(row,(list,tuple)) or len(row)<3:raise Invalid('HOLIDAY_ROW_WIDTH')
+        value=str(row[0]).strip();md=re.fullmatch(r'(\d{1,2})(?:月|/)(\d{1,2})日?',value)
+        if md:
+            if len(metadata_years)!=1:raise Invalid('HOLIDAY_UNDATED_ROW_YEAR_AMBIGUOUS')
+            date=iso(f'{next(iter(metadata_years))}-{int(md[1]):02}-{int(md[2]):02}')
+        else:date=iso(value)
+        parsed.append((date,str(row[1])+' '+str(row[2])))
+    source_years=sorted({int(d[:4]) for d,_ in parsed})
+    if expected_year is None:
+        if len(source_years)!=1:raise Invalid('HOLIDAY_YEAR_SELECTION_REQUIRED')
+        year=source_years[0]
+    else:year=int(expected_year)
+    selected=[(d,text) for d,text in parsed if int(d[:4])==year]
+    if not selected:raise Invalid('HOLIDAY_YEAR_NOT_PRESENT')
     events={};duplicates=0
-    for row in raw['data']:
-        text=str(row[1])+' '+str(row[2]);value=str(row[0]).strip()
-        md=re.fullmatch(r'(\d{1,2})(?:月|/)(\d{1,2})日?',value)
-        date=iso(f'{year}-{int(md[1]):02}-{int(md[2]):02}') if md else iso(value)
-        if int(date[:4])!=year:raise Invalid('HOLIDAY_YEAR')
+    for date,text in selected:
         closed=not re.search('開始交易|最後交易|恢復交易',text) and bool(re.search('放假|補假|休市|無交易',text))
         if date in events:
             duplicates+=1
@@ -97,8 +114,19 @@ def annual_calendar(raw,body,source,expected_year=None):
             if text not in events[date]['reasons']:events[date]['reasons'].append(text)
         else:events[date]={'closed':closed,'reasons':[text]}
     closures=[{'date':d,'source':source,'evidence':'official','reason':'; '.join(v['reasons']),'year':year} for d,v in sorted(events.items()) if v['closed']]
-    record={'year':year,'source':source,'rawSha256':digest(body),'rawBase64':base64.b64encode(body).decode(),'duplicateRows':duplicates,'closureCount':len(closures)}
-    return {'schemaVersion':'calendar-v0.3.3','years':[year],'annualSource':[source],'annualSha256':[digest(body)],'yearRecords':[record],'closures':closures,'quarantinedClosures':[],'noticeEvidence':[]}
+    selection=[{'date':d,'closed':v['closed'],'reasons':sorted(v['reasons'])} for d,v in sorted(events.items())]
+    record={'year':year,'source':source,'rawSha256':digest(body),'rawBase64':base64.b64encode(body).decode(),'duplicateRows':duplicates,'closureCount':len(closures),'selectedRowsSha256':digest(encoded(selection)),'selectedUniqueDates':len(selection),'sourceYears':source_years,'ignoredOtherYearRows':len(parsed)-len(selected),'metadataYears':sorted(metadata_years),'metadataYearMismatch':bool(metadata_years and metadata_years!={year}),'acquisition':'HTTP_RESPONSE'}
+    return {'schemaVersion':'calendar-v0.3.4','years':[year],'annualSource':[source],'annualSha256':[digest(body)],'yearRecords':[record],'closures':closures,'quarantinedClosures':[],'noticeEvidence':[]}
+
+def bundled_calendar(year,reason):
+    """Original official annual response; never an algorithmic holiday guess."""
+    snapshot=BUNDLED_CALENDARS.get(year)
+    if snapshot is None:raise Invalid('HOLIDAY_YEAR_UNAVAILABLE:'+str(year))
+    body=base64.b64decode(snapshot['rawBase64'],validate=True)
+    if digest(body)!=snapshot['sha256']:raise Invalid('BUNDLED_CALENDAR_HASH_MISMATCH')
+    doc=annual_calendar(official_json(body,{}),body,snapshot['url'],year)
+    doc['yearRecords'][0].update(acquisition='BUNDLED_OFFICIAL_SNAPSHOT',snapshotRetrievedAt=snapshot['retrievedAt'],fallbackReason=reason)
+    return doc
 
 def verify_notice(row,reader):
     proof=row.get('officialAnnouncement',{})
@@ -116,20 +144,17 @@ def verify_notice(row,reader):
 def build_calendar(reader,year,extras=()):
     docs=[]
     for y in [year-1,year]:
-        doc=None
-        # TWSE deployments can use ROC or Gregorian queryYear. Never accept an
-        # ignored parameter: independent response year must match before use.
-        for parameter in [y-1911,y]:
-            url='https://www.twse.com.tw/holidaySchedule/holidaySchedule?'+urllib.parse.urlencode({'response':'json','queryYear':parameter})
+        # TWSE rwd APIs select historical data using date=YYYY0101, not queryYear.
+        url='https://www.twse.com.tw/rwd/zh/holidaySchedule/holidaySchedule?'+urllib.parse.urlencode({'response':'json','date':str(y)+'0101'})
+        try:
             body,receipt=reader(url)
             if receipt['sha256']!=digest(body):raise Invalid('HOLIDAY_RECEIPT_HASH_MISMATCH')
-            try:doc=annual_calendar(official_json(body,receipt),body,url,y);break
-            except Invalid as e:
-                if str(e) not in {'HOLIDAY_RESPONSE_YEAR_MISMATCH','HOLIDAY_RESPONSE_YEAR_AMBIGUOUS'}:raise
-        if doc is None:raise Invalid('HOLIDAY_RESPONSE_YEAR_MISMATCH')
+            doc=annual_calendar(official_json(body,receipt),body,url,y)
+        except (Invalid,ValueError,KeyError,urllib.error.URLError,TimeoutError,OSError) as e:
+            # Use only a retained snapshot of this exact year; never project other years.
+            doc=bundled_calendar(y,str(e))
         docs.append(doc)
     records=[r for d in docs for r in d['yearRecords']]
-    if len({r['rawSha256'] for r in records})!=len(records):raise Invalid('DUPLICATE_ANNUAL_SOURCE_HASH')
     closed={r['date']:r for d in docs for r in d['closures']};quarantine=[];notices=[]
     for row in extras:
         try:
@@ -138,7 +163,7 @@ def build_calendar(reader,year,extras=()):
             if date in closed:continue
             verified=verify_notice(row,reader);notices.append(verified);closed[date]={k:v for k,v in verified.items() if k not in {'rawBase64','proof'}}
         except (Invalid,ValueError,KeyError,urllib.error.URLError,TimeoutError) as e:quarantine.append({'date':row.get('date'),'reason':str(e),'suppliedSource':row.get('source'),'effect':'NOT_APPLIED_TO_TRADING_DAYS'})
-    doc={'schemaVersion':'calendar-v0.3.3','years':[year-1,year],'annualSource':[r['source'] for r in records],'annualSha256':[r['rawSha256'] for r in records],'yearRecords':records,'closures':[closed[d] for d in sorted(closed)],'quarantinedClosures':quarantine,'noticeEvidence':notices}
+    doc={'schemaVersion':'calendar-v0.3.4','years':[year-1,year],'annualSource':[r['source'] for r in records],'annualSha256':[r['rawSha256'] for r in records],'yearRecords':records,'closures':[closed[d] for d in sorted(closed)],'quarantinedClosures':quarantine,'noticeEvidence':notices}
     Calendar(doc);return doc,docs
 
 class Calendar:
@@ -147,10 +172,11 @@ class Calendar:
         self.years={int(y) for y in doc['years']};self.closed={};self.quarantined=list(doc.get('quarantinedClosures',[]));seen=set();hashes=set()
         for r in doc['yearRecords']:
             year=int(r['year'])
-            if year in seen or r['rawSha256'] in hashes:raise Invalid('DUPLICATE_ANNUAL_SOURCE_HASH_OR_YEAR')
+            if year in seen:raise Invalid('DUPLICATE_ANNUAL_YEAR')
             seen.add(year);hashes.add(r['rawSha256']);body=base64.b64decode(r['rawBase64'],validate=True)
             if digest(body)!=r['rawSha256']:raise Invalid('CALENDAR_RAW_HASH_MISMATCH')
             verified=annual_calendar(official_json(body,{}),body,r['source'],year)
+            if r.get('selectedRowsSha256') and r['selectedRowsSha256']!=verified['yearRecords'][0]['selectedRowsSha256']:raise Invalid('CALENDAR_PARTITION_HASH_MISMATCH')
             for row in verified['closures']:self.closed[row['date']]=row
         if seen!=self.years:raise Invalid('CALENDAR_YEAR_RECORDS_MISMATCH')
         if doc.get('annualSha256')!=[r['rawSha256'] for r in doc['yearRecords']] or doc.get('annualSource')!=[r['source'] for r in doc['yearRecords']]:raise Invalid('CALENDAR_ANNUAL_METADATA_MISMATCH')
@@ -709,8 +735,10 @@ def main():
             if args.command=='calendar':
                 year=dt.datetime.now(TZ).year if cfg.get('calendar_year','auto')=='auto' else int(cfg['calendar_year'])
                 doc,annuals=build_calendar(http.read,year,cfg.get('extra_closures',[]))
-                for annual in annuals:write(path('calendar_file').with_name('calendar-'+str(annual['years'][0])+'.json'),encoded(annual))
-                write(path('calendar_file'),encoded(doc));print(json.dumps({'calendar':str(path('calendar_file')),'years':doc['years'],'annualSha256':doc['annualSha256'],'quarantinedClosures':doc['quarantinedClosures'],'fingerprint':Calendar(doc).fingerprint},ensure_ascii=False));return
+                for annual in annuals:
+                    write(path('calendar_file').with_name('calendar-'+str(annual['years'][0])+'.json'),encoded(annual))
+                    for record in annual['yearRecords']:write(path('raw_directory')/(record['rawSha256']+'.body'),base64.b64decode(record['rawBase64'],validate=True))
+                write(path('calendar_file'),encoded(doc));print(json.dumps({'calendar':str(path('calendar_file')),'years':doc['years'],'annualSha256':doc['annualSha256'],'quarantinedClosures':doc['quarantinedClosures'],'yearRecords':[{k:v for k,v in r.items() if k!='rawBase64'} for r in doc['yearRecords']],'fingerprint':Calendar(doc).fingerprint},ensure_ascii=False));return
             if args.command=='universe':
                 rows,summary=collect_universe(http.read,dt.datetime.now(TZ).date().isoformat())
                 write(path('universe_file'),encoded(rows))
@@ -764,7 +792,7 @@ def main():
                 for symbol,interval,metadata in store.db.execute('SELECT symbol,interval,metadata FROM minute_reports ORDER BY rowid DESC LIMIT 72'):
                     if (symbol,interval) in seen:continue
                     seen.add((symbol,interval));result['minuteValidation'].append({'symbol':symbol,'interval':interval,**json.loads(metadata)})
-                print(json.dumps(result,ensure_ascii=False))
+                write(path('output_directory')/'status.json',encoded(result));print(json.dumps(result,ensure_ascii=False))
             elif args.command=='export':print(json.dumps(export(store,calendar,through,load(path('sectors_file')),path('output_directory'))))
         finally:store.db.close()
 

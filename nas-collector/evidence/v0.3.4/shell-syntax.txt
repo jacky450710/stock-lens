@@ -1,0 +1,2 @@
+COMMAND: sh -n nas-collector/run.sh
+EXIT: 0

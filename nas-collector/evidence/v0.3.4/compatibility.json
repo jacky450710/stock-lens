@@ -1,0 +1,11 @@
+{
+  "baselineCommit": "c1de44a8233f522c5ddfbbb09ec5593ec69c0186",
+  "sqliteSchemaUnchanged": true,
+  "dockerfileUnchanged": true,
+  "composeOnlyImageTagChanged": true,
+  "configExampleUnchanged": true,
+  "onlyNasCollectorChanged": true,
+  "nasRuntimeTested": false,
+  "sitesChanged": false,
+  "d1Changed": false
+}

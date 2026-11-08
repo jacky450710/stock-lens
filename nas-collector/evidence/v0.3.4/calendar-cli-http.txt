@@ -1,0 +1,2 @@
+{"environment": "python-local-process; verify host separately", "url": "https://www.twse.com.tw/rwd/zh/holidaySchedule/holidaySchedule?response=json&date=20250101", "status": 307, "location": null, "durationMs": 1793}
+{"environment": "python-local-process; verify host separately", "url": "https://www.twse.com.tw/rwd/zh/holidaySchedule/holidaySchedule?response=json&date=20260101", "status": 307, "location": null, "durationMs": 869}

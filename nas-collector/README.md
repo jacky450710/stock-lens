@@ -1,12 +1,18 @@
-# Stock Lens NAS Collector v0.3.3
+# Stock Lens NAS Collector v0.3.4
 
 DS920+（Intel x86-64）獨立 Python／SQLite 採集模組。所有程式、容器設定與執行資料都在 `nas-collector/`，**不呼叫 Sites Save／Deploy、不操作正式 D1、會員、HMAC 或 Writer，也不啟用 R2 上傳**。
 
 v0.1／v0.2 原始 ZIP 未提供，因此本版是完整獨立交付，不是已驗證的舊 SQLite 原地升級。請保留舊版本與資料，使用新的 `data/stock-lens-v03.sqlite3`。程式遇到非 v0.3 schema 的既有資料庫會停止，不自動 migration、不覆寫舊表。
 
-## v0.3.3 更新重點
+## v0.3.4：修復NAS的HOLIDAY_RESPONSE_YEAR_MISMATCH
 
-- 年度日曆獨立取回並核對請求年度、回應年度與日期；保存原文、各年 SHA-256、去重紀錄。舊版未留存年度證據的 `calendar.json` 會要求重建，不能繼續信任舊檔。
+官方歷史日曆使用 `date=YYYY0101`；`queryYear`會被忽略而回傳當年。本版改用正確參數，依每筆日期分年／去重；下載失敗時可用內建、已留存官方原文與Hash的2025／2026年度快照，清楚標示備援來源。`status`同時產出 `data/status.json`。
+
+詳見 [修正證據、測試與DS920+滑鼠更新步驟](CALENDAR-FIX-v0.3.4.md)。只需更新main.py與Compose image tag並重新建置，保留NAS自己的config.json、sectors.json與data，不變更容器環境。
+
+## v0.3.3 更新背景（年度解析由v0.3.4取代）
+
+- 年度日曆保存原文與去重紀錄；v0.3.4以完整日期分年，混年回應可共用原始Hash，但各分區Hash必須一致。舊版未留存年度證據的 `calendar.json` 會要求重建，不能繼續信任舊檔。
 - 新增 `reconcile`，以同一日期名冊／行情逐檔輸出 `TRADING`、`NO_TRADE`、`SUSPENDED`、`NOT_YET_LISTED`、`FETCH_FAILED`。只有已設定且成功驗證的官方停牌事件才能標記 SUSPENDED；目前未確認官方停牌 JSON 端點及欄位對應，預設不猜測，未解釋差額保留 PARTIAL_EVIDENCE。
 - `status` 逐日重新核對 SQLite、原始回應 Hash、來源日期、股數單位與合計；列出每股實際／缺漏交易日、張數與來源。`--symbols all` 可檢查全名冊，輸出較大；市場摘要的 `stocksWith60VerifiedDays` 才是個股60日完整數，不能以60份市場報表替代。
 - 原始證據遺失或損壞的報表會重新納入有界補讀；保留SQLite與checkpoint，不清空資料、不填零。

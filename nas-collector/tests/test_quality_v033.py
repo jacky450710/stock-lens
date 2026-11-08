@@ -3,7 +3,7 @@ import copy,json,pathlib,tempfile,unittest
 from test_nasdata import m,annual,master,t86,tpex
 
 def calendar_reader(url):
-    q=m.urllib.parse.parse_qs(m.urllib.parse.urlsplit(url).query);y=m.gregorian_year(q['queryYear'][0])
+    q=m.urllib.parse.parse_qs(m.urllib.parse.urlsplit(url).query);y=int(q['date'][0][:4]) if 'date' in q else m.gregorian_year(q['queryYear'][0])
     raw={'stat':'OK','queryYear':y,'title':str(y-1911)+'年休市表','data':[[f'{y}-01-01','元旦','休市'],[f'{y}-01-01','元旦','休市']]}
     body=m.encoded(raw);return body,{'sha256':m.digest(body)}
 
@@ -17,10 +17,14 @@ class CalendarQuality(unittest.TestCase):
         self.assertTrue(all(r['duplicateRows']==1 for r in doc['yearRecords']))
     def test_ignored_year_cannot_pollute_other_year(self):
         body,receipt=calendar_reader('https://www.twse.com.tw/?queryYear=115')
-        with self.assertRaisesRegex(m.Invalid,'YEAR_MISMATCH'):m.build_calendar(lambda u:(body,receipt),2026)
-    def test_disagreeing_response_year_hints_rejected(self):
+        doc,_=m.build_calendar(lambda u:(body,receipt),2026)
+        self.assertEqual(doc['yearRecords'][0]['acquisition'],'BUNDLED_OFFICIAL_SNAPSHOT')
+        self.assertEqual(doc['yearRecords'][0]['year'],2025)
+        self.assertTrue(all(r['date'].startswith('2025-') for r in doc['closures'] if r['year']==2025))
+    def test_full_row_dates_override_disagreeing_metadata(self):
         raw={'stat':'OK','queryYear':2025,'data':[['2026-01-01','元旦','休市']]}
-        with self.assertRaisesRegex(m.Invalid,'YEAR_AMBIGUOUS'):m.annual_calendar(raw,m.encoded(raw),'https://www.twse.com.tw/holidaySchedule')
+        doc=m.annual_calendar(raw,m.encoded(raw),'https://www.twse.com.tw/holidaySchedule')
+        self.assertEqual(doc['years'],[2026]);self.assertTrue(doc['yearRecords'][0]['metadataYearMismatch'])
     def test_tampered_annual_body_rejected(self):
         doc,_=m.build_calendar(calendar_reader,2026);doc['yearRecords'][0]['rawSha256']='0'*64
         with self.assertRaisesRegex(m.Invalid,'HASH_MISMATCH'):m.Calendar(doc)

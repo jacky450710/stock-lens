@@ -1,0 +1,7 @@
+{
+  "url": "https://www.twse.com.tw/rwd/zh/holidaySchedule/holidaySchedule?response=json&date=20260101",
+  "status": 200,
+  "contentType": "application/json;charset=UTF-8",
+  "sha256": "7fefe785ea7155a5004a2eb74486ad865ea5c4b5f02ee0cffbbdacb1ca2ea390",
+  "retrievedAt": "2026-11-08T10:04:25.037036+00:00"
+}
