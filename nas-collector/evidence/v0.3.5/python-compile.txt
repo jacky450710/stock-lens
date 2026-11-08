@@ -1,0 +1,2 @@
+COMMAND: python -m py_compile nas-collector/main.py
+EXIT: 0

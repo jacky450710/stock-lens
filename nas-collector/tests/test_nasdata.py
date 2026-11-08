@@ -119,7 +119,8 @@ class DBTests(unittest.TestCase):
         self.assertEqual(doc['count'],10);self.assertEqual(doc['marketDates']['TPEx']['quoteDate'],'2026-11-05')
     def test_pair_export_hashes_generation_and_signed_sector_amounts(self):
         dates=self.cal.sessions('2026-11-06',60)
-        for date in dates[-20:]:self.store.save_day('TWSE',date,m.institutional(t86(date),'TWSE',date,self.masters['TWSE']),'test','a'*64)
+        for date in dates[-20:]:
+            url=m.report_url('TWSE',date);body,receipt=self.reader(url);self.store.save_day('TWSE',date,m.institutional(m.official_json(body,receipt),'TWSE',date,self.masters['TWSE']),url,receipt['sha256'])
         self.store.save_quotes('TWSE',[{'symbol':'2330','date':'2026-11-06','close':'100','turnover':'1000'}],'test','a'*64,1)
         out=pathlib.Path(self.tmp.name)/'out';manifest=m.export(self.store,self.cal,'2026-11-06',[{'name':'test','members':[{'market':'TWSE','symbol':'2330'}]}],out)
         docs={name:m.load(out/r['path']) for name,r in manifest['files'].items()}

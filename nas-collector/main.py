@@ -1,10 +1,10 @@
-"""Stock Lens NAS v0.3: explicit local ingestion; no Sites/D1/R2 writes."""
+"""Stock Lens NAS v0.3: explicit local ingestion; no Sites/D1 writes; optional R2 snapshot publishing."""
 from __future__ import annotations
 import argparse, base64, contextlib, datetime as dt, decimal, fcntl, hashlib, html.parser
 import json, os, pathlib, re, sqlite3, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
 from zoneinfo import ZoneInfo
 
-VERSION = '0.3.4'
+VERSION = '0.3.5'
 TZ = ZoneInfo('Asia/Taipei')
 D = decimal.Decimal
 
@@ -493,11 +493,7 @@ class Store:
         extra=[r[0] for r in self.db.execute('SELECT date FROM reports WHERE market=? AND date>=? AND date<=? ORDER BY date',(market,dates[0],dates[-1])) if r[0] not in dates]
         return {'stockDayCounts':day_counts,'reportsStored':stored,'reportsVerified':len(valid),'missingReportDates':missing,'integrityFailures':failures,'outsideCalendarDates':extra,'sourceVerification':'RAW_BODY_HASH_AND_EXACT_VALUE_REPLAY','_rows':valid,'_proofs':proofs}
     def periods(self,market,symbol,dates,audit=None):
-        audit=audit or self.audit_history(market,dates,[symbol]);rows={date:items[symbol] for date,items in audit['_rows'].items() if symbol in items};result=[]
-        for n in [3,5,10,20,30,60]:
-            expected=dates[-n:];actual=[d for d in expected if d in rows];sums={k:sum(rows[d][k] for d in actual) if actual else None for k in ['foreign','trust','dealer','total']}
-            result.append({'period':n,'availableDays':len(actual),'complete':len(expected)==n and len(actual)==n,'actualDates':actual,'expectedDates':expected,'missingDates':[d for d in expected if d not in rows],**sums,'unit':'shares','lots':{k:str(D(v)/1000) if v is not None else None for k,v in sums.items()},'sourceChecks':[audit['_proofs'][d] for d in actual]})
-        return result
+        return institutional_periods(market,symbol,dates,audit or self.audit_history(market,dates,[symbol]))
     def save_quotes(self,market,rows,source,raw_hash,expected_count=None,min_coverage=0.8):
         if not rows or len({r['date'] for r in rows})!=1 or len({r['symbol'] for r in rows})!=len(rows):raise Invalid('QUOTE_BATCH_INVALID')
         expected_count=expected_count or len(rows)
@@ -634,15 +630,57 @@ def aggregate_minutes(rows,target,base=15):
         result.append({'timestamp':ts,'date':start.date().isoformat(),'time':start.isoformat(),'open':ordered[0]['open'],'high':str(max(D(r['high']) for r in ordered)),'low':str(min(D(r['low']) for r in ordered)),'close':ordered[-1]['close'],'volume':sum(r['volume'] for r in ordered),'unit':'shares','basis':'aggregation of validated Yahoo15m, no interpolation','parentTimestamps':expected})
     return result,{'targetMinutes':target,'baseMinutes':base,'records':len(result),'incompleteBuckets':incomplete,'complete':not incomplete}
 
-def export(store,calendar,through,sectors,out_dir):
+def file_sha256(path):
+    h=hashlib.sha256()
+    with open(path,'rb') as f:
+        for block in iter(lambda:f.read(65536),b''):h.update(block)
+    return h.hexdigest()
+
+def write_stock_history(root,meta,dates,masters,audits,quotes):
+    """Stream <=100 stocks per shard; index avoids a 30 MB mobile/Worker read."""
+    root=pathlib.Path(root);generation=meta['generationId'];paths={};shards=[]
+    header={**meta,'documentType':'institutional-index','unit':'shares','displayUnit':'lots','expectedDates':dates,'reportProofs':{market:a['_proofs'] for market,a in audits.items()},'marketIntegrity':{market:{k:v for k,v in a.items() if not k.startswith('_')} for market,a in audits.items()},'count':sum(len(m) for m in masters.values())}
+    for market,identities in masters.items():
+        groups={}
+        for symbol in sorted(identities):
+            if not re.fullmatch(r'[1-9]\d{3}',symbol):raise Invalid('HISTORY_EXPORT_SYMBOL_INVALID')
+            groups.setdefault(symbol[:2],[]).append(symbol)
+        for prefix,symbols in sorted(groups.items()):
+            name='institutional/'+market+'/'+prefix+'.json';path=root/'generations'/generation/name;path.parent.mkdir(parents=True,exist_ok=True);tmp=path.with_name(path.name+'.tmp')
+            with open(tmp,'wb') as f:
+                f.write(encoded({**meta,'documentType':'institutional-shard','market':market,'prefix':prefix,'unit':'shares','count':len(symbols)})[:-1]+b',"stocks":[');first=True
+                for symbol in symbols:
+                    identity=identities[symbol];audit=audits[market];daily=[{'date':date,**audit['_rows'][date][symbol]} for date in dates if date in audit['_rows'] and symbol in audit['_rows'][date]]
+                    periods=[{k:v for k,v in period.items() if k!='sourceChecks'} for period in institutional_periods(market,symbol,dates,audit)]
+                    actual={r['date'] for r in daily};item={'symbol':symbol,'name':identity.get('name',symbol),'market':market,'quote':quotes.get((market,symbol)),'daily':daily,'periods':periods,'availableDays':len(daily),'complete':len(daily)==len(dates)==60,'missingDates':[d for d in dates if d not in actual],'sourceProofLookup':'institutional_latest.json.reportProofs[market][daily.date]','reason':None if len(daily)==60 else 'VERIFIED_INSTITUTIONAL_HISTORY_INCOMPLETE'}
+                    if not first:f.write(b',')
+                    first=False;f.write(encoded(item))
+                f.write(b']}');f.flush();os.fsync(f.fileno())
+            os.replace(tmp,path);paths[name]=path;shards.append({'market':market,'prefix':prefix,'count':len(symbols),'path':str(path.relative_to(root)),'sha256':file_sha256(path),'bytes':path.stat().st_size})
+    return {**header,'shards':shards},paths
+
+def institutional_periods(market,symbol,dates,audit):
+    rows={date:items[symbol] for date,items in audit['_rows'].items() if symbol in items};result=[]
+    for n in [3,5,10,20,30,60]:
+        expected=dates[-n:];actual=[d for d in expected if d in rows];sums={k:sum(rows[d][k] for d in actual) if actual else None for k in ['foreign','trust','dealer','total']}
+        result.append({'period':n,'availableDays':len(actual),'complete':len(expected)==n and len(actual)==n,'actualDates':actual,'expectedDates':expected,'missingDates':[d for d in expected if d not in rows],**sums,'unit':'shares','lots':{k:str(D(v)/1000) if v is not None else None for k,v in sums.items()},'sourceChecks':[audit['_proofs'][d] for d in actual]})
+    return result
+
+def export(store,calendar,through,sectors,out_dir,masters=None):
     dates=calendar.sessions(through,60);generation=dt.datetime.now(TZ).strftime('%Y%m%dT%H%M%S%f');stocks=[];by_market={}
+    audits={market:store.audit_history(market,dates) for market in ('TWSE','TPEx')}
     for market in ('TWSE','TPEx'):
         date=store.db.execute('SELECT MAX(date) FROM quote_reports WHERE market=? AND date<=? AND publishable=1',(market,dates[-1])).fetchone()[0]
-        by_market[market]={'quoteDate':date,'quoteStale':date!=dates[-1],'institutionalDate':store.db.execute('SELECT MAX(date) FROM reports WHERE market=? AND date<=?',(market,dates[-1])).fetchone()[0]}
+        by_market[market]={'quoteDate':date,'quoteStale':date!=dates[-1],'institutionalDate':max(audits[market]['_rows'],default=None),'reportsVerified':audits[market]['reportsVerified']}
         if date:
             for data,source,raw_hash in store.db.execute('SELECT data,source,raw_hash FROM quotes WHERE market=? AND date=?',(market,date)):
                 stocks.append({**json.loads(data),'market':market,'source':source,'rawHash':raw_hash})
-    prices={(r['market'],r['symbol']):D(r['close']) for r in stocks if r['close'] is not None};flows=[]
+    quotes={(r['market'],r['symbol']):r for r in stocks};prices={key:D(r['close']) for key,r in quotes.items() if r['close'] is not None};flows=[]
+    if masters is None:
+        masters={market:{} for market in ('TWSE','TPEx')}
+        for r in stocks:masters[r['market']][r['symbol']]={'name':r.get('name',r['symbol'])}
+        for market,audit in audits.items():
+            for symbol in audit['stockDayCounts']:masters[market].setdefault(symbol,{'name':symbol})
     for sector in sectors:
         members=sector['members'];identities=[(m['market'],m['symbol']) for m in members]
         if len(set(identities))!=len(identities):raise Invalid('SECTOR_DUPLICATE_MEMBER')
@@ -650,22 +688,146 @@ def export(store,calendar,through,sectors,out_dir):
         for date in dates[-20:]:
             values=[]
             for market,symbol in identities:
-                hit=store.db.execute('SELECT data FROM institutions WHERE market=? AND symbol=? AND date=?',(market,symbol,date)).fetchone()
-                if hit and (market,symbol) in prices:values.append(D(json.loads(hit[0])['total'])*prices[(market,symbol)])
+                hit=audits[market]['_rows'].get(date,{}).get(symbol)
+                if hit and (market,symbol) in prices:values.append(D(hit['total'])*prices[(market,symbol)])
             daily.append({'date':date,'amount':str(sum(values)) if values else None,'covered':len(values),'total':len(members),'complete':bool(members) and len(values)==len(members)})
         recent=daily[-5:];previous=daily[-10:-5];complete=len(recent)==5 and all(r['complete'] for r in recent)
         amount=sum(D(r['amount']) for r in recent if r['amount'] is not None) if any(r['amount'] is not None for r in recent) else None
         acceleration=(amount-sum(D(r['amount']) for r in previous))/5 if complete and len(previous)==5 and all(r['complete'] for r in previous) else None
         flows.append({'name':sector['name'],'members':members,'daily':daily,'netAmount':str(amount) if amount is not None else None,'acceleration':str(acceleration) if acceleration is not None else None,'complete':complete,'amountBasis':'institutional net shares × latest available closing price; estimated TWD','crossSectorOverlapAllowed':True})
-    meta={'schemaVersion':'stock-lens-nas-0.3','generationId':generation,'targetTradeDate':dates[-1],'generatedAt':dt.datetime.now(TZ).isoformat(),'marketDates':by_market,'runtime':'local SQLite; NAS only when executed on NAS','r2Synced':False,'sitesAdapterVerified':False}
+    meta={'schemaVersion':'stock-lens-nas-0.3','collectorVersion':VERSION,'generationId':generation,'targetTradeDate':dates[-1],'generatedAt':dt.datetime.now(TZ).isoformat(),'marketDates':by_market,'runtime':'local SQLite; NAS only when executed on NAS','sitesAdapterVerified':False}
     outputs={'market_latest.json':{**meta,'stocks':stocks,'count':len(stocks),'coverage':'partial unless independently reconciled to full security master'},'sectors_latest.json':{**meta,'sectors':flows}}
     root=pathlib.Path(out_dir);manifest={**meta,'files':{}}
+    index,paths=write_stock_history(root,meta,dates,masters,audits,quotes)
+    outputs['institutional_latest.json']=index
     for name,doc in outputs.items():
-        data=encoded(doc);path=root/'generations'/generation/name;write(path,data);manifest['files'][name]={'path':str(path.relative_to(root)),'sha256':digest(data)}
-    # Commit point is the manifest. Consumers must read its immutable paths/hashes.
+        path=root/'generations'/generation/name;write(path,encoded(doc));paths[name]=path
+    for name,path in paths.items():
+        manifest['files'][name]={'path':str(path.relative_to(root)),'sha256':file_sha256(path),'bytes':path.stat().st_size}
+        # Convenience copies are streamed too; latest.json is the commit point.
+        if name not in {'market_latest.json','sectors_latest.json','institutional_latest.json'}:continue
+        target=root/name;tmp=target.with_name(target.name+'.tmp')
+        with open(path,'rb') as source,open(tmp,'wb') as dest:
+            for block in iter(lambda:source.read(65536),b''):dest.write(block)
+            dest.flush();os.fsync(dest.fileno())
+        os.replace(tmp,target)
     write(root/'latest.json',encoded(manifest))
-    for name,doc in outputs.items():write(root/name,encoded(doc))
     return manifest
+
+R2_FILES={'market_latest.json','sectors_latest.json','institutional_latest.json'}
+R2_MAX_FILE=128*1024*1024
+
+def r2_error_code(error):
+    response=getattr(error,'response',{})
+    code=str(response.get('Error',{}).get('Code',''))
+    allowed={'AccessDenied','InvalidAccessKeyId','SignatureDoesNotMatch','NoSuchBucket','NoSuchKey','NotFound','PreconditionFailed','ConditionalRequestConflict','SlowDown','RequestTimeout','InternalError','ServiceUnavailable','403','404','409','412','429','500','503'}
+    if code in allowed:return code
+    return {'EndpointConnectionError':'ENDPOINT_CONNECTION_ERROR','ConnectTimeoutError':'CONNECT_TIMEOUT','ReadTimeoutError':'READ_TIMEOUT','SSLError':'TLS_VERIFICATION_ERROR','NoCredentialsError':'CREDENTIALS_MISSING'}.get(type(error).__name__,'NETWORK_OR_SDK_ERROR')
+
+def r2_settings(cfg):
+    values=cfg.get('r2',{})
+    if not isinstance(values,dict) or any(not isinstance(values.get(k),str) or not values[k].strip() for k in ['ACCOUNT_ID','ACCESS_KEY','SECRET_KEY','BUCKET_NAME']):raise Invalid('R2_CONFIG_REQUIRED_FIELDS')
+    if not re.fullmatch(r'[a-fA-F0-9]{32}',values['ACCOUNT_ID']):raise Invalid('R2_ACCOUNT_ID_FORMAT')
+    if not re.fullmatch(r'[a-z0-9][a-z0-9-]{1,61}[a-z0-9]',values['BUCKET_NAME']):raise Invalid('R2_BUCKET_NAME_FORMAT')
+    return values
+
+def make_r2_client(settings):
+    try:
+        import boto3
+        from botocore.config import Config
+    except ImportError:raise Invalid('R2_SDK_MISSING_REBUILD_IMAGE') from None
+    return boto3.client('s3',endpoint_url='https://'+settings['ACCOUNT_ID']+'.r2.cloudflarestorage.com',aws_access_key_id=settings['ACCESS_KEY'],aws_secret_access_key=settings['SECRET_KEY'],region_name='auto',config=Config(signature_version='s3v4',connect_timeout=5,read_timeout=20,retries={'mode':'standard','total_max_attempts':2},s3={'addressing_style':'path'},request_checksum_calculation='when_required',response_checksum_validation='when_required'))
+
+def r2_read(client,bucket,key,limit,deadline):
+    result=client.get_object(Bucket=bucket,Key=key);body=result['Body'];h=hashlib.sha256();size=0;small=[]
+    try:
+        while True:
+            if time.monotonic()>deadline:raise Invalid('R2_SYNC_TIME_BUDGET')
+            block=body.read(65536)
+            if not block:break
+            size+=len(block)
+            if size>limit:raise Invalid('R2_REMOTE_OBJECT_TOO_LARGE')
+            h.update(block)
+            if limit<=1024*1024:small.append(block)
+        if result.get('ContentLength') is not None and int(result['ContentLength'])!=size:raise Invalid('R2_REMOTE_LENGTH_MISMATCH')
+    finally:body.close()
+    return {'sha256':h.hexdigest(),'bytes':size,'body':b''.join(small),'etag':result.get('ETag')}
+
+def sync_r2(root,manifest,cfg,client=None):
+    """Only public snapshot JSON; immutable files first, CAS latest.json last."""
+    root=pathlib.Path(root);generation=manifest.get('generationId');status={'version':VERSION,'generationId':generation,'targetTradeDate':manifest.get('targetTradeDate'),'enabled':bool(cfg.get('r2_enabled')),'synced':False,'publicationState':'NOT_COMMITTED','objectsVerified':0,'sitesChanged':False,'checkedAt':dt.datetime.now(TZ).isoformat()}
+    if not cfg.get('r2_enabled'):
+        status['state']='DISABLED';write(root/'r2_status.json',encoded(status));return status
+    stage='VALIDATE_LOCAL';deadline=time.monotonic()+180
+    try:
+        if not isinstance(cfg.get('r2_enabled'),bool):raise Invalid('R2_ENABLED_MUST_BE_BOOLEAN')
+        settings=r2_settings(cfg);iso(manifest.get('targetTradeDate',''))
+        if not isinstance(generation,str) or not re.fullmatch(r'\d{8}T\d{12}',generation):raise Invalid('R2_MANIFEST_GENERATION_INVALID')
+        names=set(manifest.get('files',{}))
+        if not R2_FILES.issubset(names) or len(names)>183 or any(not re.fullmatch(r'institutional/(TWSE|TPEx)/[1-9]\d\.json',name) for name in names-R2_FILES):raise Invalid('R2_MANIFEST_FILE_SET_INVALID')
+        prepared=[]
+        for name,info in sorted(manifest['files'].items()):
+            expected='generations/'+generation+'/'+name
+            if info.get('path')!=expected or not re.fullmatch(r'[a-f0-9]{64}',str(info.get('sha256',''))):raise Invalid('R2_MANIFEST_PATH_OR_HASH_INVALID')
+            path=root/expected
+            if path.is_symlink() or not path.is_file() or root.resolve() not in path.resolve().parents:raise Invalid('R2_LOCAL_PATH_INVALID')
+            size=path.stat().st_size
+            if not 0<size<=R2_MAX_FILE or size!=info.get('bytes') or file_sha256(path)!=info['sha256']:raise Invalid('R2_LOCAL_FILE_HASH_OR_SIZE_MISMATCH')
+            prepared.append((expected,path,info))
+        payload=encoded(manifest)
+        if len(payload)>1024*1024:raise Invalid('R2_MANIFEST_TOO_LARGE')
+        index=load(root/manifest['files']['institutional_latest.json']['path'])
+        entries=index.get('shards',[])
+        if not isinstance(entries,list) or index.get('generationId')!=generation or {r.get('path') for r in entries}!={manifest['files'][n]['path'] for n in names-R2_FILES} or len(entries)!=len(names-R2_FILES):raise Invalid('R2_HISTORY_INDEX_MISMATCH')
+        for entry in entries:
+            name='institutional/'+str(entry.get('market'))+'/'+str(entry.get('prefix'))+'.json';info=manifest['files'].get(name,{})
+            if entry.get('path')!=info.get('path') or entry.get('sha256')!=info.get('sha256') or entry.get('bytes')!=info.get('bytes') or type(entry.get('count')) is not int or not 1<=entry['count']<=100:raise Invalid('R2_HISTORY_INDEX_MISMATCH')
+        if sum(e['count'] for e in entries)!=index.get('count'):raise Invalid('R2_HISTORY_INDEX_MISMATCH')
+        if time.monotonic()>deadline:raise Invalid('R2_SYNC_TIME_BUDGET')
+        client=client if client is not None else make_r2_client(settings);bucket=settings['BUCKET_NAME'];etag=None
+        stage='READ_REMOTE_MANIFEST'
+        try:previous=r2_read(client,bucket,'latest.json',1024*1024,deadline)
+        except Exception as e:
+            if r2_error_code(e) not in {'NoSuchKey','NotFound','404'}:raise
+            previous=None
+        if previous:
+            old=json.loads(previous['body']);old_generation=old.get('generationId','');old_date=iso(old.get('targetTradeDate',''))
+            if not re.fullmatch(r'\d{8}T\d{12}',old_generation) or not previous['etag']:raise Invalid('R2_REMOTE_MANIFEST_INVALID')
+            if old_date>iso(manifest['targetTradeDate']) or old_generation>generation:raise Invalid('R2_REMOTE_NEWER_GENERATION')
+            if old_generation==generation and previous['sha256']!=digest(payload):raise Invalid('R2_GENERATION_CONFLICT')
+            etag=previous['etag']
+        for key,path,info in prepared:
+            if time.monotonic()>deadline:raise Invalid('R2_SYNC_TIME_BUDGET')
+            stage='UPLOAD_GENERATION'
+            try:
+                with open(path,'rb') as f:client.put_object(Bucket=bucket,Key=key,Body=f,ContentLength=info['bytes'],ContentType='application/json',CacheControl='public, max-age=31536000, immutable',Metadata={'sha256':info['sha256'],'generation-id':generation},IfNoneMatch='*')
+            except Exception as e:
+                if r2_error_code(e) not in {'PreconditionFailed','412'}:raise
+                # Existing immutable object is usable only if exact bytes match.
+            stage='VERIFY_GENERATION';checked=r2_read(client,bucket,key,info['bytes'],deadline)
+            if checked['sha256']!=info['sha256'] or checked['bytes']!=info['bytes']:raise Invalid('R2_REMOTE_FILE_HASH_MISMATCH')
+            status['objectsVerified']+=1
+        if time.monotonic()>deadline:raise Invalid('R2_SYNC_TIME_BUDGET')
+        stage='COMMIT_MANIFEST';status['publicationState']='COMMIT_OUTCOME_UNKNOWN'
+        commit_error=None
+        try:client.put_object(Bucket=bucket,Key='latest.json',Body=payload,ContentLength=len(payload),ContentType='application/json',CacheControl='no-store',Metadata={'sha256':digest(payload),'generation-id':generation},**({'IfMatch':etag} if etag else {'IfNoneMatch':'*'}))
+        except Exception as e:commit_error=e
+        # SDK retries can see 412 after a first attempt actually committed. Exact
+        # readback resolves that ambiguity without force-writing or rollback.
+        stage='VERIFY_MANIFEST';checked=r2_read(client,bucket,'latest.json',1024*1024,deadline)
+        if checked['sha256']!=digest(payload):
+            status['publicationState']='CURRENT_POINTER_CHANGED'
+            if commit_error is not None:
+                if r2_error_code(commit_error) in {'PreconditionFailed','412','ConditionalRequestConflict','409'}:raise Invalid('R2_MANIFEST_CONCURRENT_UPDATE')
+                raise commit_error
+            raise Invalid('R2_MANIFEST_READBACK_MISMATCH')
+        status.update(state='VERIFIED',synced=True,publicationState='VERIFIED',manifestSha256=checked['sha256'],commitRecoveredByReadback=commit_error is not None)
+    except Exception as e:
+        # SDK messages can contain signed URLs, access keys or headers. Never log them.
+        code=str(e) if isinstance(e,Invalid) and re.fullmatch(r'R2_[A-Z0-9_]+',str(e)) else 'R2_'+r2_error_code(e)
+        status.update(state='FAILED',stage=stage,errorCode=code)
+        write(root/'r2_status.json',encoded(status));raise Invalid(code) from None
+    write(root/'r2_status.json',encoded(status));return status
 
 def run_job(config_path,cfg):
     """One bounded foreground job, suitable for DSM Task Scheduler; never a daemon."""
@@ -690,7 +852,7 @@ def run_job(config_path,cfg):
         jobs.extend([['reconcile'],['export'],['status']]);out=[]
         for command in jobs:
             try:
-                r=subprocess.run([sys.executable,str(pathlib.Path(__file__).resolve()),'--config',str(config_path),*command],timeout=120,check=False)
+                r=subprocess.run([sys.executable,str(pathlib.Path(__file__).resolve()),'--config',str(config_path),*command],timeout=300 if command[0]=='export' and cfg.get('r2_enabled') else 120,check=False)
                 out.append({'command':command,'exitCode':r.returncode})
                 if r.returncode and command[0] in ('calendar','universe'):
                     # Don't invent a calendar/master when bootstrap failed.
@@ -699,7 +861,9 @@ def run_job(config_path,cfg):
                         except (Invalid,ValueError,KeyError,OSError):break
                     if not (base/cfg[command[0]+'_file']).exists():break
             except subprocess.TimeoutExpired:out.append({'command':command,'exitCode':124})
-        result={'job':out,'writer':'NAS SQLite only','sitesChanged':False,'r2Synced':False}
+        r2_status=load(base/cfg['output_directory']/'r2_status.json') if (base/cfg['output_directory']/'r2_status.json').exists() else {}
+        latest=load(base/cfg['output_directory']/'latest.json') if (base/cfg['output_directory']/'latest.json').exists() else {}
+        result={'job':out,'writer':'NAS SQLite only; optional R2 JSON snapshots','sitesChanged':False,'r2Synced':any(r['command']==['export'] and r['exitCode']==0 for r in out) and r2_status.get('synced') is True and r2_status.get('generationId')==latest.get('generationId')}
         write(base/cfg['output_directory']/'run_status.json',encoded(result));print(json.dumps(result))
         if any(r['exitCode'] for r in out):raise Invalid('JOB_PARTIAL_CHECK_RUN_STATUS')
         return result
@@ -716,7 +880,7 @@ def main():
     sub.add_parser('export');p=sub.add_parser('backup');p.add_argument('--output',required=True)
     args=parser.parse_args();cfg=load(args.config);base=pathlib.Path(args.config).resolve().parent
     path=lambda name:base/cfg[name]
-    if cfg.get('r2_enabled') or cfg.get('sites_write_enabled'):raise Invalid('V03_LOCAL_ONLY')
+    if cfg.get('sites_write_enabled'):raise Invalid('V03_NO_SITES_WRITES')
     if not 0.5<=float(cfg.get('minimum_quote_coverage',0.8))<=1:raise Invalid('QUOTE_COVERAGE_RANGE')
     if args.command=='run':return run_job(pathlib.Path(args.config).resolve(),cfg)
     lock=path('database').with_suffix('.lock');lock.parent.mkdir(parents=True,exist_ok=True)
@@ -788,12 +952,17 @@ def main():
                 for symbol in symbols:
                     market=next((m for m in masters if symbol in masters[m]),None)
                     result['stocks'][symbol]={'market':market,'periods':store.periods(market,symbol,dates,audits[market]) if market else [],'reason':None if market else 'NOT_IN_VERIFIED_MASTER'}
+                r2_file=path('output_directory')/'r2_status.json';previous_sync=load(r2_file) if r2_file.exists() else {}
+                result['r2']={'enabled':bool(cfg.get('r2_enabled')),'lastSync':{k:v for k,v in previous_sync.items() if k in {'generationId','targetTradeDate','state','synced','publicationState','checkedAt','errorCode'}}}
                 result['minuteValidation']=[];seen=set()
                 for symbol,interval,metadata in store.db.execute('SELECT symbol,interval,metadata FROM minute_reports ORDER BY rowid DESC LIMIT 72'):
                     if (symbol,interval) in seen:continue
                     seen.add((symbol,interval));result['minuteValidation'].append({'symbol':symbol,'interval':interval,**json.loads(metadata)})
                 write(path('output_directory')/'status.json',encoded(result));print(json.dumps(result,ensure_ascii=False))
-            elif args.command=='export':print(json.dumps(export(store,calendar,through,load(path('sectors_file')),path('output_directory'))))
+            elif args.command=='export':
+                manifest=export(store,calendar,through,load(path('sectors_file')),path('output_directory'),masters)
+                result=sync_r2(path('output_directory'),manifest,cfg)
+                print(json.dumps({**manifest,'r2Synced':result['synced'],'r2State':result['state']}))
         finally:store.db.close()
 
 if __name__=='__main__':

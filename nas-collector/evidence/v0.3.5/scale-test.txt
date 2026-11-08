@@ -1,0 +1,3 @@
+COMMAND: docker --host=unix:///var/run/docker.sock run --rm --network none --read-only --memory 384m --cpus 1 --tmpfs /tmp:size=32m,mode=1777 --mount type=bind,source=/workspace/scratch/nas-v035-offline-tests,target=/app/tests,readonly --mount type=bind,source=/workspace/scratch/nas-v035-scale-final,target=/app/data --entrypoint python stock-lens-nas-collector:0.3.5 /app/tests/smoke_scale_v035.py
+EXIT: 0
+{"dataKind": "SYNTHETIC SCALE ONLY; NOT REAL MARKET OR R2 SUCCESS", "stocks": 1955, "dailyRows": 117300, "fileCount": 23, "largestFileBytes": 1617087, "totalBytes": 31678823, "maxRssMiB": 142.05, "elapsedSeconds": 6.23, "generationHashesVerified": true}

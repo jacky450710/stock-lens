@@ -18,5 +18,11 @@
   "extra_closures": [],
   "r2_enabled": false,
   "sites_write_enabled": false,
-  "suspension_sources": []
+  "suspension_sources": [],
+  "r2": {
+    "ACCOUNT_ID": "",
+    "ACCESS_KEY": "",
+    "SECRET_KEY": "",
+    "BUCKET_NAME": ""
+  }
 }

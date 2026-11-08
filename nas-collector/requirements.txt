@@ -1,1 +1,2 @@
-# Python 3.12 standard library only; no third-party runtime dependencies.
+# Standard S3 SDK, pinned for reproducible NAS image builds.
+boto3==1.43.126

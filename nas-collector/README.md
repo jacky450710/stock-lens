@@ -1,8 +1,16 @@
-# Stock Lens NAS Collector v0.3.4
+# Stock Lens NAS Collector v0.3.5
 
-DS920+（Intel x86-64）獨立 Python／SQLite 採集模組。所有程式、容器設定與執行資料都在 `nas-collector/`，**不呼叫 Sites Save／Deploy、不操作正式 D1、會員、HMAC 或 Writer，也不啟用 R2 上傳**。
+DS920+（Intel x86-64）獨立 Python／SQLite 採集模組。所有程式、容器設定與執行資料都在 `nas-collector/`，**不呼叫 Sites Save／Deploy、不操作正式 D1、會員、HMAC 或 Writer，R2同步預設關閉，可由Owner設定啟用**。
 
 v0.1／v0.2 原始 ZIP 未提供，因此本版是完整獨立交付，不是已驗證的舊 SQLite 原地升級。請保留舊版本與資料，使用新的 `data/stock-lens-v03.sqlite3`。程式遇到非 v0.3 schema 的既有資料庫會停止，不自動 migration、不覆寫舊表。
+
+## v0.3.5：boto3自動R2同步與個股60日法人輸出
+
+只需在原config.json合併r2_enabled與ACCOUNT_ID／ACCESS_KEY／SECRET_KEY／BUCKET_NAME，每次run或export產檔後由Python自動上傳與讀回核對，不需要rclone或人工generationId。全名冊個股歷史依市場／代號前兩碼自動分片，包含逐日法人、3/5/10/20/30/60日股數／張數與缺日；保留真實部分資料，不能填假零冒充完整。
+
+**更新檔案為main.py、requirements.txt與docker-compose.yml，必須重新建置image至0.3.5。** 保留NAS自己的config.json、sectors.json與data。詳細設定、滑鼠操作、資料結構及驗收見 [v0.3.5 自動R2說明](R2-AUTO-SYNC-v0.3.5.md)。
+
+以下各版章節保留歷史背景；舊版「R2尚未實作」描述已由v0.3.5取代。網站端Adapter仍未部署。
 
 ## v0.3.4：修復NAS的HOLIDAY_RESPONSE_YEAR_MISMATCH
 
@@ -149,7 +157,7 @@ docker compose run --rm collector backup --output /app/data/v03-backup.sqlite3
 
 此版沒有舊版SQLite自動匯入／原地migration。不要把`database`指向舊v0.1／v0.2 DB。需要舊資料匯入時先提供非敏感schema與單筆行情／法人欄位，再做明確mapping與隔離對帳。
 
-## 六、JSON契約與R2下一階段
+## 六、JSON契約（v0.3.4及更早版本背景）
 
 `data/`輸出：
 

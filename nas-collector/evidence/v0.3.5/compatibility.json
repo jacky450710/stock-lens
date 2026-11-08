@@ -1,0 +1,17 @@
+{
+  "baselineCommit": "7c2aff1e5a3ff46929cc60b9babf5cac77ffab19",
+  "sqliteSchemaUnchanged": true,
+  "backfillFunctionUnchanged": true,
+  "dockerfileUnchanged": true,
+  "composeOnlyImageTagChanged": true,
+  "previousConfigKeysPreserved": true,
+  "onlyNasCollectorChanged": true,
+  "imageApplicationHashesMatch": true,
+  "nasRuntimeTested": false,
+  "realR2Tested": false,
+  "sitesChanged": false,
+  "d1Changed": false,
+  "testsPassed": 124,
+  "sdk": "boto3==1.43.126",
+  "buildCa": "test-only BuildKit secret; no TLS bypass; NAS Dockerfile unchanged"
+}
