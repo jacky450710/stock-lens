@@ -725,7 +725,7 @@ def yahoo_minutes(raw,symbol,interval,calendar,through,now=None):
         rows.append({'timestamp':ts,'date':date,'time':at.isoformat(),'open':str(o),'high':str(h),'low':str(l),'close':str(c),'volume':v,'unit':'shares','basis':'Yahoo raw quote OHLCV'})
     valid={r['timestamp'] for r in rows}
     if dates:
-        for date in calendar.sessions(max(dates),60):
+        for date in calendar.sessions(max(dates),60,'TPEx' if symbol.endswith('.TWO') else 'TWSE'):
             if date<min(dates):continue
             base=dt.datetime.combine(dt.date.fromisoformat(date),dt.time(9),TZ)
             for offset in range(0,270,interval):
@@ -1022,7 +1022,8 @@ def validate_daily_snapshot(store,calendar,masters,root,manifest,run,cutoff='15:
             return body,{'sha256':hashes[0]}
         suspensions,sources=collect_suspensions(retained_suspension,[r for r in suspension_specs if r.get('market')==market])
         attribution=reconcile_market(masters[market],selected,market,expected,suspensions,sources)
-        if not attribution['completeAttribution']:raise Invalid('PUBLISH_UNEXPLAINED_MARKET_GAPS')
+        if not attribution['completeAttribution']:
+            error=Invalid('PUBLISH_UNEXPLAINED_MARKET_GAPS');error.details={'market':market,'tradeDate':expected,'counts':attribution['counts'],'difference':attribution['difference'],'meaning':'CURRENT_MARKET_MASTER_RECONCILIATION; NOT_HISTORICAL_BACKFILL_OR_MINUTE_GAPS'};raise error
         ratio=len(selected)/len(masters[market])
         if ratio<0.8:raise Invalid('PUBLISH_MARKET_COVERAGE_TOO_LOW')
         markets[market]={'tradeDate':expected,'verifiedRows':len(selected),'masterCount':len(masters[market]),'coverage':ratio,'complete':len(selected)==len(masters[market]) and master_state!='STALE_MASTER','state':'VERIFIED_WITH_EXPLICIT_GAPS' if len(selected)<len(masters[market]) or master_state=='STALE_MASTER' else 'VERIFIED'}
@@ -1121,6 +1122,9 @@ def daily_publish(config_path,cfg,stage_requested=False,now=None,sleep=time.slee
                 result={'version':VERSION,'attempt':attempt,'state':'BLOCKED_KEEP_PREVIOUS_R2','errorCode':str(e) if isinstance(e,Invalid) else 'COLLECTION_OR_VALIDATION_FAILURE','remoteVerified':False,'sitesChanged':False,'scheduleEnabledByThisProgram':False}
                 run_report=load(root/'run_status.json') if (root/'run_status.json').exists() else {}
                 result['collectionFailures']=[r for r in run_report.get('job',[]) if r.get('exitCode')]
+                result['details']=getattr(e,'details',{})
+                result['historicalWarnings']=[r for r in result['collectionFailures'] if r.get('command',[None])[0] in {'backfill','minutes','aggregate','status'}]
+                result['currentMarketFailures']=[r for r in result['collectionFailures'] if r not in result['historicalWarnings']]
                 write(root/'publication_report.json',encoded(result))
                 if attempt<attempts:sleep(delay)
         print(json.dumps(result,ensure_ascii=False));raise Invalid('DAILY_PUBLISH_BLOCKED_KEEP_PREVIOUS_R2')

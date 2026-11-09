@@ -264,7 +264,8 @@ class PublicationHardening(PublishFixture):
   fake=copy.deepcopy(self.masters)
   for i in range(1,5):fake['TWSE'][str(2330+i)]={**fake['TWSE']['2330'],'symbol':str(2330+i)}
   with patch.object(m,'verify_master',return_value={'sourceDates':[TODAY]}):
-   with self.assertRaisesRegex(m.Invalid,'UNEXPLAINED_MARKET_GAPS'):m.validate_daily_snapshot(self.store,self.cal,fake,self.out,self.manifest,self.run,now=NOW)
+   with self.assertRaisesRegex(m.Invalid,'UNEXPLAINED_MARKET_GAPS') as caught:m.validate_daily_snapshot(self.store,self.cal,fake,self.out,self.manifest,self.run,now=NOW)
+  self.assertEqual(caught.exception.details['market'],'TWSE');self.assertEqual(caught.exception.details['tradeDate'],TODAY);self.assertEqual(caught.exception.details['counts']['FETCH_FAILED'],4);self.assertEqual({r['symbol'] for r in caught.exception.details['difference']},{'2331','2332','2333','2334'})
  def test_installed_image_source_mismatch_is_not_accepted(self):
   config=self.root/'config.json';cfg={'database':'data/stock-lens-v03.sqlite3','output_directory':'data','calendar_file':'data/calendar.json','universe_file':'data/universe.json','sectors_file':'sectors.json'}
   before=self.store.db.execute('SELECT COUNT(*) FROM institutions').fetchone()
@@ -294,3 +295,20 @@ class PublicationHardening(PublishFixture):
   fakebin=project/'bin';fakebin.mkdir();df=fakebin/'df';df.write_text("#!/bin/sh\nprintf '%s\\n' 'Filesystem Blocks Used Available Capacity Mounted' 'fixture 100 1 99 1% /test'\n");df.chmod(0o755)
   script=project/'daily-publisher/daily_publish_v036.sh';script.write_bytes((ROOT/'daily-publisher/daily_publish_v036.sh').read_bytes());(script.parent/'settings_v036.conf').write_text('MODE=publish\n')
   r=subprocess.run(['sh',str(script)],capture_output=True,text=True,env={**m.os.environ,'PATH':str(fakebin)+':'+m.os.environ['PATH']});self.assertNotEqual(r.returncode,0);self.assertIn('NAS_FREE_SPACE_BELOW_2_GIB',(project/'data/daily-publisher.log').read_text());self.assertFalse((project/'r2-sync/nas-v036').exists())
+
+class ClosureBoundaryRegression(unittest.TestCase):
+ def test_twse_minutes_do_not_reintroduce_1023_via_global_gap_calendar(self):
+  for interval in [15,30,60]:
+   with self.subTest(interval=interval):
+    raw=minute('2026-10-22',interval);following=minute('2026-10-27',interval);a=raw['chart']['result'][0];b=following['chart']['result'][0];a['meta']['symbol']='2330.TW';a['timestamp']+=b['timestamp']
+    for key in a['indicators']['quote'][0]:a['indicators']['quote'][0][key]+=b['indicators']['quote'][0][key]
+    rows,check=m.yahoo_minutes(raw,'2330.TW',interval,cal(),'2026-10-30',NOW)
+    self.assertTrue(rows);self.assertEqual(check['missingTimestamps'],[]);self.assertTrue(check['complete'])
+ def test_open_day_minute_gaps_remain_incomplete(self):
+  raw=minute('2026-10-27',30);r=raw['chart']['result'][0];r['meta']['symbol']='2330.TW';r['timestamp'].pop(1)
+  for values in r['indicators']['quote'][0].values():values.pop(1)
+  rows,checks=m.yahoo_minutes(raw,'2330.TW',30,cal(),'2026-10-30',NOW);self.assertTrue(rows);self.assertFalse(checks['complete']);self.assertEqual(checks['missingTimestamps'],['2026-10-27T09:30:00+08:00'])
+ def test_tpex_unproven_closure_is_not_hidden_by_twse_fix(self):
+  raw=minute('2026-10-22',60);following=minute('2026-10-27',60);a=raw['chart']['result'][0];b=following['chart']['result'][0];a['timestamp']+=b['timestamp']
+  for key in a['indicators']['quote'][0]:a['indicators']['quote'][0][key]+=b['indicators']['quote'][0][key]
+  rows,checks=m.yahoo_minutes(raw,'6173.TWO',60,cal(),'2026-10-30',NOW);self.assertTrue(rows);self.assertFalse(checks['complete']);self.assertTrue(all(t.startswith('2026-10-23') for t in checks['missingTimestamps']))
