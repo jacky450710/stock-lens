@@ -1,0 +1,13 @@
+nas-collector/README.md
+nas-collector/REPAIR-v0.3.6.md
+nas-collector/daily-publisher/ACCEPTANCE.md
+nas-collector/daily-publisher/daily_publish_v036.sh
+nas-collector/evidence/v0.3.6-safe-publication/changed-files.txt
+nas-collector/evidence/v0.3.6-safe-publication/docker-build.txt
+nas-collector/evidence/v0.3.6-safe-publication/docker-tests.txt
+nas-collector/evidence/v0.3.6-safe-publication/original-validator-audit.json
+nas-collector/evidence/v0.3.6-safe-publication/python-tests.txt
+nas-collector/evidence/v0.3.6-safe-publication/verification.md
+nas-collector/evidence/v0.3.6/runtime-gaps.json
+nas-collector/main.py
+nas-collector/tests/test_repair_v036.py

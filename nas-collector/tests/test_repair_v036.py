@@ -235,7 +235,8 @@ class PublicationTests(PublishFixture):
   with self.assertRaisesRegex(m.Invalid,'RETAIN_LAST_VERIFIED'):m.resolve_cloud_release(fetch,catalog)
  def test_host_wrapper_keeps_legacy_r2_files_unchanged(self):
   staged=m.stage_cloud_release(self.out,self.manifest,self.quality());project=self.root/'host';(project/'daily-publisher').mkdir(parents=True);shutil.copytree(self.out,project/'data');(project/'r2-sync').mkdir();legacy=project/'r2-sync/market_latest.json';legacy.write_bytes(b'PREVIOUS_VALID_R2_SNAPSHOT');(project/'run.sh').write_text('#!/bin/sh\nexit 0\n');script=project/'daily-publisher/daily_publish_v036.sh';script.write_bytes((ROOT/'daily-publisher/daily_publish_v036.sh').read_bytes());(script.parent/'settings_v036.conf').write_text('MODE=publish\n')
-  r=subprocess.run(['sh',str(script)],capture_output=True,text=True);self.assertEqual(r.returncode,0,r.stderr);self.assertEqual(legacy.read_bytes(),b'PREVIOUS_VALID_R2_SNAPSHOT');catalog=json.loads((project/'r2-sync/nas-v036/latest.json').read_bytes());self.assertEqual(catalog['releases'][0]['generationId'],self.manifest['generationId'])
+  fakebin=project/'test-bin';fakebin.mkdir();df=fakebin/'df';df.write_text("#!/bin/sh\nprintf '%s\\n' 'Filesystem 1024-blocks Used Available Capacity Mounted' 'fixture 20000000 1 10000000 1% /test'\n");df.chmod(0o755)
+  r=subprocess.run(['sh',str(script)],capture_output=True,text=True,env={**m.os.environ,'PATH':str(fakebin)+':'+m.os.environ['PATH']});self.assertEqual(r.returncode,0,r.stderr+(project/'data/daily-publisher.log').read_text());self.assertEqual(legacy.read_bytes(),b'PREVIOUS_VALID_R2_SNAPSHOT');catalog=json.loads((project/'r2-sync/nas-v036/latest.json').read_bytes());self.assertEqual(catalog['releases'][0]['generationId'],self.manifest['generationId'])
  def test_host_preview_does_not_copy_to_cloud_sync(self):
   project=self.root/'preview';(project/'daily-publisher').mkdir(parents=True);(project/'data').mkdir();(project/'r2-sync').mkdir();(project/'run.sh').write_text('#!/bin/sh\nexit 0\n');script=project/'daily-publisher/daily_publish_v036.sh';script.write_bytes((ROOT/'daily-publisher/daily_publish_v036.sh').read_bytes());r=subprocess.run(['sh',str(script)],capture_output=True,text=True);self.assertEqual(r.returncode,0,r.stderr);self.assertEqual(list((project/'r2-sync').iterdir()),[])
  def test_host_must_not_allow_cloud_sync_to_watch_database(self):
@@ -248,3 +249,48 @@ class PublicationTests(PublishFixture):
   self.assertFalse(any(cmd[-1]=='export' for cmd in commands));self.assertEqual((self.out/'latest.json').read_bytes(),before)
 
 if __name__=='__main__':unittest.main(verbosity=2)
+
+class PublicationHardening(PublishFixture):
+ def test_generation_capacity_limit_preserves_previous_catalog(self):
+  before=(self.out/'latest.json').read_bytes();m.write(self.out/'publication_budget.json',m.encoded({'generations':31,'bytes':0}))
+  with self.assertRaisesRegex(m.Invalid,'CAPACITY_REACHED'):m.stage_cloud_release(self.out,self.manifest,self.quality())
+  self.assertEqual(before,(self.out/'latest.json').read_bytes());self.assertFalse((self.out/'publish-current').exists())
+ def test_bytes_capacity_limit_preserves_previous(self):
+  m.write(self.out/'publication_budget.json',m.encoded({'generations':1,'bytes':2*1024**3}))
+  with self.assertRaisesRegex(m.Invalid,'CAPACITY_REACHED'):m.stage_cloud_release(self.out,self.manifest,self.quality())
+ def test_staging_budget_is_conservative_and_persistent(self):
+  m.stage_cloud_release(self.out,self.manifest,self.quality());budget=m.load(self.out/'publication_budget.json');self.assertEqual(budget['generations'],1);self.assertGreater(budget['bytes'],1024*1024)
+ def test_unexplained_gap_is_rejected_independently_of_reported_count(self):
+  fake=copy.deepcopy(self.masters)
+  for i in range(1,5):fake['TWSE'][str(2330+i)]={**fake['TWSE']['2330'],'symbol':str(2330+i)}
+  with patch.object(m,'verify_master',return_value={'sourceDates':[TODAY]}):
+   with self.assertRaisesRegex(m.Invalid,'UNEXPLAINED_MARKET_GAPS'):m.validate_daily_snapshot(self.store,self.cal,fake,self.out,self.manifest,self.run,now=NOW)
+ def test_installed_image_source_mismatch_is_not_accepted(self):
+  config=self.root/'config.json';cfg={'database':'data/stock-lens-v03.sqlite3','output_directory':'data','calendar_file':'data/calendar.json','universe_file':'data/universe.json','sectors_file':'sectors.json'}
+  before=self.store.db.execute('SELECT COUNT(*) FROM institutions').fetchone()
+  with contextlib.redirect_stdout(io.StringIO()):
+   with self.assertRaisesRegex(m.Invalid,'INSTALLATION_CHECK_FAILED'):m.installation_check(config,cfg,'0'*64)
+  report=m.load(self.out/'installation_report.json');self.assertFalse(report['checks']['imageMatchesHostSource']);self.assertTrue(report['checks']['sqliteQuickCheck']);self.assertFalse(report['nasRuntimeVerified']);self.assertEqual(before,self.store.db.execute('SELECT COUNT(*) FROM institutions').fetchone())
+ def test_acceptance_rejects_missing_host_files_before_collection(self):
+  project=self.root/'acceptance';(project/'daily-publisher').mkdir(parents=True);script=project/'daily-publisher/daily_publish_v036.sh';script.write_bytes((ROOT/'daily-publisher/daily_publish_v036.sh').read_bytes())
+  r=subprocess.run(['sh',str(script),'--acceptance'],capture_output=True,text=True);self.assertNotEqual(r.returncode,0);self.assertIn('REQUIRED_FILE_MISSING',r.stderr)
+ def test_installation_check_passes_only_matching_real_module_hash(self):
+  cfg={'database':'data/stock-lens-v03.sqlite3','output_directory':'data','calendar_file':'data/calendar.json','universe_file':'data/universe.json','sectors_file':'sectors.json'}
+  m.write(self.out/'calendar.json',m.encoded(self.cal.doc));m.write(self.root/'sectors.json',b'[]')
+  with contextlib.redirect_stdout(io.StringIO()):r=m.installation_check(self.root/'config.json',cfg,m.file_sha256(pathlib.Path(m.__file__)))
+  self.assertTrue(r['nasRuntimeVerified']);self.assertFalse(r['remoteVerified'])
+ def test_catalog_only_retains_seven_candidates_without_deleting_history(self):
+  prior=[{'generationId':'20000101T00000000000'+str(i)} for i in range(9)]
+  m.write(self.out/'publication_catalog.json',m.encoded({'releases':prior}));m.stage_cloud_release(self.out,self.manifest,self.quality())
+  self.assertEqual(len(m.load(self.out/'publication_catalog.json')['releases']),7);self.assertTrue((self.out/'stock-lens-v03.sqlite3').exists())
+ def test_acceptance_forces_preview_despite_publish_setting(self):
+  project=self.root/'hostcheck';(project/'daily-publisher').mkdir(parents=True);(project/'data').mkdir();(project/'r2-sync').mkdir()
+  for n in ['main.py','Dockerfile','docker-compose.yml','config.json','sectors.json']:(project/n).write_text('SYNTHETIC HOST FIXTURE')
+  (project/'run.sh').write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "'+str(project/'calls')+'"\nexit 0\n')
+  script=project/'daily-publisher/daily_publish_v036.sh';script.write_bytes((ROOT/'daily-publisher/daily_publish_v036.sh').read_bytes());(script.parent/'settings_v036.conf').write_text('MODE=publish\n')
+  r=subprocess.run(['sh',str(script),'--acceptance'],capture_output=True,text=True);self.assertEqual(r.returncode,0,r.stderr);calls=(project/'calls').read_text();self.assertIn('installation-check --expected-source-sha',calls);self.assertIn('daily-publish --preview',calls);self.assertNotIn('--stage',calls);self.assertEqual(list((project/'r2-sync').iterdir()),[])
+ def test_host_low_disk_space_refuses_before_collection(self):
+  project=self.root/'lowdisk';(project/'daily-publisher').mkdir(parents=True);(project/'data').mkdir();(project/'r2-sync').mkdir();(project/'run.sh').write_text('#!/bin/sh\nexit 99\n')
+  fakebin=project/'bin';fakebin.mkdir();df=fakebin/'df';df.write_text("#!/bin/sh\nprintf '%s\\n' 'Filesystem Blocks Used Available Capacity Mounted' 'fixture 100 1 99 1% /test'\n");df.chmod(0o755)
+  script=project/'daily-publisher/daily_publish_v036.sh';script.write_bytes((ROOT/'daily-publisher/daily_publish_v036.sh').read_bytes());(script.parent/'settings_v036.conf').write_text('MODE=publish\n')
+  r=subprocess.run(['sh',str(script)],capture_output=True,text=True,env={**m.os.environ,'PATH':str(fakebin)+':'+m.os.environ['PATH']});self.assertNotEqual(r.returncode,0);self.assertIn('NAS_FREE_SPACE_BELOW_2_GIB',(project/'data/daily-publisher.log').read_text());self.assertFalse((project/'r2-sync/nas-v036').exists())

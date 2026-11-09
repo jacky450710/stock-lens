@@ -1,5 +1,7 @@
 # v0.3.6：v0.3.4 NAS 原地修復與 Cloud Sync 發布候選
 
+最新安全發布補強與一次實機驗收請先讀 `daily-publisher/ACCEPTANCE.md`。
+
 本版只更新nas-collector，不操作NAS、不刪data、不初始化替代SQLite、不修改Sites／會員／額度。正式DSM排程仍應停用，先做NAS實機驗收。本版是一次整合交付；開發分支已有v0.3.5的可選SDK，本次Cloud Sync入口不使用SDK、不需要Token，也不更改Cloud Sync設定。
 
 ## 已證實與尚未證實
@@ -9,7 +11,7 @@
 |TWSE 2026-10-23|已取得官方公告PDF，HTTP200，明示集中市場全日休市；已按TWSE範圍納入日曆|
 |TPEx 2026-10-23|官方頁面HTTP403，只有媒體轉述；未留存符合政策的TPEx原始公告。不能把TWSE公告改標ALL_MARKETS。TPEx仍列明確證據缺口，該日暫停網路補讀，不能從其分母強制刪除|
 |NAS 11/09歷史40/60|Owner回報，未讀到NAS SQLite，不能當作本工作環境重算結果|
-|原daily_publish.sh|NAS路徑已知；本工作區與Drive搜尋未取得原碼／preview.zip。未宣稱已審核或覆寫；提供平行v036候選入口|
+|原daily_publish.sh|Owner已補交原發布腳本與validate_publish.py，原碼審核完成；仍保留原檔並使用平行v036入口|
 |Cloud Sync→私人stock-lens-private|Owner已實測成功。本輪未登入NAS或R2，沒有遠端Hash收據|
 |Stock Lens正式網站|未接R2，未修改。本版提供離線可驗證的讀取協定參考，不能冒充網站已完成整批驗證|
 
@@ -89,7 +91,7 @@ r2-sync/nas-v036/
 
 1. 等當輪工作結束，暫停現有10分鐘回補排程；保留DSM15:30排程未啟用。
 2. 使用單一ZIP覆蓋本版程式／Dockerfile／Compose／requirements及v036專用腳本。保留自己的config.json、sectors.json、.env、data、r2-sync與原daily_publish.sh。**不能用整個資料夾取代動作刪掉未包含的既有資料。**
-3. 新增的入口為daily-publisher/daily_publish_v036.sh，不覆寫未取得原碼的daily_publish.sh。可選設定只讀settings_v036.conf，避免誤讀舊預覽版設定而意外啟用。
+3. 新增的入口為daily-publisher/daily_publish_v036.sh，不覆寫已審核的原daily_publish.sh。可選設定只讀settings_v036.conf，避免誤讀舊預覽版設定而意外啟用。
 4. Container Manager原專案→操作→建立，重新建置0.3.6後恢復原回補排程。不另建資料庫，不改掛載、UID或Cloud Sync工作。
 5. 手動執行下面唯一入口，預設preview；檢查data/publication_report.json、run_status.json、status.json、reconciliation.json、backfill_status.json及daily-publisher.log／collector.log。
 6. 確認兩市場日期、STALE_MASTER標記、剩餘日期、缺口原因及R2根目錄舊檔未被改動；TPEx公告缺口仍須補證據。
@@ -107,11 +109,11 @@ sh /volume1/docker/nas-collector/daily-publisher/daily_publish_v036.sh
 
 本版驗證日誌在evidence/v0.3.6。測試含官方TWSE公告原文驗Hash；其餘網路重試／資料庫／發布規模情境明確使用合成資料或Mock，不能當作NAS行情補齊或R2已上傳證據。
 
-- Python及非root／read-only／network none容器相關測試：168項（以最終日誌為準）。
+- Python及非root／read-only／network none容器相關測試：首版168項；本次安全發布補強177項（以對應日誌為準）。
 - 40→60增量測試確認原40日逐列不變、冪等不新增重複；TPEx未證實日期仍維持不完整。
 - 30秒設定、3次重試、退避、403/429不重試、STALE_MASTER與損壞快取拒絕。
 - 當日行情成功／歷史不完整分流，失敗不export、舊generation拒絕。
 - Cloud Sync亂序、Hash錯誤、回退上一版、主機預覽不複製、原R2根目錄檔不改、不把data設為同步根目錄。
 - Docker build、py_compile、shell語法、Compose、diff及憑證不入輸出檔檢查。
 - 未讀到NAS SQLite，不能交付真實TWSE／TPEx剩餘20日的已完成宣告；報告將明列Owner reported 40/60與NOT_READ_FROM_NAS。
-- 未取得原preview腳本，原碼審核仍BLOCKED；未做NAS／R2實機驗收、未部署Reader、未啟用DSM排程。
+- 原preview腳本與驗證器已審核；未做NAS／R2實機驗收、未部署Reader、未啟用DSM排程。

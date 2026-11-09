@@ -1,3 +1,5 @@
+目前更新：v0.3.6 安全發布補強，請先讀 [一次實機驗收與容量策略](daily-publisher/ACCEPTANCE.md)。
+
 # Stock Lens NAS Collector v0.3.6
 
 DS920+（Intel x86-64）獨立 Python／SQLite 採集模組。所有程式、容器設定與執行資料都在 `nas-collector/`，**不呼叫 Sites Save／Deploy、不操作正式 D1、會員、HMAC 或 Writer，R2同步預設關閉，可由Owner設定啟用**。

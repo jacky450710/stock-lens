@@ -977,7 +977,7 @@ def validate_bundle(root,manifest):
     except (Invalid,KeyError,TypeError,ValueError):raise Invalid('PUBLISH_HISTORY_INDEX_MISMATCH') from None
     return True
 
-def validate_daily_snapshot(store,calendar,masters,root,manifest,run,cutoff='15:30',now=None):
+def validate_daily_snapshot(store,calendar,masters,root,manifest,run,cutoff='15:30',now=None,suspension_specs=()):
     root=pathlib.Path(root);now=now or dt.datetime.now(TZ)
     if not run.get('marketCollectionSucceeded') or not run.get('collectionId') or manifest.get('collectionId')!=run['collectionId'] or manifest.get('generationId')==run.get('previousGeneration'):raise Invalid('PUBLISH_RUN_OR_FRESHNESS_INVALID')
     if dt.datetime.fromisoformat(manifest['generatedAt'])<dt.datetime.fromisoformat(run['startedAt']):raise Invalid('PUBLISH_STALE_GENERATION')
@@ -1012,6 +1012,17 @@ def validate_daily_snapshot(store,calendar,masters,root,manifest,run,cutoff='15:
             for row in items:
                 actual={k:v for k,v in row.items() if k not in {'market','source','rawHash'}}
                 if indexed.get(row['symbol'])!=actual:raise Invalid('PUBLISH_QUOTE_VALUES_CHANGED')
+        # Reparse official suspension evidence, never trust a count-only exception.
+        def retained_suspension(url):
+            reconciliation=load(root/'reconciliation.json')
+            candidates=[r for r in reconciliation.get('markets',[]) if r.get('market')==market]
+            hashes=[r['rawHash'] for r in candidates[0].get('suspensionSources',[]) if r.get('source')==url and r.get('status')=='VERIFIED_RESPONSE'] if candidates else []
+            if len(hashes)!=1:raise Invalid('PUBLISH_SUSPENSION_EVIDENCE_MISSING')
+            body=(store.raw_dir/(hashes[0]+'.body')).read_bytes()
+            return body,{'sha256':hashes[0]}
+        suspensions,sources=collect_suspensions(retained_suspension,[r for r in suspension_specs if r.get('market')==market])
+        attribution=reconcile_market(masters[market],selected,market,expected,suspensions,sources)
+        if not attribution['completeAttribution']:raise Invalid('PUBLISH_UNEXPLAINED_MARKET_GAPS')
         ratio=len(selected)/len(masters[market])
         if ratio<0.8:raise Invalid('PUBLISH_MARKET_COVERAGE_TOO_LOW')
         markets[market]={'tradeDate':expected,'verifiedRows':len(selected),'masterCount':len(masters[market]),'coverage':ratio,'complete':len(selected)==len(masters[market]) and master_state!='STALE_MASTER','state':'VERIFIED_WITH_EXPLICIT_GAPS' if len(selected)<len(masters[market]) or master_state=='STALE_MASTER' else 'VERIFIED'}
@@ -1019,9 +1030,29 @@ def validate_daily_snapshot(store,calendar,masters,root,manifest,run,cutoff='15:
         history[market]={'verifiedReportDays':audit['reportsVerified'],'missingDates':audit['missingReportDates'],'integrityFailures':audit['integrityFailures'],'complete':audit['reportsVerified']==60 and not any(r['market']==market and r['date'] in days for r in calendar.doc.get('unresolvedClosures',[])),'unresolvedClosures':[r for r in calendar.doc.get('unresolvedClosures',[]) if r['market']==market]}
     return {'version':VERSION,'generationId':manifest['generationId'],'collectionId':run['collectionId'],'dailyMarketPublishable':True,'masterState':master_state,'masterProof':master,'markets':markets,'history':history,'historyComplete':all(r['complete'] for r in history.values()),'sitesChanged':False,'remoteVerified':False}
 
+def installation_check(config_path,cfg,expected_sha):
+    """NAS evidence only: no collection, DB writes, credentials or remote access."""
+    base=config_path.parent;root=base/cfg['output_directory'];db=base/cfg['database']
+    report={'version':VERSION,'sourceSha256':file_sha256(pathlib.Path(__file__)),'expectedSourceSha256':expected_sha,'nasRuntimeVerified':False,'remoteVerified':False,'bucket':'stock-lens-private','checks':{}}
+    checks=report['checks'];checks['imageMatchesHostSource']=bool(re.fullmatch('[a-f0-9]{64}',expected_sha or '')) and report['sourceSha256']==expected_sha
+    checks['existingDatabase']=db.is_file();checks['requiredFiles']=all((base/cfg[k]).is_file() for k in ('calendar_file','universe_file','sectors_file'));checks['sitesWritesDisabled']=not cfg.get('sites_write_enabled')
+    checks['sqliteQuickCheck']=False
+    if db.is_file():
+        connection=sqlite3.connect(db.resolve().as_uri()+'?mode=ro',uri=True,timeout=5)
+        try:checks['sqliteQuickCheck']=connection.execute('PRAGMA quick_check').fetchone()[0]=='ok'
+        finally:connection.close()
+    report['nasRuntimeVerified']=all(checks.values());report['state']='INSTALLATION_CHECK_PASS' if report['nasRuntimeVerified'] else 'INSTALLATION_CHECK_FAILED'
+    write(root/'installation_report.json',encoded(report));print(json.dumps(report,ensure_ascii=False))
+    if not report['nasRuntimeVerified']:raise Invalid('NAS_INSTALLATION_CHECK_FAILED')
+    return report
+
 def stage_cloud_release(root,manifest,quality):
     """Only whitelisted validated JSON goes into a separate Cloud Sync namespace."""
     root=pathlib.Path(root);gen=manifest['generationId'];stage=root/'publish-staging'/gen;namespace='nas-v036';plan=[]
+    budget_path=root/'publication_budget.json';budget=load(budget_path) if budget_path.exists() else {'generations':0,'bytes':0}
+    planned=sum(r['bytes'] for r in manifest['files'].values())+1024*1024
+    if budget['generations']>=31 or budget['bytes']+planned>2*1024**3:raise Invalid('PUBLICATION_CAPACITY_REACHED_KEEP_PREVIOUS_NO_AUTO_DELETE')
+    if planned>128*1024**2:raise Invalid('PUBLICATION_GENERATION_TOO_LARGE')
     if not quality.get('dailyMarketPublishable') or quality.get('generationId')!=gen or quality.get('collectionId')!=manifest.get('collectionId'):raise Invalid('STAGING_REQUIRES_CURRENT_PASSED_QUALITY_GATE')
     prior=load(root/'publication_catalog.json').get('releases',[]) if (root/'publication_catalog.json').exists() else []
     if prior and prior[0].get('generationId','')>=gen:raise Invalid('PUBLISH_OLDER_OR_REPEATED_GENERATION')
@@ -1036,9 +1067,9 @@ def stage_cloud_release(root,manifest,quality):
     release={**manifest,'quality':quality};release_bytes=encoded(release);release_relative=namespace+'/manifests/'+gen+'.json';write(stage/release_relative,release_bytes);plan.append(digest(release_bytes)+'\t'+release_relative)
     previous=load(root/'publication_catalog.json').get('releases',[]) if (root/'publication_catalog.json').exists() else []
     descriptor={'generationId':gen,'targetTradeDate':manifest['targetTradeDate'],'path':release_relative,'sha256':digest(release_bytes)}
-    catalog={'schemaVersion':'nas-cloud-sync-v1','namespace':namespace,'releases':[descriptor,*[r for r in previous if r.get('generationId')!=gen]][:64],'readerRule':'VERIFY_ALL_MANIFEST_FILES_BEFORE_ADOPTING; FALL_BACK_TO_PREVIOUS_VERIFIED_RELEASE'}
+    catalog={'schemaVersion':'nas-cloud-sync-v1','namespace':namespace,'state':'CANDIDATE_CATALOG_REMOTE_UNCONFIRMED','releases':[descriptor,*[r for r in previous if r.get('generationId')!=gen]][:7],'readerRule':'VERIFY_ALL_MANIFEST_FILES_BEFORE_ADOPTING; FALL_BACK_TO_PREVIOUS_VERIFIED_RELEASE'}
     pointer_relative=namespace+'/latest.json';pointer=encoded(catalog);write(stage/pointer_relative,pointer);plan.append(digest(pointer)+'\t'+pointer_relative)
-    write(stage/'transfer.tsv',('\n'.join(plan)+'\n').encode());write(root/'publication_catalog.json',pointer);write(root/'publish-current',gen.encode())
+    write(stage/'transfer.tsv',('\n'.join(plan)+'\n').encode());write(root/'publication_catalog.json',pointer);write(root/'publish-current',gen.encode());write(budget_path,encoded({'generations':budget['generations']+1,'bytes':budget['bytes']+planned,'lastGeneration':gen,'policy':'HARD_CAP_NO_DELETE; remote lifecycle/verification required for sustainable retention'}))
     return {'generationId':gen,'state':'LOCAL_STAGED_REMOTE_NOT_VERIFIED','relativePlan':'publish-staging/'+gen+'/transfer.tsv','files':len(plan),'legacyR2ObjectsUnchanged':True,'cloudSyncOrderingGuaranteed':False,'requiresVerifiedReader':True}
 
 def resolve_cloud_release(fetch,catalog):
@@ -1081,7 +1112,7 @@ def daily_publish(config_path,cfg,stage_requested=False,now=None,sleep=time.slee
             try:
                 run=run_job(config_path,cfg,publish=False,cutoff='15:30');calendar=load_calendar(base/cfg['calendar_file']);masters={m:universe(load(base/cfg['universe_file']),m) for m in ('TWSE','TPEx')};store=Store(database,base/cfg['raw_directory'])
                 try:
-                    manifest=load(root/'latest.json');quality=validate_daily_snapshot(store,calendar,masters,root,manifest,run,'15:30',now)
+                    manifest=load(root/'latest.json');quality=validate_daily_snapshot(store,calendar,masters,root,manifest,run,'15:30',now,suspension_specs=cfg.get('suspension_sources',[]))
                 finally:store.db.close()
                 result={**quality,'attempt':attempt,'mode':'stage' if stage_requested else 'preview','state':'PREVIEW_READY','scheduleEnabledByThisProgram':False}
                 if stage_requested:result['staging']=stage_cloud_release(root,manifest,quality);result['state']='STAGED_PENDING_CLOUD_SYNC_AND_READER_VERIFICATION'
@@ -1135,7 +1166,7 @@ def run_job(config_path,cfg,*,publish=True,cutoff=None):
         if critical_ok and publish and cfg.get('r2_enabled'):
             try:
                 cal=load_calendar(base/cfg['calendar_file']);masters={m:universe(load(base/cfg['universe_file']),m) for m in ('TWSE','TPEx')};store=Store(db,base/cfg['raw_directory'])
-                try:validate_daily_snapshot(store,cal,masters,root,manifest,result,cutoff or cfg.get('publication_cutoff','16:30'))
+                try:validate_daily_snapshot(store,cal,masters,root,manifest,result,cutoff or cfg.get('publication_cutoff','16:30'),suspension_specs=cfg.get('suspension_sources',[]))
                 finally:store.db.close()
                 result['r2Synced']=sync_r2(root,manifest,cfg)['synced']
             except (Invalid,OSError,ValueError,KeyError):result['publicationError']='QUALITY_GATE_OR_R2_FAILED';write(root/'run_status.json',encoded(result));raise
@@ -1148,6 +1179,7 @@ def run_job(config_path,cfg,*,publish=True,cutoff=None):
 def main():
     parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--config',default='config.json');parser.add_argument('--collection-id');parser.add_argument('--local-only-export',action='store_true');parser.add_argument('--cutoff')
     sub=parser.add_subparsers(dest='command',required=True)
+    p=sub.add_parser('installation-check');p.add_argument('--expected-source-sha',required=True)
     sub.add_parser('calendar');sub.add_parser('universe');sub.add_parser('run');sub.add_parser('reconcile');daily=sub.add_parser('daily-publish');daily.add_argument('--stage',action='store_true');daily.add_argument('--preview',action='store_true')
     p=sub.add_parser('status');p.add_argument('--symbols',default='2330,6173,6274')
     p=sub.add_parser('aggregate');p.add_argument('--symbol',required=True)
@@ -1163,6 +1195,7 @@ def main():
     path=lambda name:base/cfg[name]
     if cfg.get('sites_write_enabled'):raise Invalid('V03_NO_SITES_WRITES')
     if not 0.5<=float(cfg.get('minimum_quote_coverage',0.8))<=1:raise Invalid('QUOTE_COVERAGE_RANGE')
+    if args.command=='installation-check':return installation_check(pathlib.Path(args.config).resolve(),cfg,args.expected_source_sha)
     if args.command=='daily-publish':return daily_publish(pathlib.Path(args.config).resolve(),cfg,stage_requested=args.stage and not args.preview)
     if args.command=='run':return run_job(pathlib.Path(args.config).resolve(),cfg,cutoff=args.cutoff)
     if not path('database').is_file():raise Invalid('EXISTING_DATABASE_REQUIRED_NO_AUTO_INITIALIZATION')

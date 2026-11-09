@@ -15,7 +15,7 @@
   "actual20261109StockGapAttribution": null,
   "TWSE20261023OfficialEvidence": "RETAINED_PDF_HASH_VERIFIED",
   "TPEx20261023OfficialEvidence": "BLOCKED_PRIMARY_NOTICE_NOT_RETAINED",
-  "originalDailyPublishScriptAudit": "BLOCKED_ORIGINAL_CODE_NOT_AVAILABLE",
+  "originalDailyPublishScriptAudit": "COMPLETE_BOTH_OWNER_UPLOADED_FILES_STATIC_AND_SYNTHETIC_REVIEW",
   "cloudSyncRemoteVerification": "NOT_PERFORMED",
   "scheduleEnabled": false,
   "sitesChanged": false,

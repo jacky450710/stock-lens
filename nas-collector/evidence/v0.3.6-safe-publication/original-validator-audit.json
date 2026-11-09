@@ -1,0 +1,47 @@
+{
+  "sourceSha256": "b637565990fc3e47b7ef89f2a0a89aefebe7bd4c8f2c001875ea834aa252b19c",
+  "syntax": "PASS",
+  "tests": [
+    {
+      "case": "missing_target_date_single_market_one_row_claim_count_1900",
+      "result": "ACCEPTED",
+      "dataKind": "SYNTHETIC_OFFLINE_ONLY"
+    },
+    {
+      "case": "mixed_generation_ids",
+      "result": "ACCEPTED",
+      "dataKind": "SYNTHETIC_OFFLINE_ONLY"
+    },
+    {
+      "case": "declared_hash_does_not_match_content",
+      "result": "ACCEPTED",
+      "dataKind": "SYNTHETIC_OFFLINE_ONLY"
+    },
+    {
+      "case": "future_trade_date",
+      "result": "ACCEPTED",
+      "dataKind": "SYNTHETIC_OFFLINE_ONLY"
+    },
+    {
+      "case": "metadata_only_empty_sector_list",
+      "result": "ACCEPTED",
+      "dataKind": "SYNTHETIC_OFFLINE_ONLY"
+    },
+    {
+      "case": "old_generation_with_fresh_file_mtime",
+      "result": "ACCEPTED",
+      "dataKind": "SYNTHETIC_OFFLINE_ONLY"
+    },
+    {
+      "case": "history_subjob_failure",
+      "result": "REJECTED: run_status missing subjob exit codes, or a subjob failed",
+      "dataKind": "SYNTHETIC_OFFLINE_ONLY"
+    },
+    {
+      "case": "count_1899_without_explaining_suspensions",
+      "result": "REJECTED: market stock count below conservative floor 1900: 1899",
+      "dataKind": "SYNTHETIC_OFFLINE_ONLY"
+    }
+  ],
+  "noNASOrR2Access": true
+}
