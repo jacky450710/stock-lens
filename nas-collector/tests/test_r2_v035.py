@@ -117,12 +117,13 @@ class R2Tests(Fixture):
   m.write(self.root/'config.json',m.encoded(cfg));m.write(self.root/'calendar.json',m.encoded(self.cal.doc));m.write(self.root/'universe.json',m.encoded([r for items in self.masters.values() for r in items.values()]));m.write(self.root/'sectors.json',b'[]');client=FakeS3()
   with patch.object(m.Calendar,'completed',return_value='2026-11-06'),patch.object(m,'make_r2_client',return_value=client),patch.object(sys,'argv',['main.py','--config',str(self.root/'config.json'),'export']),contextlib.redirect_stdout(io.StringIO()) as out:m.main()
   result=json.loads(out.getvalue());self.assertTrue(result['r2Synced']);self.assertEqual(result['generationId'],json.loads(client.objects['latest.json'])['generationId']);self.assertEqual(m.load(self.out/'r2_status.json')['state'],'VERIFIED')
- def test_run_reports_current_export_sync_and_gives_upload_time_budget(self):
+ def test_run_rejects_prior_success_when_child_does_not_generate_fresh_snapshot(self):
   cfg={**copy.deepcopy(CFG),'database':'db.sqlite','calendar_file':'calendar.json','universe_file':'universe.json','output_directory':'output','minute_symbols':[]}
   m.write(self.root/'calendar.json',m.encoded(self.cal.doc));m.write(self.root/'universe.json',b'[]');m.sync_r2(self.out,self.manifest,CFG,FakeS3());calls=[]
   def child(command,**kw):calls.append((command,kw));return SimpleNamespace(returncode=0)
-  with patch.object(m.subprocess,'run',side_effect=child),contextlib.redirect_stdout(io.StringIO()):result=m.run_job(self.root/'config.json',cfg)
-  self.assertTrue(result['r2Synced']);self.assertEqual(next(kw['timeout'] for cmd,kw in calls if cmd[-1]=='export'),300)
+  with patch.object(m.subprocess,'run',side_effect=child),contextlib.redirect_stdout(io.StringIO()):
+   with self.assertRaisesRegex(m.Invalid,'FRESHNESS_FAILURE'):m.run_job(self.root/'config.json',cfg)
+  self.assertFalse(m.load(self.out/'run_status.json')['r2Synced']);self.assertEqual(next(kw['timeout'] for cmd,kw in calls if cmd[-1]=='export'),300)
  def test_failed_export_cannot_reuse_previous_success_status(self):
   cfg={**copy.deepcopy(CFG),'database':'db.sqlite','calendar_file':'calendar.json','universe_file':'universe.json','output_directory':'output','minute_symbols':[]}
   m.write(self.root/'calendar.json',m.encoded(self.cal.doc));m.write(self.root/'universe.json',b'[]');m.sync_r2(self.out,self.manifest,CFG,FakeS3())

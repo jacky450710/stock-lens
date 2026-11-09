@@ -113,11 +113,12 @@ class SQLiteQuality(unittest.TestCase):
     def test_source_date_and_units_must_match(self):
         d=self.dates[-1];self.save(d);self.store.db.execute("UPDATE reports SET source='https://example.com/unverified'")
         self.assertEqual(self.store.audit_history('TWSE',self.dates)['integrityFailures'][0]['errorCode'],'REPORT_SOURCE_OR_DATE_INVALID')
-    def test_verified_report_repairs_stale_provenance_and_corrupt_rows(self):
-        d=self.dates[-1];h=self.save(d);self.store.db.execute("UPDATE reports SET source='https://example.com/unverified'");self.store.db.commit()
-        self.save(d);self.assertEqual(self.store.audit_history('TWSE',self.dates)['reportsVerified'],1)
-        self.store.db.execute("UPDATE institutions SET data='{}'");self.store.db.commit()
-        self.save(d);self.assertEqual(self.store.audit_history('TWSE',self.dates)['reportsVerified'],1)
+    def test_existing_history_is_never_overwritten_by_repair(self):
+        d=self.dates[-1];self.save(d);self.store.db.execute("UPDATE reports SET source='https://example.com/unverified'");self.store.db.commit()
+        before=self.store.db.execute('SELECT * FROM reports').fetchall()
+        with self.assertRaisesRegex(m.Invalid,'EXISTING_HISTORY_PRESERVED'):self.save(d)
+        self.assertEqual(self.store.db.execute('SELECT * FROM reports').fetchall(),before)
+        self.assertEqual(self.store.audit_history('TWSE',self.dates)['reportsVerified'],0)
     def test_backfill_repairs_missing_raw_not_forever_complete(self):
         d=self.dates[-1];h=self.save(d);(self.store.raw_dir/(h+'.body')).unlink()
         def reader(url):

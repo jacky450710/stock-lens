@@ -82,7 +82,7 @@ class CalendarRepairTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             base=pathlib.Path(tmp);template=pathlib.Path(m.__file__).parent/'config.example.json'
             if not template.exists():template=template.with_name('config.json')
-            cfg=json.loads(template.read_bytes());cfg['calendar_year']=2026;cfg['extra_closures']=[];(base/'config.json').write_text(json.dumps(cfg))
+            cfg=json.loads(template.read_bytes());cfg['calendar_year']=2026;cfg['extra_closures']=[];(base/'config.json').write_text(json.dumps(cfg));m.Store(base/'data/stock-lens-v03.sqlite3').db.close()
             def read(url):
                 if 'holidaySchedule' in url:
                     # Reproduce the NAS defect: every annual request returns only 2026.

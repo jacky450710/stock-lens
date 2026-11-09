@@ -39,7 +39,7 @@ class EncodingTests(unittest.TestCase):
         self.assertEqual(rows[0]['rawHash'],reader('strMode=2')[1]['sha256'])
     def test_full_universe_command_writes_file_then_status_and_backfill_work_offline(self):
         with tempfile.TemporaryDirectory() as d:
-            root=pathlib.Path(d);template=ROOT/'config.example.json' if (ROOT/'config.example.json').exists() else ROOT/'config.json';cfg=json.loads(template.read_bytes());(root/'config.json').write_text(json.dumps(cfg))
+            root=pathlib.Path(d);template=ROOT/'config.example.json' if (ROOT/'config.example.json').exists() else ROOT/'config.json';cfg=json.loads(template.read_bytes());(root/'config.json').write_text(json.dumps(cfg));m.Store(root/'data/stock-lens-v03.sqlite3').db.close()
             out=io.StringIO()
             with patch.object(m.HTTP,'read',side_effect=reader),patch.object(sys,'argv',['main.py','--config',str(root/'config.json'),'universe']),contextlib.redirect_stdout(out):m.main()
             rows=m.load(root/'data/universe.json');summary=m.load(root/'data/universe.decode.json');self.assertEqual(len(rows),2);self.assertEqual(summary['ordinaryStocks'],2)
@@ -52,7 +52,7 @@ class EncodingTests(unittest.TestCase):
             self.assertEqual(len(result['attempted']),1);self.assertEqual(result['errors'][0]['reason'],'HTTP_BODY_TIMEOUT');store.db.close()
     def test_failed_second_market_does_not_overwrite_prior_universe(self):
         with tempfile.TemporaryDirectory() as d:
-            root=pathlib.Path(d);template=ROOT/'config.example.json' if (ROOT/'config.example.json').exists() else ROOT/'config.json';cfg=json.loads(template.read_bytes());(root/'config.json').write_text(json.dumps(cfg));old=b'[{"retained":"last-good"}]';m.write(root/'data/universe.json',old)
+            root=pathlib.Path(d);template=ROOT/'config.example.json' if (ROOT/'config.example.json').exists() else ROOT/'config.json';cfg=json.loads(template.read_bytes());(root/'config.json').write_text(json.dumps(cfg));m.Store(root/'data/stock-lens-v03.sqlite3').db.close();old=b'[{"retained":"last-good"}]';m.write(root/'data/universe.json',old)
             def partial(url):
                 if 'strMode=4' in url:return b'<html>unavailable</html>',{'sha256':'a'*64,'contentType':'text/html'}
                 return reader(url)

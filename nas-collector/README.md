@@ -1,8 +1,14 @@
-# Stock Lens NAS Collector v0.3.5
+# Stock Lens NAS Collector v0.3.6
 
 DS920+（Intel x86-64）獨立 Python／SQLite 採集模組。所有程式、容器設定與執行資料都在 `nas-collector/`，**不呼叫 Sites Save／Deploy、不操作正式 D1、會員、HMAC 或 Writer，R2同步預設關閉，可由Owner設定啟用**。
 
 v0.1／v0.2 原始 ZIP 未提供，因此本版是完整獨立交付，不是已驗證的舊 SQLite 原地升級。請保留舊版本與資料，使用新的 `data/stock-lens-v03.sqlite3`。程式遇到非 v0.3 schema 的既有資料庫會停止，不自動 migration、不覆寫舊表。
+
+## v0.3.6：v0.3.4原地修復／Cloud Sync候選
+
+本輪沿用NAS→既有Cloud Sync→私人R2，不需要Token，不更改掛載、不初始化新資料庫。已加入TWSE 10/23官方公告；TPEx官方證據未留存，維持明確缺口，不擅自從其交易日分母排除。Universe採30秒／最多3次有限重試及驗證過的STALE_MASTER備援，歷史資料只增量保存。每日行情與60日法人完整性分開判斷，Cloud Sync用獨立版本命名空間與整批驗Hash讀取協定。
+
+**先讀 [一次性修復、證據缺口與NAS更新步驟](REPAIR-v0.3.6.md)。** 唯一新入口為daily-publisher/daily_publish_v036.sh，預設preview；未取得原daily_publish.sh，未覆寫它，未啟用DSM排程或改正式網站。過去版本R2 SDK設定不適用本輪Cloud Sync入口。
 
 ## v0.3.5：boto3自動R2同步與個股60日法人輸出
 

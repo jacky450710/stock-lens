@@ -11,6 +11,7 @@ def read(url):
     body=m.encoded(raw);m.write('/app/data/raw/'+m.digest(body)+'.body',body);return body,{'sha256':m.digest(body),'contentType':'application/json'}
 
 assert pathlib.Path.cwd()==pathlib.Path('/app'),'Run only inside the isolated test container'
+m.Store('/app/data/stock-lens-v03.sqlite3').db.close()  # Explicit synthetic fixture bootstrap, never production CLI.
 with patch.object(m.HTTP,'read',side_effect=read),patch.object(sys,'argv',['main.py','universe']),contextlib.redirect_stdout(io.StringIO()):m.main()
 rows=m.load('/app/data/universe.json');checks=m.load('/app/data/universe.decode.json')
 assert {r['name'] for r in rows}=={'台積電','信昌電'}

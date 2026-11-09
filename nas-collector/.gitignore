@@ -1,7 +1,10 @@
+/config.json
+/sectors.json
+/.env
+/data/*
+!/data/.gitkeep
+/r2-sync/
+/daily-publisher/settings_v036.conf
+/daily-publisher/.running-v036/
+/daily-publisher/.transfer-v036/
 __pycache__/
-*.pyc
-config.json
-sectors.json
-.env
-data/*
-!data/.gitkeep

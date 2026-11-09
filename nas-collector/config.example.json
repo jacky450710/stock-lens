@@ -24,5 +24,9 @@
     "ACCESS_KEY": "",
     "SECRET_KEY": "",
     "BUCKET_NAME": ""
+  },
+  "publisher": {
+    "attempts": 5,
+    "retry_seconds": 900
   }
 }

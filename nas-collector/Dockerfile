@@ -7,7 +7,8 @@ RUN pip install --no-cache-dir --disable-pip-version-check -r /app/requirements.
 COPY main.py /app/main.py
 COPY config.example.json /app/config.json
 COPY sectors.example.json /app/sectors.json
-RUN chmod 755 /app && chmod 644 /app/main.py /app/config.json /app/sectors.json
+COPY daily-publisher/daily_publish_v036.sh /app/daily-publisher/daily_publish_v036.sh
+RUN chmod 755 /app && chmod 644 /app/main.py /app/config.json /app/sectors.json /app/daily-publisher/daily_publish_v036.sh
 USER 1026:100
 ENTRYPOINT ["python", "/app/main.py", "--config", "/app/config.json"]
 CMD ["--help"]

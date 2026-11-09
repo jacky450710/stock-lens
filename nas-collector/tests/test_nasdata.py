@@ -101,7 +101,9 @@ class DBTests(unittest.TestCase):
         self.assertEqual(self.store.save_day('TWSE',date,rows,'test','a'*64),'UNCHANGED')
         self.store.db.execute("CREATE TRIGGER fail_write BEFORE INSERT ON institutions BEGIN SELECT RAISE(ABORT,'test'); END")
         revised=copy.deepcopy(rows);revised[0]['total']+=1;revised[0]['foreign']+=1;revised[0]['foreignExDealer']+=1
-        with self.assertRaises(sqlite3.Error):self.store.save_day('TWSE',date,revised,'test','b'*64)
+        with self.assertRaisesRegex(m.Invalid,'EXISTING_HISTORY_PRESERVED'):self.store.save_day('TWSE',date,revised,'test','b'*64)
+        with self.assertRaises(sqlite3.Error):self.store.save_day('TWSE','2026-11-05',revised,'test','b'*64)
+        self.assertEqual(self.store.db.execute("SELECT COUNT(*) FROM reports WHERE date='2026-11-05'").fetchone()[0],0)
         self.assertTrue(self.store.has_day('TWSE',date));self.assertEqual(self.store.db.execute('SELECT revision FROM reports').fetchone()[0],1)
     def test_absent_stock_is_missing_not_verified_zero(self):
         rows=m.institutional(t86('2026-11-06'),'TWSE','2026-11-06',self.masters['TWSE']);self.store.save_day('TWSE','2026-11-06',rows,'test','a'*64)
@@ -183,7 +185,7 @@ class CliTests(unittest.TestCase):
     def test_backup_does_not_require_calendar_or_security_master(self):
         import subprocess,sys
         with tempfile.TemporaryDirectory() as d:
-            p=pathlib.Path(d);template=ROOT/'config.example.json' if (ROOT/'config.example.json').exists() else ROOT/'config.json';cfg=json.loads(template.read_bytes());(p/'config.json').write_text(json.dumps(cfg));target=p/'backup.sqlite3'
+            p=pathlib.Path(d);template=ROOT/'config.example.json' if (ROOT/'config.example.json').exists() else ROOT/'config.json';cfg=json.loads(template.read_bytes());(p/'config.json').write_text(json.dumps(cfg));target=p/'backup.sqlite3';m.Store(p/cfg['database']).db.close()
             r=subprocess.run([sys.executable,str(ROOT/'main.py'),'--config',str(p/'config.json'),'backup','--output',str(target)],capture_output=True,text=True)
             self.assertEqual(r.returncode,0,r.stderr);self.assertEqual(json.loads(r.stdout)['integrity_check'],'ok');self.assertTrue(target.exists())
     def test_wrong_yahoo_interval_cannot_be_labelled_as_requested_interval(self):
