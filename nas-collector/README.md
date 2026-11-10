@@ -1,3 +1,5 @@
+最新整合：TPEx全數值空值處理與驗收請讀 [nullable fields](evidence/v0.3.6-nullable-fields/README.md)。
+
 空開盤價與16檔差額修正：[最新說明及日期限制](evidence/v0.3.6-quote-reconciliation/README.md)。
 
 10/23 分鐘K缺口修正及當日行情攔截說明：[驗收證據](evidence/v0.3.6-closure-gap/README.md)。

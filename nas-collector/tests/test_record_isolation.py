@@ -13,10 +13,10 @@ class RecordIsolationTests(unittest.TestCase):
         import datetime as dt
         return m.yahoo_minutes(raw,'6173.TWO',15,cal or annual(),'2026-11-08',dt.datetime.fromisoformat('2026-11-08T17:00:00+08:00'))
     def test_single_invalid_quote_no_longer_aborts_other_valid_quotes(self):
-        raw=json.loads((FIX/'2026-10-22-selected-quotes.json').read_bytes())['rows'];raw[1]['High']='--';masters={**master('6173'),**master('6274'),**master('3105')}
-        out,c=m.tpex_quotes(raw,masters,'2026-10-22');self.assertEqual([r['symbol'] for r in out],['6173','3105']);self.assertEqual(c['invalidRows'],1);self.assertFalse(c['complete']);self.assertEqual(c['issues'][0]['field'],'High');self.assertEqual(c['issues'][0]['symbol'],'6274');self.assertEqual(c['issues'][0]['valuePreview'],'--')
+        raw=json.loads((FIX/'2026-10-22-selected-quotes.json').read_bytes())['rows'];raw[1]['High']='not-a-number';masters={**master('6173'),**master('6274'),**master('3105')}
+        out,c=m.tpex_quotes(raw,masters,'2026-10-22');self.assertEqual([r['symbol'] for r in out],['6173','3105']);self.assertEqual(c['invalidRows'],1);self.assertFalse(c['complete']);self.assertEqual(c['issues'][0]['field'],'High');self.assertEqual(c['issues'][0]['symbol'],'6274');self.assertEqual(c['issues'][0]['valuePreview'],'not-a-number')
     def test_all_invalid_quotes_still_rejected_with_field_evidence(self):
-        raw=json.loads((FIX/'2026-10-22-selected-quotes.json').read_bytes())['rows'][:1];raw[0]['TradingShares']='--'
+        raw=json.loads((FIX/'2026-10-22-selected-quotes.json').read_bytes())['rows'][:1];raw[0]['TradingShares']='not-a-number'
         with self.assertRaises(m.Invalid) as ctx:m.tpex_quotes(raw,master('6173'),'2026-10-22')
         self.assertEqual(str(ctx.exception),'NO_VALID_COMMON_QUOTES');self.assertEqual(ctx.exception.details['issues'][0]['field'],'TradingShares')
     def test_invalid_ohlc_is_not_published_as_verified_price(self):

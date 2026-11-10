@@ -323,8 +323,8 @@ class MissingOpeningPrice(unittest.TestCase):
  def test_explicit_empty_open_tokens_only_leave_open_null(self):
   for token in ['---','--','—','',None]:
    raw=otc_price(TODAY);raw[0]['Open']=token;rows,_=m.tpex_quotes(raw,master('6173'),TODAY);self.assertIsNone(rows[0]['open'])
- def test_missing_close_bad_open_and_conflicting_volume_still_rejected(self):
-  for change in [{'Close':'---'},{'Open':'garbage'},{'Open':'---','Low':'12','High':'9'},{'Open':'---','TradingShares':'0','TransactionAmount':'10'}]:
+ def test_bad_open_and_conflicting_volume_still_rejected(self):
+  for change in [{'Open':'garbage'},{'Open':'---','Low':'12','High':'9'},{'Open':'---','TradingShares':'0','TransactionAmount':'10'}]:
    raw=otc_price(TODAY);raw[0].update(change)
    with self.assertRaises(m.Invalid):m.tpex_quotes(raw,master('6173'),TODAY)
  def test_twse_missing_open_remains_strict(self):
@@ -357,7 +357,7 @@ class ReportedSixteenPipeline(PublishFixture):
   for symbol in ['1589','3714']:masters['TWSE'].update(master(symbol,'TWSE'))
   raw_otc=[]
   for symbol in ['3085','4305','4406','4530','6512','2724','3064','4183','5276','5703','7716','8923']:
-   masters['TPEx'].update(master(symbol));row=otc_price(day)[0];row.update(SecuritiesCompanyCode=symbol,Open='---')
+   masters['TPEx'].update(master(symbol));row=otc_price(day)[0];row.update(SecuritiesCompanyCode=symbol,Open='---',High='---',Low='---',Change='---')
    if symbol in ['2724','3064','4183','5276','5703','7716','8923']:row.update(High='---',Low='---',Close='---',TradingShares='0',TransactionAmount='0')
    raw_otc.append(row)
   for symbol in ['4534','4804']:masters['TPEx'].update(master(symbol))
@@ -371,3 +371,41 @@ class ReportedSixteenPipeline(PublishFixture):
   with patch.object(m,'verify_master',return_value={'sourceDates':[day]}):quality=m.validate_daily_snapshot(self.store,self.cal,masters,self.out,manifest,run,now=dt.datetime.fromisoformat(day+'T18:00:00+08:00'))
   self.assertTrue(quality['dailyMarketPublishable']);self.assertFalse(quality['historyComplete']);self.assertEqual(sum(len(r['ownerExceptions']) for r in quality['markets'].values()),4);self.assertTrue(all(not r['complete'] and not r['officialAttributionComplete'] for r in quality['markets'].values()))
   staged=m.stage_cloud_release(self.out,manifest,quality);self.assertIn('REMOTE_NOT_VERIFIED',staged['state'])
+
+class UnifiedNullableNumbers(unittest.TestCase):
+ def test_every_tpex_numeric_field_accepts_sentinel_and_none(self):
+  for field in ['Open','High','Low','Close','Change','TradingShares','TransactionAmount']:
+   for token in ['---','--','-',None]:
+    with self.subTest(field=field,token=token):
+     raw=otc_price(TODAY);raw[0][field]=token;rows,coverage=m.tpex_quotes(raw,master('6173'),TODAY);self.assertEqual(coverage['invalidRows'],0)
+     key={'Open':'open','High':'high','Low':'low','Close':'close','Change':'change','TradingShares':'shares','TransactionAmount':'turnover'}[field];self.assertIsNone(rows[0][key])
+ def test_all_null_is_official_unavailable_never_fake_zero_or_trading(self):
+  raw=otc_price(TODAY)
+  for field in ['Open','High','Low','Close','Change','TradingShares','TransactionAmount']:raw[0][field]='---'
+  rows,coverage=m.tpex_quotes(raw,master('6173'),TODAY);row=rows[0];self.assertEqual(row['verification'],'OFFICIAL_PRICE_UNAVAILABLE');self.assertIsNone(row['shares']);self.assertIsNone(row['close']);self.assertFalse(coverage['complete']);self.assertTrue(coverage['recordsComplete'])
+  report=m.reconcile_market(master('6173'),rows,'TPEx',TODAY,[]);self.assertTrue(report['completeAttribution']);self.assertEqual(report['counts']['OFFICIAL_UNAVAILABLE'],1);self.assertEqual(report['counts']['NO_TRADE'],0);self.assertEqual(report['counts']['TRADING'],0)
+ def test_present_price_bounds_still_apply_with_partial_fields(self):
+  for change in [{'High':'---','Low':'12'},{'Low':'---','High':'10'},{'High':'---','Low':'---','Close':'-1'},{'TradingShares':'---','TransactionAmount':'-1'}]:
+   raw=otc_price(TODAY);raw[0].update(change)
+   with self.assertRaises(m.Invalid):m.tpex_quotes(raw,master('6173'),TODAY)
+ def test_no_trade_needs_actual_zero_shares_and_amount(self):
+  raw=otc_price(TODAY);raw[0].update(TradingShares='0',TransactionAmount='---',Open='---',High='---',Low='---',Close='---');rows,_=m.tpex_quotes(raw,master('6173'),TODAY);self.assertNotEqual(rows[0]['verification'],'NO_TRADE');self.assertIsNone(rows[0]['turnover'])
+ def test_legacy_open_only_record_representation_is_unchanged(self):
+  raw=otc_price(TODAY);raw[0]['Open']='---';rows,_=m.tpex_quotes(raw,master('6173'),TODAY);self.assertEqual(rows[0]['priceBasis'],'OFFICIAL_CLOSE; opening price unavailable, not substituted')
+
+class NullablePublicationGate(PublishFixture):
+ def test_all_unpriced_market_is_not_released_by_row_count(self):
+  fresh=m.Store(self.out/'synthetic-fresh.sqlite',self.store.raw_dir)
+  try:
+   attempts={}
+   for market in ['TWSE','TPEx']:
+    raw=twse_price(TODAY) if market=='TWSE' else otc_price(TODAY)
+    if market=='TPEx':
+     for field in ['Open','High','Low','Close','Change','TradingShares','TransactionAmount']:raw[0][field]='---'
+    body=m.encoded(raw);h=m.digest(body);m.write(fresh.raw_dir/(h+'.body'),body);rows,coverage=(m.twse_quotes if market=='TWSE' else m.tpex_quotes)(raw,self.masters[market],TODAY)
+    url='https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes' if market=='TPEx' else 'https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?'+m.urllib.parse.urlencode({'date':TODAY.replace('-',''),'type':'ALLBUT0999','response':'json'})
+    fresh.save_quotes(market,rows,url,h,1);attempts[market]={**coverage,'rawHash':h}
+   nonce='synthetic-null-market';m.write(self.out/'quote_attempts.json',m.encoded({'collectionId':nonce,'targetTradeDate':TODAY,'markets':attempts}));manifest=m.export(fresh,self.cal,TODAY,[],self.out,self.masters,nonce)
+   run={'marketCollectionSucceeded':True,'collectionId':nonce,'previousGeneration':'OLD','startedAt':(dt.datetime.now(m.TZ)-dt.timedelta(seconds=2)).isoformat()}
+   with self.assertRaisesRegex(m.Invalid,'COVERAGE_TOO_LOW'):m.validate_daily_snapshot(fresh,self.cal,self.masters,self.out,manifest,run,now=NOW)
+  finally:fresh.db.close()
