@@ -1071,16 +1071,25 @@ def installation_check(config_path,cfg,expected_sha):
     if not report['nasRuntimeVerified']:raise Invalid('NAS_INSTALLATION_CHECK_FAILED')
     return report
 
-def stage_cloud_release(root,manifest,quality):
+def stage_cloud_release(root,manifest,quality,reuse_existing=False):
     """Only whitelisted validated JSON goes into a separate Cloud Sync namespace."""
     root=pathlib.Path(root);gen=manifest['generationId'];stage=root/'publish-staging'/gen;namespace='nas-v036';plan=[]
     budget_path=root/'publication_budget.json';budget=load(budget_path) if budget_path.exists() else {'generations':0,'bytes':0}
     planned=sum(r['bytes'] for r in manifest['files'].values())+1024*1024
-    if budget['generations']>=31 or budget['bytes']+planned>2*1024**3:raise Invalid('PUBLICATION_CAPACITY_REACHED_KEEP_PREVIOUS_NO_AUTO_DELETE')
     if planned>128*1024**2:raise Invalid('PUBLICATION_GENERATION_TOO_LARGE')
     if not quality.get('dailyMarketPublishable') or quality.get('generationId')!=gen or quality.get('collectionId')!=manifest.get('collectionId'):raise Invalid('STAGING_REQUIRES_CURRENT_PASSED_QUALITY_GATE')
     prior=load(root/'publication_catalog.json').get('releases',[]) if (root/'publication_catalog.json').exists() else []
-    if prior and prior[0].get('generationId','')>=gen:raise Invalid('PUBLISH_OLDER_OR_REPEATED_GENERATION')
+    if prior and prior[0].get('generationId','')>=gen:
+        if reuse_existing and prior[0].get('generationId')==gen:
+            descriptor=load(stage/'nas-v036/latest.json')['releases'][0];release_path=stage/descriptor['path'];release=load(release_path)
+            if descriptor['path']!='nas-v036/manifests/'+gen+'.json' or file_sha256(release_path)!=descriptor['sha256'] or release['files']!=manifest['files'] or release.get('collectionId')!=manifest.get('collectionId'):raise Invalid('REUSE_STAGE_PROVENANCE_MISMATCH')
+            validate_bundle(root,manifest)
+            for name,info in manifest['files'].items():
+                saved=stage/'nas-v036'/info['path']
+                if saved.is_symlink() or saved.stat().st_size!=info['bytes'] or file_sha256(saved)!=info['sha256']:raise Invalid('REUSE_STAGE_HASH_MISMATCH')
+            return {'generationId':gen,'state':'EXISTING_STAGE_REUSED_REMOTE_NOT_VERIFIED','relativePlan':'publish-staging/'+gen+'/transfer.tsv','legacyR2ObjectsUnchanged':True}
+        raise Invalid('PUBLISH_OLDER_OR_REPEATED_GENERATION')
+    if budget['generations']>=31 or budget['bytes']+planned>2*1024**3:raise Invalid('PUBLICATION_CAPACITY_REACHED_KEEP_PREVIOUS_NO_AUTO_DELETE')
     validate_bundle(root,manifest)
     for name,info in sorted(manifest['files'].items()):
         relative=namespace+'/'+info['path'];source=root/info['path'];dest=stage/relative;dest.parent.mkdir(parents=True,exist_ok=True)
@@ -1126,21 +1135,105 @@ def resolve_cloud_release(fetch,catalog):
         except (Invalid,OSError,ValueError,KeyError,TypeError) as e:failures.append({'generationId':descriptor.get('generationId'),'reason':str(e) if isinstance(e,Invalid) else 'OBJECT_NOT_READY'})
     raise Invalid('NO_COMPLETE_RELEASE_RETAIN_LAST_VERIFIED_READER_CACHE')
 
-def daily_publish(config_path,cfg,stage_requested=False,now=None,sleep=time.sleep):
+def verify_cloud_release(root,cfg,phase,client=None,sleep=time.sleep,attempts=20):
+    """GET-only R2 verification. Cloud Sync remains the sole uploader."""
+    root=pathlib.Path(root);report={'version':VERSION,'bucket':'stock-lens-private','phase':phase,'remoteVerified':False,'sitesChanged':False,'uploadPerformedByThisCode':False,'checkedAt':dt.datetime.now(TZ).isoformat()}
+    try:
+        settings=r2_settings({'r2':cfg.get('r2_verify',{})})
+        if settings['BUCKET_NAME']!='stock-lens-private':raise Invalid('VERIFY_REQUIRES_STOCK_LENS_PRIVATE_BUCKET')
+        if phase=='preflight':
+            report['state']='READ_ONLY_CONFIG_PRESENT_NOT_REMOTE_VERIFIED';write(root/'remote_verification.json',encoded(report));return report
+        if phase not in {'objects','pointer'}:raise Invalid('VERIFY_PHASE_INVALID')
+        gen=(root/'publish-current').read_text().strip()
+        if not re.fullmatch(r'\d{8}T\d{12}',gen):raise Invalid('VERIFY_GENERATION_INVALID')
+        stage=root/'publish-staging'/gen;pointer=stage/'nas-v036/latest.json';catalog=load(pointer);descriptor=catalog['releases'][0]
+        if descriptor['generationId']!=gen or descriptor['path']!='nas-v036/manifests/'+gen+'.json':raise Invalid('VERIFY_DESCRIPTOR_INVALID')
+        release_path=stage/descriptor['path'];release=load(release_path)
+        if file_sha256(release_path)!=descriptor['sha256'] or release['generationId']!=gen or not release['quality'].get('dailyMarketPublishable'):raise Invalid('VERIFY_RELEASE_INVALID')
+        names=set(release['files'])
+        if not R2_FILES.issubset(names) or len(names)>183:raise Invalid('VERIFY_FILE_SET_INVALID')
+        expected=[(descriptor['path'],descriptor['sha256'],release_path.stat().st_size)]
+        for name,info in sorted(release['files'].items()):
+            if name not in R2_FILES and not re.fullmatch(r'institutional/(TWSE|TPEx)/[1-9]\d\.json',name):raise Invalid('VERIFY_FILE_NOT_ALLOWED')
+            if info['path']!='generations/'+gen+'/'+name or type(info['bytes']) is not int or not 0<info['bytes']<=R2_MAX_FILE:raise Invalid('VERIFY_PATH_OR_SIZE_INVALID')
+            local=stage/'nas-v036'/info['path']
+            if local.is_symlink() or local.stat().st_size!=info['bytes'] or file_sha256(local)!=info['sha256']:raise Invalid('VERIFY_LOCAL_HASH_MISMATCH')
+            expected.append(('nas-v036/'+info['path'],info['sha256'],info['bytes']))
+        report.update(generationId=gen,targetTradeDate=release['targetTradeDate'],expectedObjects=len(expected))
+        receipt_path=stage/'remote-objects-receipt.json'
+        if phase=='pointer':
+            if not receipt_path.is_file():raise Invalid('VERIFY_OBJECT_RECEIPT_REQUIRED')
+            prior=load(receipt_path)
+            if prior.get('generationId')!=gen or prior.get('releaseSha256')!=descriptor['sha256'] or prior.get('pointerSha256')!=file_sha256(pointer):raise Invalid('VERIFY_OBJECT_RECEIPT_REQUIRED')
+            expected.append(('nas-v036/latest.json',prior['pointerSha256'],pointer.stat().st_size))
+        report['expectedObjects']=len(expected)
+        client=client or make_r2_client(settings);deadline=time.monotonic()+600;verified=set()
+        for attempt in range(1,min(20,max(1,attempts))+1):
+            report.update(attempt=attempt,objectsVerified=len(verified))
+            try:
+                for key,h,size in expected:
+                    if (key,h,size) in verified:continue
+                    if time.monotonic()>deadline:raise Invalid('R2_VERIFY_TIME_BUDGET')
+                    remote=r2_read(client,'stock-lens-private',key,1024*1024 if key=='nas-v036/latest.json' else min(R2_MAX_FILE,max(size,1)),deadline)
+                    if remote['sha256']!=h or remote['bytes']!=size:
+                        if phase=='pointer' and key=='nas-v036/latest.json':
+                            try:pending=json.loads(remote['body'])
+                            except ValueError:pending={}
+                            if isinstance(pending,dict) and pending.get('schemaVersion')=='nas-cloud-sync-v1' and pending.get('namespace')=='nas-v036':
+                                generations=[r.get('generationId','') for r in pending.get('releases',[])]
+                                if generations and all(re.fullmatch(r'\d{8}T\d{12}',g) for g in generations):
+                                    if max(generations)>gen:raise Invalid('R2_NEWER_RELEASE_ALREADY_EXISTS')
+                                    raise Invalid('R2_POINTER_SYNC_PENDING')
+                        raise Invalid('R2_VERIFY_REMOTE_HASH_MISMATCH')
+                    verified.add((key,h,size));report['objectsVerified']=len(verified)
+                break
+            except Exception as error:
+                code=r2_error_code(error)
+                if code not in {'NoSuchKey','NotFound','404'} and str(error)!='R2_POINTER_SYNC_PENDING':raise
+                if attempt>=min(20,max(1,attempts)) or time.monotonic()+30>deadline:raise Invalid('R2_OBJECTS_NOT_SYNCED_YET') from None
+                sleep(30)
+        if phase=='objects':
+            try:
+                previous=r2_read(client,'stock-lens-private','nas-v036/latest.json',1024*1024,deadline)
+                previous_catalog=json.loads(previous['body'])
+                if previous_catalog.get('schemaVersion')!='nas-cloud-sync-v1' or previous_catalog.get('namespace')!='nas-v036':raise Invalid('R2_EXISTING_POINTER_REQUIRES_REVIEW')
+                generations=[r.get('generationId','') for r in previous_catalog.get('releases',[])]
+                if any(not re.fullmatch(r'\d{8}T\d{12}',g) for g in generations):raise Invalid('R2_EXISTING_POINTER_REQUIRES_REVIEW')
+                if generations and max(generations)>gen:raise Invalid('R2_NEWER_RELEASE_ALREADY_EXISTS')
+            except Exception as error:
+                if r2_error_code(error) not in {'NoSuchKey','NotFound','404'}:raise
+            catalog.update(state='REMOTE_GENERATION_OBJECTS_VERIFIED',verifiedGenerationId=gen)
+            write(pointer,encoded(catalog));pointer_hash=file_sha256(pointer)
+            write(stage/'pointer.sha256',pointer_hash.encode())
+            write(receipt_path,encoded({'generationId':gen,'releaseSha256':descriptor['sha256'],'pointerSha256':pointer_hash,'objectsVerified':len(expected),'checkedAt':dt.datetime.now(TZ).isoformat()}))
+            report.update(state='REMOTE_OBJECTS_VERIFIED_POINTER_NOT_COMMITTED',remoteObjectsVerified=True)
+        else:
+            report.update(state='REMOTE_RELEASE_AND_POINTER_VERIFIED',remoteVerified=True)
+            publication=load(root/'publication_report.json')
+            if publication.get('generationId')!=gen:raise Invalid('VERIFY_PUBLICATION_GENERATION_MISMATCH')
+            publication.update(remoteVerified=True,state=report['state'],remoteVerification=report)
+            write(root/'publication_report.json',encoded(publication))
+        write(root/'remote_verification.json',encoded(report));return report
+    except Exception as error:
+        report.update(remoteVerified=False,state='REMOTE_POINTER_NOT_CONFIRMED' if phase=='pointer' else 'BLOCKED_NO_POINTER_PROMOTION',errorCode=str(error) if isinstance(error,Invalid) else r2_error_code(error))
+        write(root/'remote_verification.json',encoded(report))
+        raise Invalid(report['errorCode']) from None
+
+def daily_publish(config_path,cfg,stage_requested=False,now=None,sleep=time.sleep,reuse_preview=False):
     base=config_path.parent;root=base/cfg['output_directory'];database=base/cfg['database']
     if not database.is_file():raise Invalid('DAILY_PUBLISH_REQUIRES_EXISTING_DATABASE')
     with open(root/'daily-publisher.lock','a') as lock:
         try:fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         except BlockingIOError:raise Invalid('ANOTHER_DAILY_PUBLISHER_ACTIVE')
-        settings=cfg.get('publisher',{});attempts=1 if not stage_requested else min(5,max(1,int(settings.get('attempts',5))));delay=min(900,max(1,int(settings.get('retry_seconds',900))));result={}
+        settings=cfg.get('publisher',{});attempts=1 if not stage_requested or reuse_preview else min(5,max(1,int(settings.get('attempts',5))));delay=min(900,max(1,int(settings.get('retry_seconds',900))));result={}
         for attempt in range(1,attempts+1):
             try:
-                run=run_job(config_path,cfg,publish=False,cutoff='15:30');calendar=load_calendar(base/cfg['calendar_file']);masters={m:universe(load(base/cfg['universe_file']),m) for m in ('TWSE','TPEx')};store=Store(database,base/cfg['raw_directory'])
+                run=load(root/'run_status.json') if reuse_preview else run_job(config_path,cfg,publish=False,cutoff='15:30');calendar=load_calendar(base/cfg['calendar_file']);masters={m:universe(load(base/cfg['universe_file']),m) for m in ('TWSE','TPEx')};store=Store(database,base/cfg['raw_directory'])
                 try:
                     manifest=load(root/'latest.json');quality=validate_daily_snapshot(store,calendar,masters,root,manifest,run,'15:30',now,suspension_specs=cfg.get('suspension_sources',[]))
                 finally:store.db.close()
                 result={**quality,'attempt':attempt,'mode':'stage' if stage_requested else 'preview','state':'PREVIEW_READY','scheduleEnabledByThisProgram':False}
-                if stage_requested:result['staging']=stage_cloud_release(root,manifest,quality);result['state']='STAGED_PENDING_CLOUD_SYNC_AND_READER_VERIFICATION'
+                if stage_requested:result['staging']=stage_cloud_release(root,manifest,quality,reuse_existing=reuse_preview);result['state']='STAGED_PENDING_CLOUD_SYNC_AND_READER_VERIFICATION'
                 write(root/'publication_report.json',encoded(result));print(json.dumps(result,ensure_ascii=False));return result
             except (Invalid,ValueError,KeyError,OSError) as e:
                 result={'version':VERSION,'attempt':attempt,'state':'BLOCKED_KEEP_PREVIOUS_R2','errorCode':str(e) if isinstance(e,Invalid) else 'COLLECTION_OR_VALIDATION_FAILURE','remoteVerified':False,'sitesChanged':False,'scheduleEnabledByThisProgram':False}
@@ -1208,7 +1301,8 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--config',default='config.json');parser.add_argument('--collection-id');parser.add_argument('--local-only-export',action='store_true');parser.add_argument('--cutoff')
     sub=parser.add_subparsers(dest='command',required=True)
     p=sub.add_parser('installation-check');p.add_argument('--expected-source-sha',required=True)
-    sub.add_parser('calendar');sub.add_parser('universe');sub.add_parser('run');sub.add_parser('reconcile');daily=sub.add_parser('daily-publish');daily.add_argument('--stage',action='store_true');daily.add_argument('--preview',action='store_true')
+    p=sub.add_parser('cloud-verify');p.add_argument('--phase',choices=['preflight','objects','pointer'],required=True)
+    sub.add_parser('calendar');sub.add_parser('universe');sub.add_parser('run');sub.add_parser('reconcile');daily=sub.add_parser('daily-publish');daily.add_argument('--stage',action='store_true');daily.add_argument('--preview',action='store_true');daily.add_argument('--reuse-preview',action='store_true')
     p=sub.add_parser('status');p.add_argument('--symbols',default='2330,6173,6274')
     p=sub.add_parser('aggregate');p.add_argument('--symbol',required=True)
     p=sub.add_parser('backfill');p.add_argument('--through');p.add_argument('--max-days',type=int,default=8)
@@ -1224,7 +1318,9 @@ def main():
     if cfg.get('sites_write_enabled'):raise Invalid('V03_NO_SITES_WRITES')
     if not 0.5<=float(cfg.get('minimum_quote_coverage',0.8))<=1:raise Invalid('QUOTE_COVERAGE_RANGE')
     if args.command=='installation-check':return installation_check(pathlib.Path(args.config).resolve(),cfg,args.expected_source_sha)
-    if args.command=='daily-publish':return daily_publish(pathlib.Path(args.config).resolve(),cfg,stage_requested=args.stage and not args.preview)
+    if args.command=='cloud-verify':
+        result=verify_cloud_release(path('output_directory'),cfg,args.phase);print(json.dumps(result,ensure_ascii=False));return result
+    if args.command=='daily-publish':return daily_publish(pathlib.Path(args.config).resolve(),cfg,stage_requested=args.stage and not args.preview,reuse_preview=args.reuse_preview)
     if args.command=='run':return run_job(pathlib.Path(args.config).resolve(),cfg,cutoff=args.cutoff)
     if not path('database').is_file():raise Invalid('EXISTING_DATABASE_REQUIRED_NO_AUTO_INITIALIZATION')
     lock=path('database').with_suffix('.lock');lock.parent.mkdir(parents=True,exist_ok=True)

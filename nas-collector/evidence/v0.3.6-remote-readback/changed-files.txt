@@ -1,0 +1,14 @@
+nas-collector/README.md
+nas-collector/REPAIR-v0.3.6.md
+nas-collector/config.example.json
+nas-collector/daily-publisher/ACCEPTANCE.md
+nas-collector/daily-publisher/daily_publish_v036.sh
+nas-collector/evidence/v0.3.6-remote-readback/build.txt
+nas-collector/evidence/v0.3.6-remote-readback/changed-files.txt
+nas-collector/evidence/v0.3.6-remote-readback/docker-tests.txt
+nas-collector/evidence/v0.3.6-remote-readback/platform-evidence.json
+nas-collector/evidence/v0.3.6-remote-readback/python-tests.txt
+nas-collector/evidence/v0.3.6-remote-readback/verification.md
+nas-collector/main.py
+nas-collector/tests/test_cloud_sync_verify_v036.py
+nas-collector/tests/test_repair_v036.py

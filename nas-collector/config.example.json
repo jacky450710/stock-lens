@@ -28,5 +28,11 @@
   "publisher": {
     "attempts": 5,
     "retry_seconds": 900
+  },
+  "r2_verify": {
+    "ACCOUNT_ID": "",
+    "ACCESS_KEY": "",
+    "SECRET_KEY": "",
+    "BUCKET_NAME": "stock-lens-private"
   }
 }

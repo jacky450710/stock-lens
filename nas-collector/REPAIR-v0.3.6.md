@@ -1,3 +1,5 @@
+本輪補充：Cloud Sync上傳不變，正式發布新增可選唯讀GET核對；憑證缺失時停止。最新條件與操作以daily-publisher/ACCEPTANCE.md為準，先前證據日誌保留。
+
 # v0.3.6：v0.3.4 NAS 原地修復與 Cloud Sync 發布候選
 
 最新安全發布補強與一次實機驗收請先讀 `daily-publisher/ACCEPTANCE.md`。

@@ -1,0 +1,21 @@
+{
+  "nasEvidenceSource": "Owner report text; raw NAS JSON not independently read",
+  "nasInstallationReported": "INSTALLATION_CHECK_PASS; SQLite quick_check PASS; source SHA matches image",
+  "nasPreviewReported": "PREVIEW_READY; dailyMarketPublishable=true; remoteVerified=false; sitesChanged=false",
+  "reportedHistory": {"TWSE": 60, "TPEx": 59},
+  "tpexClosureDate": "2026-10-23",
+  "tpexPrimaryNotice": "NOT_RETAINED; no calendar override",
+  "officialTpexHomepage": {"url": "https://www.tpex.org.tw/zh-tw/", "webToolStatus": 403},
+  "officialTpexReleaseIndex": {"url": "https://www.tpex.org.tw/zh-tw/news/news-release.html", "webToolStatus": "UNAVAILABLE"},
+  "secondaryReferencesNotAcceptedAsPrimaryProof": [
+    "https://www.cna.com.tw/news/afe/202610220388.aspx",
+    "https://www.moneydj.com/KMDJ/news/newsviewer.aspx?a=dcc3fc55-416a-435f-905b-276703600b69"
+  ],
+  "r2ReadCredentials": "Owner confirmed not available",
+  "actualPrivateR2Verification": "NOT_PERFORMED; blocked on read authorization/configuration",
+  "newUploadSystem": false,
+  "nasDataDeleted": false,
+  "sqliteRebuilt": false,
+  "sitesChanged": false,
+  "scheduleEnabled": false
+}

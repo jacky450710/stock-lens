@@ -1,50 +1,74 @@
-# v0.3.6 安全發布補強與一次 NAS 驗收
+# v0.3.6：NAS預覽→Cloud Sync→私人R2正式驗收
 
-沿用 DSM、既有 Cloud Sync、私人 `stock-lens-private`，來源固定預設 `/volume1/docker/nas-collector/r2-sync`。不建立上傳服務、不使用R2金鑰、不改Sites或同步設定。本次仍為v0.3.6，使用新Commit辨識，必須重新建置映像。
+沿用同一支daily_publish_v036.sh，不另建上傳服務、不使用rclone。所有R2上傳仍由既有Cloud Sync完成；新增Python路徑只有S3 get_object，沒有put/delete。正式站Source／Locked不變，排程不自動啟用。
 
-## 現況及限制
+## 已知狀態
 
-目前沒有本助手可用的NAS檔案／SSH／Container Manager存取能力，也沒有私人R2唯讀工具。不能聲稱已確認實機安裝版本。下列入口在NAS上比對主機main.py與實際容器程式SHA，舊映像／缺檔會直接停止，避免只看版本字串而誤判。
+Owner回報NAS安裝SHA一致／SQLite quick_check PASS，mode=preview、PREVIEW_READY、dailyMarketPublishable=true；TWSE60/60、TPEx59/60（10/23公告待證實）、部分11/09 Owner例外、remoteVerified=false。這是Owner實機回報，本助手未登入NAS、未讀私人R2。
 
-原daily_publish.sh及validate_publish.py已取得並審核：原閘門只看檔案mtime及宣告count；混代、假count、未匹配Hash、未來日期仍可能過關。新版不採用該驗證器，保留原檔不覆寫。當日逐檔行情及股票名冊驗證獨立於60日歷史；FETCH_FAILED未歸因缺口拒絕發布，不能靠1900筆或80%門檻放行。停牌須重新解析官方證據；歷史不足可PARTIAL，不能虛構零值或宣稱914完整。
+TPEx官方首頁本輪網頁工具回傳403；尚未留存10/23官方原始公告。媒體轉述、TWSE公告及無資料回應不能取代TPEx公告，日曆不強制改為休市。取得官方原檔／URL及Hash後才透過既有extra_closures證據機制套用。修正日曆後須重算60個有效日期；若新窗口多出更早日期而SQLite尚無資料，只補該真缺日，不能直接把59改成60或建立休市假記錄。
 
-## 容量及版本保留
+1589／3714／4534／4804的EXEMPT_OWNER_REVIEW仍僅適用2026-11-09；資料與報告明確保留非官方已驗證狀態，不跨日延續。
 
-- 每輪只交付本輪transfer.tsv白名單JSON、manifest及候選目錄，不複製整個generations。
-- 每個Generation預算128MiB；累計最多31個Generation、2GiB，採保守預算帳本，不自動重置。
-- 最新候選目錄只保留7個回退描述；**這不等於刪除了R2上的舊物件**。
-- NAS同步來源另有數量／容量防線：31個manifest或接近2GiB時停止，交付前NAS需至少2GiB空間。
-- 不刪data、SQLite、歷史、舊staging、同步檔或R2物件；超限保留前版並明確失敗。
-- 因既有Cloud Sync設定「本地刪除不刪遠端」，只在本地刪舊檔不可能限制R2總容量。本版採硬上限停止，**尚非無限期免維護方案**。
-- 長期自動運轉需取得R2官方生命週期／清理策略證據，再只對`nas-v036/generations/`、`nas-v036/manifests/`設定相互一致的保留政策；本輪不修改Bucket或Cloud Sync。未確認前不自動刪除，也不循環覆蓋版本槽位。
+## 發布兩階段
 
-## Cloud Sync 亂序與指標
+1. 主機與容器main.py SHA、既有SQLite及必要檔先核對。
+2. 讀取本機run_status及已驗證預覽Generation，重新檢查當日日期、來源、名冊、資料值與Hash；**不再收集全市場、不跑backfill或minutes**。預覽已過期則停止，不發布舊日資料。
+3. 只將本批白名單Generation檔及manifest交給既有r2-sync。暫不交付nas-v036/latest.json。
+4. Python用唯讀S3 GET下載每個預期物件的bytes做SHA-256與長度核對；manifest也須相符。只對尚未同步的404及仍為舊內容的合法指標有限等待，最多20輪、每次30秒且有600秒預算；不可變Generation檔的Hash錯誤、403及其他拒絕立即停止；舊指標只等待同步，絕不接受錯誤Hash。既有較新遠端Generation不得倒退覆蓋。
+5. 全部Generation物件通過後，才在本機產生pointer.sha256及remote-objects-receipt，經主機Hash核對後把nas-v036/latest.json交給Cloud Sync。
+6. 再次GET整批物件及latest指標，全部與本批Hash相符，才將publication_report及remote_verification設remoteVerified=true、state=REMOTE_RELEASE_AND_POINTER_VERIFIED。
 
-`nas-v036/latest.json`是CANDIDATE_CATALOG_REMOTE_UNCONFIRMED，並非遠端已提交成功收據。現有R2根目錄latest.json不動。讀取者必須驗證整批manifest／Hash／Generation／日期後才採用，否則回退前版已驗證資料。resolve_cloud_release是測試過的參考實作，沒有接入Stock Lens正式網站。
+步驟4失敗不動舊指標；步驟5後如果指標讀回失敗，狀態為REMOTE_POINTER_NOT_CONFIRMED，不宣稱遠端回退或成功，因Cloud Sync可能已更新指標。舊Generation不刪除。
 
-在沒有遠端唯讀核對、或真正採用此協定的Reader之前，無法保證「只有遠端完整Generation才切換正式latest」。單靠Cloud Sync本地複製順序做不到。本輪保持預覽，不能標記REMOTE_VERIFIED或啟用排程。沒有要求新增上傳系統／憑證。
+Cloud Sync仍可能延遲或亂序；本機複製完成不算成功。驗證收據證明讀回當下的整批一致性，不能保證其他寫入者或日後修改不會改掉物件。必須維持唯一發布者；未來Sites Reader仍需驗整批Hash並拒絕倒退，不能僅信任latest。這不是以直接S3上傳或CAS另建發布系統。
 
-## 原地更新後一次驗收
+R2根目錄原有market_latest.json／sectors_latest.json／latest.json不覆蓋。本次正式指標為**nas-v036/latest.json**，內容指向nas-v036/generations/<gen>/及nas-v036/manifests/<gen>.json。Stock Lens網站尚未接入，不代表會員網站已使用R2。
 
-1. 等現有回補完成，短暫暫停回補；每日排程保持停用。
-2. 將ZIP內程式檔合併更新至原目錄，不以刪除後重建的方式取代資料夾。保留config.json、sectors.json、.env、data、r2-sync、既有設定及原腳本。
-3. Container Manager原專案→操作→建立，重新建置；同為0.3.6不能只重啟舊容器。
-4. 在DSM既有工作設定暫填下面一次驗收指令，僅手動「執行」，不要勾選啟用：
+## 目前外部阻擋與一次準備
 
-```sh
-sh /volume1/docker/nas-collector/daily-publisher/daily_publish_v036.sh --acceptance
+Owner已確認目前沒有R2唯讀憑證，因此本輪不能實測遠端；沒有憑證時腳本在交付任何Generation前停止。不要把Cloud Sync的「已同步」或檔案下載到本機冒充自動遠端驗Hash收據。
+
+若要執行正式驗收，依Cloudflare官方文件 https://developers.cloudflare.com/r2/api/tokens/ 建立／取得僅限stock-lens-private的 **Object Read only** S3憑證。這不是新增上傳系統，也不更改Cloud Sync原憑證。金鑰只留NAS，不貼對話、不進Git／ZIP／日誌。
+
+只在原NAS config.json新增以下區塊，不替換其他設定，不改掛載：
+
+```json
+"r2_verify": {
+  "ACCOUNT_ID": "填入自己的Account ID",
+  "ACCESS_KEY": "填入唯讀Access Key ID",
+  "SECRET_KEY": "填入唯讀Secret Access Key",
+  "BUCKET_NAME": "stock-lens-private"
+}
 ```
 
-此入口先檢查主機必要檔、容器main.py SHA與主機是否相同、現存SQLite唯讀PRAGMA quick_check、必要名冊／日曆／板塊檔案、Sites寫入停用；通過才執行正常收集及嚴格預覽驗證。會安全增量補讀，不清空資料。即使本地settings_v036.conf曾設publish，--acceptance仍強制preview。
+r2_enabled維持false；新路徑不會啟用舊SDK上傳。既有SDK依賴已在v0.3.6中，無新增套件。Bucket維持私人。
 
-查看data/installation_report.json（actual容器版本／SHA與檔案檢查）、data/publication_report.json（當日品質、歷史數、missingDates）、data/run_status.json、data/reconciliation.json、data/backfill_status.json。失敗詳細資訊在data/collector.log、data/daily-publisher.log；不輸出密鑰。前置檢查就失敗時不要把前次留下的publication_report當作本輪結果。
+## 一次正式發布實機驗收
 
-NAS預覽成功也不等於私人R2遠端驗收成功。遠端證據及保留策略未完成，應保留排程停用。實機報告無須含config或資料庫，只需上述去密鑰JSON。
+合併更新本版程式，保留config.json／sectors.json／data／SQLite／r2-sync／本機設定。Container Manager原專案重新建置映像，同為v0.3.6不代表只重啟就會載入程式。
 
-## DSM 最終唯一日常指令
+確認Cloud Sync既有工作啟動但DSM每日排程仍停用。手動執行唯一一次正式驗收指令：
+
+```sh
+sh /volume1/docker/nas-collector/daily-publisher/daily_publish_v036.sh --publish-acceptance
+```
+
+這個明確選項會暫時使用publish模式、重用當日有效預覽，不改settings_v036.conf、不啟用排程。沒有唯讀設定／有效預覽時停止。上傳仍僅Cloud Sync，根目錄舊快照保留。首次失敗可用同一指令續驗同一Generation，不重跑無效回補、不重複計入容量帳本。
+
+一次檢查以下檔案即可：
+
+- installation_report.json：主機／容器SHA及SQLite仍PASS。
+- publication_report.json：Generation、targetTradeDate與預覽相同；history及Owner例外原樣保留；只有完成遠端核對後才remoteVerified=true。
+- remote_verification.json：phase=pointer、state=REMOTE_RELEASE_AND_POINTER_VERIFIED、objectsVerified=expectedObjects、generationId與publication相同、sitesChanged=false、uploadPerformedByThisCode=false。
+- 失敗原因在data/collector.log、data/daily-publisher.log及remote_verification.json。不要傳config或金鑰。
+
+## DSM每日15:30唯一指令
 
 ```sh
 sh /volume1/docker/nas-collector/daily-publisher/daily_publish_v036.sh
 ```
 
-預設MODE=preview；未完成實機及遠端放行前不要改publish，不啟用15:30排程。NAS驗收完成後可恢復原10分鐘回補排程；若有固定--through舊日期應移除。不能用run || true忽略失敗。
+預設preview。唯讀設定及正式實機驗收完成，且Owner決定啟用後，才將NAS既有settings_v036.conf的MODE改publish，再啟用原DSM排程。日常模式正常收集一次後走相同遠端驗證。沒有新腳本版本。
+
+容量保護沿用：單代128MiB，累計31代／2GiB，指標保留7代描述，不無限制複製歷史generations，不刪SQLite或歷史。既有Cloud Sync不刪遠端，達上限仍須確認遠端保留策略，不能宣稱已具無限期免維護能力；同一已準備Generation續驗不新增配額。

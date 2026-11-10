@@ -1,3 +1,5 @@
+v0.3.6 遠端兩階段核對與正式驗收：[同一支腳本操作說明](daily-publisher/ACCEPTANCE.md)。
+
 最新整合：TPEx全數值空值處理與驗收請讀 [nullable fields](evidence/v0.3.6-nullable-fields/README.md)。
 
 空開盤價與16檔差額修正：[最新說明及日期限制](evidence/v0.3.6-quote-reconciliation/README.md)。
