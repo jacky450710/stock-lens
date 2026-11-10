@@ -312,3 +312,62 @@ class ClosureBoundaryRegression(unittest.TestCase):
   raw=minute('2026-10-22',60);following=minute('2026-10-27',60);a=raw['chart']['result'][0];b=following['chart']['result'][0];a['timestamp']+=b['timestamp']
   for key in a['indicators']['quote'][0]:a['indicators']['quote'][0][key]+=b['indicators']['quote'][0][key]
   rows,checks=m.yahoo_minutes(raw,'6173.TWO',60,cal(),'2026-10-30',NOW);self.assertTrue(rows);self.assertFalse(checks['complete']);self.assertTrue(all(t.startswith('2026-10-23') for t in checks['missingTimestamps']))
+
+class MissingOpeningPrice(unittest.TestCase):
+ def test_five_reported_codes_keep_official_close_and_null_open(self):
+  codes=['3085','4305','4406','4530','6512'];raw=[];masters={}
+  for symbol in codes:
+   row=otc_price(TODAY)[0];row.update(SecuritiesCompanyCode=symbol,Open='---');raw.append(row);masters.update(master(symbol))
+  rows,quality=m.tpex_quotes(raw,masters,TODAY);self.assertEqual(len(rows),5);self.assertEqual(quality['invalidRows'],0)
+  for row in rows:self.assertIsNone(row['open']);self.assertEqual(row['close'],'11');self.assertEqual(row['shares'],1000);self.assertEqual(row['missingFields'],['open']);self.assertNotEqual(row['verification'],'NO_TRADE')
+ def test_explicit_empty_open_tokens_only_leave_open_null(self):
+  for token in ['---','--','—','',None]:
+   raw=otc_price(TODAY);raw[0]['Open']=token;rows,_=m.tpex_quotes(raw,master('6173'),TODAY);self.assertIsNone(rows[0]['open'])
+ def test_missing_close_bad_open_and_conflicting_volume_still_rejected(self):
+  for change in [{'Close':'---'},{'Open':'garbage'},{'Open':'---','Low':'12','High':'9'},{'Open':'---','TradingShares':'0','TransactionAmount':'10'}]:
+   raw=otc_price(TODAY);raw[0].update(change)
+   with self.assertRaises(m.Invalid):m.tpex_quotes(raw,master('6173'),TODAY)
+ def test_twse_missing_open_remains_strict(self):
+  raw=twse_price(TODAY);raw['tables'][0]['data'][0][2]='---'
+  with self.assertRaises(m.Invalid):m.twse_quotes(raw,master('2330','TWSE'),TODAY)
+ def test_seven_zero_volume_codes_unchanged(self):
+  codes=['2724','3064','4183','5276','5703','7716','8923'];raw=[];masters={}
+  for symbol in codes:
+   row=otc_price(TODAY)[0];row.update(SecuritiesCompanyCode=symbol,Open='---',High='---',Low='---',Close='---',TradingShares='0',TransactionAmount='0');raw.append(row);masters.update(master(symbol))
+  rows,_=m.tpex_quotes(raw,masters,TODAY);self.assertEqual(len(rows),7);self.assertTrue(all(r['verification']=='NO_TRADE' and r['close'] is None for r in rows))
+
+class DatedOwnerExceptions(unittest.TestCase):
+ def test_four_codes_are_explicit_owner_exceptions_not_suspensions(self):
+  for market,code in [('TWSE','1589'),('TWSE','3714'),('TPEx','4534'),('TPEx','4804')]:
+   result=m.reconcile_market(master(code,market),[],market,'2026-11-10',[]);self.assertTrue(result['completeAttribution']);self.assertFalse(result['officialAttributionComplete']);self.assertEqual(result['counts']['SUSPENDED'],0);self.assertEqual(result['counts']['EXEMPT_OWNER_REVIEW'],1);self.assertEqual(result['reviewedAccountedCoverage'],1);self.assertEqual(result['accountedCoverage'],0)
+ def test_wrong_date_market_or_unknown_symbol_remains_failed(self):
+  for market,code,date in [('TWSE','3714','2026-11-11'),('TWSE','3714','2026-11-09'),('TPEx','3714','2026-11-10'),('TPEx','6173','2026-11-10')]:
+   result=m.reconcile_market(master(code,market),[],market,date,[]);self.assertFalse(result['completeAttribution']);self.assertEqual(result['counts']['FETCH_FAILED'],1)
+ def test_valid_quote_and_no_trade_override_exception(self):
+  for close,verification,status in [('11','OFFICIAL_CHANGE_REFERENCE','TRADING'),(None,'NO_TRADE','NO_TRADE')]:
+   result=m.reconcile_market(master('3714','TWSE'),[{'symbol':'3714','date':'2026-11-10','close':close,'verification':verification}],'TWSE','2026-11-10',[]);self.assertEqual(result['counts'][status],1);self.assertEqual(result['ownerExceptions'],0)
+ def test_bad_quote_is_not_hidden_by_exception(self):
+  result=m.reconcile_market(master('4534'),[],'TPEx','2026-11-10',[],issues=[{'symbol':'4534','reason':'OHLC_INVALID'}]);self.assertEqual(result['counts']['FETCH_FAILED'],1);self.assertEqual(result['ownerExceptions'],0)
+
+class ReportedSixteenPipeline(PublishFixture):
+ def test_synthetic_sixteen_differences_publish_as_reviewed_not_officially_complete(self):
+  day='2026-11-10';masters={'TWSE':{},'TPEx':{}};raw_twse=twse_price(day);template=raw_twse['tables'][0]['data'][0];raw_twse['tables'][0]['data']=[]
+  for i in range(8):
+   symbol=str(2330+i);masters['TWSE'].update(master(symbol,'TWSE'));row=template.copy();row[0]=symbol;raw_twse['tables'][0]['data'].append(row)
+  for symbol in ['1589','3714']:masters['TWSE'].update(master(symbol,'TWSE'))
+  raw_otc=[]
+  for symbol in ['3085','4305','4406','4530','6512','2724','3064','4183','5276','5703','7716','8923']:
+   masters['TPEx'].update(master(symbol));row=otc_price(day)[0];row.update(SecuritiesCompanyCode=symbol,Open='---')
+   if symbol in ['2724','3064','4183','5276','5703','7716','8923']:row.update(High='---',Low='---',Close='---',TradingShares='0',TransactionAmount='0')
+   raw_otc.append(row)
+  for symbol in ['4534','4804']:masters['TPEx'].update(master(symbol))
+  attempts={}
+  for market,raw in [('TWSE',raw_twse),('TPEx',raw_otc)]:
+   body=m.encoded(raw);h=m.digest(body);m.write(self.store.raw_dir/(h+'.body'),body);rows,cov=(m.twse_quotes if market=='TWSE' else m.tpex_quotes)(raw,masters[market],day)
+   url='https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes' if market=='TPEx' else 'https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?'+m.urllib.parse.urlencode({'date':day.replace('-',''),'type':'ALLBUT0999','response':'json'})
+   self.store.save_quotes(market,rows,url,h,len(masters[market]));attempts[market]={**cov,'rawHash':h}
+  nonce='synthetic-reported-sixteen';manifest=m.export(self.store,self.cal,day,[],self.out,masters,nonce);m.write(self.out/'quote_attempts.json',m.encoded({'collectionId':nonce,'targetTradeDate':day,'markets':attempts}))
+  run={'marketCollectionSucceeded':True,'collectionId':nonce,'previousGeneration':'OLD','startedAt':(dt.datetime.now(m.TZ)-dt.timedelta(seconds=2)).isoformat()}
+  with patch.object(m,'verify_master',return_value={'sourceDates':[day]}):quality=m.validate_daily_snapshot(self.store,self.cal,masters,self.out,manifest,run,now=dt.datetime.fromisoformat(day+'T18:00:00+08:00'))
+  self.assertTrue(quality['dailyMarketPublishable']);self.assertFalse(quality['historyComplete']);self.assertEqual(sum(len(r['ownerExceptions']) for r in quality['markets'].values()),4);self.assertTrue(all(not r['complete'] and not r['officialAttributionComplete'] for r in quality['markets'].values()))
+  staged=m.stage_cloud_release(self.out,manifest,quality);self.assertIn('REMOTE_NOT_VERIFIED',staged['state'])

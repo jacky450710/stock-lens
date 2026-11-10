@@ -366,7 +366,7 @@ def universe(rows, market):
     if not out: raise Invalid('EMPTY_COMMON_STOCK_UNIVERSE')
     return out
 
-def tpex_quotes(raw, master, expected):
+def tpex_quotes(raw, master, expected, allow_empty_open=True):
     if not isinstance(raw, list): raise Invalid('TPEX_QUOTES_EXPECTED_ARRAY')
     out=[]; excluded={}; seen=set(); issues=[]
     for r in raw:
@@ -381,7 +381,9 @@ def tpex_quotes(raw, master, expected):
             values={}
             for field,integer in [('TradingShares',True),('TransactionAmount',False),('Open',False),('High',False),('Low',False),('Close',False)]:
                 if field in ('Open','High','Low','Close') and values.get('TradingShares')==0:continue
-                try:values[field]=num(get(r,field),integer)
+                try:
+                    value=r[field] if allow_empty_open and field=='Open' and field in r else get(r,field)
+                    values[field]=None if allow_empty_open and field=='Open' and (value is None or str(value).strip() in {'---','--','—',''}) else num(value,integer)
                 except Invalid as e:
                     error=Invalid('QUOTE_FIELD_INVALID');error.details={'field':field,'valuePreview':str(r.get(field))[:64],'cause':str(e)};raise error from e
             shares=values['TradingShares'];amount=values['TransactionAmount']
@@ -390,13 +392,14 @@ def tpex_quotes(raw, master, expected):
                 if amount!=0:raise Invalid('NO_TRADE_AMOUNT_CONFLICT')
                 out.append({'symbol':symbol,'name':name,'date':date,'close':None,'shares':0,'turnover':str(amount),'change':None,'reference':None,'changePercent':None,'verification':'NO_TRADE'});continue
             o,h,l,c=[values[k] for k in ['Open','High','Low','Close']]
-            if not 0<l<=min(o,c)<=max(o,c)<=h:raise Invalid('OHLC_INVALID')
+            if not 0<l<=c<=h or o is not None and not l<=o<=h:raise Invalid('OHLC_INVALID')
             try:
                 change=num(get(r,'Change'));ref=c-change
                 if ref<=0:raise Invalid('REFERENCE_NONPOSITIVE')
                 pct=str(change/ref*100);verification='OFFICIAL_CHANGE_REFERENCE'
             except Invalid:change=None;ref=None;pct=None;verification='CHANGE_UNAVAILABLE'
-            out.append({'symbol':symbol,'name':name,'date':date,'open':str(o),'high':str(h),'low':str(l),'close':str(c),'shares':shares,'turnover':str(amount),'change':str(change) if change is not None else None,'reference':str(ref) if ref is not None else None,'changePercent':pct,'verification':verification})
+            out.append({'symbol':symbol,'name':name,'date':date,'open':str(o) if o is not None else None,'high':str(h),'low':str(l),'close':str(c),'shares':shares,'turnover':str(amount),'change':str(change) if change is not None else None,'reference':str(ref) if ref is not None else None,'changePercent':pct,'verification':verification})
+            if o is None:out[-1].update(ohlcCompleteness='PARTIAL',missingFields=['open'],priceBasis='OFFICIAL_CLOSE; opening price unavailable, not substituted')
         except Invalid as e:
             issue={'symbol':symbol,'reason':str(e),**getattr(e,'details',{})};issues.append(issue)
     if not out:
@@ -416,7 +419,7 @@ def twse_quotes(raw,master,expected):
         sign=re.sub('<[^>]+>','',str(row['漲跌(+/-)'])).strip();change=str(row['漲跌價差']).strip()
         r['Change']=sign+change if sign in ('+','-') else '0' if sign=='' and change in ('0','0.00','0.0') else 'UNAVAILABLE'
         converted.append(r)
-    return tpex_quotes(converted,master,expected)
+    return tpex_quotes(converted,master,expected,allow_empty_open=False)
 
 def institutional(raw, market, date, master):
     """Net shares, including foreign-dealer reconciliation; never infer buy/sell totals."""
@@ -488,11 +491,17 @@ def collect_suspensions(reader,specs):
         except (Invalid,ValueError,KeyError,TypeError,urllib.error.URLError,TimeoutError) as e:sources.append({'market':spec.get('market'),'source':spec.get('url'),'status':'NOT_VERIFIED','errorCode':str(e)})
     return rows,sources
 
+def owner_quote_exception(market,symbol,date):
+    """Owner-authorized operational exception, never official suspension/zero."""
+    reviewed={'TWSE':{'1589','3714'},'TPEx':{'4534','4804'}}
+    if date!='2026-11-10' or symbol not in reviewed.get(market,set()):return None
+    return {'market':market,'symbol':symbol,'startDate':'2026-11-10','endDate':'2026-11-10','authority':'OWNER_RECONCILIATION_REPORT_2026_11_10','reason':'Owner authorized missing-quote exception; official suspension not independently verified','officiallyVerified':False,'expiresAfter':'2026-11-10','priceFabricated':False}
+
 def reconcile_market(master,quotes,market,date,suspensions,sources=(),issues=()):
     current={r['symbol']:r for r in quotes if r.get('date')==date};issue_map={r['symbol']:r for r in issues};result=[]
     for symbol,identity in sorted(master.items()):
         q=current.get(symbol);evidence=[r for r in suspensions if r['market']==market and r['symbol']==symbol and r['startDate']<=date and (not r['endDate'] or date<=r['endDate']) and (not r['resumeDate'] or date<r['resumeDate'])]
-        status='FETCH_FAILED';reason='MISSING_VALID_QUOTE_UNRESOLVED';proof=None
+        status='FETCH_FAILED';reason='MISSING_VALID_QUOTE_UNRESOLVED';proof=None;exception=None
         if q and q.get('close') is not None and q.get('verification')!='NO_TRADE':status='TRADING';reason='VERIFIED_QUOTE'
         elif evidence:
             # A valid quote contradicting a halt needs investigation, never hiding a trade.
@@ -500,9 +509,10 @@ def reconcile_market(master,quotes,market,date,suspensions,sources=(),issues=())
         elif q and q.get('verification')=='NO_TRADE':status='NO_TRADE';reason='OFFICIAL_ZERO_VOLUME_RECORD'
         elif identity.get('listingDate') and identity['listingDate']>date:status='NOT_YET_LISTED';reason='OFFICIAL_MASTER_LISTING_DATE_AFTER_TARGET'
         elif symbol in issue_map:reason='QUOTE_RECORD_QUARANTINED:'+issue_map[symbol].get('reason','UNKNOWN')
-        result.append({'symbol':symbol,'name':identity['name'],'market':market,'date':date,'status':status,'reason':reason,'suspensionEvidence':proof,'quoteIssue':issue_map.get(symbol),'suspensionCheck':'CHECKED_RESPONSE' if any(s.get('market')==market and s.get('status')=='VERIFIED_RESPONSE' for s in sources) else 'UNVERIFIED_NO_APPLICABLE_OFFICIAL_LIST'})
-    counts={s:sum(r['status']==s for r in result) for s in ['TRADING','NO_TRADE','SUSPENDED','NOT_YET_LISTED','FETCH_FAILED']};eligible=len(master)-counts['SUSPENDED']-counts['NOT_YET_LISTED']
-    return {'market':market,'tradeDate':date,'masterCount':len(master),'counts':counts,'differenceCount':len(master)-counts['TRADING'],'difference':[r for r in result if r['status']!='TRADING'],'priceCoverage':counts['TRADING']/len(master) if master else None,'eligibleCount':eligible,'accountedCoverage':(counts['TRADING']+counts['NO_TRADE'])/eligible if eligible else None,'suspensionSources':[s for s in sources if s.get('market')==market],'completeAttribution':counts['FETCH_FAILED']==0}
+        elif owner_quote_exception(market,symbol,date):status='EXEMPT_OWNER_REVIEW';exception=owner_quote_exception(market,symbol,date);reason=exception['reason']
+        result.append({'symbol':symbol,'name':identity['name'],'market':market,'date':date,'status':status,'reason':reason,'suspensionEvidence':proof,'ownerException':exception,'quoteIssue':issue_map.get(symbol),'suspensionCheck':'CHECKED_RESPONSE' if any(s.get('market')==market and s.get('status')=='VERIFIED_RESPONSE' for s in sources) else 'UNVERIFIED_NO_APPLICABLE_OFFICIAL_LIST'})
+    counts={s:sum(r['status']==s for r in result) for s in ['TRADING','NO_TRADE','SUSPENDED','NOT_YET_LISTED','EXEMPT_OWNER_REVIEW','FETCH_FAILED']};eligible=len(master)-counts['SUSPENDED']-counts['NOT_YET_LISTED']
+    return {'market':market,'tradeDate':date,'masterCount':len(master),'counts':counts,'differenceCount':len(master)-counts['TRADING'],'difference':[r for r in result if r['status']!='TRADING'],'priceCoverage':counts['TRADING']/len(master) if master else None,'eligibleCount':eligible,'accountedCoverage':(counts['TRADING']+counts['NO_TRADE'])/eligible if eligible else None,'reviewedAccountedCoverage':(counts['TRADING']+counts['NO_TRADE']+counts['EXEMPT_OWNER_REVIEW'])/eligible if eligible else None,'suspensionSources':[s for s in sources if s.get('market')==market],'completeAttribution':counts['FETCH_FAILED']==0,'officialAttributionComplete':counts['FETCH_FAILED']==0 and counts['EXEMPT_OWNER_REVIEW']==0,'ownerExceptions':counts['EXEMPT_OWNER_REVIEW']}
 
 def reconcile_store(store,masters,date,reader,specs=(),attempts=None):
     suspended,sources=collect_suspensions(reader,specs);markets=[]
@@ -515,7 +525,7 @@ def reconcile_store(store,masters,date,reader,specs=(),attempts=None):
         for row in report['difference']:
             if row['status']=='FETCH_FAILED' and attempt.get('error'):row['reason']='SOURCE_FETCH_FAILED:'+attempt['error']
         markets.append(report)
-    return {'version':VERSION,'tradeDate':date,'masterCount':sum(m['masterCount'] for m in markets),'pricedCount':sum(m['counts']['TRADING'] for m in markets),'differenceCount':sum(m['differenceCount'] for m in markets),'markets':markets,'status':'VERIFIED_ATTRIBUTION' if all(m['completeAttribution'] for m in markets) else 'PARTIAL_EVIDENCE','sourcePolicy':'Only configured and verified official suspension lists; no guessed suspension status','suspensionSourcesConfigured':len(specs)}
+    return {'version':VERSION,'tradeDate':date,'masterCount':sum(m['masterCount'] for m in markets),'pricedCount':sum(m['counts']['TRADING'] for m in markets),'differenceCount':sum(m['differenceCount'] for m in markets),'markets':markets,'status':('OWNER_REVIEWED_ATTRIBUTION' if any(m['ownerExceptions'] for m in markets) else 'VERIFIED_ATTRIBUTION') if all(m['completeAttribution'] for m in markets) else 'PARTIAL_EVIDENCE','sourcePolicy':'Official suspension evidence or explicitly dated Owner operational exceptions; never guessed suspension status','suspensionSourcesConfigured':len(specs)}
 
 
 SCHEMA='''
@@ -1021,12 +1031,12 @@ def validate_daily_snapshot(store,calendar,masters,root,manifest,run,cutoff='15:
             body=(store.raw_dir/(hashes[0]+'.body')).read_bytes()
             return body,{'sha256':hashes[0]}
         suspensions,sources=collect_suspensions(retained_suspension,[r for r in suspension_specs if r.get('market')==market])
-        attribution=reconcile_market(masters[market],selected,market,expected,suspensions,sources)
+        attribution=reconcile_market(masters[market],selected,market,expected,suspensions,sources,attempt.get('issues',[]))
         if not attribution['completeAttribution']:
             error=Invalid('PUBLISH_UNEXPLAINED_MARKET_GAPS');error.details={'market':market,'tradeDate':expected,'counts':attribution['counts'],'difference':attribution['difference'],'meaning':'CURRENT_MARKET_MASTER_RECONCILIATION; NOT_HISTORICAL_BACKFILL_OR_MINUTE_GAPS'};raise error
         ratio=len(selected)/len(masters[market])
         if ratio<0.8:raise Invalid('PUBLISH_MARKET_COVERAGE_TOO_LOW')
-        markets[market]={'tradeDate':expected,'verifiedRows':len(selected),'masterCount':len(masters[market]),'coverage':ratio,'complete':len(selected)==len(masters[market]) and master_state!='STALE_MASTER','state':'VERIFIED_WITH_EXPLICIT_GAPS' if len(selected)<len(masters[market]) or master_state=='STALE_MASTER' else 'VERIFIED'}
+        markets[market]={'tradeDate':expected,'verifiedRows':len(selected),'masterCount':len(masters[market]),'coverage':ratio,'complete':len(selected)==len(masters[market]) and master_state!='STALE_MASTER','officialAttributionComplete':attribution['officialAttributionComplete'],'ownerExceptions':[r for r in attribution['difference'] if r['status']=='EXEMPT_OWNER_REVIEW'],'state':'VERIFIED_WITH_EXPLICIT_GAPS' if len(selected)<len(masters[market]) or master_state=='STALE_MASTER' else 'VERIFIED'}
         days=calendar.sessions(target,60,market);audit=store.audit_history(market,days,[])
         history[market]={'verifiedReportDays':audit['reportsVerified'],'missingDates':audit['missingReportDates'],'integrityFailures':audit['integrityFailures'],'complete':audit['reportsVerified']==60 and not any(r['market']==market and r['date'] in days for r in calendar.doc.get('unresolvedClosures',[])),'unresolvedClosures':[r for r in calendar.doc.get('unresolvedClosures',[]) if r['market']==market]}
     return {'version':VERSION,'generationId':manifest['generationId'],'collectionId':run['collectionId'],'dailyMarketPublishable':True,'masterState':master_state,'masterProof':master,'markets':markets,'history':history,'historyComplete':all(r['complete'] for r in history.values()),'sitesChanged':False,'remoteVerified':False}

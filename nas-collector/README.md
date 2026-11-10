@@ -1,3 +1,5 @@
+空開盤價與16檔差額修正：[最新說明及日期限制](evidence/v0.3.6-quote-reconciliation/README.md)。
+
 10/23 分鐘K缺口修正及當日行情攔截說明：[驗收證據](evidence/v0.3.6-closure-gap/README.md)。
 
 目前更新：v0.3.6 安全發布補強，請先讀 [一次實機驗收與容量策略](daily-publisher/ACCEPTANCE.md)。
