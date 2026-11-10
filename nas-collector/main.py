@@ -999,27 +999,34 @@ def validate_bundle(root,manifest):
     except (Invalid,KeyError,TypeError,ValueError):raise Invalid('PUBLISH_HISTORY_INDEX_MISMATCH') from None
     return True
 
-def validate_daily_snapshot(store,calendar,masters,root,manifest,run,cutoff='15:30',now=None,suspension_specs=()):
+def validate_daily_snapshot(store,calendar,masters,root,manifest,run,cutoff='15:30',now=None,suspension_specs=(),acceptance_mode=False,attempt_snapshot=None):
     root=pathlib.Path(root);now=now or dt.datetime.now(TZ)
-    if not run.get('marketCollectionSucceeded') or not run.get('collectionId') or manifest.get('collectionId')!=run['collectionId'] or manifest.get('generationId')==run.get('previousGeneration'):raise Invalid('PUBLISH_RUN_OR_FRESHNESS_INVALID')
-    if dt.datetime.fromisoformat(manifest['generatedAt'])<dt.datetime.fromisoformat(run['startedAt']):raise Invalid('PUBLISH_STALE_GENERATION')
-    target=calendar.completed(now,cutoff)
-    if manifest.get('targetTradeDate')!=target:raise Invalid('PUBLISH_TARGET_DATE_NOT_CURRENT')
+    if not acceptance_mode and (not run.get('marketCollectionSucceeded') or not run.get('collectionId') or manifest.get('collectionId')!=run['collectionId'] or manifest.get('generationId')==run.get('previousGeneration')):raise Invalid('PUBLISH_RUN_OR_FRESHNESS_INVALID')
+    generated=dt.datetime.fromisoformat(manifest['generatedAt'])
+    if generated.tzinfo is None or acceptance_mode and generated>now:raise Invalid('PUBLISH_GENERATION_TIME_INVALID')
+    if not acceptance_mode and generated<dt.datetime.fromisoformat(run['startedAt']):raise Invalid('PUBLISH_STALE_GENERATION')
+    if not manifest.get('collectionId'):raise Invalid('PUBLISH_COLLECTION_ID_REQUIRED')
+    current_target=calendar.completed(now,cutoff)
+    target=iso(manifest.get('targetTradeDate')) if acceptance_mode else current_target
+    if target>current_target:raise Invalid('PUBLISH_FUTURE_TRADE_DATE')
+    if not acceptance_mode and manifest.get('targetTradeDate')!=target:raise Invalid('PUBLISH_TARGET_DATE_NOT_CURRENT')
     validate_bundle(root,manifest)
     master=verify_master([r for m in masters.values() for r in m.values()],store.raw_dir)
-    if any((now.date()-dt.date.fromisoformat(d)).days>7 for d in master['sourceDates']):raise Invalid('PUBLISH_MASTER_TOO_OLD')
-    master_state=load(root/'master_status.json').get('state') if (root/'master_status.json').exists() else ('VERIFIED_CACHED_MASTER' if master['sourceDates']==[now.date().isoformat()] else 'STALE_MASTER')
+    if any(((generated if acceptance_mode else now).date()-dt.date.fromisoformat(d)).days>7 for d in master['sourceDates']):raise Invalid('PUBLISH_MASTER_TOO_OLD')
+    master_state=manifest.get('masterStatus',{}).get('state') if acceptance_mode else load(root/'master_status.json').get('state') if (root/'master_status.json').exists() else ('VERIFIED_CACHED_MASTER' if master['sourceDates']==[now.date().isoformat()] else 'STALE_MASTER')
     market_doc=load(root/manifest['files']['market_latest.json']['path']);rows=market_doc.get('stocks');seen=set();markets={};history={}
     if not isinstance(rows,list):raise Invalid('PUBLISH_MARKET_SCHEMA_INVALID')
-    attempts=load(root/'quote_attempts.json')
-    if attempts.get('collectionId')!=run['collectionId'] or attempts.get('targetTradeDate')!=target:raise Invalid('PUBLISH_NO_CURRENT_QUOTE_ATTEMPT')
+    attempts=attempt_snapshot if acceptance_mode else load(root/'quote_attempts.json')
+    if not isinstance(attempts,dict):raise Invalid('PUBLISH_ACCEPTANCE_PROVENANCE_REQUIRED')
+    if attempts.get('collectionId')!=manifest['collectionId'] or attempts.get('targetTradeDate')!=target:raise Invalid('PUBLISH_NO_CURRENT_QUOTE_ATTEMPT')
     for market in ('TWSE','TPEx'):
-        expected=calendar.completed(now,cutoff,market)
+        expected=target if acceptance_mode else calendar.completed(now,cutoff,market)
+        if not calendar.is_open(expected,market):raise Invalid('PUBLISH_NOT_A_MARKET_SESSION')
         selected=[r for r in rows if r.get('market')==market]
         if expected!=target or not selected or market_doc.get('marketDates',{}).get(market,{}).get('quoteDate')!=expected:raise Invalid('PUBLISH_MARKET_DATE_OR_EMPTY')
         attempt=attempts.get('markets',{}).get(market,{})
         if attempt.get('error') or attempt.get('saveResult')=='REJECTED_SMALLER_SNAPSHOT':raise Invalid('PUBLISH_LATEST_SOURCE_FAILED')
-        grouped={}
+        grouped={};source_issues=[]
         for row in selected:
             identity=(market,row.get('symbol'))
             if identity in seen or row.get('date')!=expected or row.get('symbol') not in masters[market]:raise Invalid('PUBLISH_DUPLICATE_OR_DATE')
@@ -1030,7 +1037,8 @@ def validate_daily_snapshot(store,calendar,masters,root,manifest,run,cutoff='15:
             if url!=expected_url or not isinstance(h,str) or not re.fullmatch('[a-f0-9]{64}',h):raise Invalid('PUBLISH_QUOTE_PROVENANCE')
             body=(store.raw_dir/(h+'.body')).read_bytes()
             if digest(body)!=h:raise Invalid('PUBLISH_QUOTE_RAW_HASH')
-            parsed,coverage=(tpex_quotes if market=='TPEx' else twse_quotes)(official_json(body,{}),masters[market],expected);indexed={r['symbol']:r for r in parsed}
+            parsed,coverage=(tpex_quotes if market=='TPEx' else twse_quotes)(official_json(body,{}),masters[market],expected);indexed={r['symbol']:r for r in parsed};source_issues.extend(coverage.get('issues',[]))
+            if set(indexed)!={r['symbol'] for r in items}:raise Invalid('PUBLISH_QUOTE_ROW_SET_MISMATCH')
             for row in items:
                 actual={k:v for k,v in row.items() if k not in {'market','source','rawHash'}}
                 if indexed.get(row['symbol'])!=actual:raise Invalid('PUBLISH_QUOTE_VALUES_CHANGED')
@@ -1043,7 +1051,7 @@ def validate_daily_snapshot(store,calendar,masters,root,manifest,run,cutoff='15:
             body=(store.raw_dir/(hashes[0]+'.body')).read_bytes()
             return body,{'sha256':hashes[0]}
         suspensions,sources=collect_suspensions(retained_suspension,[r for r in suspension_specs if r.get('market')==market])
-        attribution=reconcile_market(masters[market],selected,market,expected,suspensions,sources,attempt.get('issues',[]))
+        attribution=reconcile_market(masters[market],selected,market,expected,suspensions,sources,source_issues+attempt.get('issues',[]))
         if not attribution['completeAttribution']:
             error=Invalid('PUBLISH_UNEXPLAINED_MARKET_GAPS');error.details={'market':market,'tradeDate':expected,'counts':attribution['counts'],'difference':attribution['difference'],'meaning':'CURRENT_MARKET_MASTER_RECONCILIATION; NOT_HISTORICAL_BACKFILL_OR_MINUTE_GAPS'};raise error
         price_eligible=len(masters[market])-sum(attribution['counts'][k] for k in ('NO_TRADE','SUSPENDED','NOT_YET_LISTED','EXEMPT_OWNER_REVIEW'))
@@ -1053,7 +1061,66 @@ def validate_daily_snapshot(store,calendar,masters,root,manifest,run,cutoff='15:
         markets[market]={'tradeDate':expected,'verifiedRows':len(selected),'masterCount':len(masters[market]),'coverage':ratio,'priceCoverage':price_ratio,'officialUnavailableRows':attribution['counts']['OFFICIAL_UNAVAILABLE'],'partialNumericRows':sum(bool(r.get('missingFields')) for r in selected),'complete':len(selected)==len(masters[market]) and master_state!='STALE_MASTER' and not any(r.get('missingFields') for r in selected),'officialAttributionComplete':attribution['officialAttributionComplete'],'ownerExceptions':[r for r in attribution['difference'] if r['status']=='EXEMPT_OWNER_REVIEW'],'state':'VERIFIED_WITH_EXPLICIT_GAPS' if len(selected)<len(masters[market]) or master_state=='STALE_MASTER' or any(r.get('missingFields') for r in selected) else 'VERIFIED'}
         days=calendar.sessions(target,60,market);audit=store.audit_history(market,days,[])
         history[market]={'verifiedReportDays':audit['reportsVerified'],'missingDates':audit['missingReportDates'],'integrityFailures':audit['integrityFailures'],'complete':audit['reportsVerified']==60 and not any(r['market']==market and r['date'] in days for r in calendar.doc.get('unresolvedClosures',[])),'unresolvedClosures':[r for r in calendar.doc.get('unresolvedClosures',[]) if r['market']==market]}
-    return {'version':VERSION,'generationId':manifest['generationId'],'collectionId':run['collectionId'],'dailyMarketPublishable':True,'masterState':master_state,'masterProof':master,'markets':markets,'history':history,'historyComplete':all(r['complete'] for r in history.values()),'sitesChanged':False,'remoteVerified':False}
+    return {'version':VERSION,'generationId':manifest['generationId'],'targetTradeDate':target,'collectionId':manifest['collectionId'],'publicationPurpose':'HISTORICAL_RUNTIME_ACCEPTANCE' if acceptance_mode else 'DAILY_PUBLICATION','dailyMarketPublishable':True,'currentDailyPublishable':target==current_target,'acceptanceOnly':acceptance_mode,'currentTradeDate':current_target,'dataAgeCalendarDays':(now.date()-dt.date.fromisoformat(target)).days,'validationBasis':'REVALIDATED_RETAINED_SOURCE_HASHES' if acceptance_mode else 'CURRENT_RUN_AND_SOURCE_HASHES','masterState':master_state,'masterProof':master,'markets':markets,'history':history,'historyComplete':all(r['complete'] for r in history.values()),'sitesChanged':False,'remoteVerified':False}
+
+def validate_retained_history(root,store,index,manifest):
+    for market in ('TWSE','TPEx'):
+        dates=index['expectedDatesByMarket'][market];proofs=index['reportProofs'][market];retained=index['marketIntegrity'][market]
+        if len(dates)!=60 or dates!=sorted(set(dates)) or any(d>manifest['targetTradeDate'] for d in dates) or retained['reportsVerified']!=len(proofs):raise Invalid('ACCEPTANCE_HISTORY_COUNTS_INVALID')
+        audit=store.audit_history(market,dates)
+        for date,proof in proofs.items():
+            if date not in dates or audit['_proofs'].get(date)!=proof:raise Invalid('ACCEPTANCE_HISTORY_PROOF_MISMATCH')
+        subset={'_rows':{d:audit['_rows'][d] for d in proofs},'_proofs':proofs}
+        pending={r['date'] for r in manifest.get('calendarUnresolvedClosures',[]) if r['market']==market}
+        for shard in index['shards']:
+            if shard['market']!=market:continue
+            for stock in load(pathlib.Path(root)/shard['path'])['stocks']:
+                symbol=stock['symbol'];daily=stock['daily'];wanted={d for d in proofs if symbol in subset['_rows'].get(d,{})}
+                if len(daily)!=len(wanted) or {r['date'] for r in daily}!=wanted:raise Invalid('ACCEPTANCE_STOCK_HISTORY_DATES_INVALID')
+                for row in daily:
+                    if {k:v for k,v in row.items() if k!='date'}!=subset['_rows'][row['date']][symbol]:raise Invalid('ACCEPTANCE_STOCK_HISTORY_VALUES_INVALID')
+                periods=[{k:v for k,v in r.items() if k!='sourceChecks'} for r in institutional_periods(market,symbol,dates,subset)]
+                for period in periods:
+                    period['calendarEvidencePendingDates']=sorted(pending & set(period['expectedDates']))
+                    if period['calendarEvidencePendingDates']:period['complete']=False
+                if stock['periods']!=periods or stock['missingDates']!=[d for d in dates if d not in wanted] or stock['complete']!=(len(daily)==60 and not (pending & set(dates))):raise Invalid('ACCEPTANCE_STOCK_PERIODS_INVALID')
+
+def select_acceptance_generation(root,store,calendar,now=None,suspension_specs=()):
+    root=pathlib.Path(root);failures=[]
+    folders=sorted((p for p in (root/'generations').iterdir() if p.is_dir() and re.fullmatch(r'\d{8}T\d{12}',p.name)),key=lambda p:p.name,reverse=True)[:64]
+    for folder in folders:
+        try:
+            market_doc=load(folder/'market_latest.json');gen=folder.name
+            if market_doc.get('generationId')!=gen:raise Invalid('ACCEPTANCE_GENERATION_DIRECTORY_MISMATCH')
+            manifest={k:v for k,v in market_doc.items() if k not in {'stocks','count','coverage'}};manifest['files']={}
+            index=load(folder/'institutional_latest.json')
+            for name in R2_FILES:
+                path=folder/name;manifest['files'][name]={'path':'generations/'+gen+'/'+name,'sha256':file_sha256(path),'bytes':path.stat().st_size}
+            for entry in index['shards']:
+                name='institutional/'+entry['market']+'/'+entry['prefix']+'.json';manifest['files'][name]={'path':entry['path'],'sha256':entry['sha256'],'bytes':entry['bytes']}
+            validate_bundle(root,manifest)
+            version=manifest.get('masterStatus',{}).get('masterVersion','')
+            master_path=root/'master-cache'/version/'universe.json' if re.fullmatch('[a-f0-9]{64}',version) else root/'universe.json'
+            if version and not re.fullmatch('[a-f0-9]{64}',version):raise Invalid('ACCEPTANCE_MASTER_VERSION_INVALID')
+            if version and not master_path.exists() and file_sha256(root/'universe.json')==version:master_path=root/'universe.json'
+            if version and file_sha256(master_path)!=version:raise Invalid('ACCEPTANCE_MASTER_HASH_MISMATCH')
+            master_rows=load(master_path)
+            if any(iso(r['asOf'])>manifest['generatedAt'][:10] for r in master_rows):raise Invalid('ACCEPTANCE_MASTER_NEWER_THAN_GENERATION')
+            masters={m:universe(master_rows,m) for m in ('TWSE','TPEx')};attempts={'collectionId':manifest['collectionId'],'targetTradeDate':manifest['targetTradeDate'],'markets':{}}
+            for market in masters:
+                hashes={r['rawHash'] for r in market_doc['stocks'] if r['market']==market}
+                if len(hashes)!=1:raise Invalid('ACCEPTANCE_QUOTE_COHORT_REQUIRED')
+                attempts['markets'][market]={'rawHash':next(iter(hashes))}
+            quality=validate_daily_snapshot(store,calendar,masters,root,manifest,None,now=now,suspension_specs=suspension_specs,acceptance_mode=True,attempt_snapshot=attempts)
+            validate_retained_history(root,store,index,manifest)
+            # Describe the selected packet, not later additions to the live SQLite.
+            for market in masters:
+                retained=index['marketIntegrity'][market];pending=[r for r in manifest.get('calendarUnresolvedClosures',[]) if r['market']==market]
+                quality['history'][market]={'verifiedReportDays':retained['reportsVerified'],'missingDates':retained['missingReportDates'],'integrityFailures':retained['integrityFailures'],'complete':retained['reportsVerified']==60 and not pending,'unresolvedClosures':pending,'basis':'RETAINED_GENERATION'}
+            quality.update(masterEvidenceBasis='ARCHIVED_MASTER_HASH' if version else 'LEGACY_MASTER_REVALIDATED_AGAINST_ORIGINAL_ISIN_RESPONSE',historyComplete=all(r['complete'] for r in quality['history'].values()),selectionFailures=failures,selectionPolicy='LATEST_LOCALLY_REVALIDATED_GENERATION; NEVER RELABELLED_AS_TODAY')
+            return manifest,quality
+        except (Invalid,OSError,ValueError,KeyError,TypeError) as error:failures.append({'generationId':folder.name,'errorCode':str(error) if isinstance(error,Invalid) else 'RETAINED_EVIDENCE_INCOMPLETE'})
+    error=Invalid('NO_VALID_RETAINED_ACCEPTANCE_GENERATION');error.details={'candidates':failures};raise error
 
 def installation_check(config_path,cfg,expected_sha):
     """NAS evidence only: no collection, DB writes, credentials or remote access."""
@@ -1200,9 +1267,13 @@ def verify_cloud_release(root,cfg,phase,client=None,sleep=time.sleep,attempts=20
                 generations=[r.get('generationId','') for r in previous_catalog.get('releases',[])]
                 if any(not re.fullmatch(r'\d{8}T\d{12}',g) for g in generations):raise Invalid('R2_EXISTING_POINTER_REQUIRES_REVIEW')
                 if generations and max(generations)>gen:raise Invalid('R2_NEWER_RELEASE_ALREADY_EXISTS')
+                previous_dates=[iso(r['targetTradeDate']) for r in previous_catalog.get('releases',[]) if r.get('targetTradeDate')]
+                if previous_dates and max(previous_dates)>release['targetTradeDate']:raise Invalid('R2_NEWER_TRADE_DATE_ALREADY_EXISTS')
             except Exception as error:
                 if r2_error_code(error) not in {'NoSuchKey','NotFound','404'}:raise
-            catalog.update(state='REMOTE_GENERATION_OBJECTS_VERIFIED',verifiedGenerationId=gen)
+            publication_context=load(root/'publication_report.json')
+            if publication_context.get('generationId')!=gen:raise Invalid('VERIFY_PUBLICATION_GENERATION_MISMATCH')
+            catalog.update(state='REMOTE_GENERATION_OBJECTS_VERIFIED',verifiedGenerationId=gen,acceptanceOnly=publication_context.get('acceptanceOnly',False),publicationPurpose=publication_context.get('publicationPurpose','DAILY_PUBLICATION'),dataTradeDate=release['targetTradeDate'])
             write(pointer,encoded(catalog));pointer_hash=file_sha256(pointer)
             write(stage/'pointer.sha256',pointer_hash.encode())
             write(receipt_path,encoded({'generationId':gen,'releaseSha256':descriptor['sha256'],'pointerSha256':pointer_hash,'objectsVerified':len(expected),'checkedAt':dt.datetime.now(TZ).isoformat()}))
@@ -1219,8 +1290,9 @@ def verify_cloud_release(root,cfg,phase,client=None,sleep=time.sleep,attempts=20
         write(root/'remote_verification.json',encoded(report))
         raise Invalid(report['errorCode']) from None
 
-def daily_publish(config_path,cfg,stage_requested=False,now=None,sleep=time.sleep,reuse_preview=False):
+def daily_publish(config_path,cfg,stage_requested=False,now=None,sleep=time.sleep,reuse_preview=False,retained_acceptance=False):
     base=config_path.parent;root=base/cfg['output_directory'];database=base/cfg['database']
+    if retained_acceptance and not (stage_requested and reuse_preview):raise Invalid('RETAINED_ACCEPTANCE_REQUIRES_EXPLICIT_STAGE_REUSE')
     if not database.is_file():raise Invalid('DAILY_PUBLISH_REQUIRES_EXISTING_DATABASE')
     with open(root/'daily-publisher.lock','a') as lock:
         try:fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
@@ -1228,9 +1300,10 @@ def daily_publish(config_path,cfg,stage_requested=False,now=None,sleep=time.slee
         settings=cfg.get('publisher',{});attempts=1 if not stage_requested or reuse_preview else min(5,max(1,int(settings.get('attempts',5))));delay=min(900,max(1,int(settings.get('retry_seconds',900))));result={}
         for attempt in range(1,attempts+1):
             try:
-                run=load(root/'run_status.json') if reuse_preview else run_job(config_path,cfg,publish=False,cutoff='15:30');calendar=load_calendar(base/cfg['calendar_file']);masters={m:universe(load(base/cfg['universe_file']),m) for m in ('TWSE','TPEx')};store=Store(database,base/cfg['raw_directory'])
+                run=None if retained_acceptance else load(root/'run_status.json') if reuse_preview else run_job(config_path,cfg,publish=False,cutoff='15:30');calendar=load_calendar(base/cfg['calendar_file']);masters=None if retained_acceptance else {m:universe(load(base/cfg['universe_file']),m) for m in ('TWSE','TPEx')};store=Store(database,base/cfg['raw_directory'])
                 try:
-                    manifest=load(root/'latest.json');quality=validate_daily_snapshot(store,calendar,masters,root,manifest,run,'15:30',now,suspension_specs=cfg.get('suspension_sources',[]))
+                    if retained_acceptance:manifest,quality=select_acceptance_generation(root,store,calendar,now,suspension_specs=cfg.get('suspension_sources',[]))
+                    else:manifest=load(root/'latest.json');quality=validate_daily_snapshot(store,calendar,masters,root,manifest,run,'15:30',now,suspension_specs=cfg.get('suspension_sources',[]))
                 finally:store.db.close()
                 result={**quality,'attempt':attempt,'mode':'stage' if stage_requested else 'preview','state':'PREVIEW_READY','scheduleEnabledByThisProgram':False}
                 if stage_requested:result['staging']=stage_cloud_release(root,manifest,quality,reuse_existing=reuse_preview);result['state']='STAGED_PENDING_CLOUD_SYNC_AND_READER_VERIFICATION'
@@ -1302,7 +1375,7 @@ def main():
     sub=parser.add_subparsers(dest='command',required=True)
     p=sub.add_parser('installation-check');p.add_argument('--expected-source-sha',required=True)
     p=sub.add_parser('cloud-verify');p.add_argument('--phase',choices=['preflight','objects','pointer'],required=True)
-    sub.add_parser('calendar');sub.add_parser('universe');sub.add_parser('run');sub.add_parser('reconcile');daily=sub.add_parser('daily-publish');daily.add_argument('--stage',action='store_true');daily.add_argument('--preview',action='store_true');daily.add_argument('--reuse-preview',action='store_true')
+    sub.add_parser('calendar');sub.add_parser('universe');sub.add_parser('run');sub.add_parser('reconcile');daily=sub.add_parser('daily-publish');daily.add_argument('--stage',action='store_true');daily.add_argument('--preview',action='store_true');daily.add_argument('--reuse-preview',action='store_true');daily.add_argument('--retained-acceptance',action='store_true')
     p=sub.add_parser('status');p.add_argument('--symbols',default='2330,6173,6274')
     p=sub.add_parser('aggregate');p.add_argument('--symbol',required=True)
     p=sub.add_parser('backfill');p.add_argument('--through');p.add_argument('--max-days',type=int,default=8)
@@ -1320,7 +1393,7 @@ def main():
     if args.command=='installation-check':return installation_check(pathlib.Path(args.config).resolve(),cfg,args.expected_source_sha)
     if args.command=='cloud-verify':
         result=verify_cloud_release(path('output_directory'),cfg,args.phase);print(json.dumps(result,ensure_ascii=False));return result
-    if args.command=='daily-publish':return daily_publish(pathlib.Path(args.config).resolve(),cfg,stage_requested=args.stage and not args.preview,reuse_preview=args.reuse_preview)
+    if args.command=='daily-publish':return daily_publish(pathlib.Path(args.config).resolve(),cfg,stage_requested=args.stage and not args.preview,reuse_preview=args.reuse_preview,retained_acceptance=args.retained_acceptance)
     if args.command=='run':return run_job(pathlib.Path(args.config).resolve(),cfg,cutoff=args.cutoff)
     if not path('database').is_file():raise Invalid('EXISTING_DATABASE_REQUIRED_NO_AUTO_INITIALIZATION')
     lock=path('database').with_suffix('.lock');lock.parent.mkdir(parents=True,exist_ok=True)

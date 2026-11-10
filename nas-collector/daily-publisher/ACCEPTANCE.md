@@ -13,7 +13,7 @@ TPEx官方首頁本輪網頁工具回傳403；尚未留存10/23官方原始公�
 ## 發布兩階段
 
 1. 主機與容器main.py SHA、既有SQLite及必要檔先核對。
-2. 讀取本機run_status及已驗證預覽Generation，重新檢查當日日期、來源、名冊、資料值與Hash；**不再收集全市場、不跑backfill或minutes**。預覽已過期則停止，不發布舊日資料。
+2. 發布驗收模式從最多64個本地保留批次中選最新合法Generation；允許11/10收盤後核對11/09的保留批次，重新檢查該資料日、原始回應、當時名冊、資料值、法人逐日與期間計算及Hash。**不再收集全市場、不跑backfill或minutes**。若較新失敗預覽覆蓋根目錄狀態，仍可驗證舊Generation，根目錄latest／狀態不被回寫。沒有完整原始證據就停止，不以重算檔案Hash掩蓋篡改。
 3. 只將本批白名單Generation檔及manifest交給既有r2-sync。暫不交付nas-v036/latest.json。
 4. Python用唯讀S3 GET下載每個預期物件的bytes做SHA-256與長度核對；manifest也須相符。只對尚未同步的404及仍為舊內容的合法指標有限等待，最多20輪、每次30秒且有600秒預算；不可變Generation檔的Hash錯誤、403及其他拒絕立即停止；舊指標只等待同步，絕不接受錯誤Hash。既有較新遠端Generation不得倒退覆蓋。
 5. 全部Generation物件通過後，才在本機產生pointer.sha256及remote-objects-receipt，經主機Hash核對後把nas-v036/latest.json交給Cloud Sync。
@@ -54,12 +54,12 @@ r2_enabled維持false；新路徑不會啟用舊SDK上傳。既有SDK依賴已�
 sh /volume1/docker/nas-collector/daily-publisher/daily_publish_v036.sh --publish-acceptance
 ```
 
-這個明確選項會暫時使用publish模式、重用當日有效預覽，不改settings_v036.conf、不啟用排程。沒有唯讀設定／有效預覽時停止。上傳仍僅Cloud Sync，根目錄舊快照保留。首次失敗可用同一指令續驗同一Generation，不重跑無效回補、不重複計入容量帳本。
+這個明確選項會暫時使用publish模式、重驗本地最新合法保留Generation，不改settings_v036.conf、不啟用排程。僅此選項允許歷史資料日；標記acceptanceOnly=true、publicationPurpose=HISTORICAL_RUNTIME_ACCEPTANCE、targetTradeDate為真實日期、currentTradeDate為目前交易日，若兩者不同則currentDailyPublishable=false。dailyMarketPublishable只表示該資料日品質通過，不代表它是今日行情。未來日期仍拒絕，也不能覆蓋R2已有較新交易日。沒有唯讀設定／合法保留批次時停止。上傳仍僅Cloud Sync，根目錄舊快照保留。首次失敗可用同一指令續驗同一Generation，不重跑無效回補、不重複計入容量帳本。
 
 一次檢查以下檔案即可：
 
 - installation_report.json：主機／容器SHA及SQLite仍PASS。
-- publication_report.json：Generation、targetTradeDate與預覽相同；history及Owner例外原樣保留；只有完成遠端核對後才remoteVerified=true。
+- publication_report.json：Generation、targetTradeDate與選中的保留批次相同（可為11/09）；acceptanceOnly及currentDailyPublishable清楚標示驗收用途；history及Owner例外原樣保留；只有完成遠端核對後才remoteVerified=true。
 - remote_verification.json：phase=pointer、state=REMOTE_RELEASE_AND_POINTER_VERIFIED、objectsVerified=expectedObjects、generationId與publication相同、sitesChanged=false、uploadPerformedByThisCode=false。
 - 失敗原因在data/collector.log、data/daily-publisher.log及remote_verification.json。不要傳config或金鑰。
 
@@ -69,6 +69,6 @@ sh /volume1/docker/nas-collector/daily-publisher/daily_publish_v036.sh --publish
 sh /volume1/docker/nas-collector/daily-publisher/daily_publish_v036.sh
 ```
 
-預設preview。唯讀設定及正式實機驗收完成，且Owner決定啟用後，才將NAS既有settings_v036.conf的MODE改publish，再啟用原DSM排程。日常模式正常收集一次後走相同遠端驗證。沒有新腳本版本。
+預設preview。唯讀設定及正式實機驗收完成，且Owner決定啟用後，才將NAS既有settings_v036.conf的MODE改publish，再啟用原DSM排程。日常模式仍正常收集、嚴格要求最近已完成交易日，再走相同遠端驗證；不自動啟用歷史驗收放寬。11/09人工例外只對11/09資料有效，不套用11/10。沒有新腳本版本。
 
 容量保護沿用：單代128MiB，累計31代／2GiB，指標保留7代描述，不無限制複製歷史generations，不刪SQLite或歷史。既有Cloud Sync不刪遠端，達上限仍須確認遠端保留策略，不能宣稱已具無限期免維護能力；同一已準備Generation續驗不新增配額。

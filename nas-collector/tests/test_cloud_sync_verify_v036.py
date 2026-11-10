@@ -81,3 +81,9 @@ class RemoteVerification(PublishFixture):
   self.verify('objects');self.remote.calls=[];wait=[]
   def sync_arrives(seconds):wait.append(seconds);self.remote.objects['nas-v036/latest.json']=(self.stage/'nas-v036/latest.json').read_bytes()
   result=m.verify_cloud_release(self.out,self.cfg,'pointer',client=self.remote,attempts=2,sleep=sync_arrives);self.assertTrue(result['remoteVerified']);self.assertEqual(wait,[30]);self.assertEqual(sum(key=='nas-v036/latest.json' for kind,key in self.remote.calls),2);self.assertEqual(sum(key!='nas-v036/latest.json' for kind,key in self.remote.calls),len(self.manifest['files'])+1)
+ def test_historical_acceptance_never_rolls_back_newer_remote_trade_date(self):
+  current=m.encoded({'schemaVersion':'nas-cloud-sync-v1','namespace':'nas-v036','releases':[{'generationId':'20000101T000000000000','targetTradeDate':'2026-11-10'}]});self.remote.objects['nas-v036/latest.json']=current
+  with self.assertRaisesRegex(m.Invalid,'NEWER_TRADE_DATE'):self.verify('objects')
+  self.assertEqual(self.remote.objects['nas-v036/latest.json'],current);self.assertFalse((self.stage/'pointer.sha256').exists())
+ def test_reused_immutable_manifest_still_labels_current_acceptance_purpose(self):
+  report=m.load(self.out/'publication_report.json');report.update(acceptanceOnly=True,currentDailyPublishable=False,currentTradeDate='2026-11-10',publicationPurpose='HISTORICAL_RUNTIME_ACCEPTANCE');m.write(self.out/'publication_report.json',m.encoded(report));self.verify('objects');pointer=m.load(self.stage/'nas-v036/latest.json');self.assertTrue(pointer['acceptanceOnly']);self.assertEqual(pointer['dataTradeDate'],'2026-11-09');self.assertEqual(pointer['publicationPurpose'],'HISTORICAL_RUNTIME_ACCEPTANCE')

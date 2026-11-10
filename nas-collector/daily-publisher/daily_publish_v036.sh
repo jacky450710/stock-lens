@@ -69,7 +69,7 @@ fi
 free=$(df -Pk "$R2_SYNC_DIR" | awk 'END {print $4}')
 [ "$free" -ge 2097152 ] || { echo 'NAS_FREE_SPACE_BELOW_2_GIB: keep previous' >> "$LOG";exit 1; }
 if [ "$REUSE_PREVIEW" -eq 1 ]; then
-  sh "$COLLECTOR_DIR/run.sh" daily-publish --stage --reuse-preview || { echo 'EXISTING_PREVIEW_NOT_CURRENT_OR_INVALID: do not publish' >> "$LOG";exit 1; }
+  sh "$COLLECTOR_DIR/run.sh" daily-publish --stage --reuse-preview --retained-acceptance || { echo 'NO_VALID_RETAINED_ACCEPTANCE_GENERATION: do not publish' >> "$LOG";exit 1; }
 else
   sh "$COLLECTOR_DIR/run.sh" daily-publish --stage || { echo 'QUALITY_GATE_FAILED: do not publish' >> "$LOG";exit 1; }
 fi

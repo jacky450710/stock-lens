@@ -1,3 +1,5 @@
+v0.3.6 最新修正：[歷史Generation發布驗收與每日時效分流](evidence/v0.3.6-retained-acceptance/README.md)。
+
 v0.3.6 遠端兩階段核對與正式驗收：[同一支腳本操作說明](daily-publisher/ACCEPTANCE.md)。
 
 最新整合：TPEx全數值空值處理與驗收請讀 [nullable fields](evidence/v0.3.6-nullable-fields/README.md)。
