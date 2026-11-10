@@ -191,6 +191,6 @@ test_timeout_reader_is_30_seconds (test_repair_v036.UniverseRepair.test_timeout_
 test_timeout_twice_then_success_backoff_exactly_bounded (test_repair_v036.UniverseRepair.test_timeout_twice_then_success_backoff_exactly_bounded) ... ok
 
 ----------------------------------------------------------------------
-Ran 191 tests in 2.115s
+Ran 191 tests in 1.921s
 
 OK

@@ -494,8 +494,8 @@ def collect_suspensions(reader,specs):
 def owner_quote_exception(market,symbol,date):
     """Owner-authorized operational exception, never official suspension/zero."""
     reviewed={'TWSE':{'1589','3714'},'TPEx':{'4534','4804'}}
-    if date!='2026-11-10' or symbol not in reviewed.get(market,set()):return None
-    return {'market':market,'symbol':symbol,'startDate':'2026-11-10','endDate':'2026-11-10','authority':'OWNER_RECONCILIATION_REPORT_2026_11_10','reason':'Owner authorized missing-quote exception; official suspension not independently verified','officiallyVerified':False,'expiresAfter':'2026-11-10','priceFabricated':False}
+    if date!='2026-11-09' or symbol not in reviewed.get(market,set()):return None
+    return {'market':market,'symbol':symbol,'startDate':'2026-11-09','endDate':'2026-11-09','authority':'OWNER_RECONCILIATION_REPORT_2026_11_10','reason':'Owner authorized missing-quote exception; official suspension not independently verified','officiallyVerified':False,'expiresAfter':'2026-11-09','priceFabricated':False}
 
 def reconcile_market(master,quotes,market,date,suspensions,sources=(),issues=()):
     current={r['symbol']:r for r in quotes if r.get('date')==date};issue_map={r['symbol']:r for r in issues};result=[]

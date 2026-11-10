@@ -339,19 +339,19 @@ class MissingOpeningPrice(unittest.TestCase):
 class DatedOwnerExceptions(unittest.TestCase):
  def test_four_codes_are_explicit_owner_exceptions_not_suspensions(self):
   for market,code in [('TWSE','1589'),('TWSE','3714'),('TPEx','4534'),('TPEx','4804')]:
-   result=m.reconcile_market(master(code,market),[],market,'2026-11-10',[]);self.assertTrue(result['completeAttribution']);self.assertFalse(result['officialAttributionComplete']);self.assertEqual(result['counts']['SUSPENDED'],0);self.assertEqual(result['counts']['EXEMPT_OWNER_REVIEW'],1);self.assertEqual(result['reviewedAccountedCoverage'],1);self.assertEqual(result['accountedCoverage'],0)
+   result=m.reconcile_market(master(code,market),[],market,'2026-11-09',[]);self.assertTrue(result['completeAttribution']);self.assertFalse(result['officialAttributionComplete']);self.assertEqual(result['counts']['SUSPENDED'],0);self.assertEqual(result['counts']['EXEMPT_OWNER_REVIEW'],1);self.assertEqual(result['reviewedAccountedCoverage'],1);self.assertEqual(result['accountedCoverage'],0)
  def test_wrong_date_market_or_unknown_symbol_remains_failed(self):
-  for market,code,date in [('TWSE','3714','2026-11-11'),('TWSE','3714','2026-11-09'),('TPEx','3714','2026-11-10'),('TPEx','6173','2026-11-10')]:
+  for market,code,date in [('TWSE','3714','2026-11-11'),('TWSE','3714','2026-11-10'),('TPEx','3714','2026-11-09'),('TPEx','6173','2026-11-09')]:
    result=m.reconcile_market(master(code,market),[],market,date,[]);self.assertFalse(result['completeAttribution']);self.assertEqual(result['counts']['FETCH_FAILED'],1)
  def test_valid_quote_and_no_trade_override_exception(self):
   for close,verification,status in [('11','OFFICIAL_CHANGE_REFERENCE','TRADING'),(None,'NO_TRADE','NO_TRADE')]:
-   result=m.reconcile_market(master('3714','TWSE'),[{'symbol':'3714','date':'2026-11-10','close':close,'verification':verification}],'TWSE','2026-11-10',[]);self.assertEqual(result['counts'][status],1);self.assertEqual(result['ownerExceptions'],0)
+   result=m.reconcile_market(master('3714','TWSE'),[{'symbol':'3714','date':'2026-11-09','close':close,'verification':verification}],'TWSE','2026-11-09',[]);self.assertEqual(result['counts'][status],1);self.assertEqual(result['ownerExceptions'],0)
  def test_bad_quote_is_not_hidden_by_exception(self):
-  result=m.reconcile_market(master('4534'),[],'TPEx','2026-11-10',[],issues=[{'symbol':'4534','reason':'OHLC_INVALID'}]);self.assertEqual(result['counts']['FETCH_FAILED'],1);self.assertEqual(result['ownerExceptions'],0)
+  result=m.reconcile_market(master('4534'),[],'TPEx','2026-11-09',[],issues=[{'symbol':'4534','reason':'OHLC_INVALID'}]);self.assertEqual(result['counts']['FETCH_FAILED'],1);self.assertEqual(result['ownerExceptions'],0)
 
 class ReportedSixteenPipeline(PublishFixture):
  def test_synthetic_sixteen_differences_publish_as_reviewed_not_officially_complete(self):
-  day='2026-11-10';masters={'TWSE':{},'TPEx':{}};raw_twse=twse_price(day);template=raw_twse['tables'][0]['data'][0];raw_twse['tables'][0]['data']=[]
+  day='2026-11-09';masters={'TWSE':{},'TPEx':{}};raw_twse=twse_price(day);template=raw_twse['tables'][0]['data'][0];raw_twse['tables'][0]['data']=[]
   for i in range(8):
    symbol=str(2330+i);masters['TWSE'].update(master(symbol,'TWSE'));row=template.copy();row[0]=symbol;raw_twse['tables'][0]['data'].append(row)
   for symbol in ['1589','3714']:masters['TWSE'].update(master(symbol,'TWSE'))
@@ -366,7 +366,7 @@ class ReportedSixteenPipeline(PublishFixture):
    body=m.encoded(raw);h=m.digest(body);m.write(self.store.raw_dir/(h+'.body'),body);rows,cov=(m.twse_quotes if market=='TWSE' else m.tpex_quotes)(raw,masters[market],day)
    url='https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes' if market=='TPEx' else 'https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?'+m.urllib.parse.urlencode({'date':day.replace('-',''),'type':'ALLBUT0999','response':'json'})
    self.store.save_quotes(market,rows,url,h,len(masters[market]));attempts[market]={**cov,'rawHash':h}
-  nonce='synthetic-reported-sixteen';manifest=m.export(self.store,self.cal,day,[],self.out,masters,nonce);m.write(self.out/'quote_attempts.json',m.encoded({'collectionId':nonce,'targetTradeDate':day,'markets':attempts}))
+  nonce='synthetic-reported-sixteen';m.write(self.out/'quote_attempts.json',m.encoded({'collectionId':nonce,'targetTradeDate':day,'markets':attempts}));manifest=m.export(self.store,self.cal,day,[],self.out,masters,nonce)
   run={'marketCollectionSucceeded':True,'collectionId':nonce,'previousGeneration':'OLD','startedAt':(dt.datetime.now(m.TZ)-dt.timedelta(seconds=2)).isoformat()}
   with patch.object(m,'verify_master',return_value={'sourceDates':[day]}):quality=m.validate_daily_snapshot(self.store,self.cal,masters,self.out,manifest,run,now=dt.datetime.fromisoformat(day+'T18:00:00+08:00'))
   self.assertTrue(quality['dailyMarketPublishable']);self.assertFalse(quality['historyComplete']);self.assertEqual(sum(len(r['ownerExceptions']) for r in quality['markets'].values()),4);self.assertTrue(all(not r['complete'] and not r['officialAttributionComplete'] for r in quality['markets'].values()))

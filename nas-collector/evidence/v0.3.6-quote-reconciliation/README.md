@@ -10,7 +10,7 @@
 
 TWSE1589、3714；TPEx4534、4804：本輪Owner已授權已知差額例外。狀態EXEMPT_OWNER_REVIEW，來源OWNER_RECONCILIATION_REPORT_2026_11_10，officiallyVerified=false，不標成官方SUSPENDED／NO_TRADE、不造價格與成交量。
 
-**日期暫按本輪回報日期2026-11-10，僅當tradeDate完全相同才適用**。已向Owner確認實際報告日期，尚未取得原JSON；若實際資料日為11/09或下一日11/11，不會套用。這是有限日期的操作例外，不是無期限停牌規則。重新有有效報價時正常TRADING優先；官方零成交則NO_TRADE優先；壞行情已隔離的股票不得用例外隱藏。
+**Owner已確認實際tradeDate為2026-11-09，僅當該資料日完全相同才適用**。11/10及其他日期不套用。尚未取得原始JSON。這是有限日期的操作例外，不是無期限停牌規則。重新有有效報價時正常TRADING優先；官方零成交則NO_TRADE優先；壞行情已隔離的股票不得用例外隱藏。
 
 completeAttribution可以含Owner已審核例外；officialAttributionComplete維持false。accountedCoverage保留官方交易／零成交口徑；reviewedAccountedCoverage另算含Owner例外之審核歸因率。不能把100%審核歸因說成100%官方行情覆蓋。發布quality／manifest會明列ownerExceptions，市場complete仍false。
 
@@ -26,7 +26,7 @@ completeAttribution可以含Owner已審核例外；officialAttributionComplete�
 - 合成16檔情境串接解析→SQLite→export→嚴格quality→白名單staging：5檔開盤null、7檔零成交、4檔日期限定Owner例外。dailyMarketPublishable=true；historyComplete=false；officialAttributionComplete=false；REMOTE_NOT_VERIFIED。這不是NAS實際行情驗收。
 - 日期／市場錯誤、例外過期、未知股票、坏行情不得藉例外過關；恢復報價不被例外吞掉。
 - `sh -n nas-collector/daily-publisher/daily_publish_v036.sh`、`python -m py_compile nas-collector/main.py`、`git diff --check` PASS。
-- Build PASS，仍用受管CA secret、不停用TLS、不改交付Dockerfile；新main.py SHA256：0711b2a489c4aa8ac5ad26a79f0a4e012512b0e75a73eac76a0fc7a205afbf1c。
+- Build PASS，仍用受管CA secret、不停用TLS、不改交付Dockerfile；新main.py SHA256：7a3dd3ec532ac3ccb717432e57814ed7bdc433269fd9e96606373fe30122c0af。
 
 ## 原地更新
 
