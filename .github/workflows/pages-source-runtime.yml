@@ -44,11 +44,15 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Establish Locked project when deployment delegation exists
+        env:
+          CLOUDFLARE_PAGES_API_TOKEN: ${{ secrets.CLOUDFLARE_PAGES_API_TOKEN }}
+        run: node cloudflare-pages/bootstrap-locked.mjs
       - name: Verify Locked public admission after Source passed
         run: node cloudflare-pages/verify-locked.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: pages-locked-verification
-          path: pages-verification/locked-report.json
+          path: pages-verification/locked*.json
           if-no-files-found: ignore
