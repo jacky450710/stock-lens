@@ -23,7 +23,9 @@ jobs:
         run: npm ci --no-audit --no-fund
       - name: Source routing and readonly security regression
         working-directory: web/source
-        run: node ../../cloudflare-pages/test-runtime.mjs
+        run: |
+          node ../../cloudflare-pages/test-runtime.mjs
+          node ../../cloudflare-pages/locked-bootstrap.test.mjs
       - name: Verify newly deployed public Source and R2
         env:
           SOURCE_URL: https://stock-lens-unlocked-jacky.pages.dev
@@ -38,7 +40,7 @@ jobs:
   locked-readiness:
     needs: source
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
