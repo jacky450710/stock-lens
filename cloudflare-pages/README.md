@@ -42,6 +42,6 @@ DSM「使用者定義的指令碼」唯一指令（執行使用者需有 Docker 
 /bin/sh /volume1/docker/stock-lens-pages/deploy-nas.sh
 ```
 
-相同 Git commit 與設定摘要不重複部署。兩版先全部 Build 成功才開始 Source→Locked 發布。每站以 Cloudflare canonical deployment 成功回執及 HTTP 200 核對；雙站無原子切換，若 Source 成功、Locked 失敗，回報 PARTIAL_DEPLOYMENT_RETRY_REQUIRED，下次續試，不假稱雙站成功。建置失敗不推送。保留上次成功狀態與詳細 logs；僅清理此獨立 builds/ 的舊建置，保留目前與前次。絕不掛載、清空 SQLite 或 NAS data/。
+相同 Git commit 與設定摘要不重複部署。兩版先全部 Build 成功才開始 Source→Locked 發布。每站以 Cloudflare canonical deployment 成功回執、首頁 HTTP 200 核對；另驗證 Source R2 generationId 可讀與 Locked 匿名 API 被拒絕。雙站無原子切換，若 Source 成功、Locked 失敗，回報 PARTIAL_DEPLOYMENT_RETRY_REQUIRED，下次續試，不假稱雙站成功。建置失敗不推送。保留上次成功狀態與詳細 logs；僅清理此獨立 builds/ 的舊建置，保留目前與前次。絕不掛載、清空 SQLite 或 NAS data/。
 
 本腳本需 NAS 可連 GitHub、npm 與 api.cloudflare.com。NAS 實機、R2 與會員端對端驗收尚未執行；本地語法／封裝測試不是雲端發布回執。
