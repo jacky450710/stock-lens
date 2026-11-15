@@ -1,0 +1,71 @@
+'use client';
+import {useEffect,useMemo,useState} from 'react';
+import {ArrowRight,RefreshCw,Volume2} from 'lucide-react';
+import {InstitutionalSignals} from './institutional-signals';
+import {StockSearch} from './stock-search';
+import {TodaySectorDrawer} from './today-sector-drawer';
+import {SectorRotationPlayback} from './sector-rotation-playback';
+import {marketBreadth,foreignHistory,rankedSectors,unusualStocks,type TodaySnapshot,type TodayStock} from '@/lib/today-dashboard-model';
+import './today-dashboard.css';
+import {dashboardBaseline,dashboardNotes,dashboardPriceDates} from '@/lib/today-settlement';
+import {retainedDashboard,retainDashboard} from '@/lib/today-retained-cache';
+import {useNasAnalytics,refreshNasAnalytics} from '@/lib/nas-analytics-client';
+import {marketSentiment,type TodayMarketSummary} from '@/lib/today-market-summary';
+import {homeAnomalyFlows} from '@/lib/nas-analytics';
+import {dashboardMarketSeed} from '@/lib/today-market-seed';
+import {aggregateDashboardSectors} from '@/lib/today-sector-aggregation';
+const money=(n:number|null)=>n===null?'續讀中':`${n>0?'+':''}${(n/1e8).toFixed(2)}億`;
+const EMPTY:TodaySnapshot={generationId:'pending',date:'',generatedAt:'',quotes:[],sectors:[],calendar:[],masterCount:0,shardCount:0};
+const signed=(n:number|null)=>n===null?'續讀中':`${n>0?'+':''}${n.toFixed(2)}%`;
+export function TodayDashboard({onAnalyze,onRanking,marketSnapshot}:{onAnalyze:(symbol:string)=>void;onRanking:()=>void;marketSnapshot?:unknown}){
+ const [cached,setCached]=useState<{snapshot:TodaySnapshot;stocks:TodayStock[]}|null>(null);
+ const analytics=useNasAnalytics(),{snapshot,stocks,loading,loaded,total,warnings,error:failure}=analytics;
+ const [period,setPeriod]=useState<1|5>(1),[replay,setReplay]=useState(false),[sector,setSector]=useState(''),[drawer,setDrawer]=useState('');
+ useEffect(()=>{let active=true;void retainedDashboard(localStorage).then(saved=>{if(active&&saved)setCached(saved);}).catch(()=>{});return()=>{active=false;};},[]);
+
+ const [marketSummary,setMarketSummary]=useState<TodayMarketSummary|null>(null),[summaryRefresh,setSummaryRefresh]=useState(0);
+ const marketSeed=useMemo(()=>dashboardMarketSeed(marketSnapshot),[marketSnapshot]);
+ const useRetained=!!cached&&!(snapshot?.serverCalculated&&stocks.length>0)&&(loading||!!failure||warnings>0),source=(useRetained?cached!.snapshot:snapshot||marketSeed)||EMPTY,facts=useRetained?cached!.stocks:stocks;
+ const marketDate=source.quoteDate||source.quotes.map(q=>q.date).sort().at(-1)||source.date;
+ const enriched=useMemo(()=>{if(!source)return null;const base=dashboardBaseline(source,facts);return {...source,date:base.date,calendar:source.calendar.filter(d=>d<=base.date),sectors:source.serverCalculated?source.sectors:aggregateDashboardSectors(source,facts)};},[source,facts]);
+ const baseline=useMemo(()=>source?dashboardBaseline(source,facts):null,[source,facts]);
+ const breadth=useMemo(()=>marketBreadth(source?.quotes||[]),[source]),history=useMemo(()=>enriched?foreignHistory(enriched,facts):[],[enriched,facts]),sectors=useMemo(()=>enriched?rankedSectors(enriched,facts,period):[],[enriched,facts,period]),abnormal=useMemo(()=>{const records=analytics.anomalies?.records.filter(r=>r.institution==='total')||[];if(records.length&&source.generationId===analytics.anomalies?.generationId)return records.flatMap(r=>{const q=source.quotes.find(q=>q.symbol===r.symbol&&q.market===r.market);return q&&r.amount!==null?[{...q,amount:r.amount,netShares:r.netBuySell}]:[];}).sort((a,b)=>b.amount-a.amount);return enriched?unusualStocks(enriched,facts):[];},[enriched,facts,analytics.anomalies,source]),notes=useMemo(()=>enriched?dashboardNotes(enriched):[],[enriched]),buyers=[...sectors].filter(s=>s.amount!==null&&s.amount>0).sort((a,b)=>b.amount!-a.amount!).slice(0,3),sellers=[...sectors].filter(s=>s.amount!==null&&s.amount<0).sort((a,b)=>a.amount!-b.amount!).slice(0,3),latestForeign=history.at(-1),fear=marketSentiment(breadth.up,breadth.down,marketSummary?.index?.date===marketDate?marketSummary.index.changePercent:null),maxForeign=Math.max(1,...history.map(h=>Math.abs(h.amount||0)));
+ const homeBuy=useMemo(()=>enriched?homeAnomalyFlows(enriched,analytics.anomalies?.generationId===enriched.generationId?analytics.anomalies.records:[],'buy'):[],[enriched,analytics.anomalies]),homeSell=useMemo(()=>enriched?homeAnomalyFlows(enriched,analytics.anomalies?.generationId===enriched.generationId?analytics.anomalies.records:[],'sell'):[],[enriched,analytics.anomalies]);
+ useEffect(()=>{if(loading||failure||warnings||!snapshot||!baseline?.covered||snapshot.settlementVerified!==true)return;const members=new Set(aggregateDashboardSectors(snapshot,stocks).flatMap(s=>s.members.map(m=>m.symbol)));void retainDashboard(localStorage,snapshot,stocks,members).catch(()=>{});},[loading,failure,warnings,snapshot,stocks,baseline]);
+
+
+ useEffect(()=>{if(!/^\d{4}-\d{2}-\d{2}$/.test(marketDate))return;const controller=new AbortController();void fetch('/api/today-market-summary?'+new URLSearchParams({date:marketDate,refresh:'1'}),{cache:'no-store',signal:controller.signal}).then(async r=>{if(!r.ok)throw Error('MARKET_SUMMARY_UNAVAILABLE');const value=await r.json() as TodayMarketSummary;if(!controller.signal.aborted&&(value.index||value.foreign))setMarketSummary(previous=>({...value,index:value.index||previous?.index||null,foreign:value.foreign||previous?.foreign||null}));}).catch(()=>{});return()=>controller.abort();},[marketDate,summaryRefresh]);
+ const indexReading=marketSummary?.index,officialForeign=marketSummary?.foreign?.date===enriched?.date?marketSummary?.foreign||null:null,displayForeign=officialForeign?.amount??latestForeign?.amount??null;
+ function reload(){setSummaryRefresh(n=>n+1);void refreshNasAnalytics(true);}
+ function openSector(name:string){setDrawer(name);}
+ function sectorSearch(query:string){const q=query.trim().toLowerCase();if(!q)return false;const match=enriched?.sectors.find(s=>s.name.toLowerCase().includes(q));if(!match)return false;openSector(match.name);return true;}
+ return <div className="today-dashboard">
+  <div className="td-heading"><div className="td-date-line"><span>行情日 <b>{dashboardPriceDates(source)}</b></span><span>法人日 <b>{enriched?.date||source.date}</b></span><span className="td-plan-badge">市場觀察</span><span>{source?.settlementVerified?'盤後更新前顯示前一完整交易日':'法人以最近可核對報表日為準'}</span></div><button className="td-icon-button" disabled={loading} onClick={reload} aria-label="重新讀取今日資料"><RefreshCw size={16} className={loading?'spin':''}/></button></div>
+  <StockSearch compact busy={false} onSearch={onAnalyze} onSectorSearch={sectorSearch} placeholder="個股、ETF 代號 / 板塊名稱"/>
+  <div className="td-progress" role="status">{analytics.checkingVersion?'正在確認資料版本':analytics.cacheOrigin==='indexeddb'?`已從本地快取載入 ${loaded}/${total} 分片 · 資料時間 ${enriched?.date||source.date}${failure?' · 版本確認暫不可用':''}`:loading?`法人資料讀取中 ${loaded} / ${total||'…'}`:failure?`保留已取得資料 · ${failure}`:warnings?`已讀 ${loaded}/${total} 分片 · ${warnings} 項來源缺漏`:'資料已更新'}{source&&<span>{useRetained?'已保留盤後資料 · ':''}更新 {new Date(source.generatedAt).toLocaleString('zh-TW',{timeZone:'Asia/Taipei',hour12:false})}</span>}</div>
+  <>
+   <section className="td-card td-market-card">
+    <div className="td-card-heading"><h2>今日市場 <small>{enriched?.date.slice(5).replace('-','/')}</small></h2><Volume2 size={19} className="td-muted-icon"/></div>
+    <div className="td-market-layout">
+     <div className="td-market-primary"><strong className={'td-headline '+((indexReading?.changePercent||0)>=0?'td-up':'td-down')}>{indexReading?signed(indexReading.changePercent):'指數讀取中'}</strong><small>大盤{indexReading?` · ${indexReading.date.slice(5).replace('-','/')}`:''}</small><p className="td-foreign-value">{officialForeign?'外資（上市官方）':'全市場外資估算'} <b className={(displayForeign||0)>=0?'td-up':'td-down'}>{money(displayForeign)}</b></p>
+      <svg className="td-foreign-spark" viewBox="0 0 200 56" role="img" aria-label="近十日外資淨額估算"><line x1="0" x2="200" y1="28" y2="28" stroke="currentColor" opacity=".15"/>{history.map((h,i)=>h.amount===null?<text key={h.date} x={i*20+4} y="32" fill="currentColor" fontSize="8">—</text>:<rect key={h.date} x={i*20+3} y={h.amount>=0?28-Math.abs(h.amount)/maxForeign*24:28} width="12" height={Math.max(1,Math.abs(h.amount)/maxForeign*24)} rx="1" fill={h.amount>=0?'#eb754c':'#248c74'}/>)}</svg><div className="td-timeline-labels"><span>近 10 日</span><span>今日</span></div>
+     </div>
+     <div className="td-market-secondary"><div className="td-sentiment"><div><b>今日情緒</b><strong>{fear===null?'續讀中':fear} <span>{fear===null?'依來源更新':fear<35?'樂觀':fear>=75?'恐慌':fear>65?'偏恐慌':'觀望'}</span></strong></div><div className="td-sentiment-track">{fear!==null&&<i style={{left:`${fear}%`}}/>}</div><div className="td-timeline-labels"><span>樂觀</span><span>恐慌</span></div></div><p className="td-breadth">約 <b>{breadth.known?(breadth.up/breadth.known*10).toFixed(1):'計算中'} 成</b>股票上漲<br/><span>上漲 {breadth.up.toLocaleString()} · 下跌 {breadth.down.toLocaleString()} 家</span></p></div>
+    </div>
+    <div className="td-notes"><h3>盤後重點 <small>數據摘要</small></h3>{notes.length?notes.slice(0,3).map((note,i)=><p key={i}><span>{note.tag}</span><b>{note.text.split(/([+−-]\d[\d,]*(?:\.\d+)?億)/g).map((part,j)=><span key={j} className={/^[+]/.test(part)?'td-up':/^[−-]\d/.test(part)?'td-down':undefined}>{part}</span>)}</b></p>):<p className="td-note">已保留最近盤後紀錄；板塊摘要將隨來源完成核對後更新。</p>}</div>
+    <details className="td-method"><summary>資料覆蓋與計算口徑</summary><p>行情日期 {source?dashboardPriceDates(source):''}；法人基準 {enriched?.date}。{baseline?.complete?'個股覆蓋完整。':'部分個股仍待補齊，不將缺漏填零。'}大盤為 {indexReading?.source||'TAIEX 來源讀取中'}。情緒＝70% 下跌家數佔比＋30% 大盤漲跌動能（−2.5% 對應動能恐慌 100）；指數不可用時僅計漲跌家數。{officialForeign?`外資採 ${officialForeign.source} ${officialForeign.scope}，與下方上市＋上櫃個股估算長條圖口徑不同。`:'全市場外資為個股真實淨股數 × 最新收盤價估算，不是官方買賣成交金額。'}當日外資涵蓋 {latestForeign?.count||0} / {source!.masterCount} 檔。缺日不填零。</p><p>{(['TWSE','TPEx'] as const).map(m=>`${m==='TWSE'?'上市':'上櫃'} ${[...new Set(source!.quotes.filter(q=>q.market===m).map(q=>q.date))].join('、')}`).join(' ｜ ')}</p></details>
+   </section>
+   <section className="td-card td-flows-card"><div className="td-card-heading"><h2>錢流去哪</h2><div className="td-segments">{([1,5] as const).map(n=><button key={n} aria-pressed={period===n} onClick={()=>setPeriod(n)}>{n===1?'今日':'近 5 日'}</button>)}</div></div>
+    {([[buyers,'法人買最多',true],[sellers,'法人賣最多',false]] as const).map(([rows,title,positive])=><div className="td-money-group" key={title}><h3><i className={positive?'td-dot td-dot-up':'td-dot td-dot-down'}/>{title}</h3>{rows.length?rows.map(row=><button className="td-sector-row" key={row.name} onClick={()=>openSector(row.name)}><div><b>{row.name}</b><strong className={positive?'td-up':'td-down'}>{money(row.amount)}</strong></div><i className="td-money-track"><i style={{width:`${Math.abs(row.amount!)/Math.max(1,...rows.map(s=>Math.abs(s.amount!)))*100}%`,background:positive?'var(--td-up)':'var(--td-down)'}}/></i><p>{row.observed?`${positive?row.buying:row.selling}/${Math.max(row.members.length,...row.daily.map(d=>d.total))} 檔在${positive?'買':'賣'}`:loading?'個股貢獻讀取中':'成分股貢獻資料不足'}{row.leader?` · 主要來自 ${row.leader.name}`:''}{!row.complete?' · 部分期間':''}</p></button>):<p className="td-note">{sectors.some(s=>s.amount!==null)?`此基準日沒有${positive?'淨流入':'淨流出'}板塊。`:'已取得行情，板塊法人明細續讀中。'}</p>}</div>)}
+    <p className="td-footnote">淨額依最新收盤價估算 · 板塊成分可能重疊</p>
+   </section>
+   <section className="td-card td-unusual-card"><div className="td-card-heading"><h2>法人異常</h2><button onClick={onRanking}>看全部 <ArrowRight size={14}/></button></div>
+    {([[homeBuy.length?homeBuy:abnormal.filter(r=>r.amount>0).slice(0,3),'被大買',true],[homeSell.length?homeSell:abnormal.filter(r=>r.amount<0).slice(-3).reverse(),'被大賣',false]] as const).map(([rows,title,positive])=><div className="td-stock-group" key={title}><h3><i className={positive?'td-dot td-dot-up':'td-dot td-dot-down'}/>{title}</h3>{rows.length?rows.map(row=><button key={row.symbol} onClick={()=>onAnalyze(row.symbol)}><span><b>{row.name}</b> <small>{row.symbol}</small></span><span className={(row.pct||0)>=0?'td-up':'td-down'}>{signed(row.pct)}</span><strong className={positive?'td-up':'td-down'}>{money(row.amount)}</strong><ArrowRight size={12}/></button>):<p className="td-note">{loading?'法人明細續讀中…':facts.length?'基準日未出現此方向的法人淨額。':'已保留行情，法人明細正由來源續讀。'}</p>}</div>)}<p className="td-footnote">優先顯示 Z20 異常；未達門檻時顯示當日淨額觀察，非個別大戶交易辨識</p>
+   </section>
+   <button className="td-replay-entry" onClick={()=>{setSector('');setReplay(true);}}><span><b>板塊資金輪動回放</b><small>近 20 個交易日，資金怎麼移動</small></span><ArrowRight size={20}/></button>
+   <InstitutionalSignals snapshot={enriched} stocks={facts} onPick={onAnalyze}/>
+  </>
+  {drawer&&enriched&&<TodaySectorDrawer snapshot={enriched} stocks={facts} name={drawer} onClose={()=>setDrawer('')} onPick={onAnalyze} onReplay={()=>{setSector(drawer);setReplay(true);}}/>}
+  {replay&&enriched&&<SectorRotationPlayback onPick={onAnalyze} snapshot={enriched} stocks={facts} loading={loading} initialSector={sector} onClose={()=>setReplay(false)}/>}
+ </div>;
+}

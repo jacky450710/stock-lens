@@ -1,0 +1,8 @@
+'use client';
+import {useMemo,useState} from 'react';
+import {institutionalSignals,screenFacts} from '@/lib/institutional-screener';
+import type {TodaySnapshot,TodayStock} from '@/lib/today-dashboard-model';
+export function InstitutionalSignals({snapshot,stocks,onPick}:{snapshot:TodaySnapshot|null;stocks:TodayStock[];onPick:(symbol:string)=>void}){
+ const groups=useMemo(()=>institutionalSignals(screenFacts(snapshot,stocks),snapshot?.settledDate||snapshot?.date||''),[snapshot,stocks]),[expanded,setExpanded]=useState('');
+ return <section className="td-card td-signals"><div className="td-card-heading"><h2>同買與連買觀察</h2><small>{snapshot?.settledDate||snapshot?.date}</small></div>{groups.map(g=><div className="td-signal-group" key={g.id}><button className="td-signal-heading" aria-expanded={expanded===g.id} onClick={()=>setExpanded(expanded===g.id?'':g.id)}><b>{g.title}</b><strong>{g.rows.length} <small>檔</small><span>{expanded===g.id?' 收合':' 展開'}</span></strong></button>{g.rows.slice(0,expanded===g.id?g.rows.length:3).map(r=>{const shares=g.id==='together'?r.foreign+r.trust:g.id==='foreign'?r.foreignStreakShares:r.trustStreakShares,streak=g.id==='foreign'?r.foreignStreak:r.trustStreak;return <button className="td-signal-stock" key={r.market+r.symbol} onClick={()=>onPick(r.symbol)}><span><b>{r.name}</b> <small>{r.symbol}</small></span><small>{g.id==='together'?'同買':`${r.streakCapped?'至少 ':''}${streak} 日連買`}</small><strong className="td-up">{r.price===null?`${(shares/1000).toLocaleString()} 張`:`+${(shares*r.price/1e8).toFixed(2)}億`}</strong></button>})}{!g.rows.length&&<p className="td-note">此資料日尚無符合條件的個股；已取得紀錄持續顯示。</p>}</div>)}<p className="td-footnote">上市＋上櫃 · 同買為當日外資＋投信淨額；連買金額為已觀測連買期間合計，以最新收盤價估算。讀取中家數持續累加。</p></section>;
+}

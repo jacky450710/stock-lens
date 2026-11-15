@@ -1,0 +1,12 @@
+import {readUniverse,normalizeMaster} from './etf-universe';
+import bootstrap from './data/etf-universe-official.json';
+import {fetchIssuerReports} from './etf-issuers';
+import {validatePair,holdingChanges} from './etf-model';
+import {isHotEtf} from './etf-production-universe';
+const cached=new Map<string,{at:number;task:Promise<any>}>();
+/** Current issuer disclosure is useful independently of a verified historical comparison pair. */
+export async function officialEtfRead(kind:string,selected?:string,force=false){
+ const saved=await readUniverse(),masters=saved.length?saved:normalizeMaster(bootstrap.data,'TWSE',bootstrap.source,bootstrap.fetchedAt,new Set(bootstrap.activeCodes),new Set(bootstrap.passiveCodes));const funds=masters.filter(f=>isHotEtf(f.etfCode)&&f.kind===kind);const fund=funds.find(f=>f.etfCode===selected)||(!selected?funds[0]:null);if(!fund)return {status:'unavailable',errorCode:'ETF_VERIFIED_UNIVERSE_OR_FUND_MISSING',persisted:false};
+ const hit=cached.get(fund.etfCode);if(hit&&Date.now()-hit.at<(force?60000:900000))return hit.task;
+ const task=fetchIssuerReports(fund,['0050','0056','00878','00981A'].includes(fund.etfCode),undefined,{readOnly:true,compare:true}).then(result=>{const ordered=result.reports.sort((a,b)=>b.dataDate.localeCompare(a.dataDate)),current=ordered[0]||null,previous=ordered.find(r=>r.dataDate<current?.dataDate)||null;let comparison:any=null;if(current&&previous){const pair={etfCode:fund.etfCode,current,previous};validatePair(pair);comparison={currentDate:current.dataDate,previousDate:previous.dataDate,rows:holdingChanges(pair,{}),status:'CORPORATE_ACTION_COVERAGE_REQUIRED',canRank:false};}console.info(JSON.stringify({event:'official_etf_read',etf:fund.etfCode,status:current?'verified':'unavailable',date:current?.dataDate||null,count:current?.rows.length||0,previousDate:previous?.dataDate||null,previousCount:previous?.rows.length||0,attempts:result.attempts.map(a=>({httpStatus:a.httpStatus,reason:a.reason})),persisted:false}));return {status:current?'verified':'unavailable',fund,current,previous,comparison,availableFunds:masters.filter(f=>['0050','0056','00878','00981A'].includes(f.etfCode)).map(f=>({etfCode:f.etfCode,etfName:f.etfName,kind:f.kind})),attempts:result.attempts,comparisonStatus:previous?'CORPORATE_ACTION_COVERAGE_REQUIRED':'PREVIOUS_VERIFIED_HOLDINGS_REQUIRED',canRank:false,persisted:false};});if(cached.size>=10)cached.delete(cached.keys().next().value!);cached.set(fund.etfCode,{at:Date.now(),task});return task;
+}

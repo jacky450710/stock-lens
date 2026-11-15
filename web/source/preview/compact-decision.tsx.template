@@ -1,0 +1,9 @@
+import React,{useState} from 'react';import {createRoot} from 'react-dom/client';
+import ResonanceChart from '__COMPONENT__';
+import {PremiumThemeProvider,PremiumThemeToggle} from '__THEME__';
+import {compactModel} from '../tests/compact-chart-fixture';
+const symbol=new URLSearchParams(location.search).get('stock')||'8996';
+const models=Object.fromEntries(['dense','overlap','upper','lower'].map(s=>[s,compactModel(s,symbol)]));
+function App(){const [scenario,setScenario]=useState('dense');const model=models[scenario];(window as any).__chartModel=model;
+return <PremiumThemeProvider><main className="premium-preview premium-main premium-production"><div style={{display:'flex',justifyContent:'space-between',alignItems:'center'}}><h1 style={{fontSize:22}}>{symbol==='8996'?'8996 高力':'2330 一般價位'} · 60 分 K 排版預覽</h1><PremiumThemeToggle/></div><p style={{fontSize:14,color:'var(--mm-secondary)'}}>__PHASE__ · 合成資料，非真實行情或使用者截圖。無取數、無上傳。</p><nav style={{display:'flex',gap:6,flexWrap:'wrap',marginBottom:16}}>{[['dense','密集價位'],['overlap','完全重合'],['upper','貼近上緣'],['lower','貼近下緣']].map(([key,name])=><button data-case={key} key={key} style={{padding:10,minHeight:44,color:'var(--mm-text)',background:'var(--mm-card)',border:'1px solid var(--mm-border)',borderRadius:8}} aria-pressed={scenario===key} onClick={()=>setScenario(key)}>{name}</button>)}</nav><section className="panel"><div className="panel-head"><h2>60 分共振詳圖 · __PHASE__</h2></div><ResonanceChart model={model} zone={null} onPick={()=>{}} currentPrice={symbol==='8996'?4342.5:125}/></section></main></PremiumThemeProvider>;}
+createRoot(document.getElementById('root')!).render(<App/>);

@@ -1,0 +1,4 @@
+'use client';
+import {useEffect,useState} from 'react';
+import {onAuthChange,profile,session} from '@/lib/supabase-client';
+export function MemberBanner(){const [info,setInfo]=useState<any>(null);useEffect(()=>{const update=()=>session()?profile().then(setInfo).catch(()=>setInfo(null)):setInfo(null);update();window.addEventListener('membership-updated',update);const off=onAuthChange(update);return()=>{window.removeEventListener('membership-updated',update);off()}},[]);const active=info?.expires_at&&new Date(info.expires_at)>new Date();return <div className="member-banner"><span>{info?.suspended?'帳號已暫停':active?'💎 會員有效，可進行個股分析':info?`🎁 剩餘 ${info.remaining} 次免費分析`:'🎁 Email 註冊即享 5 次免費個股分析'}</span><div><a href="/account">會員中心 →</a>{info?.role==='admin'&&<a href="/admin">管理後台</a>}<a href="/membership-preview">體驗流程預覽</a></div></div>}

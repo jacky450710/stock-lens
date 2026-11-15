@@ -1,0 +1,4 @@
+import {cp,mkdir,readFile,writeFile,rm,stat} from 'node:fs/promises';
+import {resolve,relative} from 'node:path';
+export async function preparePages(root,out){root=resolve(root);out=resolve(out);if(out===root||!relative(root,out)||relative(root,out).startsWith('..')||/(^|\/)data(\/|$)/.test(out))throw Error('UNSAFE_PAGES_OUTPUT');await stat(resolve(root,'dist/server/index.js'));await stat(resolve(root,'dist/client'));await mkdir(out,{recursive:true});await cp(resolve(root,'dist/client'),out,{recursive:true});await mkdir(resolve(out,'_worker.js'),{recursive:true});await cp(resolve(root,'dist/server'),resolve(out,'_worker.js'),{recursive:true});await writeFile(resolve(out,'_routes.json'),JSON.stringify({version:1,include:['/*'],exclude:[]}));return out;}
+if(process.argv[1]?.endsWith('prepare-pages.mjs')&&process.argv[2])console.log(await preparePages(process.cwd(),process.argv[2]));

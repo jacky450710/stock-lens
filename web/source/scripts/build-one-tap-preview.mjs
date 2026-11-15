@@ -1,0 +1,6 @@
+import {build} from 'esbuild';
+import {readFileSync,writeFileSync,mkdirSync,readdirSync} from 'node:fs';
+const r=await build({entryPoints:['preview/one-tap-ui.tsx'],bundle:true,format:'iife',platform:'browser',target:'es2022',jsx:'automatic',minify:true,write:false,outfile:'preview.js',define:{'process.env.NODE_ENV':'"production"'},alias:{'@':process.cwd()}});
+const js=r.outputFiles[0].text.replace(/<\/script/gi,'<\\/script');
+const css=readdirSync('dist/client/assets').filter(f=>f.endsWith('.css')).map(f=>readFileSync('dist/client/assets/'+f,'utf8')).join('\n');
+mkdirSync('tools',{recursive:true});writeFileSync('tools/one-tap-ui-preview.html',`<!doctype html><html lang="zh-Hant" data-premium-preview data-theme="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none';script-src 'unsafe-inline';style-src 'unsafe-inline';img-src data:;connect-src 'none';font-src 'none';base-uri 'none';form-action 'none'"><title>Stock Lens 一鍵分析 · 離線預覽</title><style>${css}</style></head><body><div id="root"></div><script>${js}</script></body></html>`);console.log('Offline preview built; no server requests.');

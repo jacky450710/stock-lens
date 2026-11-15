@@ -1,0 +1,14 @@
+import {fixture} from '../tests/decision-fixture.mjs';
+import {writeFileSync} from 'node:fs';
+const f=fixture(),source='本地合成預覽資料';
+f.previewOnly=true;f.previewDisclosure='本地合成資料，非當日行情';
+for(const bar of [...f.bars,...f.adjustedBars])bar.source=source;
+f.datasets.institutional.value.days=f.datasets.institutional.value.days.map((r,i)=>{const foreign=Math.round((Math.sin(i*.42)+.36)*920000),trust=Math.round((Math.cos(i*.66)+.12)*260000),dealer=Math.round(Math.sin(i*.79)*90000);return {...r,foreign,trust,dealer,total:foreign+trust+dealer,source}});
+f.revenueHistory=f.revenueHistory.map((r,i)=>({...r,revenue:Math.round(1000000000+i*25000000+Math.sin(i*.8)*90000000),source}));f.datasets.revenue.value.rows=f.revenueHistory;
+for(const metric of Object.values(f.valuation))metric.source=source;
+f.industry='半導體';f.company={industry:'半導體'};f.datasets.companyProfile={status:'ready',value:{symbol:f.id,source,industry:'半導體'}};
+f.etfDecisionFlow={symbol:f.id,currentDate:f.bars.at(-1).date,previousDate:f.bars.at(-2).date,coverage:2,validation:{valid:true,complete:true,ratio:1},stale:false,funds:['active','passive'].map((kind,i)=>({etfCode:i?'0050':'00981A',kind,currentDate:f.bars.at(-1).date,previousDate:f.bars.at(-2).date,sharesDelta:20000,weightDelta:.12,direction:'buy',adjustmentStatus:'verified-no-share-action',comparable:true,source}))};
+f.newsSnapshot={...f.newsSnapshot,news:[],status:'unavailable'};f.datasets.news.value=f.newsSnapshot;
+const peer={status:'complete',sampleCount:8,q1:15,q3:24,median:19,dataDate:f.bars.at(-1).date,stale:false,source};
+writeFileSync(new URL('./fixture.json',import.meta.url),JSON.stringify({disclosure:f.previewDisclosure,data:f,peer},null,2)+'\n');
+console.log('Synthetic preview fixture generated; no database or provider access.');

@@ -1,0 +1,10 @@
+{
+  "sourceSite": "appgprj_6ac7d3e5dd448191a733e606cae4b7b2",
+  "lockedSite": "appgprj_6ad569d4c89c8191a573bd4568f3bcda",
+  "contract": "shared-cache-foreground-priority",
+  "paths": [
+    "web/source",
+    "web/locked"
+  ],
+  "cloudflarePublished": false
+}

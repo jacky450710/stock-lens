@@ -1,0 +1,544 @@
+"use client";
+import "./sector-flow.css";
+import {safeFlowTime,flowStatusLine} from '@/lib/flow-presentation';
+import {reclassifyRows} from '@/lib/classification-snapshot';
+import {INDUSTRY_FILTERS,matchesIndustry} from '@/lib/industry-classification';
+import {mergeDatedRows} from "@/lib/sector-leaders";
+import {researchSectorFrame,sectorFlowDetail} from "@/lib/fund-sector-model";
+import {QUADRANTS,placeQuadrantBubbles} from "@/lib/fund-bubble-layout";
+import {SectorFlowDetail} from "./sector-flow-detail";
+import { useEffect, useMemo, useState, useRef } from "react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  Flame,
+  Pause,
+  Play,
+  Table2,
+  Orbit,
+} from "lucide-react";
+import {buildSectorSnapshots,type SectorSnapshotFrame } from "@/lib/sector-snapshot";
+import {
+  assessInstitutionalResonance,
+  resonanceClass,
+  type InstitutionalAmounts,
+  type Resonance,
+  type ResonanceKind,
+} from "@/lib/institutional-resonance";
+
+type Investor = "total" | "foreign" | "trust" | "dealer";
+type FlowRow = {
+  id: string;
+  name: string;
+  industry: string;
+  majorIndustry?: string;
+  fundTheme?: string;
+  segment?: string;
+  classificationConfidence?: "High" | "Medium" | "Low";
+  market?: string;
+  business?: string | null;
+  themeSource?: string | null;
+  foreign: number|null;
+  trust: number|null;
+  dealer: number|null;
+  total: number|null;
+  close?: number | null;
+  changePct?: number | null;
+  volume?: number | null;
+  turnover?: number | null;
+};
+type Day = { date: string; rows: FlowRow[] };
+type Sector = {
+  name: string;
+  major: string;
+  theme: string;
+  rows: FlowRow[];
+  flows?: Record<Investor, number>;
+  netShares: number;
+  netAmount: number;
+  turnover: number;
+  strength: number;
+  acceleration: number;
+  breadth: number;
+  positive: number;
+  count: number;
+  activity: number;
+  hotScore: number;
+  x: number;
+  y: number;
+  size: number;
+  quadrant: string;
+  sampleHistoryReady?:boolean;
+  coverageCount?:number;
+  resonance?: Resonance;
+  amounts?: InstitutionalAmounts;
+  recentAmounts?: InstitutionalAmounts[];
+};
+const investorLabels: Record<Investor, string> = {
+  total: "三大法人",
+  foreign: "外資",
+  trust: "投信",
+  dealer: "自營商",
+};
+const periods = [1, 5, 10, 20] as const;
+const money = (n: number) =>
+  `${n >= 0 ? "+" : "−"}${Math.abs(n).toLocaleString("zh-TW", { maximumFractionDigits: 1 })}億`;
+const pct = (n: number) =>
+  `${n >= 0 ? "+" : ""}${n.toLocaleString("zh-TW", { maximumFractionDigits: 2 })}%`;
+const clamp = (n: number, a: number, b: number) => Math.max(a, Math.min(b, n));
+const resonanceFilters: { id: "all" | ResonanceKind; label: string }[] = [
+  { id: "all", label: "全部" },
+  { id: "collaboration", label: "🟡 土洋合作" },
+  { id: "foreign", label: "🔵 外資主導" },
+  { id: "trust", label: "🟠 投信主導" },
+  { id: "dealer", label: "🟣 自營主導" },
+  { id: "abandon", label: "🔴 三大棄守" },
+];
+function dailyStrength(days:Day[],end:number,kind:Investor,major:string,cash=false){if(end<0)return new Map<string,number>();return new Map(researchSectorFrame(days,end,1,kind,major).map(s=>[s.name,cash?s.netAmount:s.strength]));}
+export function FundFlowMap({
+  days,
+  frames: sourceFrames = [],
+  rows: sourceRows,
+  date,
+  source,
+  fetchedAt,
+  historyLoading = false,
+  marketSources = [],
+  candidateRows: sourceCandidateRows = [],
+  candidateDate = null,
+  onPick,
+  nasCashFlow=false,
+}: {
+  nasCashFlow?:boolean;
+  days: Day[];
+  frames?: SectorSnapshotFrame[];
+  rows: FlowRow[];
+  date: string;
+  source: string;
+  fetchedAt: string;
+  historyLoading?: boolean;
+  marketSources?:any[];
+  candidateRows?: FlowRow[];
+  candidateDate?: string|null;
+  onPick: (id: string) => void;
+}) {
+  const [focusMode,setFocusMode]=useState(true),[quadrantFilter,setQuadrantFilter]=useState('all');
+  const [taxonomyFilter,setTaxonomyFilter]=useState('all');
+  const candidateRows=useMemo(()=>reclassifyRows(sourceCandidateRows).filter(r=>matchesIndustry(r,taxonomyFilter)),[sourceCandidateRows,taxonomyFilter]);
+  const rows=useMemo(()=>reclassifyRows(sourceRows).filter(r=>matchesIndustry(r,taxonomyFilter)),[sourceRows,taxonomyFilter]);
+  const classifiedDays=useMemo(()=>(days||[]).map(d=>({...d,rows:reclassifyRows(d.rows).filter(r=>matchesIndustry(r,taxonomyFilter))})),[days,taxonomyFilter]);
+  const frames=useMemo(()=>taxonomyFilter==='all'?sourceFrames:buildSectorSnapshots(classifiedDays),[sourceFrames,classifiedDays,taxonomyFilter]);
+  const normalized = useMemo(() => {
+    const frameDates = [...new Set(frames.map((f) => f.date))].sort();
+    if(candidateDate&&candidateRows.length&&!frameDates.includes(candidateDate))frameDates.push(candidateDate);frameDates.sort();
+    if (frameDates.length)
+      return frameDates.map((d) => ({ date: d, rows: mergeDatedRows((classifiedDays || []).find(day=>day.date===d)?.rows || [],d===date?rows:[],candidateDate===d?candidateRows:[]) }));
+    const ordered = [...(classifiedDays || [])]
+      .filter((d) => d.date !== date)
+      .sort((a, b) => a.date.localeCompare(b.date));
+    ordered.push({ date, rows:mergeDatedRows((classifiedDays||[]).find(d=>d.date===date)?.rows||[],rows,candidateDate===date?candidateRows:[]) });
+    return ordered.slice(nasCashFlow?-25:-20);
+  }, [classifiedDays, frames, rows, date,candidateRows,candidateDate,nasCashFlow]);
+  const historyReady =
+    new Set(frames.map((f) => f.date)).size >= 10 || normalized.length >= 10;
+  const [period, setPeriod] = useState<(typeof periods)[number]>(1),
+    [kind, setKind] = useState<Investor>("total"),
+    [index, setIndex] = useState(Math.max(0, normalized.length - 1)),
+    [playing, setPlaying] = useState(false),
+    [view, setView] = useState<"map" | "list">("map"),
+    [major, setMajor] = useState("全部"),
+    [resFilter, setResFilter] = useState<"all" | ResonanceKind>("all"),
+    [selectedName, setSelectedName] = useState(""),
+    [mobile, setMobile] = useState(false);
+  useEffect(() => {
+    const media = matchMedia("(max-width:760px)"),
+      sync = () => setMobile(media.matches);
+    sync();
+    media.addEventListener("change", sync);
+    return () => media.removeEventListener("change", sync);
+  }, []);
+  useEffect(
+    () => setIndex(Math.max(0, normalized.length - 1)),
+    [normalized.length,date],
+  );
+  useEffect(() => {
+    if (!playing || normalized.length < 2) return;
+    const t = setInterval(
+      () =>
+        setIndex((i) => {
+          if (i >= normalized.length - 1) {
+            setPlaying(false);
+            return i;
+          }
+          return i + 1;
+        }),
+      1450,
+    );
+    return () => clearInterval(t);
+  }, [playing, normalized.length]);
+  const researchBase=useMemo(()=>researchSectorFrame(normalized,index,period,kind,'全部'),[normalized,index,period,kind]);
+  const majors=useMemo(()=>['全部',...new Set(researchBase.map(s=>s.major))],[researchBase]);
+  const sectors = useMemo(() => {
+    const base:Sector[]=researchBase.filter(s=>major==='全部'||s.major===major).map(s=>({...s,strength:nasCashFlow?s.netAmount:s.strength})),recent=Array.from({length:5},(_,i)=>dailyStrength(normalized,index-i,kind,major,nasCashFlow)),prior=Array.from({length:5},(_,i)=>dailyStrength(normalized,index-5-i,kind,major,nasCashFlow));
+    for (const s of base) {
+        const avg = (set: Map<string, number>[]) => {
+          const vals = set
+            .map((m) => m.get(s.name))
+            .filter((v): v is number => v !== undefined);
+          return vals.length
+            ? vals.reduce((a, b) => a + b, 0) / vals.length
+            : 0;
+        };
+        const recentAvg = avg(recent),
+          priorAvg = avg(prior);
+        s.sampleHistoryReady=historyReady&&[...recent,...prior].every(m=>m.has(s.name));s.acceleration = s.sampleHistoryReady ? recentAvg - priorAvg : 0;
+      s.hotScore =
+        historyReady && s.strength > 0 && s.acceleration > 0
+          ? s.acceleration *
+            (s.breadth / 100) *
+            (1 + Math.min(2, s.activity / 12))
+          : 0;
+    }
+    const absX = base.map((s) => Math.abs(s.strength)).sort((a, b) => a - b),
+      absY = base.map((s) => Math.abs(s.acceleration)).sort((a, b) => a - b),
+      xScale = Math.max(
+        0.01,
+        mobile
+          ? absX[Math.floor(absX.length * 0.88)] || absX.at(-1) || 1
+          : Math.max(...absX, 1),
+      ),
+      yScale = Math.max(
+        0.01,
+        mobile
+          ? absY[Math.floor(absY.length * 0.88)] || absY.at(-1) || 1
+          : Math.max(...absY, 1),
+      ),
+      importance = base.map(
+        (s) => Math.log1p(Math.abs(s.netAmount)) * 0.62 + s.activity * 0.38,
+      ),
+      minI = Math.min(...importance, 0),
+      maxI = Math.max(...importance, 1),
+      edge = mobile ? 15 : 7,
+      span = mobile ? 35 : 42;
+    for (const [i, s] of base.entries()) {
+      s.x = clamp(50 + (s.strength / xScale) * span, edge, 100 - edge);
+      s.y = s.sampleHistoryReady
+        ? clamp(50 - (s.acceleration / yScale) * span, edge, 100 - edge)
+        : Number.NaN;
+      s.size = 38 + ((importance[i] - minI) / (maxI - minI || 1)) * 27;
+      s.quadrant = s.netAmount===0?"平衡":s.sampleHistoryReady
+        ? s.strength >= 0
+          ? s.acceleration >= 0
+            ? "加速流入"
+            : "流入放緩"
+          : s.acceleration < 0
+            ? "加速流出"
+            : "流出放緩"
+        : "歷史更新中";
+    }
+    return base.sort((a, b) => b.activity - a.activity);
+  }, [
+    nasCashFlow,
+    normalized,
+    index,
+    researchBase,
+    kind,
+    major,
+    mobile,
+    historyReady,
+  ]);
+  const signaled = useMemo(() => {
+    return sectors.map(sector=>{const investorAmount=(investor:Investor,p:number,through:string)=>{const d=sectorFlowDetail(sector.name,normalized,through,p,investor);return d?.complete&&d.amount!==null?d.amount:Number.NaN;};const through=normalized[index]?.date||date,amounts={foreign:investorAmount('foreign',period,through),trust:investorAmount('trust',period,through),dealer:investorAmount('dealer',period,through)},recentAmounts=normalized.slice(Math.max(0,index-4),index+1).map(d=>({foreign:investorAmount('foreign',1,d.date),trust:investorAmount('trust',1,d.date),dealer:investorAmount('dealer',1,d.date)}));return {...sector,amounts,recentAmounts,resonance:assessInstitutionalResonance(amounts,sector.turnover,recentAmounts)};});
+  },[sectors,normalized,index,date,period]);
+  const filtered = useMemo(
+    () =>
+      resFilter === "all"
+        ? signaled
+        : signaled.filter((s) => s.resonance?.kind === resFilter),
+    [signaled, resFilter],
+  );
+  const canvasRef=useRef<HTMLDivElement>(null);
+  const [canvasWidth,setCanvasWidth]=useState(320),[bubblePage,setBubblePage]=useState(0);
+  useEffect(()=>{const node=canvasRef.current;if(!node)return;const sync=()=>setCanvasWidth(node.clientWidth||320);const observer=new ResizeObserver(sync);observer.observe(node);return ()=>observer.disconnect();},[view]);
+  const placement=useMemo(()=>placeQuadrantBubbles(filtered.filter(s=>quadrantFilter==='all'||s.quadrant===quadrantFilter),focusMode,canvasWidth,bubblePage),[filtered,quadrantFilter,focusMode,canvasWidth,bubblePage]);
+  const visible=placement.nodes,
+    selected = signaled.find((s) => s.name === selectedName) || visible[0] || signaled[0],
+    hotspots = historyReady
+      ? [...signaled]
+          .filter((s) => s.hotScore > 0)
+          .sort((a, b) => b.hotScore - a.hotScore)
+          .slice(0, 5)
+      : [],
+    current = normalized[index];
+  useEffect(() => {
+    if (selectedName && !sectors.some((s) => s.name === selectedName))
+      setSelectedName("");
+  }, [sectors, selectedName]);
+  if (!current)
+    return (
+      <div className="hub-empty">
+        目前沒有可用的法人交易日資料；未取得資料不會補成 0。
+      </div>
+    );
+  return (
+    <div className="fund-flow-v1">
+      {!nasCashFlow&&<p className="flow-status-line" role="status">{flowStatusLine(candidateDate||date,marketSources)}</p>}
+      {normalized.slice(0,index+1).length<period&&<p className="flow-coverage-note">僅涵蓋 {normalized.slice(0,index+1).length}／{period} 個交易日，本期間座標暫不計算。</p>}
+      <div className="fund-controls">
+        <div className="control-group" role="group" aria-label="時間區間">
+          <span>時間區間</span>
+          {periods.map((p) => (
+            <button
+              key={p}
+              aria-pressed={period === p}
+              onClick={() => setPeriod(p)}
+            >
+              {p === 1 ? "今日" : `${p}日`}
+            </button>
+          ))}
+        </div>
+        <div className="control-group" role="group" aria-label="法人選擇">
+          <span>法人選擇</span>
+          {(Object.keys(investorLabels) as Investor[]).map((k) => (
+            <button
+              key={k}
+              aria-pressed={kind === k}
+              onClick={() => setKind(k)}
+            >
+              {investorLabels[k]}
+            </button>
+          ))}
+        </div>
+        <div className="flow-transport">
+          <button
+            aria-label="上一個交易日"
+            disabled={index === 0}
+            onClick={() => {
+              setPlaying(false);
+              setIndex((i) => Math.max(0, i - 1));
+            }}
+          >
+            <ChevronLeft />
+          </button>
+          <button
+            className="play"
+            onClick={() => {
+              if (index === normalized.length - 1) setIndex(0);
+              setPlaying((v) => !v);
+            }}
+          >
+            {playing ? (
+              <>
+                <Pause />
+                暫停
+              </>
+            ) : (
+              <>
+                <Play />
+                播放
+              </>
+            )}
+          </button>
+          <button
+            aria-label="下一個交易日"
+            disabled={index === normalized.length - 1}
+            onClick={() => {
+              setPlaying(false);
+              setIndex((i) => Math.min(normalized.length - 1, i + 1));
+            }}
+          >
+            <ChevronRight />
+          </button>
+          <strong>{current.date}</strong>
+        </div>
+      </div>
+      <div className="fund-layout">
+        <aside className="industry-filter compact-industry-filter"><label className="taxonomy-filter-label">產業分類<select aria-label="資金星圖產業篩選" value={taxonomyFilter} onChange={e=>{setTaxonomyFilter(e.target.value);setMajor("全部");setSelectedName("");}}>{INDUSTRY_FILTERS.map(f=><option key={f.id} value={f.id}>{f.label}</option>)}</select></label><label className="taxonomy-filter-label">大產業<select aria-label="資金流向大產業" value={major} onChange={e=>{setMajor(e.target.value);setSelectedName("");}}>{majors.map(m=><option key={m} value={m}>{m}（{m==='全部'?researchBase.length:researchBase.filter(s=>s.major===m).length}）</option>)}</select></label></aside>
+        <section className="star-main">
+          <div className="star-heading">
+            <div>
+              <b>
+                <Orbit /> 資金星圖
+              </b>
+
+            </div>
+            <div className="view-toggle">
+              <button
+                aria-pressed={view === "map"}
+                onClick={() => setView("map")}
+              >
+                <Orbit />
+                星圖
+              </button>
+              <button
+                aria-pressed={view === "list"}
+                onClick={() => setView("list")}
+              >
+                <Table2 />
+                列表
+              </button>
+            </div>
+          </div>
+          <div
+            className="resonance-filters"
+            role="group"
+            aria-label="法人共振篩選"
+          >
+            {resonanceFilters.map((filter) => (
+              <button
+                key={filter.id}
+                aria-pressed={resFilter === filter.id}
+                onClick={() => {
+                  setResFilter(filter.id);
+                  setSelectedName("");
+                }}
+              >
+                {filter.label}
+              </button>
+            ))}
+          </div>
+          <div className="quadrant-summary" role="group" aria-label="四象限板塊篩選"><button aria-pressed={quadrantFilter==='all'} onClick={()=>setQuadrantFilter('all')}>全部象限</button>{QUADRANTS.map(q=><button key={q.id} aria-pressed={quadrantFilter===q.id} onClick={()=>{setQuadrantFilter(q.id);setSelectedName('')}}>{q.label} <b>{filtered.filter(s=>s.quadrant===q.id).length}</b></button>)}<span>逆勢買超 {filtered.filter(s=>s.netAmount>0&&(sectorFlowDetail(s.name,normalized,current.date,1,kind)?.priceChange??0)<0).length} 個板塊</span></div>
+          <div className="bubble-density" role="group" aria-label="泡泡顯示密度"><button aria-pressed={focusMode} onClick={()=>setFocusMode(true)}>重點 · 每象限最多4個</button><button aria-pressed={!focusMode} onClick={()=>setFocusMode(false)}>全部</button><details className="compact-density-help"><summary>顯示說明</summary><p>同象限內分離排布，精確強度見列表；四象限同屏；全部模式分頁顯示，每象限每頁最多4個。</p></details></div>
+          {!focusMode&&<div className="bubble-density"><button disabled={placement.currentPage===0} onClick={()=>setBubblePage(placement.currentPage-1)}>上一頁</button><span>{placement.currentPage+1} / {placement.pages}</span><button disabled={placement.currentPage+1>=placement.pages} onClick={()=>setBubblePage(placement.currentPage+1)}>下一頁</button></div>}
+          {view === "map" ? (
+            <div ref={canvasRef} className="star-scroll sector-star-scroll">
+              {!visible.length&&<p className="flow-coverage-note" role="status">尚無足夠的逐日資料定位象限；可切換列表與板塊詳情查看已知資金。</p>}
+              <div
+                className="star-canvas sector-star-canvas"
+                style={{height:placement.height}}
+                role="group"
+                aria-label={`${current.date} ${investorLabels[kind]}資金星圖`}
+              >
+                <div className="axis axis-x" />
+                <div className="axis axis-y" /><span className="sector-origin" aria-hidden="true">0</span>
+                <span className="q q1">
+                  漲潮<small>加速流入</small>
+                </span>
+                <span className="q q2">
+                  觀望<small>流出但放緩</small>
+                </span>
+                <span className="q q3">
+                  退潮<small>加速流出</small>
+                </span>
+                <span className="q q4">
+                  輪動<small>流入但放緩</small>
+                </span>
+                <span className="axis-label x-left">← 資金流出</span>
+                <span className="axis-label x-right">資金流入 →</span>
+                <span className="axis-label y-top">↑ 資金加速</span>
+                <span className="axis-label y-bottom">↓ 資金減速</span>
+                {visible.filter((s) => Number.isFinite(s.y)).map((s) => {
+                  const diameter = s.diameter;
+                  return (
+                    <button
+                      key={s.name}
+                      className={`fund-bubble ${s.quadrant === "加速流入" ? "hot" : s.quadrant === "流入放緩" ? "warm" : s.quadrant === "加速流出" ? "cold" : "turn"} ${resonanceClass(s.resonance!)}`}
+                      style={{
+                        left: `${s.x}%`,
+                        top: `${s.y}%`,
+                        width: diameter,
+                        height: diameter,
+                      }}
+                      onClick={() => setSelectedName(s.name)}
+                      aria-label={`${s.name} ${money(s.netAmount)}，${s.quadrant}${s.resonance?.kind !== "none" ? `，${s.resonance?.label}` : ""}`}
+                    >
+                      {s.resonance?.kind !== "none" && (
+                        <i className="resonance-mark" aria-hidden="true">
+                          {s.resonance?.kind === "collaboration" &&
+                          s.resonance.level === 3
+                            ? "✨"
+                            : s.resonance?.icon}
+                        </i>
+                      )}
+                      <b title={s.name}>{s.name}</b>
+                      <span>{s.coverageCount!==undefined&&s.coverageCount<s.count?'≈ ':''}{money(s.netAmount)}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ) : (
+            <div className="fund-list">
+              <div className="fund-list-head">
+                <span>細分板塊</span>
+                <span>法人估算</span>
+                <span>{nasCashFlow?"淨額（億）":"強度"}</span>
+                <span>加速度</span>
+                <span>廣度</span>
+              </div>
+              {filtered.map((s) => (
+                <button
+                  key={s.name}
+                  onClick={() => {
+                    setSelectedName(s.name);
+                    setView("map");
+                  }}
+                >
+                  <span>
+                    <b title={s.name}>{s.name}</b>
+                    <small>
+                      {s.major} → {s.theme}
+                    </small>
+                  </span>
+                  <strong className={s.netAmount >= 0 ? "red" : "green"}>
+                    {money(s.netAmount)}
+                  </strong>
+                  <span>{nasCashFlow?money(s.strength):pct(s.strength)}</span>
+                  <span>{historyReady ? (nasCashFlow?money(s.acceleration):pct(s.acceleration)) : "—"}</span>
+                  <span>{Math.round(s.breadth)}%</span>
+                </button>
+              ))}
+            </div>
+          )}
+          <details className="flow-meta"><summary>資料詳情</summary>
+            金額為已知成分股小計，≈ 表示成分資料未齊。泡泡大小與 X 軸依法人估算淨額絕對規模，Y 軸為近 5 日與前 5
+            日平均資金變化差。法人金額以股數×可取得最新收盤價估算。
+            {!historyReady && (
+              <>
+                <br />
+                <b>
+                  {historyLoading
+                    ? "歷史快照背景更新中；目前先顯示最新有效資金強度。"
+                    : "歷史快照尚未完整；加速度與新熱點暫不判定。"}
+                </b>
+              </>
+            )}
+            <br />
+            資料日期 {current.date}　更新時間{" "}
+            {safeFlowTime(fetchedAt)}
+            　來源：{source}
+            {marketSources.map((s:any)=><p key={s.dataset||s.market}>{s.market} · {s.tradeDate||'無有效日期'} · {s.source} {s.errorCode||''}{s.httpStatus?' · HTTP '+s.httpStatus:''}</p>)}
+          </details>
+          <div className="hotspots">
+            <h3>
+              <Flame /> 資金新熱點 <small>由弱轉強且多檔同步改善</small>
+            </h3>
+            <div>
+              {hotspots.length ? (
+                hotspots.map((s, i) => (
+                  <button key={s.name} onClick={() => setSelectedName(s.name)}>
+                    <em>{i + 1}</em>
+                    <b title={s.name}>{s.name}</b>
+                    <span>
+                      近{period}日 {money(s.netAmount)}
+                    </span>
+                    <small>
+                      加速度 {nasCashFlow?money(s.acceleration):pct(s.acceleration)} · 廣度{" "}
+                      {Math.round(s.breadth)}%
+                    </small>
+                  </button>
+                ))
+              ) : (
+                <p>目前沒有同時符合翻正、加速與資金廣度條件的板塊。</p>
+              )}
+            </div>
+          </div>
+        </section>
+        <aside className="sector-detail">
+          {selected?<SectorFlowDetail key={selected.name+':'+current.date} name={selected.name} quadrant={selected.quadrant} days={normalized} date={current.date} kind={kind} onPick={onPick}/>:<p>點選泡泡查看板塊資料。</p>}
+        </aside>
+      </div>
+      <details className="compact-classification-note"><summary>分類口徑</summary><p>大產業 → 資金主題 → 細分板塊。明列研究成分，不混入同主題個股；跨板塊可能重疊，請勿相加。</p></details>
+    </div>
+  );
+}

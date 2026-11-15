@@ -1,0 +1,7 @@
+deploy.env
+source-secrets.json
+locked-secrets.json
+repo/
+state/
+logs/
+builds/

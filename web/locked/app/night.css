@@ -1,0 +1,39 @@
+.theme-clock{font-size:var(--font-meta);color:#52647c;margin-left:auto;margin-right:18px;white-space:nowrap}.theme-clock small{display:block;font-size:var(--font-meta);margin-top:3px}
+html[data-theme=dark]{color-scheme:dark;--background:#101722;--foreground:#e3eaf5;--card:#182231;--card-foreground:#e3eaf5;--popover:#182231;--popover-foreground:#e3eaf5;--primary:#a59aff;--primary-foreground:#141a25;--secondary:#243249;--secondary-foreground:#e3eaf5;--muted:#243249;--muted-foreground:#a9b8cd;--accent:#2d3a54;--accent-foreground:#fff;--border:#344158;--input:#40506a;--ring:#a59aff}
+html[data-theme=dark] body{background:radial-gradient(ellipse at top left,#1c2740,transparent 50%),#101722;color:#e3eaf5}
+html[data-theme=dark] :is(header,.panel,.panel-head,.footnote,.signal,.rows>div,.risk-strip,.scenario-details,.plan-intro,.book-method,.formation-card details,.formation-method,.news-grid>a,.method,.loading){border-color:#344158}
+html[data-theme=dark] :is(.panel,.method,.loading,.install-dialog,.stock-options){background:#182231;color:#e3eaf5;box-shadow:none}
+html[data-theme=dark] :is(.panel-head,.scenario,.formation-card,.install-step,.signal,.flow-investor,.toolbar form,.quick button,.install-trigger,.calculator-inputs input){background:#1d293b;border-color:#3a4962;color:#e3eaf5}
+html[data-theme=dark] :is(.top-right,.context,.theme-clock,.brand b span,.quote-date,.price span,.trade-grid span,.market-note,.ohlc,.footnote,.chart-selected-date,.touch-chart-hint,.pad,.pattern-body p,.rows span,.news-grid span,.method,footer,.search-hint,.stock-option small,.search-empty,.install-note,.install-dialog [data-slot=dialog-description],.plan-intro span,.plan-intro p,.trade-prices span,.risk-strip,.scenario-condition,.trade-checks li,.scenario-details,.exit-plan>p,.book-signals p,.book-signals small,.calculator-title>span,.calculator-inputs label,.rr-formula,.book-method,.preferred-pattern>span,.preferred-pattern p,.preferred-pattern small,.formation-levels,.formation-card p,.formation-card details,.formation-method,.pattern-empty,.loading p,.panel-head>span,.range button,.flow-intro p,.flow-metrics span,.flow-investor>span,.flow-investor small,.flow-history small){color:#a9b8cd}
+html[data-theme=dark] :is(.ohlc b,.formation-levels b,.conclusion p,.calculator-result>p,.calculator-result>span,.toolbar input,.flow-intro h3){color:#e3eaf5}
+html[data-theme=dark] :is(.brand .by-jacky,.range .selected,.apply-plan){background:#342e54;border-color:#615581;color:#c3baff}
+html[data-theme=dark] :is(.plan-intro,.preferred-pattern,.conclusion){background:#25263e;border-color:#494361}
+html[data-theme=dark] :is(.preferred-pattern h3,.plan-intro b,.conclusion b,.conclusion>svg,.source-link,.method a,.book-method a,.method summary,.scenario-details summary,.book-method summary,.formation-card summary,.formation-method summary,.formation-heading>span,.stock-option b,.install-step b,.flow-panel .footnote a){color:#c3baff}
+html[data-theme=dark] :is(.score,.calculator-result,.ready-tag){background:#1b3631;border-color:#355d4b;color:#a0dbb8}
+html[data-theme=dark] :is(.score>span,.score small,.score b,.calculator-result>b){color:#a0dbb8}
+html[data-theme=dark] .wait-tag{background:#403424;color:#e9c484}
+html[data-theme=dark] :is(.news-grid>a:hover,.stock-option[data-highlighted]){background:#2b3b54}
+html[data-theme=dark] :is(.exit-plan,.book-signals,.rr-calculator){border-color:#3a4962}
+html[data-theme=dark] .flow-intro{background:linear-gradient(110deg,#19343e,#2a2947)}
+html[data-theme=dark] .flow-kicker{color:#77d3d0}
+html[data-theme=dark] .flow-track{background:#344158}
+html[data-theme=dark] .flow-advice{background:#26364f;color:#c4d6f0}
+html[data-theme=dark] .flow-advice.caution{background:#3a3024;color:#e7cba0}
+html[data-theme=dark] .flow-advice.positive{background:#1d3832;color:#afdac1}
+html[data-theme=dark] .red{color:#ff8794!important}html[data-theme=dark] .green{color:#73dba1!important}
+html[data-theme=dark] :is(.legend span:first-child,.indicator-values,.gold,.formation-status){color:#f3c171}
+html[data-theme=dark] :is(.legend span:nth-child(2),.indicator-values span:nth-child(2)){color:#70d0d7}
+html[data-theme=dark] .legend span:nth-child(3){color:#c6a1ff}
+html[data-theme=dark] .error{background:#3a2330;border-color:#864355;color:#ffb5c0}
+html[data-theme=dark] tr{border-color:#344158!important}html[data-theme=dark] th{color:#a9b8cd}
+html[data-theme=dark] .price-chart-scroll{scrollbar-color:#566784 #182231}
+html[data-theme=dark] svg [stroke="#e4eaf3"]{stroke:#344158}
+html[data-theme=dark] svg [stroke="#52647c"]{stroke:#c1ccdb}
+html[data-theme=dark] svg [stroke="#b45309"]{stroke:#f3c171}
+html[data-theme=dark] svg [stroke="#087f8c"]{stroke:#70d0d7}
+html[data-theme=dark] svg [stroke="#7c3aed"]{stroke:#c6a1ff}
+html[data-theme=dark] svg [fill="#b45309"]{fill:#f3c171}
+html[data-theme=dark] svg [fill="#334155"]{fill:#c7d4e5}
+@media(max-width:760px){.theme-clock{font-size:var(--font-meta);margin:0 5px 0 auto}.theme-clock small{display:none}.app-controls{margin-left:5px}.install-trigger{font-size:var(--font-meta);gap:4px}.brand{gap:6px}.brand-icon{width:32px;height:32px}.brand b{font-size:var(--font-body)}}
+.legend span:nth-child(2){color:#2563eb}.legend span:nth-child(3){color:#087f8c}.legend span:nth-child(4){color:#7c3aed}
+html[data-theme=dark] .legend span:nth-child(2){color:#81b0ff}html[data-theme=dark] .legend span:nth-child(3){color:#70d0d7}html[data-theme=dark] .legend span:nth-child(4){color:#c6a1ff}html[data-theme=dark] svg [stroke="#2563eb"]{stroke:#81b0ff}
