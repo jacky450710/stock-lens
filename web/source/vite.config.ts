@@ -3,21 +3,25 @@ import { defineConfig } from "vite";
 import hostingConfig from "./.openai/hosting.json";
 import { sites } from "./build/sites-vite-plugin";
 import {resolve} from 'node:path';
+import {readFileSync} from 'node:fs';
 
 const SITE_CREATOR_PLACEHOLDER_DATABASE_ID =
   "00000000-0000-4000-8000-000000000000";
 
 const { d1, r2 } = hostingConfig;
+const pagesBuild=process.env.STOCK_LENS_PAGES_BUILD==='1';
+const pagesConfig=pagesBuild?JSON.parse(readFileSync(resolve('wrangler.json'),'utf8')):null;
 
 // macOS Seatbelt blocks FSEvents, so Codex previews need polling for HMR.
 const isCodexSeatbeltSandbox = process.env.CODEX_SANDBOX === "seatbelt";
 
 const localBindingConfig = {
   main: "./worker/index.ts",
+  ...(pagesConfig?{name:pagesConfig.name,vars:pagesConfig.vars,compatibility_date:pagesConfig.compatibility_date}:{}),
   compatibility_flags: ["nodejs_compat"],
   // Every request passes through the Reader-only Worker, including asset paths.
   assets: {run_worker_first: true},
-  d1_databases: d1
+  d1_databases: !pagesBuild && d1
     ? [
         {
           binding: d1,
@@ -26,7 +30,7 @@ const localBindingConfig = {
         },
       ]
     : [],
-  r2_buckets: r2
+  r2_buckets: !pagesBuild && r2
     ? [
         {
           binding: r2,

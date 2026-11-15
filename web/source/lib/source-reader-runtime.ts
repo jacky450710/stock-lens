@@ -1,3 +1,4 @@
+import {sourceRuntimeBindings} from './source-runtime-context';
 import {fugleOtcDisplayAllowed} from './fugle-otc';
 import {intradayLiveEnabled} from './intraday-live-gate';
 import {updateDatabase} from './source-update-context';
@@ -27,10 +28,11 @@ export function readerDatabase(binding:any):any{
 }
 const runtimeKeys=new Set(['R2_ACCESS_KEY_ID','R2_SECRET_ACCESS_KEY','FINMIND_API_TOKEN','SOURCE_UPDATER_ENABLED','STOCK_LENS_MODE','DATA_JOB_OWNER_PRIVATE','MARKET_READER_V2_ENABLED','MARKET_READER_V2_SECRET','PREMIUM_DATA_UPSTREAM','PREMIUM_READONLY_INSPECT_ENABLED','MARKET_REMOTE_READS_ENABLED','MARKET_REMOTE_READER_KEY','MARKET_REMOTE_TWSE_DATE','MARKET_REMOTE_TWSE_ROOT','MARKET_REMOTE_TWSE_COUNT','MARKET_TWSE_DATED_READS_ENABLED','MARKET_REMOTE_LATEST_ENABLED','MARKET_INTRADAY_LIVE_ENABLED','INTRADAY_FUGLE_CONTRACT','INTRADAY_FUGLE_FALLBACK','FUGLE_OTC_DISPLAY_AUTHORIZED','FUGLE_OTC_VOLUME_CONTRACT']);
 export const env=new Proxy({} as Record<string,unknown>,{get(_target,key){
- if(key==='FUGLE_API_KEY')return intradayLiveEnabled(rawEnv as any)||fugleOtcDisplayAllowed(rawEnv as any)?(rawEnv as any).FUGLE_API_KEY:undefined;
+ const runtime=sourceRuntimeBindings(rawEnv as unknown as Record<string,unknown>);
+ if(key==='FUGLE_API_KEY')return intradayLiveEnabled(runtime as any)||fugleOtcDisplayAllowed(runtime as any)?runtime.FUGLE_API_KEY:undefined;
  // The official online Source must never dispatch the rollout market Worker.
  if(typeof key==='string'&&key.startsWith('MARKET_REMOTE_'))return undefined;
- if(key==='DB')return updateDatabase()||readerDatabase((rawEnv as any).DB);
- return typeof key==='string'&&runtimeKeys.has(key)?(rawEnv as any)[key]:undefined;
+ if(key==='DB')return updateDatabase()||readerDatabase(runtime.DB);
+ return typeof key==='string'&&runtimeKeys.has(key)?runtime[key]:undefined;
 }});
 export const waitUntil=blocked;

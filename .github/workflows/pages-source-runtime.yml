@@ -1,0 +1,37 @@
+name: Pages Source runtime verification
+on:
+  push:
+    branches: [deploy/pages]
+    paths: ['web/source/**', 'cloudflare-pages/**', '.github/workflows/pages-source-runtime.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: pages-source-runtime
+  cancel-in-progress: true
+jobs:
+  source:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install test dependencies
+        working-directory: web/source
+        run: npm ci --no-audit --no-fund
+      - name: Source routing and readonly security regression
+        working-directory: web/source
+        run: node ../../cloudflare-pages/test-runtime.mjs
+      - name: Verify newly deployed public Source and R2
+        env:
+          SOURCE_URL: https://stock-lens-unlocked-jacky.pages.dev
+          EXPECTED_REVISION: ${{ github.sha }}
+        run: node cloudflare-pages/verify-source.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pages-source-verification
+          path: pages-verification/source-report.json
+          if-no-files-found: ignore

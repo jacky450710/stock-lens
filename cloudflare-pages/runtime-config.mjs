@@ -1,0 +1,3 @@
+export const SOURCE_ID='appgprj_6ac7d3e5dd448191a733e606cae4b7b2';
+export const LOCKED_ID='appgprj_6ad569d4c89c8191a573bd4568f3bcda';
+export function pagesRuntimeConfig(projectId,name){if(!/^[a-z0-9][a-z0-9-]{1,55}$/.test(name))throw Error('PAGES_PROJECT_INVALID');if(![SOURCE_ID,LOCKED_ID].includes(projectId))throw Error('PAGES_IDENTITY_INVALID');return {name,pages_build_output_dir:'pages-dist',compatibility_date:'2026-05-15',compatibility_flags:['nodejs_compat'],...(projectId===SOURCE_ID?{vars:{STOCK_LENS_MODE:'unlocked',DATA_JOB_OWNER_PRIVATE:'1',SOURCE_UPDATER_ENABLED:'0',MARKET_READER_V2_ENABLED:'1'}}:{})};}
