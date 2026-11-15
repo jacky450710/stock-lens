@@ -2,7 +2,7 @@ import {readFile,writeFile} from 'node:fs/promises';import {resolve} from 'node:
 const root=process.cwd(),name=process.env.SOURCE_PROJECT||'stock-lens-unlocked-jacky',hosting=JSON.parse(await readFile(resolve(root,'.openai/hosting.json'),'utf8')),project=hosting.project_id===SOURCE_ID?name:process.env.LOCKED_PROJECT||'stock-lens-locked-jacky';
 // Explicit runtime vars, not build-process env or a removed admission check. Secrets stay in Pages settings.
 process.env.STOCK_LENS_PAGES_BUILD='1';
-const config=pagesRuntimeConfig(hosting.project_id,project);await writeFile(resolve(root,'wrangler.json'),JSON.stringify(config,null,2));
+const config=pagesRuntimeConfig(hosting.project_id,project,name);await writeFile(resolve(root,'wrangler.json'),JSON.stringify(config,null,2));
 const file=resolve(root,'lib/market-reader-protocol.ts'),text=await readFile(file,'utf8');if(!text.includes("export const MARKET_READER_ORIGIN='"))throw Error('READER_PIN_PATTERN_CHANGED');await writeFile(file,text.replace(/export const MARKET_READER_ORIGIN='[^']+';/,`export const MARKET_READER_ORIGIN='https://${name}.pages.dev';`));
 if(hosting.project_id===SOURCE_ID){const revision=process.env.CF_PAGES_COMMIT_SHA||process.env.GITHUB_SHA||'unversioned';if(revision!=='unversioned'&&!/^[a-f0-9]{40}$/.test(revision))throw Error('PAGES_COMMIT_INVALID');await writeFile(resolve(root,'lib/source-pages-build.ts'),`export const SOURCE_PAGES_REVISION=${JSON.stringify(revision)};\nexport const SOURCE_PAGES_CONTRACT='source-pages-runtime-v2';\n`);}
 execFileSync('npm',['ci','--no-audit','--no-fund'],{cwd:root,stdio:'inherit'});execFileSync('npm',['run','build'],{cwd:root,stdio:'inherit'});await preparePages(root,resolve(root,'pages-dist'));console.log('PAGES_BUILD_READY');

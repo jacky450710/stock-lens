@@ -20,3 +20,7 @@ If live health says R2 missing, enter only these Secrets in Cloudflare → Worke
 Never put values in chat or Git. Mode/admission/disabled-updater variables are non-secret and shipped by code. If old same-name Dashboard secrets conflict with config vars, use the deployment log to identify that specific conflict rather than removing the source admission checks.
 
 Locked Worker/Gate/Gateway/session/quota files are untouched. Source live pass is required before completing Locked Pages configuration and acceptance.
+
+Live Source verification for commit4754841a42544df08c795e2c6f99914881664e6c passed via GitHub Actions run43734364758 and Cloudflare deployment58a389f5-ee4a-46aa-8ca2-8b6111e2cfb2: homepage200, assets200, Source mode, R2 index121 shards, generation20261113T215017865444, market1949 stocks (TWSE1054/TPEx895), mutations405. Source R2/HMAC presence was true; no new Source credential entry is needed.
+
+The follow-up Locked configuration declares only the existing non-secret mode, site identity, Gateway URL and pinned Source Reader URL. Locked's Worker, Gate, session/permission/quota and Gateway implementation remain byte-identical. Required Locked Secrets (Production → Variables and Secrets) remain LOCKED_V2_GATEWAY_SECRET, LOCKED_V2_READER_SECRET (matches Source MARKET_READER_V2_SECRET), LOCKED_V2_READER_DISPATCH_TOKEN. Actual authentication and quota acceptance require a real member session; public readiness is checked separately after Source passes.
