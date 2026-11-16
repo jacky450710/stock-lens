@@ -168,6 +168,7 @@
     "lib/sector-snapshot.ts",
     "lib/shared-stock-institutional.ts",
     "lib/smart-stock-screen.ts",
+    "lib/star-map-trails.ts",
     "lib/stock-analysis-data.ts",
     "lib/stock-chart-state.ts",
     "lib/stock-client-cache.ts",

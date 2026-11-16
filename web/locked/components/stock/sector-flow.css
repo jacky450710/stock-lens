@@ -58,3 +58,30 @@
 .fund-flow-v1 .flow-transport{display:flex;align-items:center;flex-wrap:wrap;gap:8px;min-width:0;width:100%}
 .fund-flow-v1 .flow-transport input[type=range]{flex:1 1 100%;width:100%;min-width:0;accent-color:var(--mm-mint,#138875)}
 .fund-flow-v1 .flow-transport select{min-height:34px;border:1px solid var(--border);border-radius:9px;background:var(--card);color:var(--foreground);padding:3px 8px}
+
+/* Fixed compact star stage: data and collision resolution never enlarge the canvas. */
+.fund-flow-v1 .fund-layout{display:block}
+.fund-flow-v1 .fund-controls{padding:5px 7px;margin:0 0 5px;gap:4px}
+.fund-flow-v1 .control-group{width:100%;gap:4px}
+.fund-flow-v1 .control-group button{min-height:28px;height:28px;padding:3px 8px;font-size:12px}
+.fund-flow-v1 .control-group>span{font-size:11px;margin-right:3px}
+.star-filter-options{position:relative;margin:0;border-bottom:1px solid var(--border)}
+.star-filter-options>summary{padding:5px 10px;font-size:12px;color:var(--muted-foreground);cursor:pointer}
+.star-filter-options[open]{background:var(--card)}
+.star-filter-options .compact-industry-filter{display:flex;gap:6px;padding:5px}.star-filter-options .taxonomy-filter-label{min-width:0;flex:1;font-size:11px}
+.fund-flow-v1 .star-heading{padding:6px 9px;min-height:34px}.fund-flow-v1 .view-toggle button{min-height:28px;padding:3px 8px;font-size:12px}
+.star-playback-stage{scroll-margin-top:64px;max-width:100%}
+.fund-flow-v1 .star-playback-stage .flow-transport{gap:4px;padding:5px 8px;margin:0;min-height:58px;background:var(--card)}
+.fund-flow-v1 .flow-transport button{min-height:28px;height:28px;padding:3px 8px;font-size:12px}.fund-flow-v1 .flow-transport button svg{width:14px;height:14px}
+.fund-flow-v1 .flow-transport strong{font-size:12px}.fund-flow-v1 .flow-transport select{min-height:26px;padding:2px 5px;font-size:11px}
+.fund-flow-v1 .flow-transport input[type=range]{height:15px;margin:0}
+.fund-flow-v1 .sector-star-canvas{height:var(--star-height,400px)!important;min-height:var(--star-height,400px)!important;max-height:var(--star-height,400px)!important;overflow:hidden}
+.sector-star-canvas .fund-bubble b{font-size:10px!important;line-height:1.1;max-width:94%;-webkit-line-clamp:2}
+.sector-star-canvas .fund-bubble span{font-size:10px!important;line-height:1.05;margin-top:1px}
+.sector-star-canvas .fund-bubble .resonance-mark{width:12px;min-width:12px;height:12px;font-size:8px;border-width:1px}
+.fund-flow-v1 .fund-motion-trails{overflow:hidden}.sector-star-canvas .q{font-size:11px}.sector-star-canvas .q small{font-size:9px;margin-top:1px}
+
+.fund-flow-v1 .star-playback-stage .flow-transport button{min-height:28px!important;max-height:28px;height:28px!important;box-sizing:border-box}
+.fund-flow-v1 .star-playback-stage .flow-transport select{min-height:26px!important;max-height:26px;height:26px;box-sizing:border-box}
+.fund-flow-v1 .star-playback-stage .flow-transport input[type=range]{height:15px!important;min-height:15px!important;max-height:15px!important;padding:0!important;margin:0!important;border:0!important;box-sizing:border-box}
+@media(max-width:760px) and (max-height:650px){.star-playback-stage{scroll-margin-top:12px}}
