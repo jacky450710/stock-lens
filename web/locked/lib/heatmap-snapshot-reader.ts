@@ -13,9 +13,10 @@ import {HEATMAP_UNIVERSE_VERSION,heatmapMarket,heatmapClassification} from './he
 const profileSources={TWSE:'https://openapi.twse.com.tw/v1/opendata/t187ap03_L',TPEx:'https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap03_O'};
 let readStatus:any=null;export function heatmapReadStatus(){return readStatus;}
 const memo=new Map<string,any>();let pending:{signature:string;task:Promise<any>}|null=null;
-export async function readFullHeatmap(fallback:any){
+export async function readFullHeatmap(fallback:any,options:{markets?:readonly ('TWSE'|'TPEx')[]}={}){
+ const markets=options.markets||['TWSE','TPEx'] as const;
  const db=(env as any).DB as D1Database;if(!db)return fallback?.data||null;
- const meta=await Promise.all((['TWSE','TPEx'] as const).map(async market=>({market,rows:(await db.prepare('SELECT key,data_date,updated_at FROM data_snapshots WHERE key>=? AND key<? ORDER BY data_date DESC LIMIT 3').bind('official-price-day:'+market+':','official-price-day:'+market+':\uffff').all<any>()).results||[]})));
+ const meta=await Promise.all(markets.map(async market=>({market,rows:(await db.prepare('SELECT key,data_date,updated_at FROM data_snapshots WHERE key>=? AND key<? ORDER BY data_date DESC LIMIT 3').bind('official-price-day:'+market+':','official-price-day:'+market+':\uffff').all<any>()).results||[]})));
  const profiles=(await db.prepare('SELECT key,updated_at FROM data_snapshots WHERE key IN (?,?)').bind('v2:official:TWSE:profile','v2:official:TPEx:profile').all<any>()).results||[];
  let trustedMeta:any[]=[];try{trustedMeta=(await db.prepare("SELECT market,trade_date AS date,MAX(validated_at) AS revision,COUNT(*) AS count FROM trusted_market_snapshot_records WHERE completeness='complete' GROUP BY market,trade_date").all<any>()).results||[];}catch{}
  const signature=JSON.stringify([HEATMAP_UNIVERSE_VERSION,meta,profiles,trustedMeta,fallback?.updatedAt||0]);
@@ -23,7 +24,7 @@ export async function readFullHeatmap(fallback:any){
  const task=(async()=>{
   // Existing official company caches only: no provider fetch, ETL or D1 writes.
   const company=new Map<string,any>();
-  const profileInputs=await Promise.all((['TWSE','TPEx'] as const).map(async market=>({market,stored:await readSnapshot<any>('v2:official:'+market+':profile',true)})));
+  const profileInputs=await Promise.all(markets.map(async market=>({market,stored:await readSnapshot<any>('v2:official:'+market+':profile',true)})));
   for(const {market,stored} of profileInputs){if(!Array.isArray(stored?.data)||stored.data.length>3500)continue;
    for(const raw of stored.data){const symbol=String(raw['公司代號']??raw.SecuritiesCompanyCode??raw.symbol??'');if(!/^\d{4,6}$/.test(symbol)||raw.validation?.valid===false)continue;company.set(market+':'+symbol,{...raw,symbol,mainBusiness:raw['主要經營業務']||raw['主要營業項目']||raw.BusinessScope||null,sourceUrl:profileSources[market],dataDate:disclosureDate(raw['出表日期']||raw.Date),fetchedAt:new Date(stored.updatedAt).toISOString()});}
   }
@@ -65,7 +66,7 @@ export async function readFullHeatmap(fallback:any){
   if(!stocks.length){memo.clear();memo.set(signature,null);return null;}
   stocks.sort((a,b)=>b.turnoverValue-a.turnoverValue||a.symbol.localeCompare(b.symbol));
   const dates=Object.values(coverage).map((c:any)=>c.date).filter(Boolean),mixedDates=new Set(dates).size>1;
-  const result={...fallback?.data,stocks,count:stocks.length,unavailableCount:Object.values(coverage).reduce((n:number,c:any)=>n+c.rejectedCount,0),dataDate:dates.sort().at(-1),marketDates:{TWSE:coverage.TWSE.date,TPEx:coverage.TPEx.date},marketCoverage:coverage,mixedDates,universeVersion:HEATMAP_UNIVERSE_VERSION,taxonomyVersion:TAXONOMY_VERSION,marketTurnover:stocks.reduce((n,s)=>n+s.turnoverValue,0),source:'TWSE／TPEx 已發布可信快照',fetchedAt:new Date(Math.max(...meta.map(m=>Number(m.rows[0]?.updated_at)||0),fallback?.updatedAt||0)).toISOString(),taxonomyCounts:Object.fromEntries(['fine:散熱／熱管理','fine:PCB','fine:CCL','theme:AI 伺服器'].map(f=>[f,stocks.filter(s=>matchesIndustry(heatmapClassification(s),f)).length]))};
+  const result={...fallback?.data,stocks,count:stocks.length,unavailableCount:Object.values(coverage).reduce((n:number,c:any)=>n+c.rejectedCount,0),dataDate:dates.sort().at(-1),marketDates:{TWSE:coverage.TWSE?.date||null,TPEx:coverage.TPEx?.date||null},marketCoverage:coverage,mixedDates,universeVersion:HEATMAP_UNIVERSE_VERSION,taxonomyVersion:TAXONOMY_VERSION,marketTurnover:stocks.reduce((n,s)=>n+s.turnoverValue,0),source:'TWSE／TPEx 已發布可信快照',fetchedAt:new Date(Math.max(...meta.map(m=>Number(m.rows[0]?.updated_at)||0),fallback?.updatedAt||0)).toISOString(),taxonomyCounts:Object.fromEntries(['fine:散熱／熱管理','fine:PCB','fine:CCL','theme:AI 伺服器'].map(f=>[f,stocks.filter(s=>matchesIndustry(heatmapClassification(s),f)).length]))};
   if(memo.size>=1)memo.delete(memo.keys().next().value!);memo.set(signature,result);return result;
  })();pending={signature,task};try{return await task;}finally{if(pending?.task===task)pending=null;}
 }

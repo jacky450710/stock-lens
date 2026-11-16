@@ -15,3 +15,5 @@
 .admin-full-email{margin:0 0 9px;font-size:12px;line-height:1.5;color:var(--muted-foreground);overflow-wrap:anywhere}
 
 .admin-shell{--admin-success:#126d3e;--admin-danger:#b42342;--admin-warning:#7a5312}html[data-theme=dark] .admin-shell{--admin-success:#63dfae;--admin-danger:#ff8ea3;--admin-warning:#e0bb70}
+
+.admin-add-credits{margin-top:10px;padding:10px;border:1px solid var(--border);border-radius:10px;background:color-mix(in srgb,var(--primary) 4%,var(--card))}.admin-add-credits>strong{font-size:13px}.admin-add-presets{display:flex;gap:5px;flex-wrap:wrap;margin-top:7px}.admin-shell .admin-add-presets button{min-height:34px;padding:5px 9px;font-size:12px}.admin-add-credits>small{display:block;margin-top:6px;color:var(--muted-foreground);font-size:11px;line-height:1.5}

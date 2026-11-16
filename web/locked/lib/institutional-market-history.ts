@@ -12,7 +12,7 @@ export function normalizeTwseDay(date:string,raw:any){
  if(symbolIndex<0)throw Error('TWSE_SYMBOL_FIELD_MISSING');
  const ids=new Set(rows.map(r=>r.id));
  const quarantine=raw.data.filter((r:any[])=>/^[1-9]\d{3}$/.test(String(r[symbolIndex]).trim())&&!ids.has(String(r[symbolIndex]).trim())).map((r:any[])=>({symbol:r[symbolIndex],raw:r,reason:'INVALID_ROW'}));
- const day={market:'TWSE',tradeDate:date,status:'READY',source:'TWSE T86',fetchedAt:new Date().toISOString(),recordCount:rows.length,rows,quarantine};
+ const day={market:'TWSE',tradeDate:date,status:'READY',source:'TWSE T86',fetchedAt:new Date().toISOString(),recordCount:rows.length,sourceRecordCount:raw.data.length,scope:'ordinary-stock',excludedByScope:raw.data.length-rows.length-quarantine.length,completeness:'partial',rows,quarantine};
  return day;
 }
 export async function storeTwseDay(date:string,raw:any){

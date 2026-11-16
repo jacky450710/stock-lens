@@ -2,7 +2,7 @@ import {NAS_ANALYTICS_BATCH_SIZE} from './nas-page-fetch';
 import {parseNasAnalysisShard} from './nas-analysis-shard';
 import {buildNasAnalytics} from './nas-analytics';
 import {marketReaderEnvironment} from './site-mode';
-import {createNasObjectReader,nasHash,type NasIndex} from './nas-institutional-reader';
+import {nasR2Configured,createNasObjectReader,nasHash,type NasIndex} from './nas-institutional-reader';
 import {validDate,latestCompletedDate} from './data-integrity';
 import type {TodaySnapshot,TodayBatch,TodaySector,TodayQuote,MarketName} from './today-dashboard-model';
 type Obj=Record<string,unknown>;
@@ -18,7 +18,7 @@ export function normalizeDashboardRoots(market:unknown,sectors:unknown,index:Nas
  const sourceCalendars=Object.values(index.expectedDatesByMarket||{});if(!sourceCalendars.length||sourceCalendars.some(dates=>!Array.isArray(dates)||!dates.length||dates.length>60||dates.some((d,i)=>!validDate(d)||i>0&&d<=dates[i-1])))fail('DASHBOARD_CALENDAR_INVALID');const calendars=sourceCalendars.flat(),calendar=[...new Set(calendars)].sort();if(!calendar.length||calendar.some(d=>!validDate(d)||d>index.targetTradeDate))fail('DASHBOARD_CALENDAR_INVALID');return {generationId:gen,date,generatedAt:String(m.generatedAt||''),quotes,sectors:parsed,calendar,quoteCount:quotes.length,masterCount:index.count??quotes.length,shardCount:index.shards.length};
 }
 type Root={snapshot:TodaySnapshot;index:NasIndex;at:number};const roots=new Map<string,Root>();let opening:Promise<Root>|undefined;
-function reader(){const env=marketReaderEnvironment();if(!env.R2_ACCESS_KEY_ID||!env.R2_SECRET_ACCESS_KEY)fail('R2_CREDENTIALS_MISSING');return createNasObjectReader({account:'f3daff96c8ef17ca3dc70c3ef051546e',bucket:'stock-lens-private',accessKey:String(env.R2_ACCESS_KEY_ID),secretKey:String(env.R2_SECRET_ACCESS_KEY)});}
+function reader(){const env=marketReaderEnvironment();if(!nasR2Configured(env))fail('R2_CREDENTIALS_MISSING');return createNasObjectReader({account:'f3daff96c8ef17ca3dc70c3ef051546e',bucket:'stock-lens-private',accessKey:String(env.R2_ACCESS_KEY_ID),secretKey:String(env.R2_SECRET_ACCESS_KEY)});}
 export async function readDashboardRoot(read:(path:string)=>Promise<Uint8Array>){
  const parse=(b:Uint8Array):unknown=>JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(b));
  const complete=(index:NasIndex,snapshot:TodaySnapshot)=>{const markets=[...new Set(snapshot.quotes.map(q=>q.market))];return markets.length>0&&markets.every(m=>{const p=index.reportProofs?.[m]?.[snapshot.date];return p?.rawVerified===true&&!!p.source&&/^[a-f0-9]{64}$/.test(p.rawHash);});};

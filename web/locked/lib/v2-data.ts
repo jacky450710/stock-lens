@@ -7,7 +7,7 @@ import {validateDataset,type DatasetKind} from './publication-gate';
 import {revenueSeries,revenueTrends,readRevenueHistory,refreshRevenueHistory,revenueNeedsRefresh} from './revenue-history';
 export {revenueSeries,revenueTrends,readRevenueHistory} from './revenue-history';
 import {chineseStockName,visibleIndustry} from './stock-display';
-import {refreshInstitutionalHistory} from './institutional-history-store';
+import {refreshInstitutionalHistory,mergeInstitutionalDays} from './institutional-history-store';
 import {attachReadyInstitutional} from './institutional-reader';
 import {readStockNews} from './stock-news-cache';
 import {officialIndustryName} from './market-themes';
@@ -83,13 +83,13 @@ export async function refreshDetail(base:any){const id=base.id,key=`v2:detail:${
  const data={datasets:ds,market:base.market,updatedAt:Date.now()};await writeSnapshot(key,data,latest);return data;
  })().finally(()=>inflight.delete(id));inflight.set(id,task);return task}
 export async function detailSnapshot(base:any,options:{sharedRead?:boolean}={}){
- const [saved,fresh,news,storedAdjusted,storedRevenue,etfDecisionFlow]=await Promise.all([readSnapshot<any>(`v2:detail:${base.id}`),attachReadyInstitutional(base).catch(()=>base),readStockNews(base.id),readAdjusted(base.id).then(rows=>({rows,errorCode:null as string|null})).catch(()=>({rows:[] as any[],errorCode:'ADJUSTED_STORE_READ_FAILED'})),readRevenueHistory(base.id).catch(()=>({rows:[],source:null,updatedAt:0})),readDecisionEtf(String(base.id),base.bars?.at(-1)?.date||null).catch(()=>null)]);
+ const [saved,fresh,news,storedAdjusted,storedRevenue,etfDecisionFlow]=await Promise.all([readSnapshot<any>(`v2:detail:${base.id}`),attachReadyInstitutional(base).catch(()=>base),readStockNews(base.id).catch(()=>({news:[],status:'unavailable',stale:true,needsRefresh:false,errorReason:'NEWS_READ_UNAVAILABLE'})),readAdjusted(base.id).then(rows=>({rows,errorCode:null as string|null})).catch(()=>({rows:[] as any[],errorCode:'ADJUSTED_STORE_READ_FAILED'})),readRevenueHistory(base.id).catch(()=>({rows:[],source:null,updatedAt:0})),readDecisionEtf(String(base.id),base.bars?.at(-1)?.date||null).catch(()=>null)]);
  const ds:any={...Object.fromEntries(['rawPrice','adjustedPrice','technical','institutional','valuation','revenue','companyProfile'].map(k=>[k,dataset(null,null,null,'SNAPSHOT_NOT_READY')])),...saved?.data?.datasets};
  const latest=base.bars?.at(-1)?.date||null;
  // The tables are authoritative published stores too, not just v2:detail JSON.
  const [valuationRow,profileRow,officialProfiles]=await Promise.all([
-  binding().prepare('SELECT trade_date,payload FROM valuation_snapshots WHERE symbol=? AND trade_date<=? ORDER BY trade_date DESC LIMIT 1').bind(String(base.id),latestCompletedDate()).first<any>().catch(()=>null),
-  binding().prepare('SELECT payload,source,data_date,updated_at FROM company_profiles WHERE symbol=?').bind(String(base.id)).first<any>().catch(()=>null),
+  Promise.resolve().then(()=>binding().prepare('SELECT trade_date,payload FROM valuation_snapshots WHERE symbol=? AND trade_date<=? ORDER BY trade_date DESC LIMIT 1').bind(String(base.id),latestCompletedDate()).first<any>()).catch(()=>null),
+  Promise.resolve().then(()=>binding().prepare('SELECT payload,source,data_date,updated_at FROM company_profiles WHERE symbol=?').bind(String(base.id)).first<any>()).catch(()=>null),
   ds.companyProfile?.value?Promise.resolve(null):readSnapshot<any[]>(`v2:official:${base.market==='上櫃'?'TPEx':'TWSE'}:profile`)
  ]);
  if(valuationRow)try{const v=hydrateValuation(JSON.parse(valuationRow.payload),valuationRow.trade_date),validation=validateDataset('valuation',v);if(v&&validation.valid&&(!ds.valuation?.value||valuationRow.trade_date>=(ds.valuation.dataDate||'')))ds.valuation={...dataset(v,'validated valuation store',valuationRow.trade_date,null,!!latest&&valuationRow.trade_date<latest),validation};}catch{}
@@ -100,10 +100,14 @@ export async function detailSnapshot(base:any,options:{sharedRead?:boolean}={}){
  let upstreamStatus:string|null=null;
  if(options.sharedRead&&(env as any).PREMIUM_DATA_UPSTREAM)try{const shared=await readSourceFundamentals(String(base.id));for(const key of ['valuation','revenue','companyProfile']){const incoming=shared.datasets?.[key],current=ds[key];if(!incoming?.value||incoming.validation?.valid===false||incoming.validation?.publicationFailed)continue;if(key!=='companyProfile'&&!validateDataset(key as DatasetKind,incoming.value,{symbol:String(base.id)}).valid)continue;if(!current?.value||(incoming.dataDate||'')>=(current.dataDate||''))ds[key]=incoming;}upstreamStatus='trusted-source';}catch{upstreamStatus='source_unavailable_retained_local';}
  const v=ds.valuation?.value,p=ds.companyProfile?.value;
- const previousFlow=ds.institutional?.value?.flowAnalysis,flow=(fresh.flowAnalysis?.candidateDates?.length||0)>=(previousFlow?.candidateDates?.length||0)?fresh.flowAnalysis:previousFlow;
- const historyDays=Math.max(fresh.institutionalHistoryDays||0,ds.institutional?.value?.historyDays||0);
+ const retainedInstitutional=ds.institutional?.value;
+ const institutionalDays=mergeInstitutionalDays(retainedInstitutional?.days||[],fresh.institutionalHistory||[]);
+ const institutionalCalendar=[...new Set<string>([...(retainedInstitutional?.calendarVerified===true?retainedInstitutional.calendarDates||[]:[]),...(fresh.institutionalCalendarVerified===true?fresh.institutionalCalendar||[]:[])])].sort();
+ const calendarVerified=retainedInstitutional?.calendarVerified===true||fresh.institutionalCalendarVerified===true;
+ const flow=institutionalDays.length?analyzeFlow(base.bars||[],base.chips||[],fresh.institutionalSource||ds.institutional?.source,new Date(),institutionalDays,calendarVerified?institutionalCalendar:undefined):fresh.flowAnalysis;
+ const historyDays=institutionalDays.filter(d=>[d.foreign,d.trust,d.dealer,d.total].every(Number.isFinite)).length;
  const institutionalDate=flow?.displayDate||ds.institutional?.dataDate||base.institutionalDataDate||null;
- if(flow?.latestInvestors?.some((g:any)=>g.net!==null))ds.institutional=dataset({...ds.institutional?.value,flowAnalysis:flow,days:fresh.institutionalHistory||ds.institutional?.value?.days,calendarDates:fresh.institutionalCalendar,historyDays,unit:'shares',anomaly:fresh.institutionalAnomaly||ds.institutional?.value?.anomaly,records:fresh.institutionalAnomalies||ds.institutional?.value?.records},fresh.institutionalSource||ds.institutional?.source,institutionalDate,ds.institutional?.errorReason||null,!!latest&&institutionalDate<latest);
+ if(flow?.latestInvestors?.some((g:any)=>g.net!==null))ds.institutional=dataset({...retainedInstitutional,flowAnalysis:flow,days:institutionalDays,calendarDates:institutionalCalendar,calendarVerified,historyDays,unit:'shares',anomaly:fresh.institutionalAnomaly||retainedInstitutional?.anomaly,records:fresh.institutionalAnomalies||retainedInstitutional?.records},fresh.institutionalSource||ds.institutional?.source,institutionalDate,ds.institutional?.errorReason||null,!!latest&&institutionalDate<latest);
  const raw=base.bars||[],storedCheck=inspectAdjustedWindow(raw,{adjusted:storedAdjusted.rows},String(base.id),base.market),retainedCheck=inspectAdjustedWindow(raw,ds.adjustedPrice?.value,String(base.id),base.market),checkedAdjusted=[storedCheck,retainedCheck].filter(c=>c.window).sort((a,b)=>b.window!.through.localeCompare(a.window!.through)||b.window!.adjusted.length-a.window!.adjusted.length)[0]||storedCheck,window=checkedAdjusted.window,adjusted=window?.adjusted||null,adjustmentTrace={...checkedAdjusted.trace,storedCount:storedAdjusted.rows.length,selection:window?(checkedAdjusted===retainedCheck?'retained-detail-snapshot':'adjusted-price-table'):null,storeError:storedAdjusted.errorCode,...(!window&&storedAdjusted.errorCode?{reason:storedAdjusted.errorCode}:{})};
  if(window)ds.adjustedPrice=dataset({adjusted,revision:window.revision},'persisted adjusted daily history',window.through,null,!window.validation.complete);
  const needsRevenueRefresh=await revenueNeedsRefresh(String(base.id),storedRevenue).catch(()=>true);

@@ -15,3 +15,7 @@ After deployment, put BOTH complete clickable URLs at the TOP of the final reply
 ## Owner GitHub / Cloudflare release transport
 
 Owner authorized publishing these applications to private GitHub `jacky450710/stock-lens`, branch `deploy/pages`, under `web/source` and `web/locked`. Preserve all other paths, especially NAS collector/history. After future dual-Sites changes, mirror current application sources and `cloudflare-pages/` deployment helpers to that branch using the authorized GitHub connector (no credentials committed). NAS polls that branch and deploys only changed revisions once the Owner installs/configures the script. Pages-only builds may pin the signed Reader to the configured Pages Source origin in their isolated build directory; retain Sites runtime/security files and member Gateway/HMAC/quota mechanisms. Never claim Pages is live from a build alone; confirm Cloudflare deployment/public access.
+
+## Owner-authorized Pages direct R2 transport (2026-11-16)
+
+The latest Owner instruction supersedes the legacy Source-only transport rule for Cloudflare Pages: Locked Pages uses `LOCKED_V2_READER_TRANSPORT=r2-binding` and the private `STOCK_LENS_R2` binding. Mirror only the readonly data engine; retain Locked identity, Worker, Gateway HMAC, session, stock/date entitlement and charge/idempotency boundaries. No R2 credentials go to browsers or Git. The existing Sites signed transport remains the default outside Pages; do not modify existing Sites deployments.

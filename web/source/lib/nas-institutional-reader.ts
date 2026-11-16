@@ -14,17 +14,23 @@ type Manifest={generationId:string;targetTradeDate:string;quality:{dailyMarketPu
 export class NasReaderError extends Error {
  constructor(public code:string,public path:string,public httpStatus:number|null=null,public attempts:NasReadAttempt[]=[]){super(code);this.name='NasReaderError';}
 }
-function safePath(path:string){return /^(?:nas-v036\/(?:latest\.json|manifests\/[A-Za-z0-9_-]{1,64}\.json)|(?:nas-v036\/)?generations\/[A-Za-z0-9_-]{1,64}\/(?:(?:institutional_latest|market_latest|sectors_latest)\.json|institutional\/(?:TWSE|TPEx)\/[1-9]\d\.json)|(?:institutional_latest|market_latest|sectors_latest)\.json|institutional\/(?:TWSE|TPEx)\/[1-9]\d\.json)$/.test(path);}
+export function safePath(path:string){return /^(?:nas-v036\/(?:latest\.json|manifests\/[A-Za-z0-9_-]{1,64}\.json)|(?:nas-v036\/)?generations\/[A-Za-z0-9_-]{1,64}\/(?:(?:institutional_latest|market_latest|sectors_latest)\.json|institutional\/(?:TWSE|TPEx)\/[1-9]\d\.json)|(?:institutional_latest|market_latest|sectors_latest)\.json|institutional\/(?:TWSE|TPEx)\/[1-9]\d\.json)$/.test(path);}
 const groups:Group[]=['foreign','trust','dealer','total'];
 const encoder=new TextEncoder();
 const hex=(b:ArrayBuffer)=>Array.from(new Uint8Array(b),n=>n.toString(16).padStart(2,'0')).join('');
 export const nasHash=async(b:Uint8Array)=>hex(await crypto.subtle.digest('SHA-256',new Uint8Array(b).buffer));
 async function hmac(key:Uint8Array,text:string){return new Uint8Array(await crypto.subtle.sign('HMAC',await crypto.subtle.importKey('raw',new Uint8Array(key).buffer,{name:'HMAC',hash:'SHA-256'},false,['sign']),encoder.encode(text)));}
+export const nasR2Configured=(e:Record<string,unknown>)=>!!(e.STOCK_LENS_R2&&typeof (e.STOCK_LENS_R2 as any).get==='function')||!!(e.R2_ACCESS_KEY_ID&&e.R2_SECRET_ACCESS_KEY);
+async function bindingRead(binding:any,path:string,options:{method?:'GET'|'HEAD';onResponse?:(path:string,response:Response)=>void}){
+ const object=await (options.method==='HEAD'?binding.head(path):binding.get(path));if(!object)throw new NasReaderError('R2_NOT_FOUND',path,404);if(!Number.isSafeInteger(object.size)||object.size<0||object.size>4000000)throw new NasReaderError('R2_SIZE_LIMIT',path,200);
+ const headers=new Headers();if(object.uploaded)headers.set('Last-Modified',new Date(object.uploaded).toUTCString());headers.set('Content-Length',String(object.size));if(object.httpEtag)headers.set('ETag',object.httpEtag);options.onResponse?.(path,new Response(null,{status:200,headers}));if(options.method==='HEAD')return new Uint8Array();const bytes=new Uint8Array(await object.arrayBuffer());if(bytes.length!==object.size)throw new NasReaderError('R2_SIZE_MISMATCH',path,200);return bytes;
+}
 /** Server-only S3 GET: no public bucket, redirects, query credentials or writes. */
 export function createNasObjectReader(config:{account:string;bucket:string;accessKey:string;secretKey:string},transport:typeof fetch=fetch,options:{listManifests?:boolean;method?:'GET'|'HEAD';onResponse?:(path:string,response:Response)=>void}={}){
  if(!/^[a-f0-9]{32}$/.test(config.account)||!/^[a-z0-9-]{3,63}$/.test(config.bucket))throw Error('NAS_R2_CONFIG_INVALID');
  return async(path:string)=>{
   if(options.listManifests?path!=='':!safePath(path))throw new NasReaderError('R2_PATH_INVALID','');
+  const binding=marketReaderEnvironment().STOCK_LENS_R2 as any;if(binding&&typeof binding.get==='function'){if(options.listManifests){const listing=await binding.list({prefix:'nas-v036/manifests/',limit:1000});return encoder.encode('<ListBucketResult>'+listing.objects.filter((o:any)=>/^nas-v036\/manifests\/[A-Za-z0-9_-]{1,64}\.json$/.test(o.key)).map((o:any)=>'<Contents><Key>'+o.key+'</Key><LastModified>'+new Date(o.uploaded).toISOString()+'</LastModified></Contents>').join('')+'</ListBucketResult>');}let timer:ReturnType<typeof setTimeout>;try{return await Promise.race([bindingRead(binding,path,options),new Promise<Uint8Array>((_,reject)=>{timer=setTimeout(()=>reject(new NasReaderError('R2_TIMEOUT',path)),6000);})]);}finally{clearTimeout(timer!);}}
   const url=new URL(`https://${config.account}.r2.cloudflarestorage.com/${config.bucket}/${path}`),stamp=new Date().toISOString().replace(/[:-]|\.\d{3}/g,''),date=stamp.slice(0,8),scope=`${date}/auto/s3/aws4_request`,empty=await nasHash(new Uint8Array());
   const query=options.listManifests?'list-type=2&max-keys=1000&prefix=nas-v036%2Fmanifests%2F':'';if(query)url.search=query;
   const method=options.method==='HEAD'?'HEAD':'GET';
@@ -102,7 +108,7 @@ export async function readNasInstitutionalWith(read:(path:string)=>Promise<Uint8
  }catch(error){const failure=diagnostic(error,'');failure.attempts=attempts.slice(-20);throw failure;}
 }
 export async function nasInstitutional(symbol:string,market:string){
- const e=marketReaderEnvironment();if(!e.R2_ACCESS_KEY_ID||!e.R2_SECRET_ACCESS_KEY){recordNasRead({symbol,market:market==='上櫃'?'TPEx':'TWSE',path:'',errorCode:'R2_CREDENTIALS_MISSING',httpStatus:null,attempts:[]});return null;}
+ const e=marketReaderEnvironment();if(!nasR2Configured(e)){recordNasRead({symbol,market:market==='上櫃'?'TPEx':'TWSE',path:'',errorCode:'R2_CREDENTIALS_MISSING',httpStatus:null,attempts:[]});return null;}
  const read=createNasObjectReader({account:'f3daff96c8ef17ca3dc70c3ef051546e',bucket:'stock-lens-private',accessKey:String(e.R2_ACCESS_KEY_ID),secretKey:String(e.R2_SECRET_ACCESS_KEY)}),deadline=Date.now()+12000;
  try{const result=await readNasInstitutionalWith(path=>{if(Date.now()>=deadline)throw new NasReaderError('R2_TIME_BUDGET',path);return read(path);},symbol,market);recordNasRead(result.r2Diagnostic);console.info(JSON.stringify({event:'nas_institutional_read',symbol,market,path:result.r2Diagnostic.path,generationId:result.generationId,records:result.days.length,through:result.asOf,complete:result.complete,periods:result.windows.filter(p=>p.period!==1).map(p=>({period:p.period,availableDays:p.availableDays,complete:p.complete})),persisted:false}));return result;}catch(error){const failure=error instanceof NasReaderError?error:new NasReaderError('R2_NETWORK_OR_PARSE_ERROR','');const detail={symbol,market:market==='上櫃'?'TPEx':'TWSE',path:failure.path,errorCode:failure.code,httpStatus:failure.httpStatus,attempts:failure.attempts};recordNasRead(detail);console.warn(JSON.stringify({event:'nas_institutional_unavailable',...detail,persisted:false}));throw failure;}
 }

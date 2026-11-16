@@ -1,5 +1,5 @@
 import {marketReaderEnvironment} from './site-mode';
-import {createNasObjectReader,nasHash} from './nas-institutional-reader';
+import {nasR2Configured,createNasObjectReader,nasHash} from './nas-institutional-reader';
 import {validDate,latestCompletedDate} from './data-integrity';
 type Row=Record<string,unknown>;
 const num=(v:unknown)=>typeof v==='number'||typeof v==='string'&&v.trim()!==''?Number.isFinite(Number(v))?Number(v):null:null;
@@ -11,6 +11,6 @@ export function normalizeNasMarketSnapshot(value:unknown,hash:string){
  return {stocks,count:stocks.length,source:'NAS R2 / market_latest.json',generationId:root.generationId,dataDate:root.targetTradeDate,date:root.targetTradeDate,fetchedAt:root.generatedAt,marketDates:{TWSE:coverage.TWSE.date,TPEx:coverage.TPEx.date},marketCoverage:coverage,mixedDates:new Set(stocks.map(r=>r.tradeDate)).size>1,containsEstimatedTurnover:stocks.some(r=>r.turnoverEstimated===true),nasMarket:{verified:true,path:'market_latest.json',generationId:root.generationId,sha256:hash},unavailableCount:0};
 }
 let cached:{data:ReturnType<typeof normalizeNasMarketSnapshot>;at:number}|undefined;
-export async function readNasMarketSnapshot(refresh=false){const env=marketReaderEnvironment();if(!env.R2_ACCESS_KEY_ID||!env.R2_SECRET_ACCESS_KEY)throw Error('R2_CREDENTIALS_MISSING');if(!refresh&&cached&&Date.now()-cached.at<60000)return cached.data;
+export async function readNasMarketSnapshot(refresh=false){const env=marketReaderEnvironment();if(!nasR2Configured(env))throw Error('R2_CREDENTIALS_MISSING');if(!refresh&&cached&&Date.now()-cached.at<60000)return cached.data;
  try{const read=createNasObjectReader({account:'f3daff96c8ef17ca3dc70c3ef051546e',bucket:'stock-lens-private',accessKey:String(env.R2_ACCESS_KEY_ID),secretKey:String(env.R2_SECRET_ACCESS_KEY)}),bytes=await read('market_latest.json'),data=normalizeNasMarketSnapshot(JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes)),await nasHash(bytes));cached={data,at:Date.now()};return data;}catch(e){if(cached)return {...cached.data,upstreamUnavailable:true};throw e;}
 }
