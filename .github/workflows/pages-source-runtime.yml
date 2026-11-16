@@ -22,8 +22,6 @@ jobs:
         env:
           CLOUDFLARE_PAGES_API_TOKEN: ${{ secrets.CLOUDFLARE_PAGES_API_TOKEN }}
         run: node cloudflare-pages/diagnose-bindings.mjs
-      - name: Verify official fundamentals on live Source
-        run: node cloudflare-pages/verify-fundamentals.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -65,6 +63,8 @@ jobs:
           SOURCE_URL: https://stock-lens-unlocked-jacky.pages.dev
           EXPECTED_REVISION: ${{ github.sha }}
         run: node cloudflare-pages/verify-source.mjs
+      - name: Verify official fundamentals on live Source
+        run: node cloudflare-pages/verify-fundamentals.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
