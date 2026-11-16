@@ -65,12 +65,18 @@ jobs:
         run: node cloudflare-pages/verify-source.mjs
       - name: Verify official fundamentals on live Source
         run: node cloudflare-pages/verify-fundamentals.mjs
+      - name: Audit actual data dates and upstream freshness without mutations
+        env:
+          CLOUDFLARE_PAGES_API_TOKEN: ${{ secrets.CLOUDFLARE_PAGES_API_TOKEN }}
+        run: node .github/audits/data-freshness.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: pages-source-verification
           path: |
             pages-verification/source-report.json
+            pages-verification/freshness-status.json
+            freshness-audit/report.json
             pages-verification/source-deployment.json
             pages-verification/gateway-report.json
             pages-verification/fundamentals-live-report.json

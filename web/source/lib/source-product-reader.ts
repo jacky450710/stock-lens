@@ -1,3 +1,4 @@
+import {nasSourceFreshness} from './nas-source-freshness';
 import {readNasMarketSnapshot} from './nas-market-snapshot';
 import {nasReadDiagnostic} from './nas-read-context';
 import {ensurePersonalStockIdentity} from './personal-stock-universe';
@@ -29,6 +30,7 @@ export async function productMarketResponse(request:Request){try{
  // The existing UI uses POST for analysis. This branch only reads a publication;
  // it never dispatches the former POST refresh/ETL implementation.
  if(request.method==='POST'&&(request.headers.get('origin')!==url.origin||Number(request.headers.get('content-length')||0)>0||request.body))throw new MarketReaderError('MARKET_READER_REQUEST_INVALID',403);
+ if(resource==='status'&&url.searchParams.get('audit')==='freshness')return jsonUtf8(await nasSourceFreshness(),{headers:{'Cache-Control':'private, no-store'}});
  const symbol=url.searchParams.get('id')||url.searchParams.get('symbol')||'';
  if(/^[1-9]\d{3}$/.test(symbol)&&!catalog.stocks.some(s=>s.id===symbol))await ensurePersonalStockIdentity(symbol);
  if((symbolResource(resource)||resource==='etf'&&symbol)&&!catalog.stocks.some(s=>s.id===symbol))throw new MarketReaderError('MARKET_READER_SYMBOL_INVALID',400);

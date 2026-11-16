@@ -21,15 +21,18 @@ const hex=(b:ArrayBuffer)=>Array.from(new Uint8Array(b),n=>n.toString(16).padSta
 export const nasHash=async(b:Uint8Array)=>hex(await crypto.subtle.digest('SHA-256',new Uint8Array(b).buffer));
 async function hmac(key:Uint8Array,text:string){return new Uint8Array(await crypto.subtle.sign('HMAC',await crypto.subtle.importKey('raw',new Uint8Array(key).buffer,{name:'HMAC',hash:'SHA-256'},false,['sign']),encoder.encode(text)));}
 /** Server-only S3 GET: no public bucket, redirects, query credentials or writes. */
-export function createNasObjectReader(config:{account:string;bucket:string;accessKey:string;secretKey:string},transport:typeof fetch=fetch){
+export function createNasObjectReader(config:{account:string;bucket:string;accessKey:string;secretKey:string},transport:typeof fetch=fetch,options:{method?:'GET'|'HEAD';onResponse?:(path:string,response:Response)=>void}={}){
  if(!/^[a-f0-9]{32}$/.test(config.account)||!/^[a-z0-9-]{3,63}$/.test(config.bucket))throw Error('NAS_R2_CONFIG_INVALID');
  return async(path:string)=>{
   if(!safePath(path))throw new NasReaderError('R2_PATH_INVALID','');
   const url=new URL(`https://${config.account}.r2.cloudflarestorage.com/${config.bucket}/${path}`),stamp=new Date().toISOString().replace(/[:-]|\.\d{3}/g,''),date=stamp.slice(0,8),scope=`${date}/auto/s3/aws4_request`,empty=await nasHash(new Uint8Array());
-  const headers=`host:${url.host}\nx-amz-content-sha256:${empty}\nx-amz-date:${stamp}\n`,signed='host;x-amz-content-sha256;x-amz-date',canonical=`GET\n${url.pathname}\n\n${headers}\n${signed}\n${empty}`;
+  const method=options.method==='HEAD'?'HEAD':'GET';
+  const headers=`host:${url.host}\nx-amz-content-sha256:${empty}\nx-amz-date:${stamp}\n`,signed='host;x-amz-content-sha256;x-amz-date',canonical=`${method}\n${url.pathname}\n\n${headers}\n${signed}\n${empty}`;
   const kd=await hmac(encoder.encode('AWS4'+config.secretKey),date),kr=await hmac(kd,'auto'),ks=await hmac(kr,'s3'),key=await hmac(ks,'aws4_request'),signature=hex((await hmac(key,`AWS4-HMAC-SHA256\n${stamp}\n${scope}\n${await nasHash(encoder.encode(canonical))}`)).buffer as ArrayBuffer);
-  const response=await transport(url,{cache:'no-store',redirect:'manual',signal:AbortSignal.timeout(5000),headers:{'x-amz-date':stamp,'x-amz-content-sha256':empty,Authorization:`AWS4-HMAC-SHA256 Credential=${config.accessKey}/${scope}, SignedHeaders=${signed}, Signature=${signature}`}});
+  const response=await transport(url,{method,cache:'no-store',redirect:'manual',signal:AbortSignal.timeout(5000),headers:{'x-amz-date':stamp,'x-amz-content-sha256':empty,Authorization:`AWS4-HMAC-SHA256 Credential=${config.accessKey}/${scope}, SignedHeaders=${signed}, Signature=${signature}`}});
+  options.onResponse?.(path,response);
   if(!response.ok){await response.body?.cancel().catch(()=>{});throw new NasReaderError(response.status===404?'R2_NOT_FOUND':response.status===403?'R2_FORBIDDEN':response.status===429?'R2_RATE_LIMITED':'R2_HTTP_'+response.status,path,response.status);}
+  if(method==='HEAD'){await response.body?.cancel().catch(()=>{});return new Uint8Array();}
   const reader=response.body?.getReader();if(!reader)throw new NasReaderError('R2_BODY_EMPTY',path,response.status);const chunks:Uint8Array[]=[];let size=0;
   try{for(;;){const r=await reader.read();if(r.done)break;size+=r.value.length;if(size>4000000)throw new NasReaderError('R2_SIZE_LIMIT',path,response.status);chunks.push(r.value);}}finally{await reader.cancel().catch(()=>{});}
   const bytes=new Uint8Array(size);let offset=0;for(const c of chunks){bytes.set(c,offset);offset+=c.length;}return bytes;
