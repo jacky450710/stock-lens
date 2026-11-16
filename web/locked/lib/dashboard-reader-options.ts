@@ -1,13 +1,14 @@
 import {validDate,latestCompletedDate} from './data-integrity';
 /** Closed option schema shared by the two signed Reader ends; no arbitrary URL/key/SQL. */
 export function analyticsReaderOptions(resource:string,params:URLSearchParams):Record<string,string>{
- const allowed=resource==='dashboard'?['cursor','generation','refresh','meta','screen','symbols','dates','months','window']:resource==='market-summary'?['date','refresh']:[];
- if(resource!=='dashboard'&&resource!=='market-summary'){if(['cursor','generation','date','meta','screen','symbols','window'].some(k=>params.has(k)))throw Error('MARKET_READER_REQUEST_INVALID');return {};}
+ const allowed=resource==='dashboard'?['cursor','generation','refresh','meta','screen','symbols','dates','months','window','roots']:resource==='market-summary'?['date','refresh']:[];
+ if(resource!=='dashboard'&&resource!=='market-summary'){if(['cursor','generation','date','meta','screen','symbols','window','roots'].some(k=>params.has(k)))throw Error('MARKET_READER_REQUEST_INVALID');return {};}
  if(params.get('symbol')||params.has('resource')&&params.get('resource')!==resource)throw Error('MARKET_READER_REQUEST_INVALID');
  const result:Record<string,string>={};for(const key of allowed)if(params.has(key))result[key]=params.get(key)!;
  if(params.has('cursor')&&(!/^(0|[1-9]\d{0,2})$/.test(result.cursor)||Number(result.cursor)>200))throw Error('MARKET_READER_REQUEST_INVALID');
  if(params.has('generation')&&!/^[A-Za-z0-9_-]{1,64}$/.test(result.generation))throw Error('MARKET_READER_REQUEST_INVALID');
  if(params.has('date')&&(!validDate(result.date)||result.date>latestCompletedDate()))throw Error('MARKET_READER_REQUEST_INVALID');
+ if(params.has('roots')&&(resource!=='dashboard'||result.roots!=='1'||params.has('screen')||params.has('cursor')||params.has('meta')))throw Error('MARKET_READER_REQUEST_INVALID');
  if(params.has('meta')&&(resource!=='dashboard'||result.meta!=='1'))throw Error('MARKET_READER_REQUEST_INVALID');
  if(params.has('screen')&&(resource!=='dashboard'||!['overview','fundamentals','technical','revenue-history','history'].includes(result.screen)||params.has('meta')||params.has('cursor')||params.has('generation')))throw Error('MARKET_READER_REQUEST_INVALID');
  if(params.has('window')&&(result.screen!=='history'||!['5','21'].includes(result.window)))throw Error('MARKET_READER_REQUEST_INVALID');

@@ -53,6 +53,7 @@ jobs:
           node scripts/verify-dual-site-parity.mjs ../source
           node ../../cloudflare-pages/admin-ui-smoke.mjs
           node ../../cloudflare-pages/fundamentals-ui-smoke.mjs
+          node ../../cloudflare-pages/progressive-flow-ui-smoke.mjs
       - name: Verify live Gateway signature rejection without member writes
         run: node cloudflare-pages/probe-gateway.mjs
       - name: Ensure exact Source revision deploys even when Git watch rules skip a change
@@ -66,6 +67,8 @@ jobs:
         run: node cloudflare-pages/verify-source.mjs
       - name: Verify official fundamentals on live Source
         run: node cloudflare-pages/verify-fundamentals.mjs
+      - name: Verify real progressive R2 pages and sector coverage
+        run: node cloudflare-pages/verify-progressive-flow.mjs
       - name: Audit actual data dates and upstream freshness without mutations
         env:
           CLOUDFLARE_PAGES_API_TOKEN: ${{ secrets.CLOUDFLARE_PAGES_API_TOKEN }}
@@ -78,6 +81,8 @@ jobs:
             pages-verification/source-report.json
             pages-verification/freshness-status.json
             pages-verification/minutes-live-report.json
+            pages-verification/progressive-flow-live-report.json
+            web/locked/pages-verification/progressive-flow-*
             freshness-audit/report.json
             pages-verification/source-deployment.json
             pages-verification/gateway-report.json

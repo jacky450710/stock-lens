@@ -1,4 +1,6 @@
 "use client";
+import {publishedFlowSectors} from '@/lib/nas-flow-fallback';
+import type {TodaySnapshot} from '@/lib/today-dashboard-model';
 import "./sector-flow.css";
 import {safeFlowTime,flowStatusLine} from '@/lib/flow-presentation';
 import {reclassifyRows} from '@/lib/classification-snapshot';
@@ -70,6 +72,7 @@ type Sector = {
   size: number;
   quadrant: string;
   sampleHistoryReady?:boolean;
+  publishedSector?:boolean;
   coverageCount?:number;
   resonance?: Resonance;
   amounts?: InstitutionalAmounts;
@@ -109,8 +112,10 @@ export function FundFlowMap({
   candidateDate = null,
   onPick,
   nasCashFlow=false,
+  publishedSectors,
 }: {
   nasCashFlow?:boolean;
+  publishedSectors?:TodaySnapshot|null;
   days: Day[];
   frames?: SectorSnapshotFrame[];
   rows: FlowRow[];
@@ -179,10 +184,11 @@ export function FundFlowMap({
     return () => clearInterval(t);
   }, [playing, normalized.length]);
   const sectorFrames=useMemo(()=>{
-    const dailyMaps=normalized.map((_,i)=>dailyStrength(normalized,i,kind,major,nasCashFlow));
+    const dailyMaps=normalized.map((d,i)=>{const result=dailyStrength(normalized,i,kind,major,nasCashFlow);if(kind==='total'&&publishedSectors)for(const row of publishedFlowSectors(publishedSectors,d.date,1))if(!result.has(row.name))result.set(row.name,row.netAmount);return result;});
     const values=normalized.map((_,index)=>{
-    const base:Sector[]=researchSectorFrame(normalized,index,period,kind,'全部').filter(s=>major==='全部'||s.major===major).map(s=>({...s,strength:nasCashFlow?s.netAmount:s.strength})),recent=Array.from({length:5},(_,i)=>dailyMaps[index-i]||new Map<string,number>()),prior=Array.from({length:5},(_,i)=>dailyMaps[index-5-i]||new Map<string,number>());
+    const found=researchSectorFrame(normalized,index,period,kind,'全部'),names=new Set(found.map(s=>s.name)),fallback=kind==='total'&&publishedSectors?publishedFlowSectors(publishedSectors,normalized[index]?.date||date,period).filter(s=>!names.has(s.name)):[];const base:Sector[]=[...found,...fallback].filter(s=>major==='全部'||s.major===major).map(s=>({...s,strength:nasCashFlow?s.netAmount:s.strength})),recent=Array.from({length:5},(_,i)=>dailyMaps[index-i]||new Map<string,number>()),prior=Array.from({length:5},(_,i)=>dailyMaps[index-5-i]||new Map<string,number>());
     for (const s of base) {
+        if((s as any).publishedSector){s.hotScore=0;continue;}
         const avg = (set: Map<string, number>[]) => {
           const vals = set
             .map((m) => m.get(s.name))
@@ -223,8 +229,8 @@ export function FundFlowMap({
     }
     }
     return values;
-  },[normalized,period,kind,major,nasCashFlow,historyReady]);
-  const researchBase=useMemo(()=>researchSectorFrame(normalized,index,period,kind,'全部'),[normalized,index,period,kind]);
+  },[normalized,period,kind,major,nasCashFlow,historyReady,publishedSectors,date]);
+  const researchBase=useMemo(()=>{const found=researchSectorFrame(normalized,index,period,kind,'全部'),names=new Set(found.map(s=>s.name));return [...found,...(kind==='total'&&publishedSectors?publishedFlowSectors(publishedSectors,normalized[index]?.date||date,period).filter(s=>!names.has(s.name)):[])];},[normalized,index,period,kind,publishedSectors,date]);
   const majors=useMemo(()=>['全部',...new Set(researchBase.map(s=>s.major))],[researchBase]);
   const sectors=sectorFrames[index]||[];
   const signaled = useMemo(() => {
@@ -254,17 +260,11 @@ export function FundFlowMap({
           .sort((a, b) => b.hotScore - a.hotScore)
           .slice(0, 5)
       : [],
-    current = normalized[index];
+    current = normalized[index]||normalized.at(-1)||{date,rows:[]};
   useEffect(() => {
     if (selectedName && !sectors.some((s) => s.name === selectedName))
       setSelectedName("");
   }, [sectors, selectedName]);
-  if (!current)
-    return (
-      <div className="hub-empty">
-        目前沒有可用的法人交易日資料；未取得資料不會補成 0。
-      </div>
-    );
   return (
     <div className="fund-flow-v1">
       {!nasCashFlow&&<p className="flow-status-line" role="status">{flowStatusLine(candidateDate||date,marketSources)}</p>}
@@ -472,7 +472,7 @@ export function FundFlowMap({
                   </strong>
                   <span>{nasCashFlow?money(s.strength):pct(s.strength)}</span>
                   <span>{historyReady ? (nasCashFlow?money(s.acceleration):pct(s.acceleration)) : "—"}</span>
-                  <span>{Math.round(s.breadth)}%</span>
+                  <span>{s.publishedSector?'成分明細續讀':Math.round(s.breadth)+'%'}</span>
                 </button>
               ))}
             </div>
@@ -511,7 +511,7 @@ export function FundFlowMap({
                     </span>
                     <small>
                       加速度 {nasCashFlow?money(s.acceleration):pct(s.acceleration)} · 廣度{" "}
-                      {Math.round(s.breadth)}%
+                      {s.publishedSector?'成分明細續讀':Math.round(s.breadth)+'%'}
                     </small>
                   </button>
                 ))
@@ -522,7 +522,7 @@ export function FundFlowMap({
           </div>
         </section>
         <aside className="sector-detail">
-          {selected?<SectorFlowDetail key={selected.name+':'+current.date} name={selected.name} quadrant={selected.quadrant} days={normalized} date={current.date} kind={kind} onPick={onPick}/>:<p>點選泡泡查看板塊資料。</p>}
+          {selected?.publishedSector&&publishedSectors?<section><h3>{selected.name} 成分股</h3>{publishedSectors.sectors.find(s=>s.name===selected.name)?.members.map(m=>{const q=publishedSectors.quotes.find(q=>q.symbol===m.symbol&&q.market===m.market);return <button key={m.market+':'+m.symbol} onClick={()=>onPick(m.symbol)}><span>{q?.name||m.symbol} {m.symbol}</span><b>{q?.close!=null?q.close.toLocaleString('zh-TW'):'行情未提供'}</b></button>})}<small>板塊合計已發布，個股法人明細在背景逐批補齊。</small></section>:selected?<SectorFlowDetail key={selected.name+':'+current.date} name={selected.name} quadrant={selected.quadrant} days={normalized} date={current.date} kind={kind} onPick={onPick}/>:<><h3>成分股</h3><p>點選泡泡查看板塊資料。</p></>}
         </aside>
       </div>
       <details className="compact-classification-note"><summary>分類口徑</summary><p>大產業 → 資金主題 → 細分板塊。明列研究成分，不混入同主題個股；跨板塊可能重疊，請勿相加。</p></details>

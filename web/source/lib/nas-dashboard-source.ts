@@ -1,3 +1,4 @@
+import {NAS_ANALYTICS_BATCH_SIZE} from './nas-page-fetch';
 import {parseNasAnalysisShard} from './nas-analysis-shard';
 import {buildNasAnalytics} from './nas-analytics';
 import {marketReaderEnvironment} from './site-mode';
@@ -42,15 +43,15 @@ async function openRoot(read:(path:string)=>Promise<Uint8Array>){const root=awai
 export async function dashboardBatch(cursor=0,generation='',fresh=false):Promise<TodayBatch>{
  if(!Number.isInteger(cursor)||cursor<0||cursor>200||generation&&!/^[A-Za-z0-9_-]{1,64}$/.test(generation))fail('DASHBOARD_CURSOR_INVALID');const read=reader();let root=generation?roots.get(generation):[...roots.values()].at(-1);
  if(!root||!generation&&(fresh||Date.now()-root.at>60000)){if(!opening)opening=openRoot(read).finally(()=>{opening=undefined;});root=await opening;}
- if(generation&&root.snapshot.generationId!==generation)fail('DASHBOARD_GENERATION_CHANGED');const {snapshot,index}=root,entries=[...index.shards].sort((a,b)=>(a.market+':'+a.prefix).localeCompare(b.market+':'+b.prefix));if(cursor>entries.length)fail('DASHBOARD_CURSOR_INVALID');const selected=entries.slice(cursor,cursor+8),stocks:TodayBatch['stocks']=[],errors:TodayBatch['errors']=[];let next=0,fatal:Error|undefined;
+ if(generation&&root.snapshot.generationId!==generation)fail('DASHBOARD_GENERATION_CHANGED');const {snapshot,index}=root,entries=[...index.shards].sort((a,b)=>(a.market+':'+a.prefix).localeCompare(b.market+':'+b.prefix));if(cursor>entries.length)fail('DASHBOARD_CURSOR_INVALID');const selected=entries.slice(cursor,cursor+NAS_ANALYTICS_BATCH_SIZE),stocks:TodayBatch['stocks']=[],errors:TodayBatch['errors']=[];let next=0,fatal:Error|undefined;
  const diagnostics:{path:string;indexHashMatched:boolean;contentSha256?:string;sourceGeneration:string|null;records:number;attempts:{path:string;errorCode:string;httpStatus:number|null}[]}[]=[];
- await Promise.all(Array.from({length:4},async()=>{while(next<selected.length&&!fatal){
+ const settled=await Promise.allSettled(Array.from({length:6},async()=>{while(next<selected.length&&!fatal){
   const entry=selected[next++],market=identity(entry.market),alias=`institutional/${market}/${entry.prefix}.json`;let path=alias;const attempts:{path:string;errorCode:string;httpStatus:number|null}[]=[];
   try{
    if(!/^[1-9]\d$/.test(entry.prefix))fail('DASHBOARD_SHARD_MAPPING_INVALID');
    const allowed=new RegExp(`^(?:nas-v036/)?generations/[A-Za-z0-9_-]{1,64}/institutional/${market}/${entry.prefix}\\.json$|^institutional/${market}/${entry.prefix}\\.json$`),candidates=[alias,...(typeof entry.path==='string'&&allowed.test(entry.path)?[entry.path,'nas-v036/'+entry.path.replace(/^nas-v036\//,'')]:[])];let accepted=false,last:Error|undefined;
    for(const candidate of [...new Set(candidates)]){path=candidate;try{
-    const bytes=await read(candidate),actual=await nasHash(bytes),matched=bytes.length===entry.bytes&&actual===entry.sha256;
+    const bytes=await retryShardRead(read,candidate),actual=await nasHash(bytes),matched=bytes.length===entry.bytes&&actual===entry.sha256;
     // Immutable descriptors stay exact. Root aliases are independently authenticated R2 JSON;
     // serialization or export metadata differences are diagnostic, not a reason to discard valid values.
     if(candidate!==alias&&!matched)fail('R2_HASH_MISMATCH');
@@ -61,10 +62,16 @@ export async function dashboardBatch(cursor=0,generation='',fresh=false):Promise
   }catch(e){if([403,429].includes((e as {httpStatus?:number}).httpStatus||0))fatal=e instanceof Error?e:Error('R2_READ_FAILED');errors.push({path,errorCode:e instanceof Error&&/^[A-Z][A-Z0-9_]+$/.test(e.message)?e.message:'R2_DASHBOARD_READ_FAILED'});diagnostics.push({path,indexHashMatched:false,sourceGeneration:null,records:0,attempts});}
  }}));
 
- if(fatal)throw fatal;
+ for(const result of settled)if(result.status==='rejected'){errors.push({path:'batch:'+cursor,errorCode:'DASHBOARD_WORKER_RETRY_PENDING'});diagnostics.push({path:'batch:'+cursor,indexHashMatched:false,sourceGeneration:null,records:0,attempts:[]});}
+ // Keep successful peers even when another object is rate limited or forbidden.
+
  const analytics=buildNasAnalytics(snapshot,stocks);console.info(JSON.stringify({event:'nas_analytics_batch',generationId:snapshot.generationId,date:analytics.tradeDate,cursor,stocks:stocks.length,twse:stocks.filter(s=>s.market==='TWSE').length,tpex:stocks.filter(s=>s.market==='TPEx').length,activeSectors:analytics.sectors.filter(s=>s.daily.some(d=>d.amount!==null)).length,validZ20:analytics.records.filter(r=>r.institution==='total'&&r.status==='VALID').length,aliasDigestDifferences:diagnostics.filter(d=>d.records>0&&!d.indexHashMatched).length,attemptFailures:diagnostics.flatMap(d=>d.attempts).slice(0,8),errors:errors.length,errorCodes:[...new Set(errors.map(e=>e.errorCode))]}));
- const end=cursor+selected.length;return {snapshot:cursor===0?snapshot:undefined,generationId:snapshot.generationId,stocks:stocks.map(s=>({...s,days:s.days.slice(-40)})),analytics,diagnostics,cursor,nextCursor:end<entries.length?end:null,totalShards:entries.length,loadedShards:end,errors};
+ const end=cursor+selected.length;return {snapshot:cursor===0?snapshot:undefined,generationId:snapshot.generationId,stocks:stocks.map(s=>({...s,days:s.days.slice(-40)})),analytics,diagnostics,cursor,nextCursor:end<entries.length?end:null,totalShards:entries.length,loadedShards:end,errors,...(fatal?{upstreamStopped:true}: {})};
 }
 
 /** Version probe reads one small index, never the121 institutional shards. */
 export async function dashboardGeneration(){const read=reader();try{const raw=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(await read('institutional_latest.json'))) as NasIndex;if(raw.documentType!=='institutional-index'||raw.unit!=='shares'||!/^[A-Za-z0-9_-]{1,64}$/.test(raw.generationId)||!Array.isArray(raw.shards)||raw.shards.length>180||!validDate(raw.targetTradeDate))throw Error('DASHBOARD_VERSION_INVALID');return {generationId:raw.generationId,updatedAt:raw.generatedAt||null,tradeDate:raw.targetTradeDate,totalShards:raw.shards.length,metadataOnly:true};}catch{const {snapshot,index}=await readDashboardRoot(read);return {generationId:snapshot.generationId,updatedAt:snapshot.generatedAt,tradeDate:snapshot.date,totalShards:index.shards.length,metadataOnly:true};}}
+
+async function retryShardRead(read:(path:string)=>Promise<Uint8Array>,path:string){for(let attempt=0;;attempt++)try{return await read(path);}catch(e){const status=(e as any)?.httpStatus,transient=status?[408,500,502,503,504].includes(status):/TIMEOUT|NETWORK|FETCH|AbortError|TimeoutError/i.test(String((e as any)?.code||'')+' '+String((e as any)?.message||'')+' '+String((e as any)?.name||''));if(attempt>=2||!transient)throw e;await new Promise(r=>setTimeout(r,250*(attempt+1)));}}
+/** Root documents seed the UI independently of the121-shard analytics job. */
+export async function dashboardRoots(){const root=await openRoot(reader());return {snapshot:root.snapshot,generationId:root.snapshot.generationId,totalShards:root.index.shards.length,batchSize:NAS_ANALYTICS_BATCH_SIZE,rootOnly:true};}

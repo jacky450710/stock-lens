@@ -1,45 +1,40 @@
 'use client';
 import {aggregateDashboardSectors} from './today-sector-aggregation';
 import {readAnalyticsDisk,writeAnalyticsDisk,NAS_DISK_REVISION} from './nas-analytics-disk';
+import {nasPageJson,NAS_ANALYTICS_BATCH_SIZE} from './nas-page-fetch';
 import {useEffect,useSyncExternalStore} from 'react';
-import {mergeNasAnalytics,type AnalyticsPart,type NasAnomalySnapshot} from './nas-analytics';
+import {mergeNasAnalytics,buildNasAnalytics,type AnalyticsPart,type NasAnomalySnapshot} from './nas-analytics';
 import type {TodayBatch,TodaySnapshot,TodayStock} from './today-dashboard-model';
-export type AnalyticsState={snapshot:TodaySnapshot|null;stocks:TodayStock[];anomalies:NasAnomalySnapshot|null;loading:boolean;loaded:number;total:number;warnings:number;error:string;cacheOrigin?:'network'|'indexeddb';checkingVersion?:boolean};
+export type AnalyticsState={snapshot:TodaySnapshot|null;stocks:TodayStock[];anomalies:NasAnomalySnapshot|null;loading:boolean;loaded:number;total:number;warnings:number;error:string;processed?:number;cacheOrigin?:'network'|'indexeddb';checkingVersion?:boolean};
 const initial:AnalyticsState={snapshot:null,stocks:[],anomalies:null,loading:false,loaded:0,total:0,warnings:0,error:''};let state=initial,pending:Promise<void>|undefined,checked=0;
 const listeners=new Set<()=>void>(),emit=(next:AnalyticsState)=>{state=next;for(const notify of listeners)notify();};
 export const getNasAnalyticsState=()=>state;
-async function fetchAnalyticsPage(url:string){
- for(let attempt=0;attempt<3;attempt++)try{
-  const response=await fetch(url,{cache:'no-store'}),batch=await response.json() as TodayBatch&{errorCode?:string};
-  const incomplete=batch.errors?.some(e=>!e.path.includes('#'))||batch.diagnostics?.some(d=>d.records===0);
-  if(attempt===2||[401,403,409].includes(response.status)||response.ok&&!incomplete)return {response,batch};
- }catch(error){if(attempt===2)throw error;}
- throw Error('NAS_ANALYTICS_READ_FAILED');
-}
+type Progress={generation:string;root:TodaySnapshot;total:number;parts:Map<number,AnalyticsPart>;stocks:Map<number,Map<string,TodayStock>>;completed:Set<number>;counts:Map<number,number>;shards:Map<number,Set<string>>;attempted:Set<number>};let progress:Progress|undefined;
 export function refreshNasAnalytics(force=false):Promise<void>{
  if(pending)return pending;if(!force&&checked&&Date.now()-checked<60000)return Promise.resolve();
  let previous=state;emit({...state,loading:true,checkingVersion:!force,error:''});pending=(async()=>{
- if(!force){const diskTask=readAnalyticsDisk();let response:Response;try{response=await fetch('/api/today-dashboard?meta=1&refresh=1',{cache:'no-store'});}catch(e){const disk=await diskTask;if(disk)emit({...disk,loading:false,checkingVersion:false,error:'NAS_VERSION_CHECK_UNAVAILABLE',cacheOrigin:'indexeddb'});throw e;}if(!response.ok){const disk=await diskTask;if(disk&&response.status!==401&&response.status!==403)emit({...disk,loading:false,checkingVersion:false,error:'NAS_VERSION_CHECK_UNAVAILABLE',cacheOrigin:'indexeddb'});throw Error('NAS_VERSION_CHECK_HTTP_'+response.status);}let version:{generationId?:string};try{version=await response.json();if(!version.generationId)throw Error('NAS_VERSION_INVALID');}catch(e){const disk=await diskTask;if(disk)emit({...disk,loading:false,checkingVersion:false,error:'NAS_VERSION_INVALID',cacheOrigin:'indexeddb'});throw e;}const disk=await diskTask;if(version.generationId&&previous.snapshot?.generationId===version.generationId&&previous.loaded===previous.total&&previous.stocks.length){checked=Date.now();emit({...previous,loading:false,checkingVersion:false,error:''});return;}if(disk){previous={...disk,cacheOrigin:'indexeddb',loading:true,checkingVersion:false,error:''};emit(previous);if(disk.generationId===version.generationId){checked=Date.now();emit({...previous,loading:false});return;}}}
- emit({...state,checkingVersion:false});let cursor=0,generation='',root:TodaySnapshot|null=null,restarted=false;const facts=new Map<string,TodayStock>(),parts=new Map<number,AnalyticsPart>();let warnings=0,aliasTransitions=false;
- for(let page=0;page<64;page++){
-  const query=new URLSearchParams({cursor:String(cursor),...(generation?{generation}:{}),...(cursor===0?{refresh:'1'}:{})}),{response,batch}=await fetchAnalyticsPage('/api/today-dashboard?'+query);
-  if(!response.ok){if(response.status===409&&!restarted){cursor=0;generation='';root=null;facts.clear();parts.clear();warnings=0;aliasTransitions=false;restarted=true;continue;}throw Error(batch.errorCode||'NAS_ANALYTICS_READ_FAILED');}
-  if(!batch.generationId||!Array.isArray(batch.stocks)||generation&&batch.generationId!==generation)throw Error('NAS_ANALYTICS_GENERATION_MISMATCH');generation=batch.generationId;if(batch.snapshot)root={...batch.snapshot,quoteCount:batch.snapshot.quoteCount??batch.snapshot.quotes.length};if(!root)throw Error('NAS_ANALYTICS_ROOT_MISSING');
-  for(const stock of batch.stocks)facts.set(stock.market+':'+stock.symbol,stock);if(batch.analytics)parts.set(cursor,batch.analytics);warnings+=batch.errors?.length||0;aliasTransitions ||= batch.diagnostics?.some(d=>d.records>0&&!d.indexHashMatched)===true;
-  const failedShard=batch.errors?.some(e=>!e.path.includes('#'))||batch.diagnostics?.some(d=>d.records===0);
-  if(failedShard)throw Error('NAS_ANALYTICS_SHARDS_INCOMPLETE');
-  // Progress is public; the staged generation is private until every shard arrives.
-  emit({...state,loading:true,loaded:batch.loadedShards,total:batch.totalShards,warnings,checkingVersion:false});
-  if(batch.nextCursor===null){
-   if(batch.loadedShards!==batch.totalShards||batch.totalShards!==root.shardCount||!root.quotes.length||root.quoteCount!==root.quotes.length)throw Error('NAS_ANALYTICS_SNAPSHOT_INCOMPLETE');
-   const merged=mergeNasAnalytics(root,[...parts.values()],warnings>0||aliasTransitions),stocks=[...facts.values()];
-   const snapshot={...merged.snapshot,sectors:aggregateDashboardSectors(merged.snapshot,stocks)};
-   const next:AnalyticsState={snapshot,stocks,anomalies:merged.anomalies,loading:false,loaded:batch.loadedShards,total:batch.totalShards,warnings,error:'',cacheOrigin:'network',checkingVersion:false};
-   await writeAnalyticsDisk({revision:NAS_DISK_REVISION,generationId:snapshot.generationId,savedAt:Date.now(),snapshot,stocks,anomalies:merged.anomalies,loaded:next.loaded,total:next.total,warnings});
-   checked=Date.now();emit(next);return;
-  }if(batch.nextCursor<=cursor)throw Error('NAS_ANALYTICS_CURSOR_STALLED');cursor=batch.nextCursor;
+ const diskTask=readAnalyticsDisk().then(disk=>{if(disk&&!state.snapshot){previous={...disk,loading:true,error:'',cacheOrigin:'indexeddb',checkingVersion:true};emit(previous);}return disk;});
+ let version:any=null;try{version=await nasPageJson('/api/today-dashboard?meta=1&refresh=1');}catch(e){if([401,403,429].includes((e as any)?.status))throw e;}
+ const disk=await diskTask;if(!force&&version?.generationId){if(previous.snapshot?.generationId===version.generationId&&previous.loaded===previous.total&&previous.stocks.length){checked=Date.now();emit({...previous,loading:false,checkingVersion:false,error:''});return;}if(disk?.generationId===version.generationId&&disk.stocks.length){checked=Date.now();emit({...disk,cacheOrigin:'indexeddb',loading:false,checkingVersion:false,error:''});return;}}
+ if(force)progress=undefined;
+ let root=progress&&version?.generationId&&progress.generation===version.generationId?progress.root:null,total=progress&&version?.generationId&&progress.generation===version.generationId?progress.total:0;
+ if(!root){const seed=await nasPageJson('/api/today-dashboard?roots=1');if(!seed.snapshot||!seed.generationId||!Number.isInteger(seed.totalShards)||seed.totalShards>180)throw Error('NAS_ANALYTICS_ROOT_INVALID');root={...seed.snapshot,quoteCount:seed.snapshot.quoteCount??seed.snapshot.quotes.length};total=seed.totalShards;}
+ if(!progress||progress.generation!==root.generationId)progress={generation:root.generationId,root,total,parts:new Map(),stocks:new Map(),completed:new Set(),counts:new Map(),shards:new Map(),attempted:new Set()};const p=progress;
+ const publish=(loading:boolean,error='')=>{const facts=[...p.stocks.values()].flatMap(m=>[...m.values()]),loaded=[...p.counts.values()].reduce((a,b)=>a+b,0);let merged:{snapshot:TodaySnapshot;anomalies:NasAnomalySnapshot}|null=null;try{merged=mergeNasAnalytics(p.root,[...p.parts.values()],loaded<p.total);}catch{/* Individual page failures never remove the root/cached chart. */}
+ const snapshot=merged?.snapshot||p.root;if(loaded===p.total&&facts.length)snapshot.sectors=aggregateDashboardSectors(snapshot,facts);
+ emit({snapshot,stocks:facts,anomalies:merged?.anomalies||null,loading,loaded,total:p.total,processed:Math.min(p.total,[...p.attempted].reduce((n,c)=>n+Math.min(NAS_ANALYTICS_BATCH_SIZE,p.total-c),0)),warnings:Math.max(0,p.total-loaded),error,cacheOrigin:'network',checkingVersion:false});};
+ // Root/retained data appears before a single institutional shard is required.
+ publish(true);let lastError='';
+ for(let cursor=0;cursor<p.total;cursor+=NAS_ANALYTICS_BATCH_SIZE){if(p.completed.has(cursor))continue;const query=new URLSearchParams({cursor:String(cursor),generation:p.generation});
+ p.attempted.add(cursor);try{const batch=await nasPageJson('/api/today-dashboard?'+query) as TodayBatch&{upstreamStopped?:boolean};if(batch.generationId!==p.generation)throw Error('NAS_ANALYTICS_GENERATION_MISMATCH');if(!Array.isArray(batch.stocks))throw Error('NAS_ANALYTICS_BATCH_INVALID');
+ const members=p.stocks.get(cursor)||new Map<string,TodayStock>();for(const s of batch.stocks)members.set(s.market+':'+s.symbol,s);p.stocks.set(cursor,members);
+ const failed=batch.diagnostics?.filter(d=>d.records===0).length??0,expected=Math.min(NAS_ANALYTICS_BATCH_SIZE,p.total-cursor),success=expected-failed,seen=p.shards.get(cursor)||new Set<string>();for(const d of batch.diagnostics||[])if(d.records>0)seen.add(d.path.match(/institutional\/(TWSE|TPEx)\/(\d{2})\.json/)?.[0]||d.path);p.shards.set(cursor,seen);p.counts.set(cursor,Math.min(expected,seen.size||success));
+ p.parts.set(cursor,failed&&p.parts.has(cursor)||!batch.analytics?buildNasAnalytics(p.root,[...members.values()]):batch.analytics);if(p.counts.get(cursor)===expected)p.completed.add(cursor);
+ publish(true);if(batch.upstreamStopped){lastError='R2_UPSTREAM_DEFERRED';break;}
+ }catch(e){lastError=e instanceof Error&&/^[A-Z][A-Z0-9_]+$/.test(e.message)?e.message:'NAS_BATCH_RETRY_PENDING';publish(true,lastError);if((e as any)?.status===409){progress=undefined;break;}if([401,403,429].includes((e as any)?.status))break;}
  }
- throw Error('NAS_ANALYTICS_PAGE_LIMIT');
- })().catch(error=>{emit({...state,loading:false,checkingVersion:false,error:error instanceof Error&&/^[A-Z][A-Z0-9_]+$/.test(error.message)?error.message:'NAS_ANALYTICS_READ_FAILED'});}).finally(()=>{pending=undefined;});return pending;
+ checked=Date.now();publish(false,p.completed.size<Math.ceil(p.total/NAS_ANALYTICS_BATCH_SIZE)?lastError||'NAS_PARTIAL_SHARDS_RETRY_PENDING':'');
+ if(state.snapshot&&state.stocks.length&&state.loaded===state.total)await writeAnalyticsDisk({revision:NAS_DISK_REVISION,generationId:state.snapshot.generationId,savedAt:Date.now(),snapshot:state.snapshot,stocks:state.stocks,anomalies:state.anomalies,loaded:state.loaded,total:state.total,warnings:0});
+ })().catch(error=>{emit({...state,loading:false,checkingVersion:false,error:error instanceof Error&&/^[A-Z][A-Z0-9_]+$/.test(error.message)?error.message:'NAS_READ_RETRY_PENDING'});}).finally(()=>{pending=undefined;});return pending;
 }
 export function useNasAnalytics(){const value=useSyncExternalStore(notify=>{listeners.add(notify);return()=>{listeners.delete(notify);};},getNasAnalyticsState,()=>initial);useEffect(()=>{void refreshNasAnalytics();const timer=setInterval(()=>{if(!document.hidden)void refreshNasAnalytics();},60000);return()=>clearInterval(timer);},[]);return value;}
