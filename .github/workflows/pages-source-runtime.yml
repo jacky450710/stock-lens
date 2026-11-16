@@ -76,6 +76,7 @@ jobs:
           path: |
             pages-verification/source-report.json
             pages-verification/freshness-status.json
+            pages-verification/minutes-live-report.json
             freshness-audit/report.json
             pages-verification/source-deployment.json
             pages-verification/gateway-report.json

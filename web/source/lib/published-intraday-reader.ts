@@ -1,5 +1,6 @@
+import {yahooPublishedIntraday} from './yahoo-published-intraday';
 import {intradayLiveEnabled} from './intraday-live-gate';
-// Read-only Source intraday capability: opt-in, one request, no Yahoo, no D1 writes.
+// Read-only intraday: licensed Fugle when configured, validated Yahoo aggregation otherwise; no D1 writes.
 // @ts-expect-error Hosting supplies Workers runtime bindings.
 import {env} from 'cloudflare:workers';
 import {assertIntradayPublication} from './intraday-candles';
@@ -11,7 +12,8 @@ let cooldownUntil=0,cooldownCode='FUGLE_COOLDOWN';
 export async function publishedIntraday(symbol:string,market:string,stored:any,interval:15|60=60){
  let trusted:any=null;if(stored)try{assertIntradayPublication(stored);if(stored.symbol===symbol&&stored.market===market&&(interval===15?stored.intervalMinutes===15:stored.intervalMinutes!==15))trusted=stored;}catch{}
  const key=market+':'+symbol+':'+interval,hit=cached.get(key);if(hit&&fugleCacheFresh(hit))return hit;if(trusted&&fugleCacheFresh(trusted))return trusted;
- if(!intradayLiveEnabled(env as any)){
+ if(!intradayLiveEnabled(env as any)||!(env as any).FUGLE_API_KEY){
+  const vars=env as any;if(vars.MARKET_INTRADAY_LIVE_ENABLED!=='0'&&vars.MARKET_INTRADAY_YAHOO_FALLBACK!=='0')try{return await yahooPublishedIntraday(symbol,market,interval,trusted);}catch(e){if(trusted)return {...trusted,stale:true,refreshFailed:true,autoRetry:false,errorCode:e instanceof MarketReaderError?e.code:'YAHOO_INTRADAY_UNAVAILABLE'};throw e;}
   if(trusted)return {...trusted,stale:true,needsRefresh:false,sourceStatus:'published_only',autoRetry:false};
   throw new MarketReaderError('FUGLE_LIVE_READ_DISABLED');
  }
