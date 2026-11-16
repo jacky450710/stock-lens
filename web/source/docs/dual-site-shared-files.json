@@ -8,6 +8,8 @@
     "app/night.css",
     "app/product-typography.css",
     "app/trial-embed.css",
+    "components/member/admin-panel.css",
+    "components/member/admin-panel.tsx",
     "components/stock/analysis-share.tsx",
     "components/stock/candle-chart.tsx",
     "components/stock/cdp-hour-summary.tsx",
@@ -77,6 +79,7 @@
     "components/ui/textarea.tsx",
     "lib/adjusted-history-state.ts",
     "lib/adjusted-window.ts",
+    "lib/admin-member-view.ts",
     "lib/analysis.ts",
     "lib/anomaly-display.ts",
     "lib/anomaly-ranking.ts",
@@ -194,13 +197,14 @@
   ],
   "lockedSecurityBaseline": {
     ".openai/hosting.json": "9672033cd13d65685a601813e65c591174b4e0624aa089cd5a0c1bcce4fe6e0c",
-    "worker/index.ts": "89f69314351868f50ff54714f8fc63e43306827c7a6c04b7ef9b3397fef0bca3",
+    "worker/index.ts": "f7f77a9bc90a96b27545bef27d9dc7ffe4b766b4bd9d223234d211af9543bac7",
     "app/page.tsx": "a76f07566523e3e4e92607fa1d078962408dc712299010ecbdfce82c0cb1e55b",
     "lib/site-mode.ts": "db913e3c844323b1b51479e66d215294684844474247c5b2e36006e6e0df7498",
     "lib/membership.ts": "3a495bfee29d009895308db47dce595fc8442d1b7bfd34215983f48d5f684b44",
-    "lib/locked-v2-supabase-gateway.ts": "fd045d49fa619853b94611cc33105482adab0acab6dfec593eaa356c79361f53",
+    "lib/locked-v2-supabase-gateway.ts": "07701f4db6b5fb0ab4de2ac3136a27298f8212b3dd562ecf8ba699332c84042d",
     "lib/locked-v2-postgres-member-adapter.ts": "136ac3adea7aab2a154062ff68bd99c0c0e54455bec3bb9ba6ad17a6717badca",
     "components/member/member-portal.tsx": "c7db59dfb031bd608cc40a7e41b83bac9f9accbcfc23d92a536b2c65cbae2af8",
-    "supabase/functions/locked-v2-member-gateway/handler.ts": "95b7342abfdcc674a7400d95f9d96a8384e95e77446ff319763a873537c254c1"
-  }
+    "supabase/functions/locked-v2-member-gateway/handler.ts": "6f9035544000c010dc2d28dec8c0f6822eb37456ea23cde543d9a3614e088687"
+  },
+  "securityBaselineRevision": "e23854393400445f24c0bcc0ec47d1fe04a726c5"
 }

@@ -49,6 +49,8 @@ jobs:
         run: |
           npm ci --no-audit --no-fund
           node --test ../../cloudflare-pages/security-fixtures/*.test.mjs
+          node scripts/verify-dual-site-parity.mjs ../source
+          node ../../cloudflare-pages/admin-ui-smoke.mjs
       - name: Verify live Gateway signature rejection without member writes
         run: node cloudflare-pages/probe-gateway.mjs
       - name: Ensure exact Source revision deploys even when Git watch rules skip a change
@@ -68,6 +70,7 @@ jobs:
             pages-verification/source-report.json
             pages-verification/source-deployment.json
             pages-verification/gateway-report.json
+            web/locked/pages-verification/admin-*
           if-no-files-found: ignore
   locked-readiness:
     needs: source
