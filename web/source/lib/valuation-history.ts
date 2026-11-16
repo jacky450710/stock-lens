@@ -6,7 +6,7 @@ export type PeObservation={date:string;pe:number;source:string};
 export function historicalPeSummary(input:PeObservation[],asOf=latestCompletedDate()){
  const rows=[...new Map(input.filter(r=>r&&disclosureDate(r.date)===r.date&&r.date<=asOf&&Number.isFinite(r.pe)&&r.pe>0&&r.pe<=1000&&/^https:\/\//.test(r.source)).map(r=>[r.date,r])).values()].sort((a,b)=>a.date.localeCompare(b.date));
  const values=rows.map(r=>r.pe).sort((a,b)=>a-b),months=new Set(rows.map(r=>r.date.slice(0,7))).size,enough=rows.length>=20;
- return {status:months>=10&&enough?'complete':rows.length?'partial':'unavailable',sampleCount:rows.length,coveredMonths:months,requestedMonths:12,from:rows[0]?.date||null,to:rows.at(-1)?.date||null,min:values[0]??null,max:values.at(-1)??null,q1:enough?percentile(values,.25):null,median:enough?percentile(values,.5):null,q3:enough?percentile(values,.75):null,rows,method:'官方歷史正本益比觀測值；Q1／中位數／Q3，不以目前 EPS 回推過去 PE'};
+ return {status:months>=12&&enough?'complete':rows.length?'partial':'unavailable',sampleCount:rows.length,coveredMonths:months,requestedMonths:12,from:rows[0]?.date||null,to:rows.at(-1)?.date||null,min:values[0]??null,max:values.at(-1)??null,q1:enough?percentile(values,.25):null,median:enough?percentile(values,.5):null,q3:enough?percentile(values,.75):null,rows,method:'官方歷史正本益比觀測值；Q1／中位數／Q3，不以目前 EPS 回推過去 PE'};
 }
 export function parseListedPeHistory(raw:any,symbol:string,name:string,month:string,source:string){
  if(raw?.stat!=='OK'||!Array.isArray(raw.fields)||!Array.isArray(raw.data)||String(raw.date).slice(0,6)!==month.replace('-',''))throw Error('OFFICIAL_PE_HISTORY_MONTH_MISMATCH');
