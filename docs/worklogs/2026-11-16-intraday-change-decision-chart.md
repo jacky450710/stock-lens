@@ -18,3 +18,5 @@ Actual first release live evidence(2026-11-16T16:09Z,data date2026-11-16):2330 a
 Residual reference reads prefer the exact official per-stock monthly report. Yahoo fallback must match the current NAS close when that trading-day bar exists, otherwise it remains unverified. Re-normalization preserves the actual reference source URL rather than replacing its provenance with a generic label.
 
 Quote-reference calculation version is carried by the snapshot. Existing same-generation browser caches upgrade through roots-only reads even if older cached quotes already contain a reference; institutional shards are retained.
+
+Residual calculations are explicitly marked changeComparisonOnly. The header labels the dated historical-close comparison as distinct from official daily movement and does not infer a limit-up/down badge from it. This is material for3714: its actual prior official trade is2026-11-04, before the observed quote on2026-11-16. No missing official reference is silently reclassified as official.

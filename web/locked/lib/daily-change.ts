@@ -1,4 +1,4 @@
-export const DAILY_CHANGE_REVISION='official-reference-v2';
+export const DAILY_CHANGE_REVISION='official-reference-v3';
 const num=(v:unknown):number|null=>typeof v==='number'&&Number.isFinite(v)?v:typeof v==='string'&&v.trim()&&Number.isFinite(Number(v))?Number(v):null;
 /** Raw daily closes only: never today's open, adjusted closes or another stock. */
 export function withDailyChange(row:any,bars:any[]=[]){

@@ -63,9 +63,9 @@ export function LivePrice({
       controller?.abort();
     };
   }, [id,onQuote]);
-  const quote=resolvedQuote??null,reference=fallback?.date===quote?.tradeDate?fallback:null,display=withDailyChange(quote?{...quote,previous:quote.previous??reference?.previousClose??reference?.previous,previousClose:quote.previousClose??reference?.previousClose}:fallback),price=display?.price??display?.close,movement=marketMovement(display,true),diff=movement.change,percent=movement.percent,movementClass=marketMovementClass(movement.direction);
+  const quote=resolvedQuote??null,reference=fallback?.date===quote?.tradeDate?fallback:null,display=withDailyChange(quote?{...quote,previous:quote.previous??reference?.previousClose??reference?.previous,previousClose:quote.previousClose??reference?.previousClose,previousTradeDate:quote.previousTradeDate??reference?.previousTradeDate,changeComparisonOnly:quote.changeComparisonOnly??reference?.changeComparisonOnly}:fallback),price=display?.price??display?.close,movement=marketMovement(display,true),diff=movement.change,percent=movement.percent,movementClass=marketMovementClass(movement.direction);
   const format=(n:any)=>formatPrice(n,id),percentFormat=(n:any)=>typeof n==='number'?n.toLocaleString('zh-TW',{maximumFractionDigits:2}):'—';
-  const limit=stockPriceLimit({...quote,symbol:id,price,previous:display?.previous});
+  const limit=display?.changeComparisonOnly?null:stockPriceLimit({...quote,symbol:id,price,previous:display?.previous});
   useEffect(() => onLimitState?.(limit), [limit, onLimitState]);
   const time = (value: string) =>
     new Date(value).toLocaleTimeString("zh-TW", {
@@ -101,6 +101,7 @@ export function LivePrice({
       <div className={"change " + movementClass}>
         {diff===null?'漲跌資料暫無資料':`${format(diff)} (${percentFormat(percent)}%)`}
       </div>
+      {display?.changeComparisonOnly&&<small className="quote-date">歷史收盤比較{display.previousTradeDate?`（${display.previousTradeDate}）`:""}，非官方當日漲跌幅</small>}
       <div className="quote-date">
         {quote
           ? `最後成交 ${new Date(quote.time).toLocaleString("zh-TW", { timeZone: "Asia/Taipei", hour12: false })}`

@@ -1,7 +1,7 @@
 import type {AnalyticsPart,MemberFlow} from './nas-analytics';
 /** Public presentation contracts. Amounts are TWD; institutional inputs remain shares. */
 export type MarketName='TWSE'|'TPEx';
-export type TodayQuote={symbol:string;name:string;market:MarketName;date:string;close:number|null;pct:number|null;shares:number|null;turnover:number|null;open?:number|null;high?:number|null;low?:number|null;previousClose?:number|null;change?:number|null};
+export type TodayQuote={symbol:string;name:string;market:MarketName;date:string;close:number|null;pct:number|null;shares:number|null;turnover:number|null;open?:number|null;high?:number|null;low?:number|null;previousClose?:number|null;change?:number|null;previousTradeDate?:string|null;changeComparisonOnly?:boolean};
 export type SectorDay={date:string;amount:number|null;complete:boolean;covered:number;total:number};
 export type TodaySector={name:string;members:{symbol:string;market:MarketName}[];daily:SectorDay[];netAmount:number|null;acceleration:number|null};
 export type StockFlowDay={date:string;foreign:number;trust:number;dealer:number;total:number};
