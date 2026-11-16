@@ -9,16 +9,16 @@ import {MarketReaderError} from './market-reader-protocol';
 const cached=new Map<string,Fugle60mSnapshot>(),pending=new Map<string,Promise<Fugle60mSnapshot>>(),requests:number[]=[];
 let cooldownUntil=0,cooldownCode='FUGLE_COOLDOWN';
 /** An existing Secret is not proof of provider entitlement. All gates default off. */
-export async function publishedIntraday(symbol:string,market:string,stored:any,interval:15|60=60){
+export async function publishedIntraday(symbol:string,market:string,stored:any,interval:15|60=60,force=false){
  let trusted:any=null;if(stored)try{assertIntradayPublication(stored);if(stored.symbol===symbol&&stored.market===market&&(interval===15?stored.intervalMinutes===15:stored.intervalMinutes!==15))trusted=stored;}catch{}
- const key=market+':'+symbol+':'+interval,hit=cached.get(key);if(hit&&fugleCacheFresh(hit))return hit;if(trusted&&fugleCacheFresh(trusted))return trusted;
+ const key=market+':'+symbol+':'+interval,hit=cached.get(key);if(!force&&hit&&fugleCacheFresh(hit))return hit;if(!force&&trusted&&fugleCacheFresh(trusted))return trusted;
  if(!intradayLiveEnabled(env as any)||!(env as any).FUGLE_API_KEY){
-  const vars=env as any;if(vars.MARKET_INTRADAY_LIVE_ENABLED!=='0'&&vars.MARKET_INTRADAY_YAHOO_FALLBACK!=='0')try{return await yahooPublishedIntraday(symbol,market,interval,trusted);}catch(e){if(trusted)return {...trusted,stale:true,refreshFailed:true,autoRetry:false,errorCode:e instanceof MarketReaderError?e.code:'YAHOO_INTRADAY_UNAVAILABLE'};throw e;}
+  const vars=env as any;if(vars.MARKET_INTRADAY_LIVE_ENABLED!=='0'&&vars.MARKET_INTRADAY_YAHOO_FALLBACK!=='0')try{return await yahooPublishedIntraday(symbol,market,interval,trusted,fetch,force);}catch(e){if(trusted)return {...trusted,stale:true,refreshFailed:true,autoRetry:false,errorCode:e instanceof MarketReaderError?e.code:'YAHOO_INTRADAY_UNAVAILABLE'};throw e;}
   if(trusted)return {...trusted,stale:true,needsRefresh:false,sourceStatus:'published_only',autoRetry:false};
   throw new MarketReaderError('FUGLE_LIVE_READ_DISABLED');
  }
  if(!(env as any).FUGLE_API_KEY)throw new MarketReaderError('FUGLE_NOT_CONFIGURED');
- if(Date.now()<cooldownUntil){if(trusted)return {...trusted,stale:true,refreshFailed:true,errorCode:cooldownCode,autoRetry:false};throw new MarketReaderError(cooldownCode);}
+ if(!force&&Date.now()<cooldownUntil){if(trusted)return {...trusted,stale:true,refreshFailed:true,errorCode:cooldownCode,autoRetry:false};throw new MarketReaderError(cooldownCode);}
  if(pending.has(key))return pending.get(key)!;if(pending.size>=2)throw new MarketReaderError('FUGLE_CONCURRENCY_LIMIT');
  const task=(async()=>{const now=Date.now();while(requests.length&&requests[0]<=now-60000)requests.shift();if(requests.length>=10)throw new MarketReaderError('FUGLE_LOCAL_RATE_LIMIT');requests.push(now);
  const result=await requestFugleCandles({interval,key:(env as any).FUGLE_API_KEY,symbol,market,maxAttempts:1,historyDays:28});

@@ -1,3 +1,4 @@
+import {withDailyChange} from './daily-change';
 import {adjustedWindow} from './adjusted-window';
 import {revenueWindow} from './revenue-window';
 import {stockAnalysisData} from './stock-analysis-data';
@@ -72,8 +73,8 @@ export function resolveStockData(input:any,overrides:{history?:any;news?:any;quo
  // Published latest-day quotes and asynchronous summaries share one display
  // model. A stale summary must not hide a newer verified daily quote; neither
  // candidate is appended to historical bars or used to recompute indicators.
- for(const candidate of [data.latestOfficialQuote,overrides.quote])if(candidate?.id===id)try{const q=validateLiveQuote(candidate);if((q.tradeDate>(bars.at(-1)?.date||'')||q.canonical&&q.tradeDate===bars.at(-1)?.date)&&(!quote||q.tradeDate>=quote.tradeDate))quote=q;}catch{}
- const daily=quote?{...quote,date:quote.tradeDate,close:quote.price}:bars.at(-1)||null;
+ for(const candidate of [data.latestOfficialQuote,overrides.quote])if(candidate?.id===id)try{const q=withDailyChange(validateLiveQuote(candidate),bars);if((q.tradeDate>(bars.at(-1)?.date||'')||q.canonical&&q.tradeDate===bars.at(-1)?.date)&&(!quote||q.tradeDate>=quote.tradeDate))quote=q;}catch{}
+ const daily=withDailyChange(quote?{...quote,date:quote.tradeDate,close:quote.price}:bars.at(-1)||null,bars);
  const quoteValidation=quote?{...rawValidation,valid:true,complete:!quote.changeUnavailable&&!quote.failed,ratio:quote.changeUnavailable?.5:1,reason:null}:rawValidation;
  const resolvedQuoteData=quality('rawPrice',daily,!!daily,quoteValidation,daily?.date||null,issues);
  if(quote&&!quote.canonical){resolvedQuoteData.status='partial';resolvedQuoteData.ratio=Math.min(.75,resolvedQuoteData.ratio);resolvedQuoteData.validation.complete=false;}

@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import {withDailyChange} from '@/lib/daily-change';
 import {stockPriceLimit} from '@/lib/stock-price-limit';
 import {formatPrice} from '@/lib/price-format';
 import {marketMovement,marketMovementClass} from '@/lib/market-movement';
@@ -62,21 +63,9 @@ export function LivePrice({
       controller?.abort();
     };
   }, [id,onQuote]);
-  const quote=resolvedQuote??null;
-  const price = quote?.price ?? fallback?.close,
-    diff = quote
-      ? quote.previous
-        ? quote.price - quote.previous
-        : null
-      : fallback?.previousTradeDate ? fallback.change : null,
-    percent = quote
-      ? quote.previous
-        ? (diff / quote.previous) * 100
-        : null
-      : fallback?.previousTradeDate ? fallback.changePercent : null;
-  const movement=marketMovement(quote?{...quote,change:diff,changePct:percent}:fallback,!!quote||!!fallback?.previousTradeDate),movementClass=marketMovementClass(movement.direction);
+  const quote=resolvedQuote??null,reference=fallback?.date===quote?.tradeDate?fallback:null,display=withDailyChange(quote?{...quote,previous:quote.previous??reference?.previousClose??reference?.previous,previousClose:quote.previousClose??reference?.previousClose}:fallback),price=display?.price??display?.close,movement=marketMovement(display,true),diff=movement.change,percent=movement.percent,movementClass=marketMovementClass(movement.direction);
   const format=(n:any)=>formatPrice(n,id),percentFormat=(n:any)=>typeof n==='number'?n.toLocaleString('zh-TW',{maximumFractionDigits:2}):'—';
-  const limit=stockPriceLimit({...quote,symbol:id,price,previous:quote?.previous});
+  const limit=stockPriceLimit({...quote,symbol:id,price,previous:display?.previous});
   useEffect(() => onLimitState?.(limit), [limit, onLimitState]);
   const time = (value: string) =>
     new Date(value).toLocaleTimeString("zh-TW", {

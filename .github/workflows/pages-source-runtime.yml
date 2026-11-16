@@ -42,7 +42,7 @@ jobs:
       - name: Source routing and readonly security regression
         working-directory: web/source
         run: |
-          node --test tests/fund-flow-complete-replay.test.mjs tests/shared-institutional-decision.test.mjs
+          node --test tests/fund-flow-complete-replay.test.mjs tests/shared-institutional-decision.test.mjs tests/daily-change.test.mjs
           node ../../cloudflare-pages/test-runtime.mjs
           node ../../cloudflare-pages/locked-bootstrap.test.mjs
       - name: Pages Gateway and Reader security regression
@@ -52,6 +52,7 @@ jobs:
           node --test ../../cloudflare-pages/security-fixtures/*.test.mjs
           node scripts/verify-dual-site-parity.mjs ../source
           node ../../cloudflare-pages/admin-ui-smoke.mjs
+          (cd ../.. && node cloudflare-pages/three-fixes-browser.mjs)
           node ../../cloudflare-pages/fundamentals-ui-smoke.mjs
           node ../../cloudflare-pages/progressive-flow-ui-smoke.mjs
       - name: Verify live Gateway signature rejection without member writes
@@ -69,6 +70,8 @@ jobs:
         run: node cloudflare-pages/verify-fundamentals.mjs
       - name: Verify real progressive R2 pages and sector coverage
         run: node cloudflare-pages/verify-progressive-flow.mjs
+      - name: Audit real market changes and15/60 minute providers
+        run: node cloudflare-pages/verify-three-fixes.mjs
       - name: Audit actual data dates and upstream freshness without mutations
         env:
           CLOUDFLARE_PAGES_API_TOKEN: ${{ secrets.CLOUDFLARE_PAGES_API_TOKEN }}
@@ -79,6 +82,8 @@ jobs:
           name: pages-source-verification
           path: |
             pages-verification/source-report.json
+            pages-verification/three-fixes-live.json
+            pages-verification/three-fixes-browser.json
             pages-verification/freshness-status.json
             pages-verification/minutes-live-report.json
             pages-verification/progressive-flow-live-report.json

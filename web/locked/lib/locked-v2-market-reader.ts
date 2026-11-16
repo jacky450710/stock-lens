@@ -31,7 +31,7 @@ export async function readLockedMarket(resource:MarketResource,symbol='',options
  assertMarketReaderConfigured();const vars=marketReaderEnvironment() as any,optionKey=JSON.stringify(Object.entries(options).sort()),key='reader-v76:'+resource+':'+symbol+':'+optionKey,hit=cache.get(key);
  if(options.refresh!=='1'&&hit&&!incompleteMarketData(hit.value)&&Date.now()-hit.at<10000)return hit.value;
  if(pending.has(key))return pending.get(key)!;
- if((cooldown.get(key)||0)>Date.now())throw new MarketReaderError('MARKET_READER_COOLDOWN');
+ if(options.refresh!=='1'&&(cooldown.get(key)||0)>Date.now())throw new MarketReaderError('MARKET_READER_COOLDOWN');
  const bulk=['dashboard','market-summary'].includes(resource),bulkCount=[...pending.keys()].filter(k=>/^reader-v76:(dashboard|market-summary):/.test(k)).length;
  if(bulk?bulkCount>=2:pending.size-bulkCount>=4)throw new MarketReaderError('MARKET_READER_BUSY');
  const task=(async()=>{try{

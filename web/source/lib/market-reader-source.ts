@@ -165,7 +165,7 @@ export async function publishedMarketResource(resource:MarketResource,symbol:str
   const live=await onlineFlow(null,fresh,markets=>nativeInstitutionalView(null,markets));if(live.rows?.length)return {data:live,effectiveDate:live.institutionalDate,snapshotUpdatedAt:live.onlineSources?.[0]?.lastSuccessAt||null};
  }
  const saved=['stock','secondary','history','diagnostics'].includes(resource)?await safePublishedStock(symbol):await readSnapshot<any>(key,true);
- if(resource==='intraday'){const data=await publishedIntraday(symbol,catalog.stocks.find(s=>s.id===symbol)!.market,saved?.data,options.get('timeframe')==='15'?15:60);return {data,effectiveDate:data.dataDate,snapshotUpdatedAt:saved?.updatedAt||Date.parse(data.fetchedAt)};}
+ if(resource==='intraday'){const data=await publishedIntraday(symbol,catalog.stocks.find(s=>s.id===symbol)!.market,saved?.data,options.get('timeframe')==='15'?15:60,fresh);return {data,effectiveDate:data.dataDate,snapshotUpdatedAt:saved?.updatedAt||Date.parse(data.fetchedAt)};}
  if(resource==='flow-summary'||resource==='flow-history'){
   let data=await onlineFlow(await nativeInstitutionalView(saved?.data),fresh);
   if(!data?.rows?.length)throw new MarketReaderError('MARKET_READER_SNAPSHOT_MISSING');
