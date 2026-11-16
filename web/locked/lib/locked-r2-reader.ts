@@ -1,4 +1,3 @@
-import {withDailyChange} from './daily-change';
 import {publishedMarketResource} from './market-reader-source';
 import {readNasMarketSnapshot} from './nas-market-snapshot';
 import {validateLiveQuote} from './live-market';

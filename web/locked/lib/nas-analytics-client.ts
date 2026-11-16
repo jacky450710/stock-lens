@@ -9,13 +9,18 @@ export type AnalyticsState={snapshot:TodaySnapshot|null;stocks:TodayStock[];anom
 const initial:AnalyticsState={snapshot:null,stocks:[],anomalies:null,loading:false,loaded:0,total:0,warnings:0,error:''};let state=initial,pending:Promise<void>|undefined,checked=0;
 const listeners=new Set<()=>void>(),emit=(next:AnalyticsState)=>{state=next;for(const notify of listeners)notify();};
 export const getNasAnalyticsState=()=>state;
+/** Upgrade presentation-only quote fields without downloading121 cached institutional shards again. */
+async function refreshQuoteFields(record:any){
+ if(Object.prototype.hasOwnProperty.call(record.snapshot?.quotes?.[0]||{},'previousClose'))return record;
+ try{const root=await nasPageJson('/api/today-dashboard?roots=1');if(root.generationId!==record.snapshot.generationId||!Array.isArray(root.snapshot?.quotes)||!root.snapshot.quotes.length||!Object.prototype.hasOwnProperty.call(root.snapshot.quotes[0],'previousClose'))return record;const next={...record,snapshot:{...record.snapshot,quotes:root.snapshot.quotes,quoteCount:root.snapshot.quotes.length}};await writeAnalyticsDisk({...next,revision:NAS_DISK_REVISION,generationId:next.snapshot.generationId,savedAt:Date.now()});return next;}catch{return record;}
+}
 type Progress={generation:string;root:TodaySnapshot;total:number;parts:Map<number,AnalyticsPart>;stocks:Map<number,Map<string,TodayStock>>;completed:Set<number>;counts:Map<number,number>;shards:Map<number,Set<string>>;attempted:Set<number>;issues:Map<number,number>};let progress:Progress|undefined;
 export function refreshNasAnalytics(force=false):Promise<void>{
  if(pending)return pending;if(!force&&checked&&Date.now()-checked<60000)return Promise.resolve();
  let previous=state;emit({...state,loading:true,checkingVersion:!force,error:''});pending=(async()=>{
  const diskTask=readAnalyticsDisk().then(disk=>{if(disk&&!state.snapshot){previous={...disk,loading:true,error:'',cacheOrigin:'indexeddb',checkingVersion:true};emit(previous);}return disk;});
  let version:any=null;try{version=await nasPageJson('/api/today-dashboard?meta=1&refresh=1');}catch(e){if([401,403,429].includes((e as any)?.status))throw e;}
- const disk=await diskTask;if(!force&&version?.generationId){if(previous.snapshot?.generationId===version.generationId&&previous.loaded===previous.total&&previous.stocks.length){checked=Date.now();emit({...previous,loading:false,checkingVersion:false,error:''});return;}if(disk?.generationId===version.generationId&&disk.stocks.length){checked=Date.now();emit({...disk,cacheOrigin:'indexeddb',loading:false,checkingVersion:false,error:''});return;}}
+ const disk=await diskTask;if(!force&&version?.generationId){if(previous.snapshot?.generationId===version.generationId&&previous.loaded===previous.total&&previous.stocks.length){const refreshed=await refreshQuoteFields(previous);checked=Date.now();emit({...refreshed,loading:false,checkingVersion:false,error:''});return;}if(disk?.generationId===version.generationId&&disk.stocks.length){const refreshed=await refreshQuoteFields(disk);checked=Date.now();emit({...refreshed,cacheOrigin:'indexeddb',loading:false,checkingVersion:false,error:''});return;}}
  if(force)progress=undefined;
  let root=progress&&version?.generationId&&progress.generation===version.generationId?progress.root:null,total=progress&&version?.generationId&&progress.generation===version.generationId?progress.total:0;
  if(!root){const seed=await nasPageJson('/api/today-dashboard?roots=1');if(!seed.snapshot||!seed.generationId||!Number.isInteger(seed.totalShards)||seed.totalShards>180)throw Error('NAS_ANALYTICS_ROOT_INVALID');root={...seed.snapshot,quoteCount:seed.snapshot.quoteCount??seed.snapshot.quotes.length};total=seed.totalShards;}

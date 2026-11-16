@@ -15,7 +15,7 @@ async function raw(symbol:string,market:string,transport:typeof fetch,force:bool
  const reader=response.body?.getReader();if(!reader)throw new MarketReaderError('YAHOO_INTRADAY_EMPTY');const chunks:Uint8Array[]=[];let size=0;try{for(;;){const row=await reader.read();if(row.done)break;size+=row.value.length;if(size>2000000)throw new MarketReaderError('YAHOO_INTRADAY_SIZE_LIMIT');chunks.push(row.value);}}finally{await reader.cancel().catch(()=>{});}const bytes=new Uint8Array(size);let offset=0;for(const c of chunks){bytes.set(c,offset);offset+=c.length;}const payload=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));parseYahooPublishedIntraday(payload,symbol,market,15);blocked.delete(host);return {payload,receivedAt:new Date().toISOString(),host};
  }catch(e){last=e;}finally{await response?.body?.cancel().catch(()=>{});}}
  throw last instanceof MarketReaderError?last:new MarketReaderError(last instanceof Error&&/^INTRADAY_[A-Z_]+$/.test(last.message)?last.message:'YAHOO_INTRADAY_UNAVAILABLE');
- }catch(e){data.delete(key);throw e;}finally{active--;entry.pending=false;}})();data.set(key,entry);while(data.size>32)data.delete(data.keys().next().value!);return entry.task;
+ }catch(e){data.delete(key);throw e;}finally{active--;entry.pending=false;}})();data.set(key,entry);entry.task=entry.task.catch(e=>{if(data.get(key)===entry)data.delete(key);throw e;});while(data.size>32)data.delete(data.keys().next().value!);return entry.task;
 }
 const retained=new Map<string,any>();
 export async function yahooPublishedIntraday(symbol:string,market:string,interval:15|60,trusted?:any,transport:typeof fetch=fetch,force=false){
