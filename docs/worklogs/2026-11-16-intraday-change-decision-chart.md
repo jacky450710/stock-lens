@@ -16,3 +16,5 @@ Final read-through corrections: normalize numeric report strings before coverage
 Actual first release live evidence(2026-11-16T16:09Z,data date2026-11-16):2330 and6173 both returned HTTP200 for15m(342 bars) and60m(95 bars);3711 actual previous close598,close550,change-48,-8.02675585%. Root scan had1931 traded priced rows; two residual symbols3714/5475 prompted targeted history follow-up rather than invented values. Updated Actions artifacts record final residual counts and reasons.
 
 Residual reference reads prefer the exact official per-stock monthly report. Yahoo fallback must match the current NAS close when that trading-day bar exists, otherwise it remains unverified. Re-normalization preserves the actual reference source URL rather than replacing its provenance with a generic label.
+
+Quote-reference calculation version is carried by the snapshot. Existing same-generation browser caches upgrade through roots-only reads even if older cached quotes already contain a reference; institutional shards are retained.

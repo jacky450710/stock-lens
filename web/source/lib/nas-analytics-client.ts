@@ -1,4 +1,5 @@
 'use client';
+import {DAILY_CHANGE_REVISION} from './daily-change';
 import {aggregateDashboardSectors} from './today-sector-aggregation';
 import {readAnalyticsDisk,writeAnalyticsDisk,NAS_DISK_REVISION} from './nas-analytics-disk';
 import {nasPageJson,NAS_ANALYTICS_BATCH_SIZE} from './nas-page-fetch';
@@ -11,8 +12,8 @@ const listeners=new Set<()=>void>(),emit=(next:AnalyticsState)=>{state=next;for(
 export const getNasAnalyticsState=()=>state;
 /** Upgrade presentation-only quote fields without downloading121 cached institutional shards again. */
 async function refreshQuoteFields(record:any){
- if(Object.prototype.hasOwnProperty.call(record.snapshot?.quotes?.[0]||{},'previousClose'))return record;
- try{const root=await nasPageJson('/api/today-dashboard?roots=1');if(root.generationId!==record.snapshot.generationId||!Array.isArray(root.snapshot?.quotes)||!root.snapshot.quotes.length||!Object.prototype.hasOwnProperty.call(root.snapshot.quotes[0],'previousClose'))return record;const next={...record,snapshot:{...record.snapshot,quotes:root.snapshot.quotes,quoteCount:root.snapshot.quotes.length}};await writeAnalyticsDisk({...next,revision:NAS_DISK_REVISION,generationId:next.snapshot.generationId,savedAt:Date.now()});return next;}catch{return record;}
+ if(record.snapshot?.quoteReferenceVersion===DAILY_CHANGE_REVISION)return record;
+ try{const root=await nasPageJson('/api/today-dashboard?roots=1');if(root.generationId!==record.snapshot.generationId||!Array.isArray(root.snapshot?.quotes)||!root.snapshot.quotes.length||root.snapshot.quoteReferenceVersion!==DAILY_CHANGE_REVISION)return record;const next={...record,snapshot:{...record.snapshot,quoteReferenceVersion:root.snapshot.quoteReferenceVersion,quotes:root.snapshot.quotes,quoteCount:root.snapshot.quotes.length}};await writeAnalyticsDisk({...next,revision:NAS_DISK_REVISION,generationId:next.snapshot.generationId,savedAt:Date.now()});return next;}catch{return record;}
 }
 type Progress={generation:string;root:TodaySnapshot;total:number;parts:Map<number,AnalyticsPart>;stocks:Map<number,Map<string,TodayStock>>;completed:Set<number>;counts:Map<number,number>;shards:Map<number,Set<string>>;attempted:Set<number>;issues:Map<number,number>};let progress:Progress|undefined;
 export function refreshNasAnalytics(force=false):Promise<void>{
