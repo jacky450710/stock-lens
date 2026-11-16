@@ -34,6 +34,14 @@ const worker = {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     try{assertSiteConfiguration();}catch(error){return accessFailure(error);}
     const url = new URL(request.url);
+    // Pages advanced mode routes static requests through this Worker too.
+    // Vinext's SSR router does not serve the client graph in ASSETS. Without
+    // this dispatch the SSR loading screen never hydrates into the login form.
+    const publicAsset=/^\/assets\/[A-Za-z0-9_-]+\.(?:js|css|woff2?)$/.test(url.pathname)||['/favicon.svg','/manifest.webmanifest','/sw.js','/icons/icon-192.png','/icons/icon-512.png','/icons/apple-touch-icon.png'].includes(url.pathname);
+    if(publicAsset){
+      if(!['GET','HEAD'].includes(request.method))return new Response(null,{status:405,headers:{Allow:'GET, HEAD'}});
+      return env.ASSETS.fetch(request);
+    }
     const boundaryPath=url.pathname.replace(/\/+$/,'')||'/';
     if(boundaryPath.startsWith('/api/')||boundaryPath==='/admin'){
       const denied=await checkLockedRequest(request,boundaryPath==='/admin'?'admin':undefined);

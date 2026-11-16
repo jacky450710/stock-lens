@@ -82,7 +82,10 @@ jobs:
         env:
           CLOUDFLARE_PAGES_API_TOKEN: ${{ secrets.CLOUDFLARE_PAGES_API_TOKEN }}
         run: node cloudflare-pages/bootstrap-locked.mjs
+      - name: Verify anonymous login form in a real Chrome browser
+        run: node cloudflare-pages/browser-login-smoke.mjs
       - name: Verify Locked public admission after Source passed
+        if: always()
         run: node cloudflare-pages/verify-locked.mjs
       - uses: actions/upload-artifact@v4
         if: always()

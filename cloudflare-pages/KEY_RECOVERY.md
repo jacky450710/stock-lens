@@ -71,3 +71,5 @@ login/quota/914 as pending, never as accepted.
 Original ChatGPT Sites, NAS, Cloud Sync and R2 historical objects are untouched.
 
 Rerunning the Locked readiness job refreshes the Locked deployment to load current runtime Secrets. The public acceptance report also checks Production Reader-secret presence; presence alone is not proof of matching HMAC keys or authenticated Reader success.
+
+The Locked Pages Worker explicitly serves its hashed JS/CSS through ASSETS. Public acceptance now opens a fresh anonymous Chrome browser and requires the real login form after the member API returns 401; SSR HTTP 200 alone is insufficient. This browser test never supplies credentials or creates a member.
