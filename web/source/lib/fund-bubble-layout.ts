@@ -19,11 +19,12 @@ function relax<T extends Positioned>(nodes:T[],width:number,height:number){
 /** P90/signed-sqrt projection, bounded collision separation, then a provably feasible stack only if needed.
  * Extra canvas height is preferable to shrinking text or hiding a sector on narrow phones. */
 export function placeQuadrantBubbles<T extends Bubble>(rows:T[],focus=true,width=800,page=0,domains?:{amount:number;momentum:number},cohort?:readonly string[]){
- width=Number.isFinite(width)?Math.max(280,width):320;let height=width<=760?560:660;
+ width=Number.isFinite(width)?Math.max(180,width):320;let height=width<=760?560:660;
  const all=rows.filter(r=>r&&QUADRANTS.some(q=>q.id===r.quadrant)&&Number.isFinite(r.netAmount)&&Number.isFinite(r.y)),pages=Math.max(1,...QUADRANTS.map(q=>Math.ceil(all.filter(r=>r.quadrant===q.id).length/4))),currentPage=focus?0:Math.min(Math.max(0,page),pages-1);
  const names=cohort||QUADRANTS.flatMap(q=>all.filter(r=>r.quadrant===q.id).sort((a,b)=>Math.abs(b.netAmount)-Math.abs(a.netAmount)||a.name.localeCompare(b.name)).slice(currentPage*4,currentPage*4+4).map(r=>r.name)),chosen=all.filter(r=>names.includes(r.name));
  const amount=Number.isFinite(domains?.amount)?Math.max(.01,domains!.amount):bubbleP90(chosen.map(r=>r.netAmount)),momentum=Number.isFinite(domains?.momentum)?Math.max(.01,domains!.momentum):bubbleP90(chosen.map(r=>Number.isFinite(r.acceleration)?r.acceleration!:50-r.y));
- const nodes=chosen.map(r=>({...r,diameter:58+38*Math.sqrt(Math.min(1,Math.abs(r.netAmount)/amount)),px:0,py:0}));
+ const maxDiameter=Math.max(40,Math.min(96,width/2-28)),minDiameter=Math.min(58,maxDiameter-12);
+ const nodes=chosen.map(r=>({...r,diameter:minDiameter+(maxDiameter-minDiameter)*Math.sqrt(Math.min(1,Math.abs(r.netAmount)/amount)),px:0,py:0}));
  const project=()=>{for(const n of nodes){const b=bounds(n,width,height),sx=Math.abs(signedBubbleScale(n.netAmount,amount)),sy=Math.abs(signedBubbleScale(Number.isFinite(n.acceleration)?n.acceleration!:50-n.y,momentum));n.px=left(n.quadrant)?b.x1-sx*(b.x1-b.x0):b.x0+sx*(b.x1-b.x0);n.py=top(n.quadrant)?b.y1-sy*(b.y1-b.y0):b.y0+sy*(b.y1-b.y0);}};
  project();relax(nodes,width,height);
  if(!bubbleSpacingPass(nodes,BUBBLE_GAP)){
