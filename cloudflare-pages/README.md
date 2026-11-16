@@ -32,7 +32,7 @@ Source 先上線，再部署 Locked。會員帳號、額度與 Supabase Gateway 
 1. 複製 deploy.env.example 為 deploy.env。
 2. 建立 Cloudflare 自訂 API Token：**Account → Cloudflare Pages → Edit**，只選帳號 `f3daff96c8ef17ca3dc70c3ef051546e`。本腳本不建立 DB／Bucket／DNS，無需那些 Edit 權限。填到 NAS 的 CLOUDFLARE_API_TOKEN。
 3. 因 GitHub Repo 是私人，建立只限 `jacky450710/stock-lens`、**Contents: Read** 的 fine-grained Token，填到 GITHUB_READ_TOKEN。不是推送權限。
-4. 複製 source-secrets.example.json 與 locked-secrets.example.json，移除 `.example` 為 source-secrets.json、locked-secrets.json，填入既有伺服器端設定。兩版 Reader secret 必須一致；Gateway secret 使用原值。三份私密檔案設 600；腳本也會處理權限。勿同步到 R2、勿加入 Git。
+4. 複製 source-secrets.example.json 與 locked-secrets.example.json，移除 `.example` 為 source-secrets.json、locked-secrets.json，填入既有伺服器端設定。兩版 Reader secret 必須一致；Gateway 使用 Pages 專用密鑰，與 Supabase `LOCKED_V2_GATEWAY_PAGES_SECRET` 配對；保留原 Supabase `LOCKED_V2_GATEWAY_SECRET` 供既有 Sites 使用。三份私密檔案設 600；腳本也會處理權限。勿同步到 R2、勿加入 Git。
 5. 保持 PAGES_DRY_RUN=1，手動執行一次下列唯一指令，應得 DRY_RUN_BUILT_NOT_PUBLISHED。再改 PAGES_DRY_RUN=0 手動執行，檢查 state/last-run.json 得 DUAL_PUBLISHED，兩個 deploymentId 及公開 URL 均有回執。
 6. 實機檢查：不用 ChatGPT 登入可打開 Source；Locked 可顯示自有登入介面、未登入 API 仍被拒絕。正式會員登入後測 3701／1802、K 線、額度與登出。核對通過後才啟用 DSM 每5分鐘排程。
 

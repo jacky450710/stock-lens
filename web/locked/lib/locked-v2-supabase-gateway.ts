@@ -46,7 +46,7 @@ export async function callMembershipGateway<T>(
   const requestId=crypto.randomUUID();
   const timestamp=Date.now();
   const requestBody=JSON.stringify({operation,payload});
-  const signTarget=`${siteId}\n${timestamp}\n${requestId}\n${requestBody}`;
+  const signTarget=`pages-v1\n${siteId}\n${timestamp}\n${requestId}\n${requestBody}`;
   const signature=await hmac(secret,signTarget);
   let response: Response;
   try {
@@ -57,6 +57,7 @@ export async function callMembershipGateway<T>(
         'Content-Type':'application/json',
         'Cache-Control':'no-store',
         'X-Stock-Lens-Site':siteId,
+        'X-Stock-Lens-Gateway-Key':'pages-v1',
         'X-Stock-Lens-Time':String(timestamp),
         'X-Stock-Lens-Nonce':requestId,
         'X-Stock-Lens-Signature':signature,

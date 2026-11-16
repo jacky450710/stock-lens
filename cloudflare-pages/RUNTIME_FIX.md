@@ -30,3 +30,7 @@ Locked live probe on GitHub Actions run43735110650 confirmed ENOTFOUND for stock
 
 
 The delegated bootstrap created stock-lens-locked-jacky on2026-11-15. Project creation alone did not produce an immediately available deployment/DNS record. The existing bootstrap now lists/polls production deployments and starts the first Git deployment with the documented multipart Pages deployment API when none exists. It reports deployment IDs/status and only Secret-name presence, never values. A fixture verifies Git-branch deployment, three missing-secret reporting and no Source mutation. Public Locked readiness records homepage/mode/anonymous API status separately; missing Gateway configuration stays fail-closed and is never treated as member acceptance.
+
+
+## Superseding Pages key repair (2026-11-15)
+The earlier three-secret instructions above are historical. Pages now requires only LOCKED_V2_GATEWAY_SECRET and LOCKED_V2_READER_SECRET. See KEY_RECOVERY.md for the additive Gateway rotation and the retained HMAC checks. Legacy Sites files and configuration are not changed.

@@ -2,7 +2,7 @@ name: Pages Source runtime verification
 on:
   push:
     branches: [deploy/pages]
-    paths: ['web/source/**', 'cloudflare-pages/**', '.github/workflows/pages-source-runtime.yml']
+    paths: ['web/source/**', 'web/locked/**', 'supabase/functions/locked-v2-member-gateway/**', 'cloudflare-pages/**', '.github/workflows/pages-source-runtime.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -26,6 +26,13 @@ jobs:
         run: |
           node ../../cloudflare-pages/test-runtime.mjs
           node ../../cloudflare-pages/locked-bootstrap.test.mjs
+      - name: Pages Gateway and Reader security regression
+        working-directory: web/locked
+        run: |
+          npm ci --no-audit --no-fund
+          node --test ../../cloudflare-pages/security-fixtures/*.test.mjs
+      - name: Verify live Gateway signature rejection without member writes
+        run: node cloudflare-pages/probe-gateway.mjs
       - name: Verify newly deployed public Source and R2
         env:
           SOURCE_URL: https://stock-lens-unlocked-jacky.pages.dev
@@ -35,7 +42,9 @@ jobs:
         if: always()
         with:
           name: pages-source-verification
-          path: pages-verification/source-report.json
+          path: |
+            pages-verification/source-report.json
+            pages-verification/gateway-report.json
           if-no-files-found: ignore
   locked-readiness:
     needs: source

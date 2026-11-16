@@ -1,3 +1,4 @@
+import {readerTransportHeaders} from './market-reader-transport';
 import {analyticsReaderOptions} from './dashboard-reader-options';
 import {incompleteMarketData} from './institutional-cache-policy';
 import {revenueWindow} from './revenue-window';
@@ -22,7 +23,7 @@ export function assertMarketReaderConfigured(){const vars=marketReaderEnvironmen
  if(hosting.project_id!==MARKET_READER_CLIENT_ID||vars.LOCKED_V2_MARKET_READS_ENABLED!=='1')throw new MarketReaderError('MARKET_READER_DISABLED');
  if(vars.LOCKED_V2_MARKET_READER_URL!==MARKET_READER_ORIGIN+MARKET_READER_PATH)throw new MarketReaderError('MARKET_READER_ENDPOINT_MISSING');
  if(typeof vars.LOCKED_V2_READER_SECRET!=='string'||vars.LOCKED_V2_READER_SECRET.length<32)throw new MarketReaderError('MARKET_READER_CREDENTIAL_MISSING');
- if(typeof vars.LOCKED_V2_READER_DISPATCH_TOKEN!=='string'||!vars.LOCKED_V2_READER_DISPATCH_TOKEN)throw new MarketReaderError('MARKET_READER_TRANSPORT_NOT_AUTHORIZED');
+ readerTransportHeaders(MARKET_READER_ORIGIN,vars.LOCKED_V2_MARKET_READER_URL,vars.LOCKED_V2_READER_DISPATCH_TOKEN);
 }
 export async function readLockedMarket(resource:MarketResource,symbol='',options:Record<string,string>={}){
  assertMarketReaderConfigured();const vars=marketReaderEnvironment() as any,optionKey=JSON.stringify(Object.entries(options).sort()),key='reader-v76:'+resource+':'+symbol+':'+optionKey,hit=cache.get(key);
@@ -34,7 +35,7 @@ export async function readLockedMarket(resource:MarketResource,symbol='',options
  const task=(async()=>{try{
   const url=new URL(vars.LOCKED_V2_MARKET_READER_URL);url.searchParams.set('resource',resource);if(resource==='stock'||resource==='secondary')url.searchParams.set('contract',STOCK_ANALYSIS_CONTRACT);if(symbol)url.searchParams.set('symbol',symbol);if(['dashboard','market-summary'].includes(resource)){try{analyticsReaderOptions(resource,new URLSearchParams(options));}catch{throw new MarketReaderError('MARKET_READER_REQUEST_INVALID',400);}}for(const [key,value]of Object.entries(options).sort()){if(['dashboard','market-summary'].includes(resource)){url.searchParams.set(key,value);continue;}if(!(key==='refresh'&&value==='1')&&!(resource==='intraday'&&key==='timeframe'&&['15','60'].includes(value))&&!(resource==='revenue'&&(key==='anchor'&&/^\d{4}-(0[1-9]|1[0-2])$/.test(value)||key==='months'&&/^\d{4}-\d{2}(?:,\d{4}-\d{2}){0,3}$/.test(value)))&&!(resource==='institutional'&&(key==='before'&&(value===''||/^\d{4}-\d{2}-\d{2}$/.test(value))||key==='dates'&&/^\d{4}-\d{2}-\d{2}(?:,\d{4}-\d{2}-\d{2}){0,3}$/.test(value)))&&(!['kind','etf','period'].includes(key)||resource!=='etf'))throw new MarketReaderError('MARKET_READER_REQUEST_INVALID',400);url.searchParams.set(key,value);}
   const time=String(Date.now()),nonce=crypto.randomUUID();let response:Response;
-  try{response=await fetch(url,{method:'GET',redirect:'manual',signal:AbortSignal.timeout(['stock','secondary'].includes(resource)&&catalog.stocks.find(s=>s.id===symbol)?.market==='上櫃'?OTC_DETAIL_READ_TIMEOUT_MS:bulk?24000:SOURCE_READ_TIMEOUT_MS),headers:{'Accept':'application/json','OAI-Sites-Authorization':'Bearer '+vars.LOCKED_V2_READER_DISPATCH_TOKEN,'X-Market-Reader-Client':MARKET_READER_CLIENT_ID,'X-Market-Reader-Time':time,'X-Market-Reader-Nonce':nonce,'X-Market-Reader-Signature':await readerMac(vars.LOCKED_V2_READER_SECRET,readerRequestText(time,nonce,url.pathname+url.search))}});}
+  try{response=await fetch(url,{method:'GET',redirect:'manual',signal:AbortSignal.timeout(['stock','secondary'].includes(resource)&&catalog.stocks.find(s=>s.id===symbol)?.market==='上櫃'?OTC_DETAIL_READ_TIMEOUT_MS:bulk?24000:SOURCE_READ_TIMEOUT_MS),headers:{...readerTransportHeaders(MARKET_READER_ORIGIN,vars.LOCKED_V2_MARKET_READER_URL,vars.LOCKED_V2_READER_DISPATCH_TOKEN),'X-Market-Reader-Client':MARKET_READER_CLIENT_ID,'X-Market-Reader-Time':time,'X-Market-Reader-Nonce':nonce,'X-Market-Reader-Signature':await readerMac(vars.LOCKED_V2_READER_SECRET,readerRequestText(time,nonce,url.pathname+url.search))}});}
   catch(e){throw new MarketReaderError((e as Error)?.name==='TimeoutError'||(e as Error)?.name==='AbortError'?'MARKET_READER_TIMEOUT':'MARKET_READER_NETWORK_ERROR');}
   if(resource==='dashboard'&&response.status===409)throw new MarketReaderError('DASHBOARD_GENERATION_CHANGED',409,409);
   if(!response.ok)throw new MarketReaderError(response.status===401||response.status===403?'MARKET_READER_AUTH_REJECTED':response.status===429?'MARKET_READER_RATE_LIMITED':'MARKET_READER_UPSTREAM_UNAVAILABLE',503,response.status);
