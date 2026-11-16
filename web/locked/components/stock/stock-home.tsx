@@ -1,4 +1,5 @@
 'use client';
+import {FundamentalsPanel} from './fundamentals-panel';
 import './stock-detail-compact.css';
 import {isReadableStockResponse} from '@/lib/stock-client-cache';
 import {OtcQuoteReadout} from './otc-fallback-panels';
@@ -78,7 +79,7 @@ export function StockHome({memberNavigation=false}:{memberNavigation?:boolean}){
  const [visitedTabs,setVisitedTabs]=useState(()=>new Set<StockDetailTab>(['chips']));
  const [detailTab,setDetailTab]=useState<StockDetailTab>('chips'),[peerPe,setPeerPe]=useState<any>(null);
  const needsPeer=['fundamentals','overview','decision'].some(t=>visitedTabs.has(t as StockDetailTab)||detailTab===t),needsNews=visitedTabs.has('fundamentals')||detailTab==='fundamentals',needsAssessment=visitedTabs.has('overview')||visitedTabs.has('decision')||detailTab==='overview'||detailTab==='decision';
- useEffect(()=>{setDetailTab(stockTabFromSearch(location.search,(()=>{try{return localStorage.getItem(STOCK_TAB_STORAGE)}catch{return null}})()));if(!selectedId||!needsPeer)return;let active=true;const abort=new AbortController();stockQuery(stockRequestKey(selectedId,'peer-pe'),'/api/peer-pe?id='+encodeURIComponent(selectedId),{},300_000).then(j=>{if(active)setPeerPe(j)}).catch(()=>{if(active)setPeerPe({status:'unavailable',sampleCount:0})});return()=>{active=false;abort.abort()}},[selectedId,needsPeer]);
+ useEffect(()=>{setDetailTab(stockTabFromSearch(location.search,(()=>{try{return localStorage.getItem(STOCK_TAB_STORAGE)}catch{return null}})()));if(!selectedId||!needsPeer)return;let active=true;const abort=new AbortController();stockQuery(stockRequestKey(selectedId,'peer-pe-fundamentals-v2'),'/api/peer-pe?id='+encodeURIComponent(selectedId),{},300_000).then(j=>{if(active)setPeerPe(j)}).catch(()=>{if(active)setPeerPe({status:'unavailable',sampleCount:0})});return()=>{active=false;abort.abort()}},[selectedId,needsPeer]);
  function switchDetailTab(tab:StockDetailTab){setVisitedTabs(old=>old.has(tab)?old:new Set([...old,tab]));setDetailTab(tab);try{localStorage.setItem(STOCK_TAB_STORAGE,tab)}catch{}const url=new URL(location.href);url.searchParams.set('detailTab',tab);history.replaceState(history.state,'',url);const anchor=document.getElementById('stock-tabs-anchor');if(anchor&&anchor.getBoundingClientRect().top<0)anchor.scrollIntoView({block:'start',behavior:'instant'})}
  function openDecisionSection(key=''){switchDetailTab('decision');requestAnimationFrame(()=>{const target=document.getElementById('premium-decision-'+key)||document.getElementById('premium-decision-analysis');if(target instanceof HTMLDetailsElement)target.open=true;target?.scrollIntoView({block:'start',behavior:'instant'})})}
  const [newsData,setNewsData]=useState<any>(null);
@@ -188,8 +189,7 @@ export function StockHome({memberNavigation=false}:{memberNavigation?:boolean}){
  {view&&<TradePlanPanel key={a?.tradePlan?.cacheKey} plan={a?.tradePlan}/>}
  </details><AnalysisShare data={view?data:null}/></>}</div>
  <div className="stock-tab-panel" role="tabpanel" id="stock-panel-fundamentals" aria-labelledby="stock-tab-fundamentals" hidden={detailTab!=="fundamentals"}>{(visitedTabs.has('fundamentals')||detailTab==='fundamentals')&&<>
- <PremiumCompanyBusiness data={resolved}/><ValuationRevenue data={resolved} peerPe={peerPe}/><RevenueChart data={resolved}/><MidnightPeerPe data={resolved} comparison={peerPe}/>
- <Panel title="產業營運觀察" tag="營收資料判讀"><p className="pad">{Number.isFinite(data?.revenue?.at(-1)?.yoy)?`最近月營收年增 ${fmt(data.revenue.at(-1).yoy)}%、月增 ${Number.isFinite(data.revenue.at(-1).mom)?fmt(data.revenue.at(-1).mom):'—'}%。${data.revenue.at(-1).yoy>0?'營收較去年同期擴張，仍需檢查毛利率與獲利能否跟上。':'營收較去年同期收縮，留意需求與產品組合變化。'}`:'尚無可比較的同期營收，無法判定產業受惠程度。'}</p>{data?.revenue?.at(-1)?.note&&<div className="footnote">公司申報說明：{data.revenue.at(-1).note}</div>}</Panel>
+ <FundamentalsPanel data={resolved} comparison={peerPe}/>
  <StockNewsPanel data={resolved?.newsSnapshot||newsData}/></>}</div></>}
  </>}
  <footer className="stock-disclaimer">研究參考，不構成投資建議。</footer></main>

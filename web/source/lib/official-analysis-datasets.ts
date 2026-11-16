@@ -1,3 +1,4 @@
+import {yahooValuation} from './yahoo-valuation-read';
 import {officialCompanyProfile,officialValuationTable,parseOfficialCsv} from './official-market-fundamentals';
 import {marketReaderEnvironment} from './site-mode';
 import {nasInstitutional} from './nas-institutional-reader';
@@ -41,9 +42,9 @@ async function officialValuation(symbol:string,market:string){
  return {...value,reportYearQuarter:row.reportYearQuarter,ttmEps:null,bookValuePerShare:null,announcementDate:null,limitations:['TTM_EPS_NOT_DISCLOSED_IN_DAILY_RATIOS','BOOK_VALUE_NOT_INFERRED_FROM_PRICE_RATIO','REPORT_ANNOUNCEMENT_DATE_NOT_PROVIDED']};
 }
 export async function onlineValuation(symbol:string,market:string){
- try{return await officialValuation(symbol,market);}catch(officialError){
+ try{const value=await officialValuation(symbol,market);if(value.pe?.value>0)return value;try{const vendor=await yahooValuation(symbol,market);return {...value,...vendor,pb:value.pb?.value!=null?value.pb:vendor.pb,yield:value.yield?.value!=null?value.yield:vendor.yield};}catch{return value;}}catch(officialError){
   if(personalFinmindAllowed())try{return normalizeFinmindPer(await personalFinmindRows('TaiwanStockPER',symbol,latestCompletedDate()),symbol);}catch{/* Independent read-only valuation evidence is still usable. */}
-  if(market==='上櫃')try{const {personalYahooFundamentals}=await import('./personal-otc-market');return await personalYahooFundamentals(symbol);}catch{/* Keep the latest valid retained official metrics if public vendors fail. */}
+  try{return await yahooValuation(symbol,market);}catch{/* Keep the latest valid retained official metrics if public vendors fail. */}
   const db=marketReaderEnvironment().DB as {prepare(sql:string):{bind(...values:string[]):{first():Promise<{trade_date:string;payload:string}|null>}}}|undefined;
   const saved=await db?.prepare('SELECT trade_date,payload FROM valuation_snapshots WHERE symbol=? AND trade_date<=? ORDER BY trade_date DESC LIMIT 1').bind(symbol,latestCompletedDate()).first().catch(()=>null);
   if(saved&&disclosureDate(saved.trade_date))try{const value=hydrateValuation(JSON.parse(saved.payload),saved.trade_date);if(value&&validateDataset('valuation',value).valid)return {...value,stale:saved.trade_date<latestCompletedDate(),fallbackUsed:true,ttmEps:null,bookValuePerShare:null,announcementDate:null,reportYearQuarter:null,limitations:['RETAINED_VERIFIED_VALUATION_DATE_IS_NOT_CURRENT']};}catch{/* Corrupt snapshots never replace an unavailable metric. */}

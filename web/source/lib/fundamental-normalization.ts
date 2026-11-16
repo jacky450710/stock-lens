@@ -2,7 +2,7 @@ import {numberOrNull,validDate,latestCompletedDate} from './data-integrity';
 
 /** Dates are disclosure evidence, never the time a provider was fetched. */
 export function disclosureDate(value:unknown):string|null {
- const s=String(value??'').trim(),parts=s.match(/^(\d{3,4})[/-](\d{1,2})[/-](\d{1,2})$/);
+ const s=String(value??'').trim().replace(/年|月/g,'/').replace(/日$/,''),parts=s.match(/^(\d{3,4})[/-](\d{1,2})[/-](\d{1,2})$/);
  let date='';
  if(parts){const year=Number(parts[1])+(parts[1].length===3?1911:0);date=`${year}-${parts[2].padStart(2,'0')}-${parts[3].padStart(2,'0')}`;}
  else if(/^\d{7,8}$/.test(s)){const n=s.length-4;date=`${Number(s.slice(0,n))+(n===3?1911:0)}-${s.slice(n,n+2)}-${s.slice(n+2)}`;}
