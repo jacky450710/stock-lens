@@ -25,7 +25,7 @@
 .sector-star-canvas .fund-bubble{padding:3px!important;box-sizing:border-box;transform:translate(-50%,-50%)}
 .sector-star-canvas .fund-bubble b{font-size:10px!important;line-height:1.15;max-width:100%;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .sector-star-canvas .fund-bubble span{font-size:10px!important;white-space:nowrap}
-@media(max-width:760px){.fund-flow-v1 .sector-star-canvas{height:420px!important;max-height:430px}.sector-star-canvas .axis-label{display:none}.sector-section-heading>div{flex-wrap:wrap}.sector-section-heading button{padding:7px;font-size:12px}}
+@media(max-width:760px){.fund-flow-v1 .sector-star-canvas{height:auto;max-height:none}.sector-star-canvas .axis-label{display:none}.sector-section-heading>div{flex-wrap:wrap}.sector-section-heading button{padding:7px;font-size:12px}}
 
 .sector-star-canvas .sector-origin{position:absolute;left:50%;top:50%;transform:translate(4px,3px);font-size:11px;color:var(--muted-foreground)}
 .sector-star-canvas .q:before{content:"● ";font-size:9px}
@@ -41,3 +41,20 @@
 @media(max-width:760px){.premium-main #stock-analysis-start.stock-detail-safe-top{padding-top:max(56px,calc(env(safe-area-inset-top) + 20px));scroll-margin-top:16px}.sector-star-canvas .fund-bubble{transition:none!important;animation:none!important}}
 
 .fund-motion-trails{position:absolute;inset:0;pointer-events:none;overflow:visible}.fund-bubble{transition:background-color .2s,box-shadow .2s!important;will-change:left,top}.td-bubble{transition:background-color .2s,box-shadow .2s!important;will-change:transform}
+
+/* Star-map identity: cash magnitude sizes; institutional resonance owns the double rim. */
+.fund-flow-v1 .sector-star-canvas{max-height:none!important}
+.sector-star-canvas .fund-bubble{--star-rim:#afc7d2;outline:2px solid var(--star-rim)!important;outline-offset:2px;border:2px solid #fff9!important;box-shadow:inset 0 0 14px #ffffff45,0 0 0 5px color-mix(in srgb,var(--star-rim) 22%,transparent),0 0 18px color-mix(in srgb,var(--star-rim) 45%,transparent)!important;animation:none!important;overflow:visible}
+.sector-star-canvas .fund-bubble.resonance-collaboration{--star-rim:#f4ce45}
+.sector-star-canvas .fund-bubble.resonance-foreign{--star-rim:#3ba7ff}
+.sector-star-canvas .fund-bubble.resonance-trust{--star-rim:#ff9b3d}
+.sector-star-canvas .fund-bubble.resonance-dealer{--star-rim:#bb6bff}
+.sector-star-canvas .fund-bubble.resonance-abandon{--star-rim:#ff5379}
+.sector-star-canvas .fund-bubble b{font-size:12px!important;line-height:1.15;max-width:94%;-webkit-line-clamp:2;margin:0;font-weight:750}
+.sector-star-canvas .fund-bubble span{font-size:12px!important;line-height:1.1;margin-top:2px;font-weight:800}
+.sector-star-canvas .fund-bubble .resonance-mark{right:calc(14.645% - 1.6px);top:calc(14.645% - 1.6px);min-width:16px;width:16px;height:16px;padding:0;border:2px solid #14232c;border-radius:50%;background:var(--star-rim);color:#14232c;font-size:10px;box-shadow:0 1px 5px #0005}
+.sector-star-canvas .fund-bubble:hover,.sector-star-canvas .fund-bubble:focus{transform:translate(-50%,-50%)!important;outline-offset:2px}
+
+.fund-flow-v1 .flow-transport{display:flex;align-items:center;flex-wrap:wrap;gap:8px;min-width:0;width:100%}
+.fund-flow-v1 .flow-transport input[type=range]{flex:1 1 100%;width:100%;min-width:0;accent-color:var(--mm-mint,#138875)}
+.fund-flow-v1 .flow-transport select{min-height:34px;border:1px solid var(--border);border-radius:9px;background:var(--card);color:var(--foreground);padding:3px 8px}

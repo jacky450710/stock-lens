@@ -7,7 +7,7 @@ import {reclassifyRows} from '@/lib/classification-snapshot';
 import {INDUSTRY_FILTERS,matchesIndustry} from '@/lib/industry-classification';
 import {mergeDatedRows} from "@/lib/sector-leaders";
 import {researchSectorFrame,sectorFlowDetail} from "@/lib/fund-sector-model";
-import {QUADRANTS,placeQuadrantBubbles} from "@/lib/fund-bubble-layout";
+import {QUADRANTS,placeQuadrantBubbles,selectQuadrantBubbles,bubbleP90,separateAnimatedBubbles} from "@/lib/fund-bubble-layout";
 import {ChartErrorBoundary} from './chart-error-boundary';
 import {useRotationMotion} from './use-rotation-motion';
 import {SectorFlowDetail} from "./sector-flow-detail";
@@ -129,7 +129,7 @@ function FundFlowMapContent({
   candidateDate?: string|null;
   onPick: (id: string) => void;
 }) {
-  const [playing,setPlaying]=useState(false),[speed,setSpeed]=useState(1);
+  const [playing,setPlaying]=useState(false),[speed,setSpeed]=useState(1),[historyTrail,setHistoryTrail]=useState(false);
   const [focusMode,setFocusMode]=useState(true),[quadrantFilter,setQuadrantFilter]=useState('all');
   const [taxonomyFilter,setTaxonomyFilter]=useState('all');
   const candidateRows=useMemo(()=>reclassifyRows(sourceCandidateRows).filter(r=>matchesIndustry(r,taxonomyFilter)),[sourceCandidateRows,taxonomyFilter]);
@@ -239,11 +239,11 @@ function FundFlowMapContent({
   const [canvasWidth,setCanvasWidth]=useState(320),[bubblePage,setBubblePage]=useState(0);
   useEffect(()=>{const node=canvasRef.current;if(!node)return;const sync=()=>setCanvasWidth(node.clientWidth||320);const observer=new ResizeObserver(sync);observer.observe(node);return ()=>observer.disconnect();},[view]);
   const lockedCohort=useRef<string[]|null>(null);
-  const domains=useMemo(()=>({amount:Math.max(.01,...sectorFrames.flat().map(s=>Math.abs(s.netAmount))),momentum:40}),[sectorFrames]);
+  const domains=useMemo(()=>{const names=playing&&lockedCohort.current?lockedCohort.current:selectQuadrantBubbles(filtered,focusMode).map(s=>s.name),scope=(playing?sectorFrames.slice(-20).flat():filtered).filter(s=>names.includes(s.name));return {amount:bubbleP90(scope.map(s=>s.netAmount)),momentum:bubbleP90(scope.map(s=>s.acceleration))};},[sectorFrames,filtered,focusMode,playing]);
   const eligible=useMemo(()=>filtered.filter(s=>quadrantFilter==='all'||s.quadrant===quadrantFilter),[filtered,quadrantFilter]);
   const placement=useMemo(()=>placeQuadrantBubbles(playing?signaled:eligible,focusMode,canvasWidth,bubblePage,domains,playing?lockedCohort.current||undefined:undefined),[signaled,eligible,focusMode,canvasWidth,bubblePage,domains,playing]);
   const targets=useMemo(()=>placement.nodes.map(n=>({...n,id:n.name})),[placement]);
-  const visible=useRotationMotion(targets,playing?1450/speed:650,playing);
+  const visible=useRotationMotion(targets,playing?1450/speed:650,playing,(points,previous,goals)=>separateAnimatedBubbles(points,previous,goals,canvasWidth,placement.height));
   const trails=useMemo(()=>sectorFrames.slice(Math.max(0,index-4),index).map(frame=>placeQuadrantBubbles(frame,focusMode,canvasWidth,0,domains,visible.map(n=>n.name)).nodes),[sectorFrames,index,focusMode,canvasWidth,domains,targets]);
   const selected = signaled.find((s) => s.name === selectedName) || visible[0] || signaled[0],
     hotspots = historyReady
@@ -292,7 +292,7 @@ function FundFlowMapContent({
             disabled={index === 0}
             onClick={() => {
               setPlaying(false);
-              setIndex((i) => Math.max(0, i - 1));
+              setHistoryTrail(true);setIndex((i) => Math.max(0, i - 1));
             }}
           >
             <ChevronLeft />
@@ -302,7 +302,7 @@ function FundFlowMapContent({
             disabled={normalized.length<2}
             onClick={() => {
               if(normalized.length<2)return;
-              if(!playing)lockedCohort.current=placement.nodes.map(n=>n.name);
+              if(!playing){lockedCohort.current=placement.nodes.map(n=>n.name);setHistoryTrail(false);}
               if (!playing&&index >= normalized.length - 1) setIndex(0);
               setPlaying((v) => !v);
             }}
@@ -324,14 +324,14 @@ function FundFlowMapContent({
             disabled={index === normalized.length - 1}
             onClick={() => {
               setPlaying(false);
-              setIndex((i) => Math.min(normalized.length - 1, i + 1));
+              setHistoryTrail(index+1<normalized.length-1);setIndex((i) => Math.min(normalized.length - 1, i + 1));
             }}
           >
             <ChevronRight />
           </button>
           <strong>{current.date}</strong>
           <select aria-label="資金流向播放速度" value={speed} onChange={e=>setSpeed(Number(e.target.value)===2?2:1)}><option value="1">1x</option><option value="2">2x</option></select>
-          <input aria-label="資金流向交易日" type="range" min={0} max={Math.max(0,normalized.length-1)} value={Math.min(index,Math.max(0,normalized.length-1))} onChange={e=>{setPlaying(false);setIndex(Number(e.target.value));}}/>
+          <input aria-label="資金流向交易日" type="range" min={0} max={Math.max(0,normalized.length-1)} value={Math.min(index,Math.max(0,normalized.length-1))} onChange={e=>{setPlaying(false);setHistoryTrail(Number(e.target.value)<normalized.length-1);setIndex(Number(e.target.value));}}/>
         </div>
       </div>
       <div className="fund-layout">
@@ -380,7 +380,7 @@ function FundFlowMapContent({
             ))}
           </div>
           <div className="quadrant-summary" role="group" aria-label="四象限板塊篩選"><button aria-pressed={quadrantFilter==='all'} onClick={()=>setQuadrantFilter('all')}>全部象限</button>{QUADRANTS.map(q=><button key={q.id} aria-pressed={quadrantFilter===q.id} onClick={()=>{setQuadrantFilter(q.id);setSelectedName('')}}>{q.label} <b>{filtered.filter(s=>s.quadrant===q.id).length}</b></button>)}<span>逆勢買超 {filtered.filter(s=>s.netAmount>0&&(sectorFlowDetail(s.name,normalized,current.date,1,kind)?.priceChange??0)<0).length} 個板塊</span></div>
-          <div className="bubble-density" role="group" aria-label="泡泡顯示密度"><button aria-pressed={focusMode} onClick={()=>setFocusMode(true)}>重點 · 每象限最多4個</button><button aria-pressed={!focusMode} onClick={()=>setFocusMode(false)}>全部</button><details className="compact-density-help"><summary>顯示說明</summary><p>連續座標呈現淨額與動能，播放時固定追蹤板塊；流光顯示過去五日軌跡。</p></details></div>
+          <div className="bubble-density" role="group" aria-label="泡泡顯示密度"><button aria-pressed={focusMode} onClick={()=>setFocusMode(true)}>重點 · 每象限最多4個</button><button aria-pressed={!focusMode} onClick={()=>setFocusMode(false)}>全部</button><details className="compact-density-help"><summary>顯示說明</summary><p>依淨額與動能展開，適度分散以保持清晰；金額以泡泡標示為準。播放或查看歷史時顯示近五日軌跡。</p></details></div>
           {!focusMode&&<div className="bubble-density"><button disabled={placement.currentPage===0} onClick={()=>setBubblePage(placement.currentPage-1)}>上一頁</button><span>{placement.currentPage+1} / {placement.pages}</span><button disabled={placement.currentPage+1>=placement.pages} onClick={()=>setBubblePage(placement.currentPage+1)}>下一頁</button></div>}
           {view === "map" ? (
             <div ref={canvasRef} className="star-scroll sector-star-scroll">
@@ -409,13 +409,15 @@ function FundFlowMapContent({
                 <span className="axis-label x-right">資金流入 →</span>
                 <span className="axis-label y-top">↑ 資金加速</span>
                 <span className="axis-label y-bottom">↓ 資金減速</span>
-                <svg className="fund-motion-trails" width="100%" height="100%" aria-label="過去五日資金軌跡">{visible.map(n=>{const points=[...trails.flatMap(f=>f.filter(p=>p.name===n.name)),n];const id='fund-trail-'+encodeURIComponent(n.name);return <g key={n.name}><defs><linearGradient id={id} gradientUnits="userSpaceOnUse" x1={points[0]?.px} y1={points[0]?.py} x2={n.px} y2={n.py}><stop stopColor="#50dbc0" stopOpacity=".05"/><stop offset="1" stopColor="#50dbc0" stopOpacity=".85"/></linearGradient></defs><polyline points={points.map(p=>`${p.px},${p.py}`).join(' ')} fill="none" stroke={`url(#${id})`} strokeWidth="2"/>{points.slice(0,-1).map((p,i)=><circle key={i} cx={p.px} cy={p.py} r={2+i} fill="#50dbc0" opacity={.12+i*.16}/>)}</g>;})}</svg>
+                {(playing||historyTrail)&&<svg className="fund-motion-trails" width="100%" height="100%" aria-label="過去五日資金軌跡">{visible.map(n=>{const points=[...trails.flatMap(f=>f.filter(p=>p.name===n.name)),n];const id='fund-trail-'+encodeURIComponent(n.name);return <g key={n.name}><defs><linearGradient id={id} gradientUnits="userSpaceOnUse" x1={points[0]?.px} y1={points[0]?.py} x2={n.px} y2={n.py}><stop stopColor="#50dbc0" stopOpacity=".05"/><stop offset="1" stopColor="#50dbc0" stopOpacity=".85"/></linearGradient></defs><polyline points={points.map(p=>`${p.px},${p.py}`).join(' ')} fill="none" stroke={`url(#${id})`} strokeWidth="2"/>{points.slice(0,-1).map((p,i)=><circle key={i} cx={p.px} cy={p.py} r={2+i} fill="#50dbc0" opacity={.12+i*.16}/>)}</g>;})}</svg>}
                 {visible.filter((s) => Number.isFinite(s.y)).map((s) => {
                   const diameter = s.diameter;
                   return (
                     <button
                       key={s.name}
                       className={`fund-bubble ${s.quadrant === "加速流入" ? "hot" : s.quadrant === "流入放緩" ? "warm" : s.quadrant === "加速流出" ? "cold" : "turn"} ${s.resonance?resonanceClass(s.resonance):''}`}
+                      title={`${s.name} ${money(s.netAmount)}`}
+                      data-sector-id={s.name}
                       style={{
                         left: s.px,
                         top: s.py,

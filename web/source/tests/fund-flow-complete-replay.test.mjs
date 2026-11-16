@@ -57,3 +57,15 @@ test('motion preserves known finite geometry for missing/invalid observations an
  assert.deepEqual(rotationMotionFrame([],[],1),[]);assert.deepEqual(rotationMotionFrame([], [a], .5),[a]);
  const invalid=playbackLayout([{name:'bad',netAmount:NaN,acceleration:Infinity}],NaN,{amount:NaN,acceleration:Infinity});assert.equal(invalid.nodes.length,0);assert(Number.isFinite(invalid.width));
 });
+
+const {placeQuadrantBubbles,bubbleSpacingPass,separateAnimatedBubbles}=await loadTS('lib/fund-bubble-layout.ts');
+test('star map every settled pair has8px clearance; quadrant and border constraints hold across narrow sizes and adversarial clusters',()=>{
+ const quadrants=['加速流入','流入放緩','流出放緩','加速流出'];
+ for(const width of [280,320,350,390,768,1024])for(const pattern of ['identical','near-zero','extreme','mixed']){
+  const input=quadrants.flatMap((quadrant,q)=>Array.from({length:9},(_,i)=>({name:q+'-'+i,quadrant,netAmount:(q<2?1:-1)*(pattern==='near-zero'?.00001:pattern==='extreme'&&i===0?1136:pattern==='identical'?250:30+i*31),acceleration:(q===0||q===2?1:-1)*(pattern==='identical'?1:20+i),x:50,y:q===0||q===2?40:60,size:60})));
+  const layout=placeQuadrantBubbles(input,true,width);assert.equal(layout.nodes.length,16);assert(bubbleSpacingPass(layout.nodes,8),width+pattern);assert.deepEqual(layout,placeQuadrantBubbles(input,true,width));
+  for(const n of layout.nodes){const r=n.diameter/2;assert(n.px-r>=0&&n.px+r<=width);assert(n.py-r>=0&&n.py+r<=layout.height);assert((n.quadrant==='流出放緩'||n.quadrant==='加速流出')?n.px+r<=width/2:n.px-r>=width/2);assert((n.quadrant==='加速流入'||n.quadrant==='流出放緩')?n.py+r<=layout.height/2:n.py-r>=layout.height/2);}
+  const reversed=placeQuadrantBubbles(input.map(n=>{const quadrant=quadrants[(quadrants.indexOf(n.quadrant)+2)%4];return {...n,quadrant,netAmount:(quadrant==='加速流入'||quadrant==='流入放緩'?1:-1)*Math.abs(n.netAmount)*1.1,acceleration:n.acceleration*.5,y:quadrant==='加速流入'||quadrant==='流出放緩'?40:60}}),true,width);let previous=layout.nodes.map(n=>({...n,id:n.name}));const target=reversed.nodes.map(n=>({...n,id:n.name})),height=Math.max(layout.height,reversed.height);
+  for(let frame=0;frame<=60;frame++){const raw=rotationMotionFrame(previous,target,frame/60);previous=separateAnimatedBubbles(raw,previous,target,width,height);assert(bubbleSpacingPass(previous,8),'animated collision '+width+pattern+frame);}
+ }
+});
