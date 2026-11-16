@@ -6,6 +6,7 @@ import {INDUSTRY_FILTERS,matchesIndustry} from '@/lib/industry-classification';
 import {mergeDatedRows} from "@/lib/sector-leaders";
 import {researchSectorFrame,sectorFlowDetail} from "@/lib/fund-sector-model";
 import {QUADRANTS,placeQuadrantBubbles} from "@/lib/fund-bubble-layout";
+import {useRotationMotion} from './use-rotation-motion';
 import {SectorFlowDetail} from "./sector-flow-detail";
 import { useEffect, useMemo, useState, useRef } from "react";
 import {
@@ -122,13 +123,14 @@ export function FundFlowMap({
   candidateDate?: string|null;
   onPick: (id: string) => void;
 }) {
+  const [playing,setPlaying]=useState(false);
   const [focusMode,setFocusMode]=useState(true),[quadrantFilter,setQuadrantFilter]=useState('all');
   const [taxonomyFilter,setTaxonomyFilter]=useState('all');
   const candidateRows=useMemo(()=>reclassifyRows(sourceCandidateRows).filter(r=>matchesIndustry(r,taxonomyFilter)),[sourceCandidateRows,taxonomyFilter]);
   const rows=useMemo(()=>reclassifyRows(sourceRows).filter(r=>matchesIndustry(r,taxonomyFilter)),[sourceRows,taxonomyFilter]);
   const classifiedDays=useMemo(()=>(days||[]).map(d=>({...d,rows:reclassifyRows(d.rows).filter(r=>matchesIndustry(r,taxonomyFilter))})),[days,taxonomyFilter]);
   const frames=useMemo(()=>taxonomyFilter==='all'?sourceFrames:buildSectorSnapshots(classifiedDays),[sourceFrames,classifiedDays,taxonomyFilter]);
-  const normalized = useMemo(() => {
+  const liveNormalized = useMemo(() => {
     const frameDates = [...new Set(frames.map((f) => f.date))].sort();
     if(candidateDate&&candidateRows.length&&!frameDates.includes(candidateDate))frameDates.push(candidateDate);frameDates.sort();
     if (frameDates.length)
@@ -137,14 +139,14 @@ export function FundFlowMap({
       .filter((d) => d.date !== date)
       .sort((a, b) => a.date.localeCompare(b.date));
     ordered.push({ date, rows:mergeDatedRows((classifiedDays||[]).find(d=>d.date===date)?.rows||[],rows,candidateDate===date?candidateRows:[]) });
-    return ordered.slice(nasCashFlow?-25:-20);
+    return ordered.slice(nasCashFlow?-40:-20);
   }, [classifiedDays, frames, rows, date,candidateRows,candidateDate,nasCashFlow]);
+  const frozenDays=useRef(liveNormalized);if(!playing)frozenDays.current=liveNormalized;const normalized=playing?frozenDays.current:liveNormalized;
   const historyReady =
     new Set(frames.map((f) => f.date)).size >= 10 || normalized.length >= 10;
   const [period, setPeriod] = useState<(typeof periods)[number]>(1),
     [kind, setKind] = useState<Investor>("total"),
     [index, setIndex] = useState(Math.max(0, normalized.length - 1)),
-    [playing, setPlaying] = useState(false),
     [view, setView] = useState<"map" | "list">("map"),
     [major, setMajor] = useState("全部"),
     [resFilter, setResFilter] = useState<"all" | ResonanceKind>("all"),
@@ -158,7 +160,7 @@ export function FundFlowMap({
     return () => media.removeEventListener("change", sync);
   }, []);
   useEffect(
-    () => setIndex(Math.max(0, normalized.length - 1)),
+    () => {if(!playing)setIndex(Math.max(0, normalized.length - 1));},
     [normalized.length,date],
   );
   useEffect(() => {
@@ -176,10 +178,10 @@ export function FundFlowMap({
     );
     return () => clearInterval(t);
   }, [playing, normalized.length]);
-  const researchBase=useMemo(()=>researchSectorFrame(normalized,index,period,kind,'全部'),[normalized,index,period,kind]);
-  const majors=useMemo(()=>['全部',...new Set(researchBase.map(s=>s.major))],[researchBase]);
-  const sectors = useMemo(() => {
-    const base:Sector[]=researchBase.filter(s=>major==='全部'||s.major===major).map(s=>({...s,strength:nasCashFlow?s.netAmount:s.strength})),recent=Array.from({length:5},(_,i)=>dailyStrength(normalized,index-i,kind,major,nasCashFlow)),prior=Array.from({length:5},(_,i)=>dailyStrength(normalized,index-5-i,kind,major,nasCashFlow));
+  const sectorFrames=useMemo(()=>{
+    const dailyMaps=normalized.map((_,i)=>dailyStrength(normalized,i,kind,major,nasCashFlow));
+    const values=normalized.map((_,index)=>{
+    const base:Sector[]=researchSectorFrame(normalized,index,period,kind,'全部').filter(s=>major==='全部'||s.major===major).map(s=>({...s,strength:nasCashFlow?s.netAmount:s.strength})),recent=Array.from({length:5},(_,i)=>dailyMaps[index-i]||new Map<string,number>()),prior=Array.from({length:5},(_,i)=>dailyMaps[index-5-i]||new Map<string,number>());
     for (const s of base) {
         const avg = (set: Map<string, number>[]) => {
           const vals = set
@@ -199,33 +201,16 @@ export function FundFlowMap({
             (1 + Math.min(2, s.activity / 12))
           : 0;
     }
-    const absX = base.map((s) => Math.abs(s.strength)).sort((a, b) => a - b),
-      absY = base.map((s) => Math.abs(s.acceleration)).sort((a, b) => a - b),
-      xScale = Math.max(
-        0.01,
-        mobile
-          ? absX[Math.floor(absX.length * 0.88)] || absX.at(-1) || 1
-          : Math.max(...absX, 1),
-      ),
-      yScale = Math.max(
-        0.01,
-        mobile
-          ? absY[Math.floor(absY.length * 0.88)] || absY.at(-1) || 1
-          : Math.max(...absY, 1),
-      ),
-      importance = base.map(
-        (s) => Math.log1p(Math.abs(s.netAmount)) * 0.62 + s.activity * 0.38,
-      ),
-      minI = Math.min(...importance, 0),
-      maxI = Math.max(...importance, 1),
-      edge = mobile ? 15 : 7,
-      span = mobile ? 35 : 42;
-    for (const [i, s] of base.entries()) {
-      s.x = clamp(50 + (s.strength / xScale) * span, edge, 100 - edge);
+      return base;
+    });
+    const all=values.flat(),xScale=Math.max(.01,...all.map(s=>Math.abs(s.strength))),yScale=Math.max(.01,...all.map(s=>Math.abs(s.acceleration))),maxImportance=Math.max(1,...all.map(s=>Math.log1p(Math.abs(s.netAmount))*.62+s.activity*.38));
+    for(const base of values){
+    for (const s of base) {
+      s.x=50+s.strength/xScale*40;
       s.y = s.sampleHistoryReady
-        ? clamp(50 - (s.acceleration / yScale) * span, edge, 100 - edge)
+        ? 50-s.acceleration/yScale*40
         : Number.NaN;
-      s.size = 38 + ((importance[i] - minI) / (maxI - minI || 1)) * 27;
+      s.size = 38 + ((Math.log1p(Math.abs(s.netAmount)) * .62 + s.activity * .38 - 0) / (maxImportance - 0 || 1)) * 27;
       s.quadrant = s.netAmount===0?"平衡":s.sampleHistoryReady
         ? s.strength >= 0
           ? s.acceleration >= 0
@@ -236,17 +221,12 @@ export function FundFlowMap({
             : "流出放緩"
         : "歷史更新中";
     }
-    return base.sort((a, b) => b.activity - a.activity);
-  }, [
-    nasCashFlow,
-    normalized,
-    index,
-    researchBase,
-    kind,
-    major,
-    mobile,
-    historyReady,
-  ]);
+    }
+    return values;
+  },[normalized,period,kind,major,nasCashFlow,historyReady]);
+  const researchBase=useMemo(()=>researchSectorFrame(normalized,index,period,kind,'全部'),[normalized,index,period,kind]);
+  const majors=useMemo(()=>['全部',...new Set(researchBase.map(s=>s.major))],[researchBase]);
+  const sectors=sectorFrames[index]||[];
   const signaled = useMemo(() => {
     return sectors.map(sector=>{const investorAmount=(investor:Investor,p:number,through:string)=>{const d=sectorFlowDetail(sector.name,normalized,through,p,investor);return d?.complete&&d.amount!==null?d.amount:Number.NaN;};const through=normalized[index]?.date||date,amounts={foreign:investorAmount('foreign',period,through),trust:investorAmount('trust',period,through),dealer:investorAmount('dealer',period,through)},recentAmounts=normalized.slice(Math.max(0,index-4),index+1).map(d=>({foreign:investorAmount('foreign',1,d.date),trust:investorAmount('trust',1,d.date),dealer:investorAmount('dealer',1,d.date)}));return {...sector,amounts,recentAmounts,resonance:assessInstitutionalResonance(amounts,sector.turnover,recentAmounts)};});
   },[sectors,normalized,index,date,period]);
@@ -260,9 +240,14 @@ export function FundFlowMap({
   const canvasRef=useRef<HTMLDivElement>(null);
   const [canvasWidth,setCanvasWidth]=useState(320),[bubblePage,setBubblePage]=useState(0);
   useEffect(()=>{const node=canvasRef.current;if(!node)return;const sync=()=>setCanvasWidth(node.clientWidth||320);const observer=new ResizeObserver(sync);observer.observe(node);return ()=>observer.disconnect();},[view]);
-  const placement=useMemo(()=>placeQuadrantBubbles(filtered.filter(s=>quadrantFilter==='all'||s.quadrant===quadrantFilter),focusMode,canvasWidth,bubblePage),[filtered,quadrantFilter,focusMode,canvasWidth,bubblePage]);
-  const visible=placement.nodes,
-    selected = signaled.find((s) => s.name === selectedName) || visible[0] || signaled[0],
+  const lockedCohort=useRef<string[]|null>(null);
+  const domains=useMemo(()=>({amount:Math.max(.01,...sectorFrames.flat().map(s=>Math.abs(s.netAmount))),momentum:40}),[sectorFrames]);
+  const eligible=useMemo(()=>filtered.filter(s=>quadrantFilter==='all'||s.quadrant===quadrantFilter),[filtered,quadrantFilter]);
+  const placement=useMemo(()=>placeQuadrantBubbles(playing?sectors:eligible,focusMode,canvasWidth,bubblePage,domains,playing?lockedCohort.current||undefined:undefined),[sectors,eligible,focusMode,canvasWidth,bubblePage,domains,playing]);
+  const targets=useMemo(()=>placement.nodes.map(n=>({...n,id:n.name})),[placement]);
+  const visible=useRotationMotion(targets,playing?1450:650,playing);
+  const trails=useMemo(()=>sectorFrames.slice(Math.max(0,index-4),index).map(frame=>placeQuadrantBubbles(frame,focusMode,canvasWidth,0,domains,visible.map(n=>n.name)).nodes),[sectorFrames,index,focusMode,canvasWidth,domains,targets]);
+  const selected = signaled.find((s) => s.name === selectedName) || visible[0] || signaled[0],
     hotspots = historyReady
       ? [...signaled]
           .filter((s) => s.hotScore > 0)
@@ -291,7 +276,7 @@ export function FundFlowMap({
             <button
               key={p}
               aria-pressed={period === p}
-              onClick={() => setPeriod(p)}
+              onClick={() => {setPlaying(false);setPeriod(p);}}
             >
               {p === 1 ? "今日" : `${p}日`}
             </button>
@@ -303,7 +288,7 @@ export function FundFlowMap({
             <button
               key={k}
               aria-pressed={kind === k}
-              onClick={() => setKind(k)}
+              onClick={() => {setPlaying(false);setKind(k);}}
             >
               {investorLabels[k]}
             </button>
@@ -323,7 +308,8 @@ export function FundFlowMap({
           <button
             className="play"
             onClick={() => {
-              if (index === normalized.length - 1) setIndex(0);
+              if(!playing)lockedCohort.current=placement.nodes.map(n=>n.name);
+              if (index === normalized.length - 1) setIndex(Math.max(0,normalized.length-20));
               setPlaying((v) => !v);
             }}
           >
@@ -398,7 +384,7 @@ export function FundFlowMap({
             ))}
           </div>
           <div className="quadrant-summary" role="group" aria-label="四象限板塊篩選"><button aria-pressed={quadrantFilter==='all'} onClick={()=>setQuadrantFilter('all')}>全部象限</button>{QUADRANTS.map(q=><button key={q.id} aria-pressed={quadrantFilter===q.id} onClick={()=>{setQuadrantFilter(q.id);setSelectedName('')}}>{q.label} <b>{filtered.filter(s=>s.quadrant===q.id).length}</b></button>)}<span>逆勢買超 {filtered.filter(s=>s.netAmount>0&&(sectorFlowDetail(s.name,normalized,current.date,1,kind)?.priceChange??0)<0).length} 個板塊</span></div>
-          <div className="bubble-density" role="group" aria-label="泡泡顯示密度"><button aria-pressed={focusMode} onClick={()=>setFocusMode(true)}>重點 · 每象限最多4個</button><button aria-pressed={!focusMode} onClick={()=>setFocusMode(false)}>全部</button><details className="compact-density-help"><summary>顯示說明</summary><p>同象限內分離排布，精確強度見列表；四象限同屏；全部模式分頁顯示，每象限每頁最多4個。</p></details></div>
+          <div className="bubble-density" role="group" aria-label="泡泡顯示密度"><button aria-pressed={focusMode} onClick={()=>setFocusMode(true)}>重點 · 每象限最多4個</button><button aria-pressed={!focusMode} onClick={()=>setFocusMode(false)}>全部</button><details className="compact-density-help"><summary>顯示說明</summary><p>連續座標呈現淨額與動能，播放時固定追蹤板塊；流光顯示過去五日軌跡。</p></details></div>
           {!focusMode&&<div className="bubble-density"><button disabled={placement.currentPage===0} onClick={()=>setBubblePage(placement.currentPage-1)}>上一頁</button><span>{placement.currentPage+1} / {placement.pages}</span><button disabled={placement.currentPage+1>=placement.pages} onClick={()=>setBubblePage(placement.currentPage+1)}>下一頁</button></div>}
           {view === "map" ? (
             <div ref={canvasRef} className="star-scroll sector-star-scroll">
@@ -427,6 +413,7 @@ export function FundFlowMap({
                 <span className="axis-label x-right">資金流入 →</span>
                 <span className="axis-label y-top">↑ 資金加速</span>
                 <span className="axis-label y-bottom">↓ 資金減速</span>
+                <svg className="fund-motion-trails" width="100%" height="100%" aria-label="過去五日資金軌跡">{visible.map(n=>{const points=[...trails.flatMap(f=>f.filter(p=>p.name===n.name)),n];const id='fund-trail-'+encodeURIComponent(n.name);return <g key={n.name}><defs><linearGradient id={id} gradientUnits="userSpaceOnUse" x1={points[0]?.px} y1={points[0]?.py} x2={n.px} y2={n.py}><stop stopColor="#50dbc0" stopOpacity=".05"/><stop offset="1" stopColor="#50dbc0" stopOpacity=".85"/></linearGradient></defs><polyline points={points.map(p=>`${p.px},${p.py}`).join(' ')} fill="none" stroke={`url(#${id})`} strokeWidth="2"/>{points.slice(0,-1).map((p,i)=><circle key={i} cx={p.px} cy={p.py} r={2+i} fill="#50dbc0" opacity={.12+i*.16}/>)}</g>;})}</svg>
                 {visible.filter((s) => Number.isFinite(s.y)).map((s) => {
                   const diameter = s.diameter;
                   return (
@@ -434,8 +421,8 @@ export function FundFlowMap({
                       key={s.name}
                       className={`fund-bubble ${s.quadrant === "加速流入" ? "hot" : s.quadrant === "流入放緩" ? "warm" : s.quadrant === "加速流出" ? "cold" : "turn"} ${resonanceClass(s.resonance!)}`}
                       style={{
-                        left: `${s.x}%`,
-                        top: `${s.y}%`,
+                        left: s.px,
+                        top: s.py,
                         width: diameter,
                         height: diameter,
                       }}

@@ -10,6 +10,6 @@ export function nasFundFlow(snapshot:TodaySnapshot,stocks:TodayStock[]){
    rows.push({id:stock.symbol,name:quote?.name||stock.name||stock.symbol,market:stock.market,industry:'',date:day.date,institutionalDate:day.date,foreign:day.foreign,trust:day.trust,dealer:day.dealer,total:day.total,close:price,changePct:sameDate?quote?.pct:null,volume:sameDate?quote?.shares:null,turnover:sameDate?quote?.turnover:null});byDate.set(day.date,rows);
   }
  }
- const days=[...byDate].sort(([a],[b])=>a.localeCompare(b)).slice(-25).map(([date,rows])=>({date,rows}));
+ const days=[...byDate].sort(([a],[b])=>a.localeCompare(b)).slice(-40).map(([date,rows])=>({date,rows}));
  return {days,date:baseline.date,rows:days.find(d=>d.date===baseline.date)?.rows||[],priceDates:dashboardPriceDates(snapshot),baseline};
 }

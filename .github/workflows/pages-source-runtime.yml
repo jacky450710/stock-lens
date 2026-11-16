@@ -42,6 +42,7 @@ jobs:
       - name: Source routing and readonly security regression
         working-directory: web/source
         run: |
+          node --test tests/fund-flow-complete-replay.test.mjs
           node ../../cloudflare-pages/test-runtime.mjs
           node ../../cloudflare-pages/locked-bootstrap.test.mjs
       - name: Pages Gateway and Reader security regression

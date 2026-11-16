@@ -1,9 +1,9 @@
 import type {TodaySnapshot,TodayStock} from './today-dashboard-model';
 import type {NasAnomalySnapshot} from './nas-analytics';
-export const NAS_DISK_REVISION='nas-analytics-1';
+export const NAS_DISK_REVISION='nas-analytics-2';
 export type DiskAnalytics={revision:string;generationId:string;savedAt:number;snapshot:TodaySnapshot;stocks:TodayStock[];anomalies:NasAnomalySnapshot|null;loaded:number;total:number;warnings:number};
 const DB='stock-lens-r2-market-v1',STORE='snapshots';
-export function validDiskAnalytics(v:unknown):v is DiskAnalytics{const r=v as DiskAnalytics;return !!r&&r.revision===NAS_DISK_REVISION&&typeof r.generationId==='string'&&r.snapshot?.generationId===r.generationId&&Array.isArray(r.snapshot.quotes)&&Array.isArray(r.snapshot.sectors)&&Array.isArray(r.stocks)&&r.stocks.length>0&&Number.isInteger(r.loaded)&&r.loaded===r.total&&r.loaded>0;}
+export function validDiskAnalytics(v:unknown):v is DiskAnalytics{const r=v as DiskAnalytics;return !!r&&r.revision===NAS_DISK_REVISION&&typeof r.generationId==='string'&&r.snapshot?.generationId===r.generationId&&Array.isArray(r.snapshot.quotes)&&r.snapshot.quotes.length>0&&r.snapshot.quotes.length===r.snapshot.quoteCount&&Array.isArray(r.snapshot.sectors)&&Array.isArray(r.stocks)&&r.stocks.length>0&&Number.isInteger(r.loaded)&&r.loaded===r.total&&r.loaded>0&&r.loaded===r.snapshot.shardCount;}
 function open(factory:IDBFactory){return new Promise<IDBDatabase>((resolve,reject)=>{const req=factory.open(DB,1);req.onupgradeneeded=()=>{if(!req.result.objectStoreNames.contains(STORE))req.result.createObjectStore(STORE);};req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);req.onblocked=()=>reject(Error('INDEXEDDB_BLOCKED'));});}
 export async function readAnalyticsDisk(factory=globalThis.indexedDB):Promise<DiskAnalytics|null>{if(!factory)return null;let db:IDBDatabase|undefined;try{db=await open(factory);const d=db;return await new Promise(resolve=>{const tx=d.transaction(STORE,'readonly'),req=tx.objectStore(STORE).get('latest');req.onsuccess=()=>resolve(validDiskAnalytics(req.result)?req.result:null);req.onerror=()=>resolve(null);tx.onabort=()=>resolve(null);});}catch{return null;}finally{db?.close();}}
 /** One atomic replacement, one generation. Incomplete periods are allowed; interrupted downloads never overwrite. */

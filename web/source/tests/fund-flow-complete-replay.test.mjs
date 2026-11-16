@@ -1,0 +1,49 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync,readdirSync} from 'node:fs';
+import {loadTS} from './load-ts.mjs';
+const {FUND_SECTORS}=await loadTS('lib/fund-sector-registry.ts');
+const model=await loadTS('lib/fund-sector-model.ts');
+const {nasFundFlow}=await loadTS('lib/nas-fund-flow.ts');
+const {buildNasAnalytics}=await loadTS('lib/nas-analytics.ts');
+const {validDiskAnalytics,NAS_DISK_REVISION}=await loadTS('lib/nas-analytics-disk.ts');
+const {rotationMotionFrame}=await loadTS('components/stock/use-rotation-motion.ts');
+const {playbackLayout,rotationDomains,rotationCohort}=await loadTS('lib/rotation-playback-layout.ts');
+function fixture(){
+ const ids=[...new Set(FUND_SECTORS.flatMap(s=>s.ids))],calendar=Array.from({length:40},(_,i)=>new Date(Date.UTC(2026,8,i+1)).toISOString().slice(0,10)),date=calendar.at(-1);
+ const quotes=ids.map((symbol,i)=>({symbol,market:i%2?'TPEx':'TWSE',name:symbol,date,close:100+i,pct:i%9-4,shares:100000,turnover:10000000}));
+ const stocks=quotes.map((q,i)=>({symbol:q.symbol,market:q.market,days:calendar.map((date,j)=>({date,foreign:(i+1)*(j%7-3),trust:i%2?-11:11,dealer:0,total:(i+1)*(j%7-3)+(i%2?-11:11)}))}));
+ return {snapshot:{generationId:'flow-regression-v112',quotes,quoteCount:quotes.length,calendar,date,generatedAt:date+'T12:00:00Z',shardCount:121,masterCount:quotes.length,sectors:[]},stocks};
+}
+test('65 explicit baskets have 5–15 unique constituents; required ASIC and IC names are included',()=>{
+ assert.equal(FUND_SECTORS.length,65);
+ for(const s of FUND_SECTORS){assert(s.ids.length>=5&&s.ids.length<=15,s.name);assert.equal(new Set(s.ids).size,s.ids.length);}
+ for(const id of ['3661','3443','3035','3529','6643','6533','4968'])assert(FUND_SECTORS.find(s=>s.name==='客製化 ASIC／矽智財').ids.includes(id));
+ for(const id of ['2454','3034','2379','5274','8299','2458'])assert(FUND_SECTORS.find(s=>s.name==='無晶圓廠系統單晶片設計').ids.includes(id));
+});
+test('all constituent prices, changes and exact five-day signed amounts resolve from the shared complete root',()=>{
+ const {snapshot,stocks}=fixture(),flow=nasFundFlow(snapshot,stocks);
+ for(const s of FUND_SECTORS){const d=model.sectorFlowDetail(s.name,flow.days,flow.date,5);assert(d.complete,s.name);for(const m of d.members){const q=snapshot.quotes.find(q=>q.symbol===m.id),stock=stocks.find(s=>s.symbol===m.id);assert.equal(m.price,q.close);assert.equal(m.changePct,q.pct);assert.equal(m.availableDays,5);assert.equal(m.amount,stock.days.slice(-5).reduce((n,d)=>n+d.total,0)*q.close/1e8);}
+ for(const [mode,key,direction] of [['amount','amount',-1],['sell','amount',1],['change','changePct',-1]]){const rows=model.sortSectorMembers(d.members,mode);for(let i=1;i<rows.length;i++)assert(direction*(rows[i][key]-rows[i-1][key])>=0);}}
+});
+test('121 shards publish atomically, concurrent tabs share requests, refresh failures preserve the complete generation',async()=>{
+ const {snapshot,stocks}=fixture(),client=await loadTS('lib/nas-analytics-client.ts'),original=globalThis.fetch;
+ const chunks=Array.from({length:16},(_,i)=>stocks.slice(Math.floor(i*stocks.length/16),Math.floor((i+1)*stocks.length/16))),parts=chunks.map(c=>buildNasAnalytics(snapshot,c));
+ let calls=0,release,reached;const waiting=new Promise(r=>release=r),atLast=new Promise(r=>reached=r);
+ globalThis.fetch=async input=>{calls++;const cursor=Number(new URL(input,'https://example.com').searchParams.get('cursor')||0),page=cursor/8;if(page===15){reached();await waiting;}return Response.json({snapshot:page===0?snapshot:undefined,generationId:snapshot.generationId,stocks:chunks[page],analytics:parts[page],cursor,nextCursor:page===15?null:cursor+8,loadedShards:Math.min(121,cursor+8),totalShards:121,errors:[]});};
+ try{const first=client.refreshNasAnalytics(true),second=client.refreshNasAnalytics(true);assert.equal(first,second);await atLast;assert.equal(client.getNasAnalyticsState().snapshot,null);assert.equal(client.getNasAnalyticsState().stocks.length,0);release();await first;const completed=client.getNasAnalyticsState();assert.equal(calls,16);assert.equal(completed.loaded,121);assert.equal(completed.snapshot.sectors.length,65);assert.equal(completed.stocks.length,stocks.length);
+ const disk={...completed,revision:NAS_DISK_REVISION,generationId:snapshot.generationId,savedAt:Date.now()};assert(validDiskAnalytics(disk));assert(!validDiskAnalytics({...disk,loaded:120}));assert(!validDiskAnalytics({...disk,snapshot:{...disk.snapshot,quotes:[]}}));
+ globalThis.fetch=async()=>Response.json({errorCode:'R2_READ_FAILED'},{status:503});await client.refreshNasAnalytics(true);assert.equal(client.getNasAnalyticsState().snapshot,completed.snapshot);assert.equal(client.getNasAnalyticsState().error,'R2_READ_FAILED');
+ }finally{globalThis.fetch=original;}
+});
+test('continuous projection crosses both axes; sixty subframes lerp exactly with stable identities and endpoints',()=>{
+ const node=(name,x,y)=>({name,netAmount:x,acceleration:y,quadrant:'加速流入',complete:true}),frames=[{date:'a',nodes:[node('A',-100,-100),node('B',20,40)]},{date:'b',nodes:[node('A',100,100),node('B',-20,-40)]}],names=rotationCohort(frames),domain=rotationDomains(frames,names),a=playbackLayout(frames[0].nodes,375,domain).nodes,b=playbackLayout(frames[1].nodes,375,domain).nodes;
+ const solo=playbackLayout([frames[0].nodes[0]],375,domain).nodes[0];assert.equal(a[0].px,solo.px);assert.equal(a[0].py,solo.py);
+ let previous=a[0].px;for(let i=0;i<=60;i++){const p=rotationMotionFrame(a,b,i/60);assert.equal(p[0].id,a[0].id);assert(p[0].px>=previous);assert(Math.abs(p[0].px-(a[0].px+(b[0].px-a[0].px)*i/60))<1e-9);previous=p[0].px;}
+ assert.equal(rotationMotionFrame(a,b,.5)[0].px,187.5);assert.equal(rotationMotionFrame(a,b,.5)[0].py,215);assert.deepEqual(rotationMotionFrame(a,b,1),b);
+});
+if(process.env.STOCK_LENS_LIVE_BATCH_DIR)test('retained real 121-shard download: every configured member has a quote, daily change and five actual flow dates',()=>{
+ const batches=readdirSync(process.env.STOCK_LENS_LIVE_BATCH_DIR).map(f=>JSON.parse(readFileSync(process.env.STOCK_LENS_LIVE_BATCH_DIR+'/'+f))),snapshot=batches.find(b=>b.snapshot).snapshot,stocks=batches.flatMap(b=>b.stocks),flow=nasFundFlow(snapshot,stocks);assert.equal(batches.length,16);assert.equal(Math.max(...batches.map(b=>b.loadedShards)),121);
+ let count=0;for(const s of FUND_SECTORS){const d=model.sectorFlowDetail(s.name,flow.days,flow.date,5);for(const m of d.members){assert(m.complete,`${s.name} ${m.id}: ${m.availableDays}/5`);assert.notEqual(m.price,null);assert.notEqual(m.changePct,null);count++;}}
+ console.log(JSON.stringify({generationId:snapshot.generationId,quotes:snapshot.quotes.length,stocks:stocks.length,sectors:65,verifiedMemberships:count,missing:0}));
+});

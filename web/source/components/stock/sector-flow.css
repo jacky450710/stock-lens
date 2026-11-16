@@ -39,3 +39,5 @@
 .premium-flow-summary>div{min-width:0;overflow:hidden}
 .premium-flow-summary>div small{display:block;font-size:12px!important;white-space:normal!important;overflow-wrap:anywhere;line-height:1.5}
 @media(max-width:760px){.premium-main #stock-analysis-start.stock-detail-safe-top{padding-top:max(56px,calc(env(safe-area-inset-top) + 20px));scroll-margin-top:16px}.sector-star-canvas .fund-bubble{transition:none!important;animation:none!important}}
+
+.fund-motion-trails{position:absolute;inset:0;pointer-events:none;overflow:visible}.fund-bubble{transition:background-color .2s,box-shadow .2s!important;will-change:left,top}.td-bubble{transition:background-color .2s,box-shadow .2s!important;will-change:transform}
