@@ -4,17 +4,21 @@
     "market": "上櫃",
     "source": "https://mopsov.twse.com.tw/mops/web/ajax_t05st03?encodeURIComponent=1&step=1&firstin=1&off=1&TYPEK=all&co_id=6147",
     "fetchedAt": "2026-11-16T07:11:17Z",
-    "sha256": "d19de79ff3a50a0b66cc3e69542a9881311ebaeb8cc693936e9c31d894a10424",
+    "sha256": "fe66854455dace0070586b8ae50fa476caca48bb171cfa6d4877b46846377ce5",
     "mainBusiness": "金凸塊(GOLD BUMPING)，錫鉛凸塊(SOLD BUMPING)，晶圓測試(CP) 捲帶軟板封裝(TCP)，捲帶式薄膜覆晶(COF)，玻璃覆晶封裝(COG)",
-    "sourceUrl": "https://mopsov.twse.com.tw/mops/web/ajax_t05st03?encodeURIComponent=1&step=1&firstin=1&off=1&TYPEK=all&co_id=6147"
+    "sourceUrl": "https://mopsov.twse.com.tw/mops/web/ajax_t05st03?encodeURIComponent=1&step=1&firstin=1&off=1&TYPEK=all&co_id=6147",
+    "normalizedHtmlSha256": "d19de79ff3a50a0b66cc3e69542a9881311ebaeb8cc693936e9c31d894a10424",
+    "sha256Basis": "official response bytes (source probe)"
   },
   {
     "symbol": "2330",
     "market": "上市",
     "source": "https://mopsov.twse.com.tw/mops/web/ajax_t05st03?encodeURIComponent=1&step=1&firstin=1&off=1&TYPEK=all&co_id=2330",
     "fetchedAt": "2026-11-16T07:11:17Z",
-    "sha256": "806071d18bad94567f4ac2d242b4254fe78e387293416f8ab135feb0f31e7056",
+    "sha256": "78aaecb6af37af5205b7c159605f8104643489aa3106415609ca3efff827b7ef",
     "mainBusiness": "依客戶之訂單與其提供之產品設計說明，以從事製造與銷售積體電路 以及其他晶圓半導體裝置。提供前述產品之封裝與測試服務、積體電 路之電腦輔助設計技術服務。提供製造光罩及其設計服務。",
-    "sourceUrl": "https://mopsov.twse.com.tw/mops/web/ajax_t05st03?encodeURIComponent=1&step=1&firstin=1&off=1&TYPEK=all&co_id=2330"
+    "sourceUrl": "https://mopsov.twse.com.tw/mops/web/ajax_t05st03?encodeURIComponent=1&step=1&firstin=1&off=1&TYPEK=all&co_id=2330",
+    "normalizedHtmlSha256": "806071d18bad94567f4ac2d242b4254fe78e387293416f8ab135feb0f31e7056",
+    "sha256Basis": "official response bytes (source probe)"
   }
 ]
