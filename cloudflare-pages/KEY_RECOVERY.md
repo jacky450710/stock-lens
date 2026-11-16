@@ -69,3 +69,5 @@ replacement is part of this repair. Until this real flow passes, report member
 login/quota/914 as pending, never as accepted.
 
 Original ChatGPT Sites, NAS, Cloud Sync and R2 historical objects are untouched.
+
+Rerunning the Locked readiness job refreshes the Locked deployment to load current runtime Secrets. The public acceptance report also checks Production Reader-secret presence; presence alone is not proof of matching HMAC keys or authenticated Reader success.

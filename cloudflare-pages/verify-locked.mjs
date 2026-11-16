@@ -1,4 +1,4 @@
-import {mkdir,writeFile} from 'node:fs/promises';
+import {mkdir,writeFile,readFile} from 'node:fs/promises';
 const source=process.env.SOURCE_URL||'https://stock-lens-unlocked-jacky.pages.dev',base=process.env.LOCKED_URL||'https://stock-lens-locked-jacky.pages.dev',report={url:base,sourcePassed:false,lockedPublicReady:false,authenticatedMemberTested:false,checks:[]};
 const get=async(path,headers={})=>{const r=await fetch(base+path,{headers,redirect:'manual',cache:'no-store',signal:AbortSignal.timeout(20000)});const text=await r.text();return {status:r.status,text};};
 try{
@@ -7,5 +7,6 @@ try{
  const mode=await get('/api/mode');let j;try{j=JSON.parse(mode.text);}catch{throw Error('LOCKED_MODE_NOT_JSON');}report.checks.push({name:'Locked anonymous mode',status:mode.status,mode:j.mode,errorCode:j.errorCode||null});const modeReady=mode.status===200&&j.mode==='unauthorized';
  const denied=await get('/api/today-dashboard?meta=1');report.checks.push({name:'Anonymous market API denied',status:denied.status});if(!homeReady)throw Error(error||'LOCKED_HOME_HTTP_'+home.status);if(!modeReady)throw Error(j.errorCode||'LOCKED_MODE_NOT_UNAUTHORIZED');if(![401,403].includes(denied.status))throw Error('LOCKED_ANONYMOUS_NOT_DENIED');report.lockedPublicReady=true;
  const fake='00000000-0000-4000-8000-000000000000'.repeat(2),session=await get('/api/member',{Cookie:'stock_lens_session='+fake});let refusal;try{refusal=JSON.parse(session.text);}catch{}report.checks.push({name:'Pages HMAC reaches authoritative Gateway; nonexistent session denied',status:session.status,errorCode:refusal?.errorCode||null});if(session.status!==401||refusal?.errorCode!=='LOGIN_REQUIRED')throw Error('PAGES_GATEWAY_KEY_PAIR_NOT_VERIFIED');report.gatewayKeyPairVerified=true;
+ const setup=JSON.parse(await readFile('pages-verification/locked-bootstrap.json','utf8'));report.readerSecretConfigured=setup.configuredSecrets?.LOCKED_V2_READER_SECRET===true;if(!report.readerSecretConfigured)throw Error('LOCKED_READER_SECRET_NOT_CONFIGURED');
 }catch(e){report.error=e.message;report.cause=e.cause?.code||null;process.exitCode=1;}
 finally{await mkdir('pages-verification',{recursive:true});await writeFile('pages-verification/locked-report.json',JSON.stringify(report,null,2));console.log(JSON.stringify(report,null,2));}
