@@ -8,6 +8,7 @@ import {INDUSTRY_FILTERS,matchesIndustry} from '@/lib/industry-classification';
 import {mergeDatedRows} from "@/lib/sector-leaders";
 import {researchSectorFrame,sectorFlowDetail} from "@/lib/fund-sector-model";
 import {QUADRANTS,placeQuadrantBubbles} from "@/lib/fund-bubble-layout";
+import {ChartErrorBoundary} from './chart-error-boundary';
 import {useRotationMotion} from './use-rotation-motion';
 import {SectorFlowDetail} from "./sector-flow-detail";
 import { useEffect, useMemo, useState, useRef } from "react";
@@ -99,7 +100,7 @@ const resonanceFilters: { id: "all" | ResonanceKind; label: string }[] = [
   { id: "abandon", label: "🔴 三大棄守" },
 ];
 function dailyStrength(days:Day[],end:number,kind:Investor,major:string,cash=false){if(end<0)return new Map<string,number>();return new Map(researchSectorFrame(days,end,1,kind,major).map(s=>[s.name,cash?s.netAmount:s.strength]));}
-export function FundFlowMap({
+function FundFlowMapContent({
   days,
   frames: sourceFrames = [],
   rows: sourceRows,
@@ -128,7 +129,7 @@ export function FundFlowMap({
   candidateDate?: string|null;
   onPick: (id: string) => void;
 }) {
-  const [playing,setPlaying]=useState(false);
+  const [playing,setPlaying]=useState(false),[speed,setSpeed]=useState(1);
   const [focusMode,setFocusMode]=useState(true),[quadrantFilter,setQuadrantFilter]=useState('all');
   const [taxonomyFilter,setTaxonomyFilter]=useState('all');
   const candidateRows=useMemo(()=>reclassifyRows(sourceCandidateRows).filter(r=>matchesIndustry(r,taxonomyFilter)),[sourceCandidateRows,taxonomyFilter]);
@@ -169,20 +170,11 @@ export function FundFlowMap({
     [normalized.length,date],
   );
   useEffect(() => {
-    if (!playing || normalized.length < 2) return;
-    const t = setInterval(
-      () =>
-        setIndex((i) => {
-          if (i >= normalized.length - 1) {
-            setPlaying(false);
-            return i;
-          }
-          return i + 1;
-        }),
-      1450,
-    );
-    return () => clearInterval(t);
-  }, [playing, normalized.length]);
+    if(!playing)return;
+    if(normalized.length<2||index>=normalized.length-1){setPlaying(false);return;}
+    const timer=setTimeout(()=>setIndex(Math.min(index+1,normalized.length-1)),1450/speed);
+    return()=>clearTimeout(timer);
+  },[playing,index,normalized.length,speed]);
   const sectorFrames=useMemo(()=>{
     const dailyMaps=normalized.map((d,i)=>{const result=dailyStrength(normalized,i,kind,major,nasCashFlow);if(kind==='total'&&publishedSectors)for(const row of publishedFlowSectors(publishedSectors,d.date,1))if(!result.has(row.name))result.set(row.name,row.netAmount);return result;});
     const values=normalized.map((_,index)=>{
@@ -249,9 +241,9 @@ export function FundFlowMap({
   const lockedCohort=useRef<string[]|null>(null);
   const domains=useMemo(()=>({amount:Math.max(.01,...sectorFrames.flat().map(s=>Math.abs(s.netAmount))),momentum:40}),[sectorFrames]);
   const eligible=useMemo(()=>filtered.filter(s=>quadrantFilter==='all'||s.quadrant===quadrantFilter),[filtered,quadrantFilter]);
-  const placement=useMemo(()=>placeQuadrantBubbles(playing?sectors:eligible,focusMode,canvasWidth,bubblePage,domains,playing?lockedCohort.current||undefined:undefined),[sectors,eligible,focusMode,canvasWidth,bubblePage,domains,playing]);
+  const placement=useMemo(()=>placeQuadrantBubbles(playing?signaled:eligible,focusMode,canvasWidth,bubblePage,domains,playing?lockedCohort.current||undefined:undefined),[signaled,eligible,focusMode,canvasWidth,bubblePage,domains,playing]);
   const targets=useMemo(()=>placement.nodes.map(n=>({...n,id:n.name})),[placement]);
-  const visible=useRotationMotion(targets,playing?1450:650,playing);
+  const visible=useRotationMotion(targets,playing?1450/speed:650,playing);
   const trails=useMemo(()=>sectorFrames.slice(Math.max(0,index-4),index).map(frame=>placeQuadrantBubbles(frame,focusMode,canvasWidth,0,domains,visible.map(n=>n.name)).nodes),[sectorFrames,index,focusMode,canvasWidth,domains,targets]);
   const selected = signaled.find((s) => s.name === selectedName) || visible[0] || signaled[0],
     hotspots = historyReady
@@ -307,9 +299,11 @@ export function FundFlowMap({
           </button>
           <button
             className="play"
+            disabled={normalized.length<2}
             onClick={() => {
+              if(normalized.length<2)return;
               if(!playing)lockedCohort.current=placement.nodes.map(n=>n.name);
-              if (index === normalized.length - 1) setIndex(Math.max(0,normalized.length-20));
+              if (!playing&&index >= normalized.length - 1) setIndex(0);
               setPlaying((v) => !v);
             }}
           >
@@ -336,6 +330,8 @@ export function FundFlowMap({
             <ChevronRight />
           </button>
           <strong>{current.date}</strong>
+          <select aria-label="資金流向播放速度" value={speed} onChange={e=>setSpeed(Number(e.target.value)===2?2:1)}><option value="1">1x</option><option value="2">2x</option></select>
+          <input aria-label="資金流向交易日" type="range" min={0} max={Math.max(0,normalized.length-1)} value={Math.min(index,Math.max(0,normalized.length-1))} onChange={e=>{setPlaying(false);setIndex(Number(e.target.value));}}/>
         </div>
       </div>
       <div className="fund-layout">
@@ -419,7 +415,7 @@ export function FundFlowMap({
                   return (
                     <button
                       key={s.name}
-                      className={`fund-bubble ${s.quadrant === "加速流入" ? "hot" : s.quadrant === "流入放緩" ? "warm" : s.quadrant === "加速流出" ? "cold" : "turn"} ${resonanceClass(s.resonance!)}`}
+                      className={`fund-bubble ${s.quadrant === "加速流入" ? "hot" : s.quadrant === "流入放緩" ? "warm" : s.quadrant === "加速流出" ? "cold" : "turn"} ${s.resonance?resonanceClass(s.resonance):''}`}
                       style={{
                         left: s.px,
                         top: s.py,
@@ -427,9 +423,9 @@ export function FundFlowMap({
                         height: diameter,
                       }}
                       onClick={() => setSelectedName(s.name)}
-                      aria-label={`${s.name} ${money(s.netAmount)}，${s.quadrant}${s.resonance?.kind !== "none" ? `，${s.resonance?.label}` : ""}`}
+                      aria-label={`${s.name} ${money(s.netAmount)}，${s.quadrant}${s.resonance && s.resonance.kind !== "none" ? `，${s.resonance?.label}` : ""}`}
                     >
-                      {s.resonance?.kind !== "none" && (
+                      {s.resonance && s.resonance.kind !== "none" && (
                         <i className="resonance-mark" aria-hidden="true">
                           {s.resonance?.kind === "collaboration" &&
                           s.resonance.level === 3
@@ -529,3 +525,5 @@ export function FundFlowMap({
     </div>
   );
 }
+
+export function FundFlowMap(props:React.ComponentProps<typeof FundFlowMapContent>){return <ChartErrorBoundary label="資金星圖"><FundFlowMapContent {...props}/></ChartErrorBoundary>;}

@@ -47,3 +47,13 @@ if(process.env.STOCK_LENS_LIVE_BATCH_DIR)test('retained real 121-shard download:
  let count=0;for(const s of FUND_SECTORS){const d=model.sectorFlowDetail(s.name,flow.days,flow.date,5);for(const m of d.members){assert(m.complete,`${s.name} ${m.id}: ${m.availableDays}/5`);assert.notEqual(m.price,null);assert.notEqual(m.changePct,null);count++;}}
  console.log(JSON.stringify({generationId:snapshot.generationId,quotes:snapshot.quotes.length,stocks:stocks.length,sectors:65,verifiedMemberships:count,missing:0}));
 });
+
+test('motion preserves known finite geometry for missing/invalid observations and never emits invalid SVG points',()=>{
+ const a={id:'a',px:10,py:20,diameter:40},b={id:'b',px:30,py:40,diameter:50};
+ for(const progress of [0,.5,1,NaN,Infinity]){
+  const result=rotationMotionFrame([a,b],[{...a,px:NaN},{id:'bad',px:Infinity,py:NaN,diameter:-1}],progress,true,true);
+  assert.deepEqual(result,[a,b]);for(const point of result)for(const key of ['px','py','diameter'])assert(Number.isFinite(point[key]));
+ }
+ assert.deepEqual(rotationMotionFrame([],[],1),[]);assert.deepEqual(rotationMotionFrame([], [a], .5),[a]);
+ const invalid=playbackLayout([{name:'bad',netAmount:NaN,acceleration:Infinity}],NaN,{amount:NaN,acceleration:Infinity});assert.equal(invalid.nodes.length,0);assert(Number.isFinite(invalid.width));
+});

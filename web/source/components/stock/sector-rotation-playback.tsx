@@ -1,5 +1,6 @@
 'use client';
 import {useEffect,useMemo,useRef,useState} from 'react';
+import {ChartErrorBoundary} from './chart-error-boundary';
 import {useRotationMotion} from './use-rotation-motion';
 import {selectStockPool} from '@/lib/market-session';
 import {createPortal} from 'react-dom';
@@ -9,14 +10,14 @@ import {playableRotationFrames,type TodaySnapshot,type TodayStock} from '@/lib/t
 import {useChartWidth} from './visuals/chart-frame';
 const money=(n:number)=>n===0?'0億':`${n>0?'+':'-'}${Math.abs(n)<1e6?'<0.01':(Math.abs(n)/1e8).toFixed(Math.abs(n)>=1e10?0:Math.abs(n)>=1e8?1:2)}億`;
 const definitions=[['流出放緩','觀望','流出但放緩'],['加速流入','漲潮','加速流入'],['加速流出','退潮','加速流出'],['流入放緩','輪動','流入但放緩']] as const;
-export function SectorRotationPlayback({snapshot,onClose,initialSector,loading=false,stocks=[],onPick,stockMode=false}:{snapshot:TodaySnapshot;onClose:()=>void;initialSector?:string;loading?:boolean;stocks?:TodayStock[];onPick?:(symbol:string)=>void;stockMode?:boolean}){
+function SectorRotationPlaybackContent({snapshot,onClose,initialSector,loading=false,stocks=[],onPick,stockMode=false}:{snapshot:TodaySnapshot;onClose:()=>void;initialSector?:string;loading?:boolean;stocks?:TodayStock[];onPick?:(symbol:string)=>void;stockMode?:boolean}){
  const [period,setPeriod]=useState<1|5>(5);
  const liveFrames=useMemo(()=>playableRotationFrames(snapshot.sectors,snapshot.calendar,period),[snapshot,period]);
  const first=0;
  const [cursorDate,setCursorDate]=useState<string|null>(null),[playing,setPlaying]=useState(false),[speed,setSpeed]=useState(1),[mode,setMode]=useState<'popular'|'all'>('popular'),[selected,setSelected]=useState(initialSector||''),[trail,setTrail]=useState(true),[peers,setPeers]=useState(false),[single,setSingle]=useState(!!initialSector&&!stockMode);
  const frozenFrames=useRef(liveFrames);if(!playing)frozenFrames.current=liveFrames;const frames=playing?frozenFrames.current:liveFrames;
  const pinned=frames.findIndex(f=>f.date===cursorDate),index=pinned>=0?pinned:Math.max(0,frames.length-1);
- function setIndex(value:number){setCursorDate(frames[Math.max(0,Math.min(frames.length-1,value))]?.date||null);}
+ function setIndex(value:number){const safe=Number.isFinite(value)?Math.max(0,Math.min(frames.length-1,Math.trunc(value))):0;setCursorDate(frames[safe]?.date||null);}
  const close=useRef<HTMLButtonElement>(null),{ref,width}=useChartWidth();
  const cohort=useMemo(()=>rotationCohort(frames,10),[frames]),allNames=useMemo(()=>snapshot.sectors.map(s=>s.name).sort((a,b)=>a.localeCompare(b,'zh-TW')),[snapshot]);
  const frame=frames[index],visibleNames=stockMode?(peers?allNames:[initialSector||selected]):single?[selected]:mode==='all'?allNames:cohort;
@@ -28,7 +29,7 @@ export function SectorRotationPlayback({snapshot,onClose,initialSector,loading=f
  const trailNames=trail?(selected?[selected]:visibleNames):[];
  const ordered=[...(frame?.nodes||[])].sort((a,b)=>b.netAmount-a.netAmount),buy=ordered.find(n=>n.netAmount>0),sell=[...ordered].reverse().find(n=>n.netAmount<0),active=frame?.nodes.find(n=>n.name===selected);
  useEffect(()=>{const previous=document.activeElement as HTMLElement|null,overflow=document.body.style.overflow;document.body.style.overflow='hidden';close.current?.focus();const hidden=()=>{if(document.hidden)setPlaying(false);};document.addEventListener('visibilitychange',hidden);return()=>{document.body.style.overflow=overflow;document.removeEventListener('visibilitychange',hidden);previous?.focus();};},[]);
- useEffect(()=>{if(!playing||frames.length<2)return;const timer=setInterval(()=>setCursorDate(date=>{const i=frames.findIndex(f=>f.date===date);if(i>=frames.length-1){setPlaying(false);return date;}return frames[Math.max(0,i+1)]?.date||null;}),1600/speed);return()=>clearInterval(timer);},[playing,speed,frames]);
+ useEffect(()=>{if(!playing)return;if(frames.length<2||index>=frames.length-1){setPlaying(false);return;}const next=frames[index+1];if(!next){setPlaying(false);return;}const timer=setTimeout(()=>setCursorDate(next.date),1600/speed);return()=>clearTimeout(timer);},[playing,speed,frames,index]);
  function selectSector(name:string){setSelected(name);setTrail(!!name);setPlaying(false);}
  if(typeof document==='undefined')return null;
  return createPortal(<div className="td-replay-overlay" role="dialog" aria-modal="true" aria-label={stockMode?'個股資金軌跡回放':'板塊資金輪動回放'} onKeyDown={e=>{if(e.key==='Escape')onClose();if(e.key==='Tab'){const items=e.currentTarget.querySelectorAll<HTMLElement>('button:not([disabled]),input,select');const first=items[0],last=items[items.length-1];if(e.shiftKey&&document.activeElement===first){e.preventDefault();last?.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first?.focus();}}}}>
@@ -48,7 +49,7 @@ export function SectorRotationPlayback({snapshot,onClose,initialSector,loading=f
     <div className="td-replay-date"><b>{frame?.date?frame.date.slice(5).replace('-','/'):'尚無歷史日期'} <small>{frame?.date?new Date(frame.date+'T00:00:00Z').toLocaleDateString('zh-TW',{weekday:'short',timeZone:'UTC'}):''}</small></b><select aria-label="回放統計期間" className="td-period-picker" value={period} onChange={e=>{setPeriod(Number(e.target.value) as 1|5);setCursorDate(null);setPlaying(false);}}><option value="5">近 5 日買賣超</option><option value="1">當日買賣超</option></select></div>
     <div className="td-replay-leaders" aria-live={playing?'off':'polite'}><div><small>買最多</small><b className="td-up">{buy?`${buy.name} ${money(buy.netAmount)}`:ordered.length?'本日無淨買超板塊':'正在整理盤後摘要'}</b></div><div><small>賣最多</small><b className="td-down">{sell?`${sell.name} ${money(sell.netAmount)}`:ordered.length?'本日無淨賣超板塊':'正在整理盤後摘要'}</b></div></div>
     <input aria-label="回放交易日" type="range" min={0} max={Math.max(0,frames.length-1)} value={index} onChange={e=>{setPlaying(false);setIndex(Number(e.target.value));}}/><div className="td-timeline-labels"><span>{frames[0]?.date}</span><span>{frames.at(-1)?.date}</span></div>
-    <div className="td-controls-buttons"><button onClick={()=>{setPlaying(false);setIndex(index-1);}} disabled={!index||!frames.length} aria-label="上一交易日"><ChevronLeft/></button><button className="td-play" onClick={()=>{if(!playing&&index===frames.length-1)setIndex(0);setPlaying(p=>!p);}} disabled={frames.length<2} aria-label={playing?'暫停回放':'播放回放'}>{playing?<Pause/>:<Play/>}</button><button onClick={()=>{setPlaying(false);setIndex(index+1);}} disabled={!frames.length||index>=frames.length-1} aria-label="下一交易日"><ChevronRight/></button><button onClick={()=>{setIndex(first);setPlaying(frames.length>1);}} aria-label="重新播放"><RotateCcw/></button><div className="td-speed">{[1,2].map(n=><button key={n} aria-pressed={speed===n} onClick={()=>setSpeed(n)}>{n}x</button>)}</div></div>
+    <div className="td-controls-buttons"><button onClick={()=>{setPlaying(false);setIndex(index-1);}} disabled={!index||!frames.length} aria-label="上一交易日"><ChevronLeft/></button><button className="td-play" onClick={()=>{if(frames.length<2)return;if(!playing&&index>=frames.length-1)setIndex(0);setPlaying(p=>!p);}} disabled={frames.length<2} aria-label={playing?'暫停回放':'播放回放'}>{playing?<Pause/>:<Play/>}</button><button onClick={()=>{setPlaying(false);setIndex(index+1);}} disabled={!frames.length||index>=frames.length-1} aria-label="下一交易日"><ChevronRight/></button><button onClick={()=>{setIndex(first);setPlaying(frames.length>1);}} aria-label="重新播放"><RotateCcw/></button><div className="td-speed">{[1,2].map(n=><button key={n} aria-pressed={speed===n} onClick={()=>setSpeed(n)}>{n}x</button>)}</div></div>
    </div>
    {selected&&!stockMode&&<section className="td-card td-selected-sector"><h3>{selected}</h3><p>{active?`${frame.date} ${money(active.netAmount)} · ${active.complete?'資料完整':'部分成分股資料'}`:'此板塊仍在核對歷史紀錄。'}</p><div className="td-member-details">{snapshot.sectors.find(s=>s.name===selected)?.members.map(m=>{const quote=snapshot.quotes.find(q=>q.symbol===m.symbol&&q.market===m.market),dates=snapshot.calendar.filter(d=>d<=String(frame?.date)).slice(-period),days=stocks.find(s=>s.symbol===m.symbol&&s.market===m.market)?.days.filter(d=>dates.includes(d.date))||[],amount=quote?.close&&days.length===period?days.reduce((n,d)=>n+d.total,0)*quote.close:null;return <button className="rotation-member" onClick={()=>{selectStockPool(snapshot.sectors.find(s=>s.name===selected)?.members.map(m=>m.symbol)||[],selected);onClose();onPick?.(m.symbol);}} key={m.market+m.symbol}><span><b>{quote?.name||m.symbol}</b><small>{m.symbol} · {quote?.close?`${quote.close} 元`:'報價待更新'}</small></span><strong className={amount!==null&&amount<0?'td-down':'td-up'}>{amount===null?'紀錄續讀中':money(amount)}</strong></button>;})}</div></section>}
    <details className="td-all-sectors"><summary>板塊明細 · {snapshot.sectors.length} 個</summary><div className="td-all-sector-list">{allNames.map(name=>{const node=frame?.nodes.find(n=>n.name===name);return <button key={name} aria-pressed={selected===name} onClick={()=>selectSector(name)}><span>{name}</span><b className={(node?.netAmount||0)>=0?'td-up':'td-down'}>{node?money(node.netAmount):'資料不足'}</b></button>;})}</div></details>
@@ -56,3 +57,5 @@ export function SectorRotationPlayback({snapshot,onClose,initialSector,loading=f
   </div>
  </div>,document.body);
 }
+
+export function SectorRotationPlayback(props:React.ComponentProps<typeof SectorRotationPlaybackContent>){return <ChartErrorBoundary label="板塊輪動回放" onClose={props.onClose}><SectorRotationPlaybackContent {...props}/></ChartErrorBoundary>;}
