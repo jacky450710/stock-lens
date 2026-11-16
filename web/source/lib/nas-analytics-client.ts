@@ -9,7 +9,7 @@ export type AnalyticsState={snapshot:TodaySnapshot|null;stocks:TodayStock[];anom
 const initial:AnalyticsState={snapshot:null,stocks:[],anomalies:null,loading:false,loaded:0,total:0,warnings:0,error:''};let state=initial,pending:Promise<void>|undefined,checked=0;
 const listeners=new Set<()=>void>(),emit=(next:AnalyticsState)=>{state=next;for(const notify of listeners)notify();};
 export const getNasAnalyticsState=()=>state;
-type Progress={generation:string;root:TodaySnapshot;total:number;parts:Map<number,AnalyticsPart>;stocks:Map<number,Map<string,TodayStock>>;completed:Set<number>;counts:Map<number,number>;shards:Map<number,Set<string>>;attempted:Set<number>};let progress:Progress|undefined;
+type Progress={generation:string;root:TodaySnapshot;total:number;parts:Map<number,AnalyticsPart>;stocks:Map<number,Map<string,TodayStock>>;completed:Set<number>;counts:Map<number,number>;shards:Map<number,Set<string>>;attempted:Set<number>;issues:Map<number,number>};let progress:Progress|undefined;
 export function refreshNasAnalytics(force=false):Promise<void>{
  if(pending)return pending;if(!force&&checked&&Date.now()-checked<60000)return Promise.resolve();
  let previous=state;emit({...state,loading:true,checkingVersion:!force,error:''});pending=(async()=>{
@@ -19,22 +19,25 @@ export function refreshNasAnalytics(force=false):Promise<void>{
  if(force)progress=undefined;
  let root=progress&&version?.generationId&&progress.generation===version.generationId?progress.root:null,total=progress&&version?.generationId&&progress.generation===version.generationId?progress.total:0;
  if(!root){const seed=await nasPageJson('/api/today-dashboard?roots=1');if(!seed.snapshot||!seed.generationId||!Number.isInteger(seed.totalShards)||seed.totalShards>180)throw Error('NAS_ANALYTICS_ROOT_INVALID');root={...seed.snapshot,quoteCount:seed.snapshot.quoteCount??seed.snapshot.quotes.length};total=seed.totalShards;}
- if(!progress||progress.generation!==root.generationId)progress={generation:root.generationId,root,total,parts:new Map(),stocks:new Map(),completed:new Set(),counts:new Map(),shards:new Map(),attempted:new Set()};const p=progress;
- const publish=(loading:boolean,error='')=>{const facts=[...p.stocks.values()].flatMap(m=>[...m.values()]),loaded=[...p.counts.values()].reduce((a,b)=>a+b,0);let merged:{snapshot:TodaySnapshot;anomalies:NasAnomalySnapshot}|null=null;try{merged=mergeNasAnalytics(p.root,[...p.parts.values()],loaded<p.total);}catch{/* Individual page failures never remove the root/cached chart. */}
+ if(!progress||progress.generation!==root.generationId)progress={generation:root.generationId,root,total,parts:new Map(),stocks:new Map(),completed:new Set(),counts:new Map(),shards:new Map(),attempted:new Set(),issues:new Map()};const p=progress;
+ const publish=(loading:boolean,error='')=>{const facts=[...p.stocks.values()].flatMap(m=>[...m.values()]),loaded=[...p.counts.values()].reduce((a,b)=>a+b,0);const issueCount=[...p.issues.values()].reduce((a,b)=>a+b,0);let merged:{snapshot:TodaySnapshot;anomalies:NasAnomalySnapshot}|null=null;try{merged=mergeNasAnalytics(p.root,[...p.parts.values()],loaded<p.total||issueCount>0);}catch{/* Individual page failures never remove the root/cached chart. */}
  const snapshot=merged?.snapshot||p.root;if(loaded===p.total&&facts.length)snapshot.sectors=aggregateDashboardSectors(snapshot,facts);
- emit({snapshot,stocks:facts,anomalies:merged?.anomalies||null,loading,loaded,total:p.total,processed:Math.min(p.total,[...p.attempted].reduce((n,c)=>n+Math.min(NAS_ANALYTICS_BATCH_SIZE,p.total-c),0)),warnings:Math.max(0,p.total-loaded),error,cacheOrigin:'network',checkingVersion:false});};
+ emit({snapshot,stocks:facts,anomalies:merged?.anomalies||null,loading,loaded,total:p.total,processed:Math.min(p.total,[...p.attempted].reduce((n,c)=>n+Math.min(NAS_ANALYTICS_BATCH_SIZE,p.total-c),0)),warnings:Math.max(0,p.total-loaded)+issueCount,error,cacheOrigin:'network',checkingVersion:false});};
  // Root/retained data appears before a single institutional shard is required.
  publish(true);let lastError='';
- for(let cursor=0;cursor<p.total;cursor+=NAS_ANALYTICS_BATCH_SIZE){if(p.completed.has(cursor))continue;const query=new URLSearchParams({cursor:String(cursor),generation:p.generation});
- p.attempted.add(cursor);try{const batch=await nasPageJson('/api/today-dashboard?'+query) as TodayBatch&{upstreamStopped?:boolean};if(batch.generationId!==p.generation)throw Error('NAS_ANALYTICS_GENERATION_MISMATCH');if(!Array.isArray(batch.stocks))throw Error('NAS_ANALYTICS_BATCH_INVALID');
+ const cursors=Array.from({length:Math.ceil(p.total/NAS_ANALYTICS_BATCH_SIZE)},(_,i)=>i*NAS_ANALYTICS_BATCH_SIZE).filter(c=>!p.completed.has(c));
+ let stopped=false;for(let at=0;at<cursors.length;at+=2){const selected=cursors.slice(at,at+2);for(const c of selected)p.attempted.add(c);
+ const settled=await Promise.allSettled(selected.map(cursor=>nasPageJson('/api/today-dashboard?'+new URLSearchParams({cursor:String(cursor),generation:p.generation,lean:'1'}))));
+ for(let i=0;i<settled.length;i++){const result=settled[i],cursor=selected[i];try{if(result.status==='rejected')throw result.reason;const batch=result.value as TodayBatch&{upstreamStopped?:boolean};
+ if(batch.generationId!==p.generation)throw Error('NAS_ANALYTICS_GENERATION_MISMATCH');if(!Array.isArray(batch.stocks))throw Error('NAS_ANALYTICS_BATCH_INVALID');
  const members=p.stocks.get(cursor)||new Map<string,TodayStock>();for(const s of batch.stocks)members.set(s.market+':'+s.symbol,s);p.stocks.set(cursor,members);
  const failed=batch.diagnostics?.filter(d=>d.records===0).length??0,expected=Math.min(NAS_ANALYTICS_BATCH_SIZE,p.total-cursor),success=expected-failed,seen=p.shards.get(cursor)||new Set<string>();for(const d of batch.diagnostics||[])if(d.records>0)seen.add(d.path.match(/institutional\/(TWSE|TPEx)\/(\d{2})\.json/)?.[0]||d.path);p.shards.set(cursor,seen);p.counts.set(cursor,Math.min(expected,seen.size||success));
  p.parts.set(cursor,failed&&p.parts.has(cursor)||!batch.analytics?buildNasAnalytics(p.root,[...members.values()]):batch.analytics);if(p.counts.get(cursor)===expected)p.completed.add(cursor);
- publish(true);if(batch.upstreamStopped){lastError='R2_UPSTREAM_DEFERRED';break;}
- }catch(e){lastError=e instanceof Error&&/^[A-Z][A-Z0-9_]+$/.test(e.message)?e.message:'NAS_BATCH_RETRY_PENDING';publish(true,lastError);if((e as any)?.status===409){progress=undefined;break;}if([401,403,429].includes((e as any)?.status))break;}
- }
+ p.issues.set(cursor,batch.errors?.length||0);if(batch.upstreamStopped){lastError='R2_UPSTREAM_DEFERRED';stopped=true;}
+ }catch(e){lastError=e instanceof Error&&/^[A-Z][A-Z0-9_]+$/.test(e.message)?e.message:'NAS_BATCH_RETRY_PENDING';if((e as any)?.status===409){progress=undefined;stopped=true;}if([401,403,429].includes((e as any)?.status))stopped=true;}}
+ publish(true,lastError);if(stopped)break;}
  checked=Date.now();publish(false,p.completed.size<Math.ceil(p.total/NAS_ANALYTICS_BATCH_SIZE)?lastError||'NAS_PARTIAL_SHARDS_RETRY_PENDING':'');
- if(state.snapshot&&state.stocks.length&&state.loaded===state.total)await writeAnalyticsDisk({revision:NAS_DISK_REVISION,generationId:state.snapshot.generationId,savedAt:Date.now(),snapshot:state.snapshot,stocks:state.stocks,anomalies:state.anomalies,loaded:state.loaded,total:state.total,warnings:0});
+ if(state.snapshot&&state.stocks.length&&state.loaded===state.total)await writeAnalyticsDisk({revision:NAS_DISK_REVISION,generationId:state.snapshot.generationId,savedAt:Date.now(),snapshot:state.snapshot,stocks:state.stocks,anomalies:state.anomalies,loaded:state.loaded,total:state.total,warnings:state.warnings});
  })().catch(error=>{emit({...state,loading:false,checkingVersion:false,error:error instanceof Error&&/^[A-Z][A-Z0-9_]+$/.test(error.message)?error.message:'NAS_READ_RETRY_PENDING'});}).finally(()=>{pending=undefined;});return pending;
 }
 export function useNasAnalytics(){const value=useSyncExternalStore(notify=>{listeners.add(notify);return()=>{listeners.delete(notify);};},getNasAnalyticsState,()=>initial);useEffect(()=>{void refreshNasAnalytics();const timer=setInterval(()=>{if(!document.hidden)void refreshNasAnalytics();},60000);return()=>clearInterval(timer);},[]);return value;}
