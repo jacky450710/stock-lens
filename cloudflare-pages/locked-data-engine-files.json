@@ -117,6 +117,7 @@
   "provider-reference.ts",
   "publication-gate.ts",
   "published-intraday-reader.ts",
+  "r2-intraday-reader.ts",
   "r2-screen-history.ts",
   "reader-history-validation.ts",
   "remote-institutional-reader.ts",

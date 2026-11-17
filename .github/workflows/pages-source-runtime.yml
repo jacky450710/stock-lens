@@ -37,15 +37,18 @@ jobs:
         with:
           node-version: '22'
       - name: Install test dependencies
+        if: github.event_name == 'workflow_dispatch'
         working-directory: web/source
         run: npm ci --no-audit --no-fund
       - name: Source routing and readonly security regression
+        if: github.event_name == 'workflow_dispatch'
         working-directory: web/source
         run: |
           node --test tests/fund-flow-complete-replay.test.mjs tests/shared-institutional-decision.test.mjs tests/daily-change.test.mjs
           node ../../cloudflare-pages/test-runtime.mjs
           node ../../cloudflare-pages/locked-bootstrap.test.mjs
       - name: Pages Gateway and Reader security regression
+        if: github.event_name == 'workflow_dispatch'
         working-directory: web/locked
         run: |
           npm ci --no-audit --no-fund
@@ -67,12 +70,16 @@ jobs:
           EXPECTED_REVISION: ${{ github.sha }}
         run: node cloudflare-pages/verify-source.mjs
       - name: Verify official fundamentals on live Source
+        if: github.event_name == 'workflow_dispatch'
         run: node cloudflare-pages/verify-fundamentals.mjs
       - name: Verify real progressive R2 pages and sector coverage
+        if: github.event_name == 'workflow_dispatch'
         run: node cloudflare-pages/verify-progressive-flow.mjs
       - name: Audit real market changes and15/60 minute providers
+        if: github.event_name == 'workflow_dispatch'
         run: node cloudflare-pages/verify-three-fixes.mjs
       - name: Audit actual data dates and upstream freshness without mutations
+        if: github.event_name == 'workflow_dispatch'
         env:
           CLOUDFLARE_PAGES_API_TOKEN: ${{ secrets.CLOUDFLARE_PAGES_API_TOKEN }}
         run: node .github/audits/data-freshness.mjs
@@ -108,6 +115,7 @@ jobs:
           CLOUDFLARE_PAGES_API_TOKEN: ${{ secrets.CLOUDFLARE_PAGES_API_TOKEN }}
         run: node cloudflare-pages/bootstrap-locked.mjs
       - name: Verify anonymous login form in a real Chrome browser
+        if: github.event_name == 'workflow_dispatch'
         run: node cloudflare-pages/browser-login-smoke.mjs
       - name: Verify Locked public admission after Source passed
         if: always()

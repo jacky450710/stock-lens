@@ -31,7 +31,7 @@ export async function readLockedMarket(resource:MarketResource,symbol='',options
  assertMarketReaderConfigured();const vars=marketReaderEnvironment() as any,optionKey=JSON.stringify(Object.entries(options).sort()),key='reader-v76:'+resource+':'+symbol+':'+optionKey,hit=cache.get(key);
  if(options.refresh!=='1'&&hit&&!incompleteMarketData(hit.value)&&Date.now()-hit.at<10000)return hit.value;
  if(pending.has(key))return pending.get(key)!;
- if(options.refresh!=='1'&&(cooldown.get(key)||0)>Date.now())throw new MarketReaderError('MARKET_READER_COOLDOWN');
+ if(options.refresh!=='1'&&(cooldown.get(key)||0)>Date.now()){if(resource==='intraday'&&hit)return hit.value;throw new MarketReaderError('MARKET_READER_COOLDOWN');}
  const bulk=['dashboard','market-summary'].includes(resource),bulkCount=[...pending.keys()].filter(k=>/^reader-v76:(dashboard|market-summary):/.test(k)).length;
  if(bulk?bulkCount>=2:pending.size-bulkCount>=4)throw new MarketReaderError('MARKET_READER_BUSY');
  const task=(async()=>{try{
@@ -49,7 +49,7 @@ export async function readLockedMarket(resource:MarketResource,symbol='',options
   if(value.resource==='search'&&Array.isArray(value.data.stocks)){for(const s of value.data.stocks)if(/^[1-9]\d{3}$/.test(s.id)&&['上市','上櫃'].includes(s.market))registerStockIdentity({...s,identitySource:'signed Source catalogue'});}
   if(value.symbol&&value.data?.market==='上櫃'&&!catalog.stocks.some(s=>s.id===value.symbol))registerStockIdentity({id:value.symbol,name:value.data.name||value.symbol,fullName:value.data.name||value.symbol,market:'上櫃',identitySource:'authenticated signed Source stock'});
   if(cache.size>=32)cache.delete(cache.keys().next().value!);if(!incompleteMarketData(value))cache.set(key,{at:Date.now(),value});else cache.delete(key);return value;
- }catch(e){if(cooldown.size>=64)cooldown.clear();cooldown.set(key,Date.now()+30000);throw e;}})().finally(()=>pending.delete(key));pending.set(key,task);return task;
+ }catch(e){if(cooldown.size>=64)cooldown.clear();cooldown.set(key,Date.now()+(resource==='intraday'?5000:30000));throw e;}})().finally(()=>pending.delete(key));pending.set(key,task);return task;
 }
 export function marketResource(request:Request):MarketResource|null{
  const url=new URL(request.url),path=url.pathname;

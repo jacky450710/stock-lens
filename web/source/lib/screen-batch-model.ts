@@ -2,7 +2,7 @@ import {technicalScreenMetrics,type ScreenMetric} from './smart-stock-screen';
 import type {TodaySnapshot,TodayStock} from './today-dashboard-model';
 export type ScreenBar={symbol:string;market:'TWSE'|'TPEx';date:string;close:number;open:number|null;high:number|null;low:number|null;volume:number|null};
 export type MarketDay={market:'TWSE'|'TPEx';date:string;stocks:ScreenBar[];source:string};
-export const SCREEN_REVISION='canonical-history-strict-4';
+export const SCREEN_REVISION='canonical-history-indicators-5';
 /** Only whole-market dated observations. No institutional shares are interpreted as volume or price. */
 export function mergeScreenDays(old:MarketDay[],incoming:MarketDay[]){const all=new Map(old.map(d=>[d.market+':'+d.date,d]));for(const day of incoming)if(day.stocks.length)all.set(day.market+':'+day.date,day);const dates=[...new Set([...all.values()].map(d=>d.date))].sort().slice(-24);return [...all.values()].filter(d=>dates.includes(d.date));}
 export function metricsFromMarketDays(days:MarketDay[]){const stocks=new Map<string,ScreenBar[]>();for(const d of days)for(const b of d.stocks){const k=b.market+':'+b.symbol;if(!stocks.has(k))stocks.set(k,[]);stocks.get(k)!.push(b);}return Object.fromEntries([...stocks].map(([k,b])=>[k,technicalScreenMetrics(b[0].symbol,b[0].market,b,undefined)]));}

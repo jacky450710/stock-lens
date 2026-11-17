@@ -1,3 +1,4 @@
+import {r2PublishedIntraday} from './r2-intraday-reader';
 import {yahooPublishedIntraday} from './yahoo-published-intraday';
 import {intradayLiveEnabled} from './intraday-live-gate';
 // Read-only intraday: licensed Fugle when configured, validated Yahoo aggregation otherwise; no D1 writes.
@@ -10,6 +11,7 @@ const cached=new Map<string,Fugle60mSnapshot>(),pending=new Map<string,Promise<F
 let cooldownUntil=0,cooldownCode='FUGLE_COOLDOWN';
 /** An existing Secret is not proof of provider entitlement. All gates default off. */
 export async function publishedIntraday(symbol:string,market:string,stored:any,interval:15|60=60,force=false){
+ const r2=await r2PublishedIntraday(symbol,market,interval,force);if(r2)return r2;
  let trusted:any=null;if(stored)try{assertIntradayPublication(stored);if(stored.symbol===symbol&&stored.market===market&&(interval===15?stored.intervalMinutes===15:stored.intervalMinutes!==15))trusted=stored;}catch{}
  const key=market+':'+symbol+':'+interval,hit=cached.get(key);if(!force&&hit&&fugleCacheFresh(hit))return hit;if(!force&&trusted&&fugleCacheFresh(trusted))return trusted;
  if(!intradayLiveEnabled(env as any)||!(env as any).FUGLE_API_KEY){

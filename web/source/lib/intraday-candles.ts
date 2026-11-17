@@ -77,3 +77,18 @@ export function chartTimeLabel(value:string){return value.includes('T')?new Date
 
 /** Derive60 from actual complete15-minute observations; never split60 into invented15s. */
 export function aggregatePublished15To60(input:any){assertIntradayPublication(input);if(input.intervalMinutes!==15)throw Error('INTRADAY_FINE_INTERVAL_REQUIRED');const source='verified-15m-aggregate',bars=aggregateSession(input.bars.filter((b:any)=>b.completeness==='complete'&&!b.provisional).map((b:any)=>({...b,source})),input.symbol,15,new Date(),60);if(!bars.length)throw Error('INTRADAY_SOURCE_EMPTY');const value={...input,source,sourceLabel:'已驗證15分K聚合60分K',intervalMinutes:60,bars,dataDate:bars.at(-1)!.tradeDate,providerMetadata:{providerSymbol:input.symbol+(input.market==='上櫃'?'.TWO':'.TW'),inputGranularity:'15m',aggregation:'session-start-fixed',volumeUnit:'shares',timestampConvention:'start',originalSource:input.source},validation:{valid:true,complete:bars.every(b=>b.completeness==='complete')}};assertIntradayPublication(value);return value;}
+
+/** Complete session candles only, same chart MA calculation; slope is total change over3 bars. */
+export function doubleBurger(fifteen:any,hour?:any){
+ assertIntradayPublication(fifteen);const sixty=hour||aggregatePublished15To60(fifteen);assertIntradayPublication(sixty);
+ if(fifteen.symbol!==sixty.symbol||fifteen.market!==sixty.market||fifteen.intervalMinutes!==15||sixty.intervalMinutes!==60)throw Error('INTRADAY_INTERVAL_MISMATCH');
+ const frame=(v:any)=>{const b=v.bars.filter((r:HourBar)=>!r.provisional&&r.completeness==='complete');if(b.length<13)return null;const a=analyze(b),n=b.length-1,m5=a.m5[n]!,m10=a.m10[n]!,s5=(m5/a.m5[n-3]!-1)*100,s10=(m10/a.m10[n-3]!-1)*100;return {date:b[n].tradeDate,end:b[n].endTime,close:b[n].close,ma5:m5,ma10:m10,slope5:s5,slope10:s10,pass:b[n].close>m5&&b[n].close>m10&&[s5,s10].every(v=>Number.isFinite(v)&&v>=-.5&&v<=1.5)};};
+ const f=frame(fifteen),h=frame(sixty);return {fifteen:f,sixty:h,date:f?.date,complete:!!f&&!!h&&f.date===h.date,match:!!f&&!!h&&f.date===h.date&&f.pass&&h.pass};
+}
+
+/** NAS15 inputs already denote actual completed candles; normal session aggregation is shared with Yahoo. */
+export function publishedMinuteRows(rows:MinuteBar[],symbol:string,market:string,now=new Date()){
+ const source='verified-15m-aggregate',bars=aggregateSession(rows.map(r=>({...r,source})),symbol,15,now,15);
+ const value={symbol,market,source,sourceLabel:'NAS R2 · 實際15分K',timezone:INTRADAY_ZONE,intervalMinutes:15,bars,dataDate:bars.at(-1)?.tradeDate,fetchedAt:now.toISOString(),providerMetadata:{providerSymbol:symbol+(market==='上櫃'?'.TWO':'.TW'),inputGranularity:'15m',aggregation:'session-start-fixed',volumeUnit:'shares',timestampConvention:'start',originalSource:'nas-r2'},validation:{valid:true,complete:bars.every(b=>b.completeness==='complete'&&!b.provisional)}};
+ assertIntradayPublication(value);return value;
+}

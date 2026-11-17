@@ -1,7 +1,7 @@
 'use client';
 import {technicalScreenMetrics,type ScreenMetric} from './smart-stock-screen';
 import {screenDisk} from './nas-analytics-disk';
-export const CANONICAL_TECH_VERSION='raw-stock-history-strict-1';
+export const CANONICAL_TECH_VERSION='raw-stock-history-indicators-2';
 export type CanonicalMetric=ScreenMetric&{calculationVersion:string;source:string};
 let histories:Record<string,any[]>={},metrics:Record<string,CanonicalMetric>={},loading:Promise<void>|undefined;const pending=new Map<string,{signal:AbortSignal;task:Promise<CanonicalMetric>}>();
 export function canonicalMetric(symbol:string,market:'TWSE'|'TPEx',bars:any[]):CanonicalMetric{if(!Array.isArray(bars)||!bars.length)throw Error('CANONICAL_HISTORY_EMPTY');const observed=bars.filter(b=>!b.provisional&&typeof b.date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(b.date)&&Number.isFinite(b.close)&&b.close>0);if(observed.some(b=>b.symbol&&b.symbol!==symbol))throw Error('CANONICAL_HISTORY_SYMBOL_MISMATCH');if(!observed.length)throw Error('CANONICAL_HISTORY_NO_DAILY_BARS');return {...technicalScreenMetrics(symbol,market,observed),calculationVersion:CANONICAL_TECH_VERSION,source:'個股技術頁 · 一般日K歷史管線'};}

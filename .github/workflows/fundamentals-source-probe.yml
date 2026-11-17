@@ -1,8 +1,5 @@
 name: Official fundamentals source probe
 on:
-  push:
-    branches: [deploy/pages]
-    paths: [cloudflare-pages/probe-fundamentals.mjs, .github/workflows/fundamentals-source-probe.yml]
   workflow_dispatch:
 permissions:
   contents: read

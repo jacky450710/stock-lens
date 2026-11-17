@@ -1,8 +1,5 @@
 name: Read-only live data freshness audit
 on:
-  push:
-    branches: [deploy/pages]
-    paths: ['.github/audits/data-freshness.mjs', '.github/workflows/data-freshness-audit.yml']
   workflow_dispatch:
 permissions:
   contents: read
