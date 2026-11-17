@@ -1,6 +1,6 @@
 import {latestCompletedDate,validDate} from './data-integrity';
 import {VERIFIED_2026_CLOSURES} from './institutional-calendar-evidence';
-const funds=[['0050','元大台灣50'],['0056','元大高股息'],['00878','國泰永續高股息'],['00919','群益台灣精選高息']] as const;
+const funds=[['00981A','主動統一台股增長'],['00980A','主動野村臺灣優選'],['00982A','主動群益台灣強棒'],['0050','元大台灣50'],['0056','元大高股息'],['00878','國泰永續高股息'],['00919','群益台灣精選高息']] as const;
 type Row={date:string;close:number};
 const failedUntil=new Map<string,number>();
 const good=new Map<string,{at:number;rows:Row[]}>(),pending=new Map<string,Promise<Row[]>>();
