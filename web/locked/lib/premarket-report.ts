@@ -6,14 +6,15 @@ export const pmSigned=(n:unknown,suffix='')=>finite(n)?`${n>0?'+':''}${n.toFixed
 export function buildPremarketReport(input:any){
  const markets=PREMARKET_MARKETS.map(([symbol,name])=>({symbol,name,...(input?.markets||[]).find((q:any)=>q.symbol===symbol)})),macro=PREMARKET_MACRO.map(([symbol,name])=>({symbol,name,...(input?.macro||[]).find((q:any)=>q.symbol===symbol)})),night=input?.night||null,spot=input?.observations?.foreignSpot,net=input?.observations?.foreignFutures;
  const quote=(s:string)=>markets.find(q=>q.symbol===s),fact=(s:string)=>{const q=quote(s);return finite(q?.changePercent)?`${q.name} ${pmSigned(q.changePercent,'%')}（${q.date}）`:`${q?.name||s} 尚無可核對報價`;},fx=macro[0],yield10=macro[1];
+ const nightPending=!!night&&(night.awaitingUpdate||night.date<new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Taipei'}));
  const reference=finite(night?.reference)?`來源參考價 ${pmNumber(night.reference)}（非日盤最後成交）`:'來源漲跌參考價，未提供基準數值';
  const nightTable=[
-  {item:night?.quoteMode==='latest'?'夜盤最新（尚非收盤）':'夜盤收盤',value:night?`${pmNumber(night.close)} 點 · ${night.date}${night.quoteTime?' '+night.quoteTime:''}`:'尚無可核對夜盤數值',comparison:night?`${night.contractMonth} · ${night.source}`:'不以日盤或推估值替代'},
+  {item:night?.quoteMode==='latest'?'夜盤最新（尚非收盤）':'夜盤收盤',value:night?`${pmNumber(night.close)} 點 · ${night.date}${night.quoteTime?' '+night.quoteTime:''}${nightPending?' · 最新盤後待更新':''}`:'尚無可核對夜盤數值',comparison:night?`${night.contractMonth} · ${night.source}`:'不以日盤或推估值替代'},
   {item:'夜盤區間',value:finite(night?.low)&&finite(night?.high)?`${pmNumber(night.low)} ～ ${pmNumber(night.high)}`:'尚未取得夜盤高低點',comparison:'同一夜盤月契約的實際高低點'},
   {item:'日盤最後成交 → 夜盤最後成交',value:finite(night?.dayClose)&&finite(night?.close)?`${pmNumber(night.dayClose)} → ${pmNumber(night.close)}`:'尚缺同契約日盤最後成交',comparison:night?.dayDate?`日盤 ${night.dayDate}／夜盤 ${night.date}`:'不可將結算價當作日盤最後成交'},
   {item:'夜盤漲跌',value:finite(night?.change)?`${pmSigned(night.change)} 點${finite(night.changePercent)?' / '+pmSigned(night.changePercent,'%'):''}`:'尚未取得可比漲跌',comparison:reference}
  ];
- const rhythm=finite(night?.changePercent)?night.changePercent>.5?'夜盤偏強，開盤觀察現貨是否延續與成交量配合。':night.changePercent<-.5?'夜盤偏弱，開盤觀察承接與夜盤低點。':'夜盤以震盪觀察，09:00後以現貨量價確認。':'夜盤資料未齊，不預設開盤方向；先觀察現貨與ADR的相對反應。';
+ const rhythm=nightPending?`最新盤後待更新，${night.date} 資料僅供回顧；先觀察現貨與 ADR 的相對反應。`:finite(night?.changePercent)?night.changePercent>.5?'夜盤偏強，開盤觀察現貨是否延續與成交量配合。':night.changePercent<-.5?'夜盤偏弱，開盤觀察承接與夜盤低點。':'夜盤以震盪觀察，09:00後以現貨量價確認。':'夜盤資料未齊，不預設開盤方向；先觀察現貨與ADR的相對反應。';
  const settlement='月契約通常於第三個週三結算；假日調整與實際日期依期交所公告，留意近月換月。';
  const focus=[
   {title:'半導體與ADR相對表現',fact:[fact('^SOX'),fact('TSM'),fact('UMC'),fact('ASX')].join('；'),impact:'觀察先進製程、晶圓代工與封測開盤強弱；報價變化不等同已確認事件。'},
@@ -29,5 +30,5 @@ export function buildPremarketReport(input:any){
   {indicator:'USD/TWD',value:finite(fx.close)?`${pmNumber(fx.close)}（${fx.date}）`:'尚未取得',observation:'報價為每美元兌新台幣；留意匯率與外資風險偏好。'},
   {indicator:'美國10年期公債殖利率',value:finite(yield10.close)?`${pmNumber(yield10.close)}%（${yield10.date}）`:'尚未取得',observation:'Yahoo ^TNX顯示值以百分點呈現，未做額外倍數換算。'}
  ];
- return {...input,schemaVersion:2,markets,macro,night,dataCutoff:input?.generatedAt,conclusion:{summary:night?`台指期${night.contractMonth} ${pmNumber(night.close)} 點，${pmSigned(night.change)} 點；以來源時段與日期為準。`:'夜盤最新報價尚未取得；先參考有日期的國際股市與ADR資料。',drivers:[fact('^SOX'),fact('TSM'),fact('NVDA')],rhythm},nightTable,nightLevels:[{label:'盤勢格式判斷',value:rhythm},{label:'關鍵支撐',value:finite(night?.low)?`${pmNumber(night.low)}（夜盤低點，觀察參考）`:'尚未取得，不推算價位'},{label:'關鍵壓力',value:finite(night?.high)?`${pmNumber(night.high)}（夜盤高點，觀察參考）`:'尚未取得，不推算價位'},{label:'結算提醒',value:settlement}],focus,watch};
+ return {...input,schemaVersion:2,markets,macro,night,nightPending,dataCutoff:input?.generatedAt,conclusion:{summary:night?`台指期${night.contractMonth} ${pmNumber(night.close)} 點，${pmSigned(night.change)} 點；以來源時段與日期為準。`:'夜盤最新報價尚未取得；先參考有日期的國際股市與ADR資料。',drivers:[fact('^SOX'),fact('TSM'),fact('NVDA')],rhythm},nightTable,nightLevels:[{label:'盤勢格式判斷',value:rhythm},{label:'關鍵支撐',value:finite(night?.low)?`${pmNumber(night.low)}（夜盤低點，觀察參考）`:'尚未取得，不推算價位'},{label:'關鍵壓力',value:finite(night?.high)?`${pmNumber(night.high)}（夜盤高點，觀察參考）`:'尚未取得，不推算價位'},{label:'結算提醒',value:settlement}],focus,watch};
 }

@@ -503,6 +503,8 @@ def decorate_premarket_report(doc):
     fx, bond = macros.get('TWD=X', {}), macros.get('^TNX', {})
     pct = night.get('changePercent')
     rhythm = ('夜盤偏強，開盤觀察現貨是否延續與成交量配合。' if pct > .5 else '夜盤偏弱，開盤觀察承接與夜盤低點。' if pct < -.5 else '夜盤以震盪觀察，09:00後以現貨量價確認。') if numeric(pct) else '夜盤資料未齊，不預設開盤方向；先觀察現貨與ADR的相對反應。'
+    if night.get('awaitingUpdate'):
+        rhythm = f"最新盤後待更新，{night['date']} 資料僅供回顧。"
     summary = f"台指期{night['contractMonth']} {fmt(night.get('close'))} 點，{signed(night.get('change'))} 點；以來源時段與日期為準。" if night else '夜盤最新報價尚未取得；先參考有日期的國際股市與ADR資料。'
     doc.update(schemaVersion=2, dataCutoff=doc['generatedAt'], conclusion={'summary': summary, 'drivers': [fact('^SOX'), fact('TSM'), fact('NVDA')], 'rhythm': rhythm})
     doc['nightTable'] = [
@@ -571,22 +573,35 @@ def premarket(cfg, base, api):
                     'changePercent': (close/previous-1)*100 if previous and previous > 0 else None,
                     'source': 'Yahoo Finance latest timestamped macro quote', 'url': url,
                     'rawHash': receipt['sha256'], 'fetchedAt': receipt['fetchedAt']}
-        observations = []
+        from zoneinfo import ZoneInfo
+        ny = ZoneInfo('America/New_York')
+        now_ny = now.astimezone(ny)
+        trading_date = now_ny.date().isoformat()
+        regular = row['meta'].get('currentTradingPeriod', {}).get('regular') or {}
+        start, end = regular.get('start'), regular.get('end')
+        has_session = (type(start) is int and type(end) is int and end > start
+                       and dt.datetime.fromtimestamp(start, ny).date().isoformat() == trading_date)
+        session_ended = now.timestamp() >= end if has_session else now_ny.time() >= dt.time(16)
+        observations = {}
         for timestamp, value in zip(row.get('timestamp', []), quotes[0].get('close', [])):
             close = number(value)
-            # A US regular session lasts at most6.5 hours. Do not label an in-session value as a close.
-            if close is not None and close > 0 and isinstance(timestamp, int) and timestamp+23400 <= now.timestamp():
-                date = dt.datetime.fromtimestamp(timestamp, dt.timezone.utc).astimezone(__import__('zoneinfo').ZoneInfo('America/New_York')).date().isoformat()
-                observations.append((timestamp, date, close))
-        observations.sort()
-        if len(observations) < 2:
+            if close is None or close <= 0 or type(timestamp) is not int or timestamp > now.timestamp():
+                continue
+            date = dt.datetime.fromtimestamp(timestamp, ny).date().isoformat()
+            if date > trading_date or (date == trading_date and not session_ended):
+                continue
+            if date not in observations or timestamp > observations[date][0]:
+                observations[date] = (timestamp, close)
+        dates = sorted(observations)
+        if len(dates) < 2:
             raise ValueError('PREMARKET_PREVIOUS_CLOSE_MISSING')
-        previous, current = observations[-2:]
-        return {'symbol': symbol, 'name': name, 'date': current[1], 'close': current[2], 'mode': 'closed',
-                'quoteTime': (dt.datetime.fromtimestamp(row['meta']['regularMarketTime'], dt.timezone.utc).isoformat()
-                              if isinstance(row['meta'].get('regularMarketTime'), int)
-                              and dt.datetime.fromtimestamp(row['meta']['regularMarketTime'], __import__('zoneinfo').ZoneInfo('America/New_York')).date().isoformat() == current[1] else None),
-                'change': current[2]-previous[2], 'changePercent': (current[2]/previous[2]-1)*100,
+        previous_date, date = dates[-2:]
+        previous, close = observations[previous_date][1], observations[date][1]
+        close_time = (dt.datetime.fromtimestamp(end, dt.timezone.utc).isoformat()
+                      if has_session and date == trading_date else None)
+        return {'symbol': symbol, 'name': name, 'date': date, 'close': close, 'mode': 'closed',
+                'quoteTime': close_time, 'previousClose': previous,
+                'change': close-previous, 'changePercent': (close-previous)/previous*100,
                 'source': 'Yahoo Finance daily chart / completed US session', 'url': url,
                 'rawHash': receipt['sha256'], 'fetchedAt': receipt['fetchedAt']}
     instruments = [('^DJI', '道瓊'), ('^GSPC', 'S&P 500'), ('^IXIC', '那斯達克'), ('^SOX', '費城半導體'), ('TSM', '台積電 ADR'), ('UMC', '聯電 ADR'), ('ASX', '日月光 ADR'), ('NVDA', '輝達'), ('TSLA', '特斯拉'), ('TWD=X', 'USD/TWD'), ('^TNX', '美國10年期公債殖利率')]
@@ -605,38 +620,53 @@ def premarket(cfg, base, api):
         if not isinstance(reports, list):
             raise ValueError('TAIFEX_REPORT_SCHEMA_INVALID')
         candidates = []
+        night_session = re.compile(r'^(盤後(?:交易(?:時段)?)?|夜盤|after[ -]?hours)$', re.I)
+        day_session = re.compile(r'^(一般(?:交易(?:時段)?)?|日盤|regular(?: trading session)?)$', re.I)
         for report in reports:
-            session = str(report.get('TradingSession', report.get('交易時段', ''))).strip()
-            if str(report.get('Contract', report.get('契約', ''))).strip() != 'TX' or session not in ('盤後', '夜盤', 'After-hours', 'After Hours', '一般', '日盤', 'Regular'):
+            session = str(report.get('TradingSession') or report.get('交易時段') or '').strip()
+            if str(report.get('Contract') or report.get('契約') or '').strip() != 'TX':
                 continue
-            digits = re.sub(r'\D', '', str(report.get('Date', report.get('日期', ''))))
+            if not (night_session.fullmatch(session) or day_session.fullmatch(session)):
+                continue
+            digits = re.sub(r'\D', '', str(report.get('Date') or report.get('交易日期') or report.get('日期') or ''))
             if len(digits) == 7:
                 digits = str(int(digits[:3])+1911)+digits[3:]
-            if len(digits) != 8:
+            month = str(report.get('ContractMonth(Week)') or report.get('ContractMonth') or report.get('到期月份(週別)') or '').strip()
+            if len(digits) != 8 or not re.fullmatch(r'\d{6}', month):
                 continue
-            date = dt.date(int(digits[:4]), int(digits[4:6]), int(digits[6:])).isoformat()
-            month = str(report.get('ContractMonth(Week)', report.get('ContractMonth', ''))).strip()
+            try:
+                trade_date = dt.date(int(digits[:4]), int(digits[4:6]), int(digits[6:]))
+                fifteenth = dt.date(int(month[:4]), int(month[4:]), 15)
+            except ValueError:
+                continue
+            last_trade_date = fifteenth + dt.timedelta(days=(2-fifteenth.weekday()) % 7)
             close = number(report.get('Last', report.get('最後成交價')))
-            if date > now.date().isoformat() or not re.fullmatch(r'\d{6}', month) or month < now.strftime('%Y%m') or close is None or close <= 0:
+            if trade_date > min(now.date(), last_trade_date) or close is None or close <= 0:
                 continue
             change = number(report.get('Change', report.get('漲跌價')))
-            pct = number(report.get('Change%', report.get('漲跌幅%')))
-            if pct is None and change is not None and close-change > 0:
-                pct = change/(close-change)*100
-            candidates.append({'symbol': 'TX', 'name': '台指期夜盤', 'date': date, 'contractMonth': month,
-                               'close': close, 'change': change, 'changePercent': pct, 'session': session, 'quoteMode': 'closed',
-                               'high': number(report.get('High')), 'low': number(report.get('Low')),
-                               'reference': close-change if change is not None else None,
-                               'source': 'TAIFEX DailyMarketReportFut / explicitly identified after-hours session',
-                               'url': url, 'rawHash': receipt['sha256'], 'fetchedAt': receipt['fetchedAt']})
-        nights = [row for row in candidates if row['session'] in ('盤後', '夜盤', 'After-hours', 'After Hours')]
+            pct = number(report.get('Change%', report.get('漲跌%', report.get('漲跌幅%'))))
+            reference = close-change if change is not None and close-change > 0 else None
+            if pct is None and reference:
+                pct = change/reference*100
+            candidates.append({'symbol': 'TX', 'name': '台指期夜盤', 'date': trade_date.isoformat(),
+                               'contractMonth': month, 'close': close, 'change': change,
+                               'changePercent': pct, 'session': session, 'quoteMode': 'closed',
+                               'high': number(report.get('High', report.get('最高價'))),
+                               'low': number(report.get('Low', report.get('最低價'))), 'reference': reference,
+                               'source': 'TAIFEX 官方每日盤後行情', 'url': url,
+                               'rawHash': receipt['sha256'], 'fetchedAt': receipt['fetchedAt']})
+        nights = [row for row in candidates if night_session.fullmatch(row['session'])]
         if nights:
-            newest = max(row['date'] for row in nights)
-            night = min((row for row in nights if row['date'] == newest), key=lambda row: row['contractMonth'])
-            days = [row for row in candidates if row['contractMonth'] == night['contractMonth'] and row['date'] <= night['date'] and row['session'] in ('一般', '日盤', 'Regular')]
+            night = min(nights, key=lambda row: (-dt.date.fromisoformat(row['date']).toordinal(), row['contractMonth']))
+            # TAIFEX night trade dates are attributed to the next trading session.
+            days = [row for row in candidates if row['contractMonth'] == night['contractMonth']
+                    and row['date'] < night['date'] and day_session.fullmatch(row['session'])]
             if days:
                 day = max(days, key=lambda row: row['date'])
                 night.update(dayClose=day['close'], dayDate=day['date'])
+            night['awaitingUpdate'] = night['date'] < now.date().isoformat()
+            if night['awaitingUpdate']:
+                errors.append({'source': 'TX', 'reason': 'TAIFEX_LATEST_NIGHT_PENDING', 'date': night['date']})
         else:
             errors.append({'source': 'TX', 'reason': 'TAIFEX_NIGHT_SESSION_NOT_PUBLISHED'})
     except Exception as error:
