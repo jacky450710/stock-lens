@@ -25,11 +25,16 @@ def strategy(rows):
     close = closes[-1]
     return {'close': close, 'ma5': ma5, 'ma10': ma10,
             'slope5': slope5, 'slope10': slope10,
-            'pass': close >= max(ma5, ma10) and valid_slopes(slope5, slope10)}
+            'pass': at_or_above(close, max(ma5, ma10)) and valid_slopes(slope5, slope10)}
+
+
+def at_or_above(value, reference):
+    # Ignore floating-point summation noise for flat limit-locked candles.
+    return value + max(1, abs(reference))*1e-10 >= reference
 
 
 def valid_slopes(*slopes):
-    return all(math.isfinite(slope) and slope >= -.5 for slope in slopes)
+    return all(math.isfinite(slope) and slope >= -.5-1e-10 for slope in slopes)
 
 
 def active_symbols(cfg, db, calendar, through):
@@ -140,7 +145,7 @@ def exported_stock(store, symbol, market, meta, api, verified, now):
     hours, report = api['aggregate_minutes'](rows, 60)
     fine, hour = strategy(rows), strategy(hours)
     complete = bool(fine and hour and rows[-1]['date'] == hours[-1]['date'])
-    burger = bool(complete and fine['close'] >= max(fine['ma5'], fine['ma10'], hour['ma5'], hour['ma10'])
+    burger = bool(complete and at_or_above(fine['close'], max(fine['ma5'], fine['ma10'], hour['ma5'], hour['ma10']))
                   and valid_slopes(fine['slope5'], fine['slope10'], hour['slope5'], hour['slope10']))
 
     def compact(row):
