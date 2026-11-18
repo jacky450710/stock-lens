@@ -80,6 +80,33 @@ def install(base):
         replace("    if args.command=='run':",
                 "    if args.command=='premarket':\n        import minute_batch\n        result=minute_batch.premarket(cfg,base,globals());print(json.dumps(result,ensure_ascii=False));return result\n    if args.command=='run':")
 
+    if "sub.add_parser('quotes-backfill')" not in text:
+        replace("    p=sub.add_parser('aggregate');",
+                """    p=sub.add_parser('quotes-backfill')
+    p.add_argument('--through')
+    p.add_argument('--max-symbols', type=int, default=5000)
+    p.add_argument('--retry-incomplete', action='store_true')
+    p=sub.add_parser('aggregate');""")
+        replace("            if args.command=='minutes-batch':",
+                """            if args.command=='quotes-backfill':
+                import minute_batch
+                result=minute_batch.backfill_daily_quotes(store,calendar,through,masters,path('output_directory'),args,globals())
+                print(json.dumps({k:v for k,v in result.items() if k not in {'attempted','missingDates','failures'}},ensure_ascii=False))
+                if result['state'] in {'HTTP_429_PAUSED','RATE_LIMIT_WAIT','RESUME_REQUIRED'}:
+                    raise Invalid('QUOTES_BACKFILL_'+result['state'])
+                return
+            if args.command=='minutes-batch':""")
+        # Yahoo is technical-history evidence only. Official cohort exports/reconciliation stay official.
+        for fields in ('data,raw_hash', 'data,source,raw_hash'):
+            query = 'SELECT '+fields+' FROM quotes WHERE market=? AND date=?'
+            replace(query, query+" AND (source IS NULL OR source NOT GLOB \\'YAHOO_DAILY_BACKFILL:*\\')")
+        replace("SELECT data FROM quotes WHERE market=? AND date=? AND symbol=?",
+                "SELECT data FROM quotes WHERE market=? AND date=? AND symbol=? AND (source IS NULL OR source NOT GLOB \\'YAHOO_DAILY_BACKFILL:*\\')")
+
+    old_daily_call = 'minute_batch.export_daily_technicals(store,meta,globals())'
+    if old_daily_call in text:
+        replace(old_daily_call, 'minute_batch.export_daily_technicals(store,meta,globals(),market_dates)')
+
     docker_text = docker.read_text(encoding='utf-8')
     if 'COPY minute_batch.py /app/minute_batch.py' not in docker_text:
         needle = 'COPY main.py /app/main.py'

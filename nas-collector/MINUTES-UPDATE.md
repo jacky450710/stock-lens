@@ -110,3 +110,23 @@ NAS更新 `minute_batch.py` 並重建原 collector 映像即可，保留既有 `
 兩站預設讀私人R2，卡片重新整理呼叫共用 Pages 後端代理（30秒內單次請求共用、固定來源、有限並行、429停止新Yahoo請求），不寫R2、不扣會員分析額度。夜盤優先嘗試期交所公開盤後報價；如不可用，明示官方日報或保留資料的日期，未收盤不稱收盤。
 
 Yahoo／期交所端點實際可用性尚需上線環境驗證；此任務依要求沒有沙盒對外測試。外資現貨以可驗證BFI82U日期為準；外資期貨淨部位目前尚無已接通的可核對來源，明確留缺，不把價格或零值冒作部位。摘要只用已取得價量事實，不捏造新聞事件、支撐壓力或保證開盤預測。
+
+## 一次性 Yahoo 日 K 回補
+
+在原 NAS 目錄更新 `install-minute-batch.py` 與 `minute_batch.py` 後執行：
+
+```sh
+cd /volume1/docker/nas-collector
+python3 install-minute-batch.py .
+docker compose build collector
+sh run.sh quotes-backfill
+sh run.sh export
+```
+
+每檔上市／上櫃普通股依各自的交易日曆補最近 60 個已完成交易日。Yahoo 使用日線三個月區間，保留原始回應雜湊。既有同股同日 SQLite 列全數保留，後續正式官方行情可取代先前的 Yahoo 回補列。Yahoo 供應商的歷史價格可能已反映拆股，不當作交易所原始報價。
+
+預設執行完整名冊，單一請求、至少相隔 3 秒。數千檔可能需要數小時，宜避開每日收集時段。可用 `sh run.sh quotes-backfill --max-symbols 200` 限制每趟嘗試檔數。遇到 Yahoo 429 立即停止，依 `Retry-After` 或至少 15 分鐘暫停，重跑同一指令會續接原視窗。可用 `--through YYYY-MM-DD` 固定目標，`--retry-incomplete` 重試已查過但仍缺資料的股票。
+
+`data/quotes_backfill_status.json` 記錄兩市場滿 60 日檔數、逐檔缺少日期及來源錯誤。新上市、停牌、無成交、供應商缺漏或官方既有空值可能少於 60 筆，指標仍依實際可用資料計算。覆蓋不滿時查看 `COVERAGE_PARTIAL`；人工停止後可重跑。
+
+重新匯出會把已標記的 Yahoo 日 K 納入 `market_latest.json.dailyTechnicals`，不新增 Yahoo 的 `quote_reports`，也不把 Yahoo 列納入當日官方報價與對帳。要讓網站取得新版，沿用原 Cloud Sync 發布與遠端驗證流程。

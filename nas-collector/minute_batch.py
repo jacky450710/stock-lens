@@ -226,6 +226,148 @@ def retained_minute_files(folder, api):
     return files
 
 
+DAILY_BACKFILL_SOURCE = 'YAHOO_DAILY_BACKFILL:'
+
+
+def parse_yahoo_daily(doc, provider_symbol, name, dates, timezone, invalid):
+    result = doc['chart']
+    rows = result.get('result')
+    if result.get('error') or not isinstance(rows, list) or len(rows) != 1:
+        raise invalid('YAHOO_DAILY_ENVELOPE')
+    chart = rows[0]
+    meta = chart['meta']
+    if (meta.get('symbol') != provider_symbol or meta.get('dataGranularity') != '1d'
+            or meta.get('exchangeTimezoneName') != 'Asia/Taipei' or meta.get('currency') != 'TWD'):
+        raise invalid('YAHOO_DAILY_IDENTITY')
+    timestamps = chart['timestamp']
+    quote, = chart['indicators']['quote']
+    fields = ('open', 'high', 'low', 'close', 'volume')
+    if not timestamps or any(len(quote[field]) != len(timestamps) for field in fields):
+        raise invalid('YAHOO_DAILY_ARRAY_ALIGNMENT')
+    parsed = {}
+    seen = set()
+    for index, timestamp in enumerate(timestamps):
+        if type(timestamp) is not int:
+            raise invalid('YAHOO_DAILY_TIMESTAMP')
+        date = dt.datetime.fromtimestamp(timestamp, timezone).date().isoformat()
+        if date not in dates:
+            continue
+        if date in seen:
+            raise invalid('YAHOO_DAILY_DUPLICATE_DATE')
+        seen.add(date)
+        o, h, low, close, volume = (quote[field][index] for field in fields)
+        if (any(type(value) not in (float, int) or not math.isfinite(value)
+                for value in (o, h, low, close, volume))
+                or not 0 < low <= min(o, close) <= max(o, close) <= h
+                or volume <= 0 or int(volume) != volume):
+            continue
+        parsed[date] = {'symbol': provider_symbol.split('.')[0], 'name': name, 'date': date,
+                        'open': o, 'high': h, 'low': low, 'close': close, 'shares': int(volume),
+                        'verification': 'YAHOO_HISTORICAL_OHLCV'}
+    if not parsed:
+        raise invalid('YAHOO_DAILY_NO_VALID_TARGET_BARS')
+    return parsed
+
+
+def backfill_daily_quotes(store, calendar, through, masters, output, args, api):
+    """Resume a fixed market window, with one transaction per stock and no official updates."""
+    invalid = api['Invalid']
+    output = pathlib.Path(output)/'quotes_backfill_status.json'
+    previous = api['load'](output) if output.exists() else {}
+    paused = previous.get('state') in ('IN_PROGRESS', 'RESUME_REQUIRED', 'HTTP_429_PAUSED', 'RATE_LIMIT_WAIT')
+    target = args.through or (previous.get('through') if paused else None) or through
+    if target > through or api['iso'](target) != target:
+        raise invalid('QUOTES_BACKFILL_TARGET_NOT_COMPLETED')
+    if not 1 <= args.max_symbols <= 5000:
+        raise invalid('QUOTES_BACKFILL_MAX_SYMBOLS_1_5000')
+    markets = {market: calendar.sessions(target, 60, market) for market in MARKETS}
+    same_window = previous.get('datesByMarket') == markets
+    attempted = dict(previous.get('attempted', {})) if same_window and not args.retry_incomplete else {}
+    failures = dict(previous.get('failures', {})) if same_window else {}
+    resume_at = previous.get('retryAfterEpoch', 0)
+    existing = defaultdict(set)
+    for market, dates in markets.items():
+        for symbol, date, data in store.db.execute(
+                'SELECT symbol,date,data FROM quotes WHERE market=? AND date BETWEEN ? AND ?',
+                (market, dates[0], dates[-1])):
+            row = json.loads(data)
+            if date in dates and row.get('close') is not None and row.get('verification') != 'NO_TRADE':
+                existing[market, symbol].add(date)
+    universe = [(m, s) for m in MARKETS for s in sorted(masters[m])]
+    saved = 0
+
+    def checkpoint(state, retry_after=0):
+        missing = {m: {} for m in MARKETS}
+        for m, s in universe:
+            gaps = sorted(set(markets[m])-existing[m, s])
+            if gaps:
+                missing[m][s] = gaps
+        value = {'state': state, 'through': target, 'datesByMarket': markets,
+                 'checkedAt': dt.datetime.now(api['TZ']).isoformat(),
+                 'attempted': attempted, 'failures': failures, 'retryAfterEpoch': retry_after,
+                 'savedThisRun': saved, 'symbols': len(universe),
+                 'fullCoverage': {m: len(masters[m])-len(missing[m]) for m in MARKETS},
+                 'missingDates': missing}
+        api['write'](output, api['encoded'](value))
+        return value
+
+    if resume_at > time.time():
+        return checkpoint('RATE_LIMIT_WAIT', resume_at)
+    queue = [(m, s) for m, s in universe
+             if len(existing[m, s]) < 60 and m+':'+s not in attempted]
+    http = api['HTTP'](store.raw_dir, timeout=15)
+    for index, (market, symbol) in enumerate(queue[:args.max_symbols]):
+        if index:
+            time.sleep(3)
+        provider_symbol = symbol+MARKETS[market]
+        key = market+':'+symbol
+        url = ('https://query1.finance.yahoo.com/v8/finance/chart/'+provider_symbol
+               +'?interval=1d&range=3mo&includePrePost=false')
+        try:
+            body, receipt = http.read(url)
+            rows = parse_yahoo_daily(api['official_json'](body, receipt), provider_symbol,
+                                    masters[market][symbol]['name'], set(markets[market]), api['TZ'], invalid)
+        except (invalid, ValueError, KeyError, OSError, TypeError) as error:
+            code = str(error)
+            failures[key] = code
+            if code == 'HTTP_429':
+                header = getattr(error.__cause__, 'headers', None)
+                value = (header.get('Retry-After', '') if header else '') or ''
+                delay = 900
+                try:
+                    if value.isdigit():
+                        delay = max(delay, int(value))
+                    elif value:
+                        from email.utils import parsedate_to_datetime
+                        delay = max(delay, parsedate_to_datetime(value).timestamp()-time.time())
+                except (ValueError, TypeError, OverflowError):
+                    pass
+                return checkpoint('HTTP_429_PAUSED', int(time.time()+delay)+1)
+            attempted[key] = 'SOURCE_ERROR'
+        else:
+            with store.db:
+                for date, row in rows.items():
+                    inserted = store.db.execute(
+                        'INSERT INTO quotes (market,date,symbol,data,source,raw_hash) VALUES (?,?,?,?,?,?) '
+                        'ON CONFLICT(market,date,symbol) DO NOTHING',
+                        (market, date, symbol, api['encoded'](row).decode(),
+                         DAILY_BACKFILL_SOURCE+url, receipt['sha256'])).rowcount
+                    if inserted:
+                        existing[market, symbol].add(date)
+                        saved += 1
+            attempted[key] = 'FETCHED'
+            failures.pop(key, None)
+        # Persist after each committed symbol; compute the full gap report only on exit.
+        api['write'](output, api['encoded']({
+            'state': 'IN_PROGRESS', 'through': target, 'datesByMarket': markets,
+            'attempted': attempted, 'failures': failures, 'retryAfterEpoch': 0}))
+    if len(queue) > args.max_symbols:
+        state = 'RESUME_REQUIRED'
+    else:
+        state = 'COMPLETE' if all(len(existing[m, s]) == 60 for m, s in universe) else 'COVERAGE_PARTIAL'
+    return checkpoint(state)
+
+
 def daily_indicators(symbol, market, bars):
     """Raw daily chart math: SMA; KD(9,3,3); seeded EMA MACD; Wilder RSI."""
     def number(value):
@@ -238,7 +380,8 @@ def daily_indicators(symbol, market, bars):
             return None
     rows = []
     for bar in bars:
-        row = {'date': bar['date'], **{key: number(bar.get(key)) for key in ('open', 'high', 'low', 'close', 'volume')}}
+        row = {'date': bar['date'], **{key: number(bar.get(key)) for key in ('open', 'high', 'low', 'close')}}
+        row['volume'] = number(bar.get('shares', bar.get('volume')))
         if row['close'] is not None and row['close'] > 0:
             rows.append(row)
     if not rows:
@@ -311,19 +454,24 @@ def daily_indicators(symbol, market, bars):
     return result
 
 
-def export_daily_technicals(store, meta, api):
+def export_daily_technicals(store, meta, api, market_dates=None):
     """SELECT only: at most60 existing verified-publication quote observations per stock."""
     grouped = defaultdict(list)
     query = '''SELECT market,symbol,date,data FROM (
         SELECT q.market,q.symbol,q.date,q.data,
         ROW_NUMBER() OVER (PARTITION BY q.market,q.symbol ORDER BY q.date DESC) AS rank
-        FROM quotes q JOIN quote_reports r ON q.market=r.market AND q.date=r.date
-        WHERE q.date<=? AND r.publishable=1
+        FROM quotes q LEFT JOIN quote_reports r ON q.market=r.market AND q.date=r.date
+        WHERE q.date<=? AND json_extract(q.data,'$.close') IS NOT NULL
+        AND (r.publishable=1 OR q.source GLOB 'YAHOO_DAILY_BACKFILL:*')
     ) WHERE rank<=60 ORDER BY market,symbol,date'''
+    windows = {market: set(dates) for market, dates in (market_dates or {}).items()}
     for market, symbol, date, data in store.db.execute(query, (meta['targetTradeDate'],)):
         if market not in MARKETS or not re.fullmatch(r'[1-9]\d{3,5}', symbol):
             continue
-        grouped[market, symbol].append({**json.loads(data), 'date': date})
+        if windows and date not in windows[market]:
+            continue
+        row = json.loads(data)
+        grouped[market, symbol].append({**row, 'date': date})
     records = [value for (market, symbol), bars in grouped.items()
                if (value := daily_indicators(symbol, market, bars)) is not None]
     counts = [row['availablePriceDays'] for row in records]
@@ -331,7 +479,7 @@ def export_daily_technicals(store, meta, api):
             'generatedAt': meta['generatedAt'], 'targetTradeDate': meta['targetTradeDate'],
             'priceMode': 'raw', 'volumeUnit': 'shares', 'window': 60, 'records': records, 'count': len(records),
             'minHistoryDays': min(counts, default=0), 'maxHistoryDays': max(counts, default=0),
-            'source': 'Existing SQLite quotes joined to publishable quote_reports; no synthetic bars'}
+            'source': 'SQLite official published quotes plus tagged Yahoo daily backfill; no synthetic bars'}
 
 
 def decorate_premarket_report(doc):
