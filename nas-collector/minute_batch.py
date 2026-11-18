@@ -332,3 +332,156 @@ def export_daily_technicals(store, meta, api):
             'priceMode': 'raw', 'volumeUnit': 'shares', 'window': 60, 'records': records, 'count': len(records),
             'minHistoryDays': min(counts, default=0), 'maxHistoryDays': max(counts, default=0),
             'source': 'Existing SQLite quotes joined to publishable quote_reports; no synthetic bars'}
+
+
+def premarket(cfg, base, api):
+    """Independent07:00 command; fixed public sources, no SQLite or new uploader."""
+    from concurrent.futures import ThreadPoolExecutor
+    base = pathlib.Path(base)
+    now = dt.datetime.now(api['TZ'])
+    raw_dir = base/cfg['raw_directory']
+    root = base/cfg['output_directory']
+    http = api['HTTP'](raw_dir, timeout=10)
+    http.allowed = set(http.allowed) | {'openapi.taifex.com.tw'}
+    errors, markets = [], []
+    def number(value):
+        try:
+            result = float(str(value).replace(',', '').replace('%', '').replace('−', '-'))
+            return result if math.isfinite(result) else None
+        except (TypeError, ValueError):
+            return None
+    def us_close(item):
+        symbol, name = item
+        url = 'https://query1.finance.yahoo.com/v8/finance/chart/'+urllib.parse.quote(symbol, safe='')+'?range=5d&interval=1d&includePrePost=false'
+        body, receipt = http.read(url)
+        doc = api['official_json'](body, receipt)
+        result = doc.get('chart', {}).get('result') or []
+        if len(result) != 1 or result[0].get('meta', {}).get('symbol') != symbol:
+            raise ValueError('PREMARKET_PROVIDER_IDENTITY_INVALID')
+        row = result[0]
+        quotes = row.get('indicators', {}).get('quote') or []
+        if len(quotes) != 1:
+            raise ValueError('PREMARKET_CLOSE_MISSING')
+        observations = []
+        for timestamp, value in zip(row.get('timestamp', []), quotes[0].get('close', [])):
+            close = number(value)
+            # A US regular session lasts at most6.5 hours. Do not label an in-session value as a close.
+            if close is not None and close > 0 and isinstance(timestamp, int) and timestamp+23400 <= now.timestamp():
+                date = dt.datetime.fromtimestamp(timestamp, dt.timezone.utc).astimezone(__import__('zoneinfo').ZoneInfo('America/New_York')).date().isoformat()
+                observations.append((timestamp, date, close))
+        observations.sort()
+        if len(observations) < 2:
+            raise ValueError('PREMARKET_PREVIOUS_CLOSE_MISSING')
+        previous, current = observations[-2:]
+        return {'symbol': symbol, 'name': name, 'date': current[1], 'close': current[2],
+                'change': current[2]-previous[2], 'changePercent': (current[2]/previous[2]-1)*100,
+                'source': 'Yahoo Finance daily chart / completed US session', 'url': url,
+                'rawHash': receipt['sha256'], 'fetchedAt': receipt['fetchedAt']}
+    instruments = [('^DJI', '道瓊'), ('^GSPC', 'S&P 500'), ('^IXIC', '那斯達克'), ('^SOX', '費城半導體'), ('TSM', '台積電 ADR')]
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        tasks = [(symbol, pool.submit(us_close, (symbol, name))) for symbol, name in instruments]
+        for symbol, task in tasks:
+            try:
+                markets.append(task.result())
+            except Exception as error:
+                errors.append({'source': symbol, 'reason': str(error)})
+    night = None
+    url = 'https://openapi.taifex.com.tw/v1/DailyMarketReportFut'
+    try:
+        body, receipt = http.read(url)
+        reports = api['official_json'](body, receipt)
+        if not isinstance(reports, list):
+            raise ValueError('TAIFEX_REPORT_SCHEMA_INVALID')
+        candidates = []
+        for report in reports:
+            session = str(report.get('TradingSession', report.get('交易時段', ''))).strip()
+            if str(report.get('Contract', report.get('契約', ''))).strip() != 'TX' or session not in ('盤後', '夜盤', 'After-hours', 'After Hours'):
+                continue
+            digits = re.sub(r'\D', '', str(report.get('Date', report.get('日期', ''))))
+            if len(digits) == 7:
+                digits = str(int(digits[:3])+1911)+digits[3:]
+            if len(digits) != 8:
+                continue
+            date = dt.date(int(digits[:4]), int(digits[4:6]), int(digits[6:])).isoformat()
+            month = str(report.get('ContractMonth(Week)', report.get('ContractMonth', ''))).strip()
+            close = number(report.get('Last', report.get('最後成交價')))
+            if date > now.date().isoformat() or not re.fullmatch(r'\d{6}', month) or month < now.strftime('%Y%m') or close is None or close <= 0:
+                continue
+            change = number(report.get('Change', report.get('漲跌價')))
+            pct = number(report.get('Change%', report.get('漲跌幅%')))
+            if pct is None and change is not None and close-change > 0:
+                pct = change/(close-change)*100
+            candidates.append({'symbol': 'TX', 'name': '台指期夜盤', 'date': date, 'contractMonth': month,
+                               'close': close, 'change': change, 'changePercent': pct, 'session': session,
+                               'source': 'TAIFEX DailyMarketReportFut / explicitly identified after-hours session',
+                               'url': url, 'rawHash': receipt['sha256'], 'fetchedAt': receipt['fetchedAt']})
+        if candidates:
+            newest = max(row['date'] for row in candidates)
+            night = min((row for row in candidates if row['date'] == newest), key=lambda row: row['contractMonth'])
+        else:
+            errors.append({'source': 'TX', 'reason': 'TAIFEX_NIGHT_SESSION_NOT_PUBLISHED'})
+    except Exception as error:
+        errors.append({'source': 'TX', 'reason': str(error)})
+    if not markets and not night:
+        api['write'](root/'premarket_status.json', api['encoded']({'generatedAt': now.isoformat(), 'state': 'FAILED_KEEP_PREVIOUS', 'errors': errors}))
+        raise api['Invalid']('PREMARKET_NO_VERIFIABLE_SOURCE_KEEP_PREVIOUS')
+    notes = []
+    indexes = [row for row in markets if row['symbol'].startswith('^')]
+    if indexes:
+        up = sum(row['changePercent'] > 0 for row in indexes)
+        down = sum(row['changePercent'] < 0 for row in indexes)
+        sox = next((row for row in indexes if row['symbol'] == '^SOX'), None)
+        notes.append(f"已取得美股{len(indexes)}項指數：{up}漲、{down}跌。"+(f"費半 {sox['changePercent']:+.2f}%，觀察台股半導體開盤反應。" if sox else ''))
+    adr = next((row for row in markets if row['symbol'] == 'TSM'), None)
+    if adr:
+        notes.append(f"台積電 ADR {adr['date']} 收盤 {adr['changePercent']:+.2f}%，留意台股權值股與供應鏈開盤表現。")
+    if night:
+        notes.append(f"台指期{night['contractMonth']}盤後 {night['date']} 收 {night['close']:,.0f} 點；此為已公告盤後報表，非即時報價。")
+    doc = {'documentType': 'premarket-summary', 'generationId': 'premarket-'+now.strftime('%Y%m%dT%H%M%S%f'),
+           'tradeDate': now.date().isoformat(), 'generatedAt': now.isoformat(), 'timezone': 'Asia/Taipei',
+           'status': 'PARTIAL' if errors else 'COMPLETE', 'markets': markets, 'night': night, 'notes': notes, 'errors': errors}
+    payload = api['encoded'](doc)
+    api['write'](root/'premarket_latest.json', payload)
+    # Docker retains the existing data-only mount. The host run.sh hands this JSON to Cloud Sync.
+    api['write'](root/'premarket_status.json', api['encoded']({'generatedAt': now.isoformat(), 'state': 'READY_FOR_CLOUD_SYNC', 'remoteVerified': False, 'sha256': api['digest'](payload), 'errors': errors}))
+    return {'state': 'READY_FOR_CLOUD_SYNC', 'tradeDate': doc['tradeDate'], 'generatedAt': doc['generatedAt'],
+            'availableMarkets': len(markets), 'nightAvailable': night is not None, 'remoteVerified': False}
+
+
+
+def handoff_premarket(config_path):
+    """Host-side handoff to the existing Cloud Sync source; never mounts SQLite or credentials elsewhere."""
+    import hashlib
+    import os
+    import tempfile
+    config_path = pathlib.Path(config_path).resolve()
+    base = config_path.parent
+    cfg = json.loads(config_path.read_text())
+    root = base/cfg['output_directory']
+    status = json.loads((root/'premarket_status.json').read_text())
+    payload = (root/'premarket_latest.json').read_bytes()
+    doc = json.loads(payload)
+    if status.get('state') != 'READY_FOR_CLOUD_SYNC' or hashlib.sha256(payload).hexdigest() != status.get('sha256') or doc.get('generatedAt') != status.get('generatedAt') or doc.get('documentType') != 'premarket-summary':
+        raise ValueError('PREMARKET_HANDOFF_NOT_READY_KEEP_PREVIOUS')
+    sync = base/'r2-sync'
+    if not sync.is_dir():
+        raise ValueError('EXISTING_CLOUD_SYNC_DIRECTORY_REQUIRED')
+    staged = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=root, prefix='premarket-publish-', delete=False) as handle:
+            staged = pathlib.Path(handle.name)
+            handle.write(payload)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(staged, sync/'premarket_latest.json')
+    finally:
+        if staged is not None and staged.exists():
+            staged.unlink()
+    print(json.dumps({'state': 'CLOUD_SYNC_HANDOFF', 'generatedAt': doc['generatedAt'], 'remoteVerified': False}))
+
+
+if __name__ == '__main__':
+    import sys
+    if len(sys.argv) != 3 or sys.argv[1] != '--premarket-handoff':
+        raise SystemExit('Use --premarket-handoff /path/to/config.json')
+    handoff_premarket(sys.argv[2])

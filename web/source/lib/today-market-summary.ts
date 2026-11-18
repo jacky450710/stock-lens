@@ -1,5 +1,5 @@
 import {numberOrNull,validDate} from './data-integrity';
-export type IndexReading={date:string;close:number;changePercent:number;source:string};
+export type IndexReading={date:string;close:number;changePoints?:number;changePercent:number;source:string};
 export type ForeignReading={date:string;amount:number;scope:string;source:string};
 export type TodayMarketSummary={index:IndexReading|null;foreign:ForeignReading|null;errors:string[]};
 function iso(value:unknown){const s=String(value||'');if(/^\d{8}$/.test(s))return s.slice(0,4)+'-'+s.slice(4,6)+'-'+s.slice(6);const m=s.match(/^(\d{3,4})\/(\d{2})\/(\d{2})$/);return m?`${Number(m[1])+(m[1].length===3?1911:0)}-${m[2]}-${m[3]}`:s;}
@@ -8,7 +8,7 @@ type Report={stat?:string;date?:string;fields?:string[];data?:unknown[][]};
 export function parseTaiex(report:Report,target:string):IndexReading|null{
  if(report.stat!=='OK'||!Array.isArray(report.fields)||!Array.isArray(report.data))return null;
  const fields=report.fields,di=fields.indexOf('日期'),ci=fields.indexOf('發行量加權股價指數'),pi=fields.indexOf('漲跌點數');if([di,ci,pi].some(i=>i<0))return null;
- const rows=report.data.flatMap(r=>{const date=iso(r[di]),close=numberOrNull(r[ci]),points=numberOrNull(r[pi]);if(!validDate(date)||date>target||close===null||close<=0||points===null||close-points<=0)return [];return [{date,close,changePercent:points/(close-points)*100,source:'TWSE FMTQIK / TAIEX'}];});return rows.sort((a,b)=>a.date.localeCompare(b.date)).at(-1)||null;
+ const rows=report.data.flatMap(r=>{const date=iso(r[di]),close=numberOrNull(r[ci]),points=numberOrNull(r[pi]);if(!validDate(date)||date>target||close===null||close<=0||points===null||close-points<=0)return [];return [{date,close,changePoints:points,changePercent:points/(close-points)*100,source:'TWSE FMTQIK / TAIEX'}];});return rows.sort((a,b)=>a.date.localeCompare(b.date)).at(-1)||null;
 }
 export function parseOfficialForeign(report:Report,target:string):ForeignReading|null{
  if(report.stat!=='OK'||iso(report.date)!==target||!Array.isArray(report.fields)||!Array.isArray(report.data))return null;
@@ -20,7 +20,7 @@ export function parseOfficialForeign(report:Report,target:string):ForeignReading
 }
 export function parseYahooTaiex(doc:unknown,target:string):IndexReading|null{
  const result=(doc as {chart?:{result?:{meta?:{symbol?:string};timestamp?:number[];indicators?:{quote?:{close?:unknown[]}[]}}[]}})?.chart?.result?.[0];if(result?.meta?.symbol!=='^TWII')return null;
- const rows=(result.timestamp||[]).flatMap((ts,i)=>{const date=new Date(ts*1000).toLocaleDateString('sv-SE',{timeZone:'Asia/Taipei'}),close=numberOrNull(result.indicators?.quote?.[0]?.close?.[i]);return validDate(date)&&date<=target&&close!==null&&close>0?[{date,close}]:[];}).sort((a,b)=>a.date.localeCompare(b.date));const current=rows.at(-1),previous=rows.at(-2);return current&&previous?{...current,changePercent:(current.close/previous.close-1)*100,source:'Yahoo ^TWII / TAIEX'}:null;
+ const rows=(result.timestamp||[]).flatMap((ts,i)=>{const date=new Date(ts*1000).toLocaleDateString('sv-SE',{timeZone:'Asia/Taipei'}),close=numberOrNull(result.indicators?.quote?.[0]?.close?.[i]);return validDate(date)&&date<=target&&close!==null&&close>0?[{date,close}]:[];}).sort((a,b)=>a.date.localeCompare(b.date));const current=rows.at(-1),previous=rows.at(-2);return current&&previous?{...current,changePoints:current.close-previous.close,changePercent:(current.close/previous.close-1)*100,source:'Yahoo ^TWII / TAIEX'}:null;
 }
 /** Read-only, bounded external requests. No cookie/token bootstrap, persistence or writes. */
 export async function readTodayMarketSummary(target:string,transport:typeof fetch=fetch):Promise<TodayMarketSummary>{

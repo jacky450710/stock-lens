@@ -16,6 +16,7 @@ def install(base):
     main = base/'main.py'
     docker = base/'Dockerfile'
     module = base/'minute_batch.py'
+    run = base/'run.sh'
     source = pathlib.Path(__file__).resolve().with_name(module.name)
     text = main.read_text(encoding='utf-8')
 
@@ -73,6 +74,12 @@ def install(base):
         replace("    outputs['institutional_latest.json']=index",
                 "    outputs['institutional_latest.json']=index\n    import minute_batch\n" + daily_hook)
 
+    if "sub.add_parser('premarket')" not in text:
+        replace("    sub.add_parser('minutes-batch');", "    sub.add_parser('premarket');sub.add_parser('minutes-batch');")
+    if "if args.command=='premarket':" not in text:
+        replace("    if args.command=='run':",
+                "    if args.command=='premarket':\n        import minute_batch\n        result=minute_batch.premarket(cfg,base,globals());print(json.dumps(result,ensure_ascii=False));return result\n    if args.command=='run':")
+
     docker_text = docker.read_text(encoding='utf-8')
     if 'COPY minute_batch.py /app/minute_batch.py' not in docker_text:
         needle = 'COPY main.py /app/main.py'
@@ -80,14 +87,25 @@ def install(base):
             raise SystemExit('Dockerfile COPY main.py anchor missing; no source was changed.')
         docker_text = docker_text.replace(needle, needle + '\nCOPY minute_batch.py /app/minute_batch.py')
 
+    run_text = run.read_text(encoding='utf-8')
+    if '--premarket-handoff' not in run_text:
+        command = 'exec docker compose run --rm --no-deps collector "$@" >> data/collector.log 2>&1'
+        if run_text.count(command) != 1:
+            raise SystemExit('run.sh entry differs; no source was changed.')
+        run_text = run_text.replace(command,
+            'if [ "${1:-}" = premarket ]; then\n'
+            '  docker compose run --rm --no-deps collector "$@" >> data/collector.log 2>&1\n'
+            '  python3 minute_batch.py --premarket-handoff config.json >> data/collector.log 2>&1\n'
+            '  exit 0\nfi\n' + command)
+
     module_text = source.read_text(encoding='utf-8')
     ast.parse(text, filename=str(main))
     ast.parse(module_text, filename=str(module))
-    for path in (main, docker):
+    for path in (main, docker, run):
         backup = path.with_name(path.name + '.before-minute-batch')
         if not backup.exists():
             shutil.copy2(path, backup)
-    for path, updated in ((module, module_text), (docker, docker_text), (main, text)):
+    for path, updated in ((module, module_text), (docker, docker_text), (run, run_text), (main, text)):
         if path.is_file() and path.read_text(encoding='utf-8') == updated:
             continue
         with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=base, delete=False) as temp:

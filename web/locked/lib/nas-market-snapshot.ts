@@ -32,3 +32,12 @@ export async function readNasDailyTechnicals(refresh=false):Promise<any>{
  const value={kind:'daily',r2Available:daily.records.length>0,key,generationId:root.generationId,generatedAt:root.generatedAt,asOf:root.targetTradeDate,records:daily.records,minHistoryDays:daily.minHistoryDays,maxHistoryDays:daily.maxHistoryDays,errors:[]};technicalCache={at:Date.now(),value};return value;
  }catch(error){if(technicalCache)return {...technicalCache.value,stale:true};throw error;}})().finally(()=>{technicalPending=undefined;});return technicalPending;
 }
+
+let premarketCache:{at:number;report:any}|undefined;
+export async function readNasPremarket(refresh=false):Promise<any>{
+ const wrap=(report:any)=>({kind:'premarket',r2Available:!!report,asOf:report?.tradeDate||null,report});
+ if(!refresh&&premarketCache&&Date.now()-premarketCache.at<60000)return wrap(premarketCache.report);
+ try{const env=marketReaderEnvironment();if(!nasR2Configured(env))return wrap(null);const read=createNasObjectReader({account:'f3daff96c8ef17ca3dc70c3ef051546e',bucket:'stock-lens-private',accessKey:String(env.R2_ACCESS_KEY_ID||''),secretKey:String(env.R2_SECRET_ACCESS_KEY||'')},fetch,{timeoutMs:2500});
+ const report=JSON.parse(new TextDecoder().decode(await read('premarket_latest.json')));if(report.documentType!=='premarket-summary'||!validDate(report.tradeDate)||!Number.isFinite(Date.parse(report.generatedAt))||!Array.isArray(report.markets)||!Array.isArray(report.notes))throw Error('PREMARKET_SCHEMA_INVALID');premarketCache={at:Date.now(),report};return wrap(report);
+ }catch{return wrap(premarketCache?.report||null);}
+}

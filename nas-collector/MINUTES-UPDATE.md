@@ -88,3 +88,17 @@ sh run.sh export
 未滿N日的MA、未滿N個先前交易日的均量均為null；KD交叉至少10筆、鈍化至少11筆、MACD至少35筆、RSI6/12至少7/13筆。`availablePriceDays`、`historyFrom`與全市場最小／最大歷史天數如實呈現。法人已滿60天不代表SQLite同樣有60天日行情；若實際只有少量價量日期，匯出會明確標示，不能憑法人股數製造歷史K線。
 
 兩站優先讀取此單一日線摘要，依 Generation＋generatedAt＋指標版本共用既有 IndexedDB 選股快取。摘要存在時不再跑瀏覽器逐股日K掃描或300檔候選限制；沒有摘要時才查R2歷史，只有仍欠所選條件的真實資料才保留舊備援。
+
+## 平日07:00盤前摘要
+
+更新 `minute_batch.py`、`install-minute-batch.py` 後，沿用原目錄執行 `python3 install-minute-batch.py .`、`docker compose build collector`。安裝器只為現有run.sh的premarket命令增加主機端Cloud Sync交接；不改Docker掛載、SQLite、會員或同步設定。
+
+DSM原生工作排程器設為週一至週五、Asia/Taipei 07:00，指令唯一為：
+
+```sh
+cd /volume1/docker/nas-collector && sh run.sh premarket
+```
+
+本次未存取NAS或啟用排程。新命令不開SQLite、不跑全市場回補，只讀取五項美股／ADR日收盤及期交所公開日報（必須明列盤後時段、TX月契約；若未公告不冒用日盤）。美股與夜盤日期皆保留實際來源日期；來源不足標PARTIAL、全失敗保留前一版。
+
+輸出 `data/premarket_latest.json`，由既有主機run.sh核對SHA後原子交接到既有 `r2-sync/premarket_latest.json`，讓Cloud Sync照原設定上傳私人R2。容器只寫既有data掛載，不增加r2-sync掛載或S3上傳。交接狀態 `remoteVerified:false`，不把本機完成誤稱遠端已同步。網站讀不到該檔時略過盤前區塊，不遮住今日其他內容。
