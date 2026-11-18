@@ -70,3 +70,21 @@ echo "INSTALLATION_CHECK_PASS"
 新 `minutes_latest.json` 包含 `hamburgerSummaryVersion: 1`、`hamburgerSummary[]` 與 `summaryCount`；逐檔列出實際日期、名稱、市場、收盤、15m/60m MA5/MA10 與3棒斜率。未滿期為 `complete:false`、`hamburgerMatched:null`，不冒充不符合。原始分片及雜湊／Generation 發布流程保留。
 
 已安裝分K擴充的NAS，只需更新 `minute_batch.py` 後在原目錄執行 `docker compose build collector`、`sh run.sh export`，再執行原發布流程；無需重收分鐘資料、重建SQLite或新增排程。網站對舊索引自動使用12路併發相容讀取；摘要快速路徑需NAS完成本次匯出及既有遠端發布驗證後才會啟用。
+
+## 全市場日線預計算摘要
+
+更新本目錄 `minute_batch.py` 與 `install-minute-batch.py` 後，在既有NAS目錄依序執行：
+
+```sh
+python3 install-minute-batch.py .
+docker compose build collector
+sh run.sh export
+```
+
+再沿用原有發布命令完成 Cloud Sync 與遠端雜湊驗證。不必重收分K、重新回補全市場、重建SQLite或新增排程。安裝器會在既有 export 中加入冪等日線摘要掛接；原 market_latest.json 的 Generation／Manifest／SHA 發布流程保留。
+
+`market_latest.json.dailyTechnicals` 包含每檔MA5/10/20、前5/20日均量與量比、前20日最高（排除當日）、KD(9,3,3)、MACD(12,26,9)、RSI(6,12)及實際價量歷史天數。所有資料只由既有 `quotes` 與 `publishable quote_reports` SELECT 得到，每股最多60筆實際日行情，沒有SQLite寫入或外部請求。SMA含當日、均量基準不含當日；KD以50/50起始、MACD的EMA以首筆收盤起始、OSC=2×(DIF−DEM)、RSI使用Wilder平滑，與現有一般日K計算口徑一致。
+
+未滿N日的MA、未滿N個先前交易日的均量均為null；KD交叉至少10筆、鈍化至少11筆、MACD至少35筆、RSI6/12至少7/13筆。`availablePriceDays`、`historyFrom`與全市場最小／最大歷史天數如實呈現。法人已滿60天不代表SQLite同樣有60天日行情；若實際只有少量價量日期，匯出會明確標示，不能憑法人股數製造歷史K線。
+
+兩站優先讀取此單一日線摘要，依 Generation＋generatedAt＋指標版本共用既有 IndexedDB 選股快取。摘要存在時不再跑瀏覽器逐股日K掃描或300檔候選限制；沒有摘要時才查R2歷史，只有仍欠所選條件的真實資料才保留舊備援。

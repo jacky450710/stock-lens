@@ -16,3 +16,19 @@ let cached:{data:ReturnType<typeof normalizeNasMarketSnapshot>;at:number}|undefi
 export async function readNasMarketSnapshot(refresh=false){const env=marketReaderEnvironment();if(!nasR2Configured(env))throw Error('R2_CREDENTIALS_MISSING');if(!refresh&&cached&&Date.now()-cached.at<60000)return cached.data;
  try{const read=createNasObjectReader({account:'f3daff96c8ef17ca3dc70c3ef051546e',bucket:'stock-lens-private',accessKey:String(env.R2_ACCESS_KEY_ID),secretKey:String(env.R2_SECRET_ACCESS_KEY)}),bytes=await read('market_latest.json'),data=normalizeNasMarketSnapshot(await repairMarketSnapshotChanges(JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes))),await nasHash(bytes));cached={data,at:Date.now()};return data;}catch(e){if(cached)return {...cached.data,upstreamUnavailable:true};throw e;}
 }
+
+// Technical summaries bypass quote-change/provider repairs: this path reads only the existing R2 object.
+let technicalCache:{at:number;value:any}|undefined,technicalPending:Promise<any>|undefined;
+export async function readNasDailyTechnicals(refresh=false):Promise<any>{
+ if(!refresh&&technicalCache&&Date.now()-technicalCache.at<60000)return technicalCache.value;
+ if(technicalPending)return technicalPending;
+ technicalPending=(async()=>{const env=marketReaderEnvironment();if(!nasR2Configured(env))throw Error('R2_CREDENTIALS_MISSING');try{
+ const read=createNasObjectReader({account:'f3daff96c8ef17ca3dc70c3ef051546e',bucket:'stock-lens-private',accessKey:String(env.R2_ACCESS_KEY_ID||''),secretKey:String(env.R2_SECRET_ACCESS_KEY||'')});
+ const root=JSON.parse(new TextDecoder().decode(await read('market_latest.json'))),daily=root.dailyTechnicals;
+ if(!root.generationId||!validDate(root.targetTradeDate)||root.targetTradeDate>latestCompletedDate())throw Error('R2_DAILY_TECHNICAL_ROOT_INVALID');
+ const key=`${root.generationId}:${root.generatedAt}:nas-daily-technical-v1`;
+ if(!daily)return {kind:'daily',r2Available:false,generationId:root.generationId,key,asOf:root.targetTradeDate,records:[],errors:[]};
+ if(daily.version!=='nas-daily-technical-v1'||daily.generationId!==root.generationId||daily.targetTradeDate!==root.targetTradeDate||daily.priceMode!=='raw'||daily.volumeUnit!=='shares'||!Array.isArray(daily.records)||daily.records.length!==daily.count)throw Error('R2_DAILY_TECHNICAL_SCHEMA_INVALID');
+ const value={kind:'daily',r2Available:daily.records.length>0,key,generationId:root.generationId,generatedAt:root.generatedAt,asOf:root.targetTradeDate,records:daily.records,minHistoryDays:daily.minHistoryDays,maxHistoryDays:daily.maxHistoryDays,errors:[]};technicalCache={at:Date.now(),value};return value;
+ }catch(error){if(technicalCache)return {...technicalCache.value,stale:true};throw error;}})().finally(()=>{technicalPending=undefined;});return technicalPending;
+}

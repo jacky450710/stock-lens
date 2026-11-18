@@ -4,7 +4,7 @@ import {parseOfficialCsv} from './official-market-fundamentals';
 import {officialPublicRead} from './official-public-read';
 import {officialRevenueReport} from './official-revenue-page';
 import {revenueSeries} from './revenue-series';
-import {readNasMarketSnapshot} from './nas-market-snapshot';
+import {readNasDailyTechnicals,readNasMarketSnapshot} from './nas-market-snapshot';
 import {disclosureDate} from './fundamental-normalization';
 import {latestCompletedDate,validDate} from './data-integrity';
 import {batchMemo,readBatchJson,wholeMarketDay,screenError} from './screen-market-source';
@@ -21,4 +21,4 @@ export async function smartScreenOverview(){const work=[['valuation','TWSE'],['v
 export const smartScreenFundamentals=smartScreenOverview;
 export async function smartScreenTechnical(dates:string){const days:any[]=[],errors:any[]=[];await Promise.all(dates.split(',').flatMap(date=>(['TWSE','TPEx'] as const).map(async market=>{try{days.push(await wholeMarketDay(market,date));}catch(e){errors.push({market,date,errorCode:screenError(e)});}})));return {kind:'technical',asOf:latestCompletedDate(),days,records:[],errors};}
 export async function smartScreenRevenue(months:string){const records:any[]=[],errors:any[]=[];await Promise.all(months.split(',').flatMap(month=>(['TWSE','TPEx'] as const).map(async market=>{try{const rows=await officialRevenueReport(market==='TWSE'?'上市':'上櫃',month);for(const r of rows)if(/^[1-9]\d{3}$/.test(r.symbol))records.push({symbol:r.symbol,market,month:r.month,revenue:r.revenue});}catch(e){errors.push({market,month,errorCode:screenError(e)});}})));return {kind:'revenue-history',asOf:latestCompletedDate(),revenues:records,records:[],errors};}
-export function smartScreenRead(screen:string,dates='',months='',window:5|21=21,fresh=false,cursor?:string,generation=''){return screen==='minutes'?r2MinuteScreen(fresh,cursor,generation):screen==='history'?readR2ScreenHistory(window,fresh):screen==='technical'?smartScreenTechnical(dates):screen==='revenue-history'?smartScreenRevenue(months):smartScreenOverview();}
+export function smartScreenRead(screen:string,dates='',months='',window:5|21|60=21,fresh=false,cursor?:string,generation=''){return screen==='daily'?readNasDailyTechnicals(fresh):screen==='minutes'?r2MinuteScreen(fresh,cursor,generation):screen==='history'?readR2ScreenHistory(window,fresh):screen==='technical'?smartScreenTechnical(dates):screen==='revenue-history'?smartScreenRevenue(months):smartScreenOverview();}

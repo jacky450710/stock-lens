@@ -67,6 +67,12 @@ def install(base):
                 "            import minute_batch\n            manifest['files'].update(minute_batch.retained_minute_files(folder,globals()))\n            validate_bundle(root,manifest)\n            version=manifest.get('masterStatus'")
         replace(MARKER, REVISION)
 
+    # Idempotently add the daily summary to the existing market export/manifest.
+    daily_hook = "    outputs['market_latest.json']['dailyTechnicals']=minute_batch.export_daily_technicals(store,meta,globals())"
+    if daily_hook not in text:
+        replace("    outputs['institutional_latest.json']=index",
+                "    outputs['institutional_latest.json']=index\n    import minute_batch\n" + daily_hook)
+
     docker_text = docker.read_text(encoding='utf-8')
     if 'COPY minute_batch.py /app/minute_batch.py' not in docker_text:
         needle = 'COPY main.py /app/main.py'

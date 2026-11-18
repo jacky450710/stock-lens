@@ -224,3 +224,111 @@ def retained_minute_files(folder, api):
         name = 'minutes/' + entry['market'] + '/' + entry['prefix'] + '.json'
         files[name] = {key: entry[key] for key in ('path', 'sha256', 'bytes')}
     return files
+
+
+def daily_indicators(symbol, market, bars):
+    """Raw daily chart math: SMA; KD(9,3,3); seeded EMA MACD; Wilder RSI."""
+    def number(value):
+        if value is None or isinstance(value, bool) or str(value).strip() == '':
+            return None
+        try:
+            result = float(str(value).replace(',', ''))
+            return result if math.isfinite(result) else None
+        except (ValueError, TypeError):
+            return None
+    rows = []
+    for bar in bars:
+        row = {'date': bar['date'], **{key: number(bar.get(key)) for key in ('open', 'high', 'low', 'close', 'volume')}}
+        if row['close'] is not None and row['close'] > 0:
+            rows.append(row)
+    if not rows:
+        return None
+    n = len(rows)
+    closes = [row['close'] for row in rows]
+    average = lambda values: sum(values)/len(values)
+    ma = lambda period: average(closes[-period:]) if n >= period else None
+    previous = rows[:-1]
+    def volume(period):
+        sample = [row['volume'] for row in previous[-period:]]
+        valid = [value for value in sample if value is not None and value >= 0]
+        mean = average(valid) if len(valid) == period else None
+        ratio = rows[-1]['volume']/mean if mean and mean > 0 and rows[-1]['volume'] is not None else None
+        return mean, ratio, len(valid)
+    v5, ratio5, days5 = volume(5)
+    v20, ratio20, days20 = volume(20)
+    # Same50/50 seed and early-window RSV as the existing individual chart.
+    k = d = 50.0
+    segment, kd = [], []
+    for row in rows:
+        if row['low'] is None or row['high'] is None or not 0 < row['low'] <= row['close'] <= row['high']:
+            segment, k, d = [], 50.0, 50.0
+            kd.append(None)
+            continue
+        segment.append(row)
+        low = min(value['low'] for value in segment[-9:])
+        high = max(value['high'] for value in segment[-9:])
+        rsv = 50 if high == low else (row['close']-low)/(high-low)*100
+        k, d = k*2/3+rsv/3, d  # D uses the newly calculated K.
+        d = d*2/3+k/3
+        kd.append({'k': k, 'd': d} if len(segment) >= 9 else None)
+    def ema(values, period):
+        result, last = [], values[0]
+        for index, value in enumerate(values):
+            last = value*2/(period+1)+last*(1-2/(period+1)) if index else value
+            result.append(last)
+        return result
+    fast, slow = ema(closes, 12), ema(closes, 26)
+    dif = [left-right for left, right in zip(fast, slow)]
+    dem = ema(dif, 9)
+    osc = [2*(left-right) for left, right in zip(dif, dem)]
+    def rsi(period):
+        if n <= period:
+            return None
+        gain = sum(max(closes[i]-closes[i-1], 0) for i in range(1, period+1))/period
+        loss = sum(max(closes[i-1]-closes[i], 0) for i in range(1, period+1))/period
+        for index in range(period+1, n):
+            delta = closes[index]-closes[index-1]
+            gain = (gain*(period-1)+max(delta, 0))/period
+            loss = (loss*(period-1)+max(-delta, 0))/period
+        return 50 if gain+loss == 0 else 100*gain/(gain+loss)
+    highs = [row['high'] for row in previous[-20:]]
+    high20 = max(highs) if len(highs) == 20 and all(value is not None for value in highs) else None
+    result = {'symbol': symbol, 'market': market, 'date': rows[-1]['date'],
+              **{key: rows[-1][key] for key in ('open', 'high', 'low', 'close', 'volume')},
+              'availablePriceDays': n, 'historyFrom': rows[0]['date'], 'historyPartial': n < 60,
+              'ma5': ma(5), 'ma10': ma(10), 'ma20': ma(20),
+              'ma5Days': min(5, n), 'ma10Days': min(10, n), 'ma20Days': min(20, n),
+              'volumeAverage5': v5, 'volumeAverage20': v20,
+              'volumeRatio5': ratio5, 'volumeRatio20': ratio20, 'volumeDays5': days5, 'volumeDays20': days20,
+              'high20': high20, 'rsi6': rsi(6), 'rsi12': rsi(12),
+              'technicalVersion': 'nas-daily-technical-v1', 'r2Technical': True,
+              **{key: None for key in ('kdK', 'kdD', 'kdPrevK', 'kdPrevD', 'kdHigh3', 'dif', 'dem', 'osc', 'previousOsc')}}
+    if n >= 10 and kd[-1] and kd[-2]:
+        result.update(kdK=kd[-1]['k'], kdD=kd[-1]['d'], kdPrevK=kd[-2]['k'], kdPrevD=kd[-2]['d'],
+                      kdHigh3=n >= 11 and all(value is not None and value['k'] > 80 for value in kd[-3:]))
+    if n >= 35:
+        result.update(dif=dif[-1], dem=dem[-1], osc=osc[-1], previousOsc=osc[-2])
+    return result
+
+
+def export_daily_technicals(store, meta, api):
+    """SELECT only: at most60 existing verified-publication quote observations per stock."""
+    grouped = defaultdict(list)
+    query = '''SELECT market,symbol,date,data FROM (
+        SELECT q.market,q.symbol,q.date,q.data,
+        ROW_NUMBER() OVER (PARTITION BY q.market,q.symbol ORDER BY q.date DESC) AS rank
+        FROM quotes q JOIN quote_reports r ON q.market=r.market AND q.date=r.date
+        WHERE q.date<=? AND r.publishable=1
+    ) WHERE rank<=60 ORDER BY market,symbol,date'''
+    for market, symbol, date, data in store.db.execute(query, (meta['targetTradeDate'],)):
+        if market not in MARKETS or not re.fullmatch(r'[1-9]\d{3,5}', symbol):
+            continue
+        grouped[market, symbol].append({**json.loads(data), 'date': date})
+    records = [value for (market, symbol), bars in grouped.items()
+               if (value := daily_indicators(symbol, market, bars)) is not None]
+    counts = [row['availablePriceDays'] for row in records]
+    return {'version': 'nas-daily-technical-v1', 'generationId': meta['generationId'],
+            'generatedAt': meta['generatedAt'], 'targetTradeDate': meta['targetTradeDate'],
+            'priceMode': 'raw', 'volumeUnit': 'shares', 'window': 60, 'records': records, 'count': len(records),
+            'minHistoryDays': min(counts, default=0), 'maxHistoryDays': max(counts, default=0),
+            'source': 'Existing SQLite quotes joined to publishable quote_reports; no synthetic bars'}
