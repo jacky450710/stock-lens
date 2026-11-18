@@ -83,7 +83,14 @@ export function doubleBurger(fifteen:any,hour?:any){
  assertIntradayPublication(fifteen);const sixty=hour||aggregatePublished15To60(fifteen);assertIntradayPublication(sixty);
  if(fifteen.symbol!==sixty.symbol||fifteen.market!==sixty.market||fifteen.intervalMinutes!==15||sixty.intervalMinutes!==60)throw Error('INTRADAY_INTERVAL_MISMATCH');
  const frame=(v:any)=>{const b=v.bars.filter((r:HourBar)=>!r.provisional&&r.completeness==='complete').slice(-13);if(b.length<13)return null;const a=analyze(b),n=b.length-1,m5=a.m5[n]!,m10=a.m10[n]!,s5=(m5/a.m5[n-3]!-1)*100,s10=(m10/a.m10[n-3]!-1)*100;return {date:b[n].tradeDate,end:b[n].endTime,close:b[n].close,ma5:m5,ma10:m10,slope5:s5,slope10:s10,pass:b[n].close+Math.max(1,Math.abs(Math.max(m5,m10)))*1e-10>=Math.max(m5,m10)&&[s5,s10].every(v=>Number.isFinite(v)&&v>=-.5-1e-10)};};
- const f=frame(fifteen),h=frame(sixty);return {fifteen:f,sixty:h,date:f?.date,complete:!!f&&!!h&&f.date===h.date,match:!!f&&!!h&&f.date===h.date&&f.close+Math.max(1,Math.abs(Math.max(f.ma5,f.ma10,h.ma5,h.ma10)))*1e-10>=Math.max(f.ma5,f.ma10,h.ma5,h.ma10)&&[f.slope5,f.slope10,h.slope5,h.slope10].every(v=>Number.isFinite(v)&&v>=-.5-1e-10)};
+ return doubleBurgerFrames(frame(fifteen),frame(sixty));
+}
+
+/** Same predicate for observed candles and NAS-exported actual MA/three-bar slopes. */
+export function doubleBurgerFrames(f:any,h:any){
+ const valid=(v:any)=>v&&/^\d{4}-\d{2}-\d{2}$/.test(String(v.date))&&['close','ma5','ma10','slope5','slope10'].every(k=>typeof v[k]==='number'&&Number.isFinite(v[k]))&&v.close>0&&v.ma5>0&&v.ma10>0;
+ const complete=!!valid(f)&&!!valid(h)&&f.date===h.date,max=complete?Math.max(f.ma5,f.ma10,h.ma5,h.ma10):Infinity;
+ return {fifteen:f,sixty:h,date:f?.date,complete,match:complete&&f.close+Math.max(1,Math.abs(max))*1e-10>=max&&[f.slope5,f.slope10,h.slope5,h.slope10].every(v=>v>=-.5-1e-10)};
 }
 
 /** NAS15 inputs already denote actual completed candles; normal session aggregation is shared with Yahoo. */

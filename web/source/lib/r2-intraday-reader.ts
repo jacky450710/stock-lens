@@ -1,9 +1,9 @@
 import {createNasObjectReader,nasR2Configured,nasHash} from './nas-institutional-reader';
 import {marketReaderEnvironment} from './site-mode';
-import {assertIntradayPublication,aggregatePublished15To60,publishedMinuteRows,doubleBurger} from './intraday-candles';
+import {assertIntradayPublication,aggregatePublished15To60,publishedMinuteRows,doubleBurger,doubleBurgerFrames} from './intraday-candles';
 import type {ScreenMetric} from './smart-stock-screen';
 const cache=new Map<string,{at:number;value:any}>(),pending=new Map<string,Promise<any>>();
-function reader(){const e=marketReaderEnvironment();if(!nasR2Configured(e))return null;return createNasObjectReader({account:'f3daff96c8ef17ca3dc70c3ef051546e',bucket:'stock-lens-private',accessKey:String(e.R2_ACCESS_KEY_ID||''),secretKey:String(e.R2_SECRET_ACCESS_KEY||'')});}
+function reader(){const e=marketReaderEnvironment();if(!nasR2Configured(e))return null;return createNasObjectReader({account:'f3daff96c8ef17ca3dc70c3ef051546e',bucket:'stock-lens-private',accessKey:String(e.R2_ACCESS_KEY_ID||''),secretKey:String(e.R2_SECRET_ACCESS_KEY||'')},fetch,{timeoutMs:2500});}
 async function document(path:string,fresh=false,proof?:any){const hit=cache.get(path);if(!fresh&&hit&&Date.now()-hit.at<60000&&(!proof?.generationId||hit.value?.generationId===proof.generationId))return hit.value;if(pending.has(path))return pending.get(path);const read=reader();if(!read)return null;const task=(async()=>{let raw:Uint8Array;try{raw=await read(path);}catch(e){if((e as any)?.httpStatus===404){cache.set(path,{at:Date.now(),value:null});return null;}throw e;}if(proof?.sha256&&await nasHash(raw)!==proof.sha256||proof?.bytes&&raw.length!==proof.bytes)throw Error('R2_MINUTES_HASH_MISMATCH');const value=JSON.parse(new TextDecoder().decode(raw));cache.set(path,{at:Date.now(),value});while(cache.size>190)cache.delete(cache.keys().next().value!);return value;})().finally(()=>pending.delete(path));pending.set(path,task);return task;}
 function normalize(stock:any,market:string,symbol:string){
  const label=market==='TPEx'||market==='上櫃'?'上櫃':'上市';
@@ -22,7 +22,7 @@ function entries(index:any){return (index?.shards||[]).map((e:any)=>{const marke
 function version(index:any){return String(index.generationId||index.generatedAt?.replace(/[^0-9]/g,'')||'');}
 async function shardDocument(entry:any,index:any,fresh=false){
  const root=`minutes/${entry.market}/${entry.prefix}.json`,paths=[...new Set([entry.path,...(String(entry.path).startsWith('generations/')?['nas-v036/'+entry.path]:[]),root])];let failure:unknown;
- for(const path of paths)try{const shard=await document(path,fresh,{...entry,generationId:index?.generationId});if(!shard)continue;if(shard.market&&shard.market!==entry.market||shard.prefix&&String(shard.prefix)!==entry.prefix||index?.generationId&&shard.generationId&&index.generationId!==shard.generationId)throw Error('R2_MINUTES_SHARD_IDENTITY_MISMATCH');return {shard,path};}catch(e){failure=e;}
+ for(const path of paths)try{const shard=await document(path,fresh,{...entry,generationId:index?.generationId});if(!shard)continue;if(shard.market&&shard.market!==entry.market||shard.prefix&&String(shard.prefix)!==entry.prefix||index?.generationId&&shard.generationId&&index.generationId!==shard.generationId)throw Error('R2_MINUTES_SHARD_IDENTITY_MISMATCH');return {shard,path};}catch(e){failure=e;if((e as any)?.httpStatus!==404)throw e;}
  throw failure||Error('R2_MINUTE_SHARD_NOT_FOUND');
 }
 export async function r2PublishedIntraday(symbol:string,market:string,interval:15|60,fresh=false){
@@ -39,10 +39,19 @@ export async function r2MinuteScreen(fresh=false,cursor?:string,generation=''){
  if(index.documentType!=='minutes-index'||!Array.isArray(index.shards)||!index.targetTradeDate||!index.generatedAt)throw Error('R2_MINUTES_INDEX_INVALID');
  const list=entries(index),id=version(index),meta={kind:'minutes',r2Available:true,asOf:index.targetTradeDate,targetTradeDate:index.targetTradeDate,generatedAt:index.generatedAt,generationId:id,minutesVersion:`${id}:${index.generatedAt}`,totalShards:list.length,declaredCount:index.count??null};
  if(generation&&generation!==id)throw Error('DASHBOARD_GENERATION_CHANGED');
- if(cursor===undefined)return {...meta,records:[],errors:[],loadedStocks:0,nextCursor:list.length?0:null};
- const offset=Number(cursor),batch=list.slice(offset,offset+3),records:ScreenMetric[]=[],errors:any[]=[];let loadedStocks=0;
+ if(index.hamburgerSummaryVersion===1&&Array.isArray(index.hamburgerSummary)){
+  const records:ScreenMetric[]=index.hamburgerSummary.flatMap((row:any)=>{
+   const symbol=String(row.symbol||''),market=row.market,f=row['15m'],h=row['60m'];if(!/^[1-9]\d{3,5}$/.test(symbol)||!['TWSE','TPEx'].includes(market))return [];
+   const complete=row.complete===true&&typeof row.hamburgerMatched==='boolean'&&typeof row.close==='number'&&Number.isFinite(row.close)&&row.close>0&&[f,h].every(v=>v&&['close','ma5','ma10','slope5','slope10'].every(k=>typeof v[k]==='number'&&Number.isFinite(v[k])))&&/^\d{4}-\d{2}-\d{2}$/.test(String(row.tradeDate));
+   const describe=(v:any)=>`MA5 ${v.ma5.toFixed(2)} (${v.slope5.toFixed(2)}%) / MA10 ${v.ma10.toFixed(2)} (${v.slope10.toFixed(2)}%)`;
+   return [{symbol,market,burgerName:String(row.name||symbol),burger:complete?row.hamburgerMatched:undefined,burgerDate:row.tradeDate,burgerVersion:meta.minutesVersion,burgerState:complete?(row.hamburgerMatched?'match':'no-match'):'unavailable',burgerReason:complete?undefined:'MINUTE_HISTORY_INCOMPLETE',burgerValues:complete?`最新收盤 ${row.close.toFixed(2)} · 15分 ${describe(f)}；60分 ${describe(h)}`:undefined}];
+  });
+  return {...meta,embeddedSummary:true,records,errors:[],loadedStocks:records.length,loadedShards:0,nextCursor:null};
+ }
+ if(cursor===undefined)return {...meta,pageSize:1,embeddedSummary:false,records:[],errors:[],loadedStocks:0,nextCursor:list.length?0:null};
+ const offset=Number(cursor),batch=list.slice(offset,offset+1),records:ScreenMetric[]=[],errors:any[]=[];let loadedStocks=0;
  const results=await Promise.allSettled(batch.map(async e=>{const {shard,path}=await shardDocument(e,index,fresh);if(!Array.isArray(shard.stocks))throw Error('R2_MINUTES_SHARD_SCHEMA_INVALID');return {path,rows:shard.stocks.map((stock:any)=>{const symbol=String(stock.symbol);if(!/^[1-9]\d{3,5}$/.test(symbol)||!symbol.startsWith(e.prefix)||stock.market&&stock.market!==e.market)return null;
- let value:ReturnType<typeof doubleBurger>|null=null;try{const fine=normalize(stock,e.market,symbol);if(fine)value=doubleBurger(fine);}catch{}
+ let value:ReturnType<typeof doubleBurger>|null=null;try{if(stock.indicators?.complete===true)value=doubleBurgerFrames({...stock.indicators['15'],date:stock.dataDate},{...stock.indicators['60'],date:stock.dataDate});else if(stock.indicators?.complete!==false){const fine=normalize(stock,e.market,symbol);if(fine)value=doubleBurger(fine);}}catch{}
  const state=value?.complete?(value.match?'match':'no-match'):'unavailable',describe=(n:any)=>`MA5 ${n.ma5.toFixed(2)} (${n.slope5.toFixed(2)}%) / MA10 ${n.ma10.toFixed(2)} (${n.slope10.toFixed(2)}%)`;
  return {symbol,market:e.market,burger:value?.complete?value.match:undefined,burgerDate:value?.date||stock.dataDate,burgerState:state,burgerReason:state==='unavailable'?'MINUTE_HISTORY_INCOMPLETE':undefined,burgerVersion:meta.minutesVersion,burgerValues:value?.complete?`最新收盤 ${value.fifteen!.close.toFixed(2)} · 15分 ${describe(value.fifteen)}；60分 ${describe(value.sixty)}`:undefined};}).filter(Boolean)};}));
  for(let i=0;i<results.length;i++){const item=results[i];if(item.status==='fulfilled'){records.push(...item.value.rows);loadedStocks+=item.value.rows.length;}else errors.push({path:batch[i].path,errorCode:(item.reason as Error)?.message||'R2_MINUTE_SHARD_UNAVAILABLE'});}

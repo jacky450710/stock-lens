@@ -64,3 +64,9 @@ echo "INSTALLATION_CHECK_PASS"
 ```
 
 安裝器會備份 `main.py` 與 `Dockerfile`，更新後沿用本機設定、掛載、原排程和 Cloud Sync。更新任務只驗證程式入口、映像和現有資料庫，正式採集與 R2 發布由原排程執行。若更新失敗，可查看 DSM 任務輸出及 `data/collector.log`，修正後重跑同一指令。
+
+## 漢堡單請求摘要
+
+新 `minutes_latest.json` 包含 `hamburgerSummaryVersion: 1`、`hamburgerSummary[]` 與 `summaryCount`；逐檔列出實際日期、名稱、市場、收盤、15m/60m MA5/MA10 與3棒斜率。未滿期為 `complete:false`、`hamburgerMatched:null`，不冒充不符合。原始分片及雜湊／Generation 發布流程保留。
+
+已安裝分K擴充的NAS，只需更新 `minute_batch.py` 後在原目錄執行 `docker compose build collector`、`sh run.sh export`，再執行原發布流程；無需重收分鐘資料、重建SQLite或新增排程。網站對舊索引自動使用12路併發相容讀取；摘要快速路徑需NAS完成本次匯出及既有遠端發布驗證後才會啟用。

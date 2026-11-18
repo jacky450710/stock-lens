@@ -168,13 +168,32 @@ def export_minutes(store, root, meta, api):
         market = 'TPEx' if symbol.endswith('.TWO') else 'TWSE'
         grouped[market, symbol[:2]].append(symbol)
 
-    index = {**meta, 'documentType': 'minutes-index', 'unit': 'shares', 'shards': [], 'count': 0}
+    # One compact index request is sufficient for screening; keep candles in prefix shards.
+    names = {}
+    for market, data in store.db.execute(
+            'SELECT q.market,q.data FROM quotes q JOIN '
+            '(SELECT market,MAX(date) date FROM quotes WHERE date<=? GROUP BY market) d '
+            'ON q.market=d.market AND q.date=d.date', (meta['targetTradeDate'],)):
+        quote = json.loads(data)
+        names[market, str(quote['symbol'])] = quote.get('name') or str(quote['symbol'])
+    index = {**meta, 'documentType': 'minutes-index', 'unit': 'shares', 'shards': [], 'count': 0,
+             'hamburgerSummaryVersion': 1, 'hamburgerSummary': [], 'summaryCount': 0}
     paths, verified = {}, {}
     now = dt.datetime.now(api['TZ'])
     for (market, prefix), symbols in sorted(grouped.items()):
         stocks = [stock for symbol in symbols if (stock := exported_stock(store, symbol, market, meta, api, verified, now))]
         if not stocks:
             continue
+        for stock in stocks:
+            indicators = stock['indicators']
+            fine, hour = indicators['15'], indicators['60']
+            frame = lambda values: ({key: values[key] for key in ('close', 'ma5', 'ma10', 'slope5', 'slope10')} if values else None)
+            index['hamburgerSummary'].append({
+                'symbol': stock['symbol'], 'name': names.get((market, stock['symbol']), stock['symbol']),
+                'market': market, 'tradeDate': stock['dataDate'],
+                'close': fine['close'] if fine else stock['bars15'][-1]['close'],
+                '15m': frame(fine), '60m': frame(hour), 'complete': indicators['complete'],
+                'hamburgerMatched': indicators['burger'] if indicators['complete'] else None})
         name = 'minutes/' + market + '/' + prefix + '.json'
         doc = {**meta, 'documentType': 'minutes-shard', 'market': market, 'prefix': prefix, 'unit': 'shares', 'stocks': stocks}
         body = api['encoded'](doc)
@@ -188,6 +207,7 @@ def export_minutes(store, root, meta, api):
         index['shards'].append({'market': market, 'prefix': prefix, 'path': str(target.relative_to(root)),
                                 'sha256': api['digest'](body), 'bytes': len(body)})
         index['count'] += len(stocks)
+    index['summaryCount'] = len(index['hamburgerSummary'])
     return index, paths
 
 
