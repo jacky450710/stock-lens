@@ -112,6 +112,8 @@
   "personal-otc-market.ts",
   "personal-otc-stock.ts",
   "personal-stock-universe.ts",
+  "premarket-live.ts",
+  "premarket-report.ts",
   "premium-assessment.ts",
   "price-format.ts",
   "provider-reference.ts",

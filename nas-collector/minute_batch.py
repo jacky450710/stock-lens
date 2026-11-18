@@ -334,6 +334,51 @@ def export_daily_technicals(store, meta, api):
             'source': 'Existing SQLite quotes joined to publishable quote_reports; no synthetic bars'}
 
 
+def decorate_premarket_report(doc):
+    """Schema v2: the same four presentation sections as the Pages live proxy."""
+    stocks = [('^DJI', '道瓊'), ('^GSPC', 'S&P 500'), ('^IXIC', '那斯達克'), ('^SOX', '費城半導體'), ('TSM', '台積電 ADR'), ('UMC', '聯電 ADR'), ('ASX', '日月光 ADR'), ('NVDA', '輝達'), ('TSLA', '特斯拉')]
+    names = {symbol: name for symbol, name in stocks}
+    lookup = {row['symbol']: row for row in doc['markets']}
+    doc['markets'] = [{'symbol': symbol, 'name': name, **lookup.get(symbol, {'unavailable': True})} for symbol, name in stocks]
+    macros = {row['symbol']: row for row in doc.get('macro', [])}
+    doc['macro'] = [{'symbol': symbol, 'name': name, **macros.get(symbol, {'unavailable': True})} for symbol, name in [('TWD=X', 'USD/TWD'), ('^TNX', '美國10年期公債殖利率')]]
+    def numeric(value):
+        return isinstance(value, (int, float)) and math.isfinite(value)
+    def fmt(value, suffix=''):
+        return f'{value:,.2f}{suffix}' if numeric(value) else '尚無可核對數值'
+    def signed(value, suffix=''):
+        return f'{value:+.2f}{suffix}' if numeric(value) else '尚未取得'
+    def fact(symbol):
+        row = lookup.get(symbol, {})
+        return f"{names[symbol]} {signed(row.get('changePercent'), '%')}（{row['date']}）" if numeric(row.get('changePercent')) else names[symbol]+' 尚無可核對報價'
+    night = doc.get('night') or {}
+    fx, bond = macros.get('TWD=X', {}), macros.get('^TNX', {})
+    pct = night.get('changePercent')
+    rhythm = ('夜盤偏強，開盤觀察現貨是否延續與成交量配合。' if pct > .5 else '夜盤偏弱，開盤觀察承接與夜盤低點。' if pct < -.5 else '夜盤以震盪觀察，09:00後以現貨量價確認。') if numeric(pct) else '夜盤資料未齊，不預設開盤方向；先觀察現貨與ADR的相對反應。'
+    summary = f"台指期{night['contractMonth']} {fmt(night.get('close'))} 點，{signed(night.get('change'))} 點；以來源時段與日期為準。" if night else '夜盤最新報價尚未取得；先參考有日期的國際股市與ADR資料。'
+    doc.update(schemaVersion=2, dataCutoff=doc['generatedAt'], conclusion={'summary': summary, 'drivers': [fact('^SOX'), fact('TSM'), fact('NVDA')], 'rhythm': rhythm})
+    doc['nightTable'] = [
+        {'item': '夜盤收盤', 'value': fmt(night.get('close'))+' 點'+(' · '+night['date'] if night else ''), 'comparison': night.get('source', '不以日盤或推估值替代')},
+        {'item': '夜盤區間', 'value': fmt(night.get('low'))+' ～ '+fmt(night.get('high')), 'comparison': '同一夜盤月契約的實際高低點'},
+        {'item': '日盤最後成交 → 夜盤最後成交', 'value': fmt(night.get('dayClose'))+' → '+fmt(night.get('close')), 'comparison': '日盤 '+night.get('dayDate', '尚未取得')+'／夜盤 '+night.get('date', '尚未取得')},
+        {'item': '夜盤漲跌', 'value': signed(night.get('change'))+' 點 / '+signed(night.get('changePercent'), '%'), 'comparison': '來源參考價 '+fmt(night.get('reference'))+'（非日盤最後成交）'}]
+    doc['nightLevels'] = [{'label': '盤勢格式判斷', 'value': rhythm}, {'label': '關鍵支撐', 'value': fmt(night.get('low'))+'（夜盤低點，觀察參考）'}, {'label': '關鍵壓力', 'value': fmt(night.get('high'))+'（夜盤高點，觀察參考）'}, {'label': '結算提醒', 'value': '月契約通常於第三個週三結算；假日調整與實際日期依期交所公告，留意近月換月。'}]
+    doc['focus'] = [
+        {'title': '半導體與ADR相對表現', 'fact': '；'.join(fact(symbol) for symbol in ('^SOX', 'TSM', 'UMC', 'ASX')), 'impact': '觀察先進製程、晶圓代工與封測開盤強弱；報價變化不等同已確認事件。'},
+        {'title': 'AI與大型科技股風向', 'fact': '；'.join(fact(symbol) for symbol in ('NVDA', '^IXIC', 'TSLA')), 'impact': '觀察AI伺服器、供應鏈與車用族群是否出現現貨資金跟進。'},
+        {'title': '夜盤、匯率與利率', 'fact': summary+' USD/TWD '+fmt(fx.get('close'))+'；10年債 '+fmt(bond.get('close'), '%'), 'impact': '觀察權值股開盤缺口、外匯與利率變化；缺少來源時不推估數字。'}]
+    spot = doc.get('observations', {}).get('foreignSpot') or {}
+    doc['watch'] = [
+        {'indicator': 'AI 伺服器', 'value': fact('NVDA'), 'observation': '比較供應鏈開盤強弱與成交量。'},
+        {'indicator': '半導體 / 先進製程', 'value': fact('^SOX')+'；'+fact('TSM'), 'observation': '觀察晶圓代工與先進製程相對表現。'},
+        {'indicator': '期貨籌碼', 'value': '尚無可核對部位資料', 'observation': '價格方向不能替代法人部位；未取得時不填零。'},
+        {'indicator': '外資現貨', 'value': (signed(spot['amount']/1e8, '億')+'（'+spot['date']+'）') if numeric(spot.get('amount')) else '尚無可核對官方金額', 'observation': spot.get('source', '等待官方買賣金額報表。')},
+        {'indicator': '外資期貨淨部位', 'value': '尚無可核對數值', 'observation': '未接到可驗證部位來源，不宣稱即時更新。'},
+        {'indicator': 'USD/TWD', 'value': fmt(fx.get('close'))+('（'+fx['date']+'）' if fx else ''), 'observation': '每美元兌新台幣；以來源日期為準。'},
+        {'indicator': '美國10年期公債殖利率', 'value': fmt(bond.get('close'), '%')+('（'+bond['date']+'）' if bond else ''), 'observation': 'Yahoo ^TNX顯示百分點，未做額外倍數換算。'}]
+    return doc
+
+
 def premarket(cfg, base, api):
     """Independent07:00 command; fixed public sources, no SQLite or new uploader."""
     from concurrent.futures import ThreadPoolExecutor
@@ -362,6 +407,22 @@ def premarket(cfg, base, api):
         quotes = row.get('indicators', {}).get('quote') or []
         if len(quotes) != 1:
             raise ValueError('PREMARKET_CLOSE_MISSING')
+        if symbol in ('TWD=X', '^TNX'):
+            meta = row['meta']
+            close, timestamp = number(meta.get('regularMarketPrice')), meta.get('regularMarketTime')
+            if close is None or close <= 0 or not isinstance(timestamp, int):
+                raise ValueError('PREMARKET_MACRO_UNAVAILABLE')
+            zone = __import__('zoneinfo').ZoneInfo(meta.get('exchangeTimezoneName', 'UTC'))
+            date = dt.datetime.fromtimestamp(timestamp, zone).date().isoformat()
+            observations = [(ts, number(value)) for ts, value in zip(row.get('timestamp', []), quotes[0].get('close', []))
+                            if isinstance(ts, int) and number(value) is not None and dt.datetime.fromtimestamp(ts, zone).date().isoformat() < date]
+            previous = sorted(observations)[-1][1] if observations else None
+            return {'symbol': symbol, 'name': name, 'date': date, 'close': close, 'mode': 'latest',
+                    'quoteTime': dt.datetime.fromtimestamp(timestamp, dt.timezone.utc).isoformat(),
+                    'change': close-previous if previous else None,
+                    'changePercent': (close/previous-1)*100 if previous and previous > 0 else None,
+                    'source': 'Yahoo Finance latest timestamped macro quote', 'url': url,
+                    'rawHash': receipt['sha256'], 'fetchedAt': receipt['fetchedAt']}
         observations = []
         for timestamp, value in zip(row.get('timestamp', []), quotes[0].get('close', [])):
             close = number(value)
@@ -373,11 +434,14 @@ def premarket(cfg, base, api):
         if len(observations) < 2:
             raise ValueError('PREMARKET_PREVIOUS_CLOSE_MISSING')
         previous, current = observations[-2:]
-        return {'symbol': symbol, 'name': name, 'date': current[1], 'close': current[2],
+        return {'symbol': symbol, 'name': name, 'date': current[1], 'close': current[2], 'mode': 'closed',
+                'quoteTime': (dt.datetime.fromtimestamp(row['meta']['regularMarketTime'], dt.timezone.utc).isoformat()
+                              if isinstance(row['meta'].get('regularMarketTime'), int)
+                              and dt.datetime.fromtimestamp(row['meta']['regularMarketTime'], __import__('zoneinfo').ZoneInfo('America/New_York')).date().isoformat() == current[1] else None),
                 'change': current[2]-previous[2], 'changePercent': (current[2]/previous[2]-1)*100,
                 'source': 'Yahoo Finance daily chart / completed US session', 'url': url,
                 'rawHash': receipt['sha256'], 'fetchedAt': receipt['fetchedAt']}
-    instruments = [('^DJI', '道瓊'), ('^GSPC', 'S&P 500'), ('^IXIC', '那斯達克'), ('^SOX', '費城半導體'), ('TSM', '台積電 ADR')]
+    instruments = [('^DJI', '道瓊'), ('^GSPC', 'S&P 500'), ('^IXIC', '那斯達克'), ('^SOX', '費城半導體'), ('TSM', '台積電 ADR'), ('UMC', '聯電 ADR'), ('ASX', '日月光 ADR'), ('NVDA', '輝達'), ('TSLA', '特斯拉'), ('TWD=X', 'USD/TWD'), ('^TNX', '美國10年期公債殖利率')]
     with ThreadPoolExecutor(max_workers=3) as pool:
         tasks = [(symbol, pool.submit(us_close, (symbol, name))) for symbol, name in instruments]
         for symbol, task in tasks:
@@ -395,7 +459,7 @@ def premarket(cfg, base, api):
         candidates = []
         for report in reports:
             session = str(report.get('TradingSession', report.get('交易時段', ''))).strip()
-            if str(report.get('Contract', report.get('契約', ''))).strip() != 'TX' or session not in ('盤後', '夜盤', 'After-hours', 'After Hours'):
+            if str(report.get('Contract', report.get('契約', ''))).strip() != 'TX' or session not in ('盤後', '夜盤', 'After-hours', 'After Hours', '一般', '日盤', 'Regular'):
                 continue
             digits = re.sub(r'\D', '', str(report.get('Date', report.get('日期', ''))))
             if len(digits) == 7:
@@ -412,21 +476,47 @@ def premarket(cfg, base, api):
             if pct is None and change is not None and close-change > 0:
                 pct = change/(close-change)*100
             candidates.append({'symbol': 'TX', 'name': '台指期夜盤', 'date': date, 'contractMonth': month,
-                               'close': close, 'change': change, 'changePercent': pct, 'session': session,
+                               'close': close, 'change': change, 'changePercent': pct, 'session': session, 'quoteMode': 'closed',
+                               'high': number(report.get('High')), 'low': number(report.get('Low')),
+                               'reference': close-change if change is not None else None,
                                'source': 'TAIFEX DailyMarketReportFut / explicitly identified after-hours session',
                                'url': url, 'rawHash': receipt['sha256'], 'fetchedAt': receipt['fetchedAt']})
-        if candidates:
-            newest = max(row['date'] for row in candidates)
-            night = min((row for row in candidates if row['date'] == newest), key=lambda row: row['contractMonth'])
+        nights = [row for row in candidates if row['session'] in ('盤後', '夜盤', 'After-hours', 'After Hours')]
+        if nights:
+            newest = max(row['date'] for row in nights)
+            night = min((row for row in nights if row['date'] == newest), key=lambda row: row['contractMonth'])
+            days = [row for row in candidates if row['contractMonth'] == night['contractMonth'] and row['date'] <= night['date'] and row['session'] in ('一般', '日盤', 'Regular')]
+            if days:
+                day = max(days, key=lambda row: row['date'])
+                night.update(dayClose=day['close'], dayDate=day['date'])
         else:
             errors.append({'source': 'TX', 'reason': 'TAIFEX_NIGHT_SESSION_NOT_PUBLISHED'})
     except Exception as error:
         errors.append({'source': 'TX', 'reason': str(error)})
+    foreign_spot = None
+    try:
+        saved_market = json.loads((root/'market_latest.json').read_text()) if (root/'market_latest.json').is_file() else {}
+        target = saved_market.get('targetTradeDate', now.date().isoformat())
+        url = 'https://www.twse.com.tw/fund/BFI82U?response=json&dayDate='+target.replace('-', '')+'&type=day'
+        body, receipt = http.read(url)
+        report = api['official_json'](body, receipt)
+        if report.get('stat') == 'OK':
+            fields = report['fields']
+            ni, bi, si, di = [fields.index(key) for key in ('單位名稱', '買進金額', '賣出金額', '買賣差額')]
+            selected = [row for row in report['data'] if str(row[ni]).startswith('外資及陸資') and '外資自營商)合計' not in str(row[ni])]
+            date = re.sub(r'\D', '', str(report.get('date', '')))
+            if len(selected) == 1 and len(date) == 8:
+                row = selected[0]
+                buy, sell, amount = [number(row[index]) for index in (bi, si, di)]
+                if amount is not None and buy is not None and sell is not None and buy-sell == amount:
+                    foreign_spot = {'amount': amount, 'date': date[:4]+'-'+date[4:6]+'-'+date[6:], 'source': 'TWSE BFI82U（上市官方）', 'rawHash': receipt['sha256']}
+    except Exception as error:
+        errors.append({'source': 'FOREIGN_SPOT', 'reason': str(error)})
     if not markets and not night:
         api['write'](root/'premarket_status.json', api['encoded']({'generatedAt': now.isoformat(), 'state': 'FAILED_KEEP_PREVIOUS', 'errors': errors}))
         raise api['Invalid']('PREMARKET_NO_VERIFIABLE_SOURCE_KEEP_PREVIOUS')
     notes = []
-    indexes = [row for row in markets if row['symbol'].startswith('^')]
+    indexes = [row for row in markets if row['symbol'] in ('^DJI', '^GSPC', '^IXIC', '^SOX')]
     if indexes:
         up = sum(row['changePercent'] > 0 for row in indexes)
         down = sum(row['changePercent'] < 0 for row in indexes)
@@ -437,9 +527,14 @@ def premarket(cfg, base, api):
         notes.append(f"台積電 ADR {adr['date']} 收盤 {adr['changePercent']:+.2f}%，留意台股權值股與供應鏈開盤表現。")
     if night:
         notes.append(f"台指期{night['contractMonth']}盤後 {night['date']} 收 {night['close']:,.0f} 點；此為已公告盤後報表，非即時報價。")
+    now = dt.datetime.now(api['TZ'])
+    macro = [row for row in markets if row['symbol'] in ('TWD=X', '^TNX')]
+    markets = [row for row in markets if row['symbol'] not in ('TWD=X', '^TNX')]
     doc = {'documentType': 'premarket-summary', 'generationId': 'premarket-'+now.strftime('%Y%m%dT%H%M%S%f'),
            'tradeDate': now.date().isoformat(), 'generatedAt': now.isoformat(), 'timezone': 'Asia/Taipei',
-           'status': 'PARTIAL' if errors else 'COMPLETE', 'markets': markets, 'night': night, 'notes': notes, 'errors': errors}
+           'status': 'PARTIAL' if errors else 'COMPLETE', 'mode': 'closed-snapshot', 'markets': markets, 'macro': macro, 'night': night,
+           'observations': {'foreignSpot': foreign_spot, 'foreignFutures': None}, 'notes': notes, 'errors': errors}
+    doc = decorate_premarket_report(doc)
     payload = api['encoded'](doc)
     api['write'](root/'premarket_latest.json', payload)
     # Docker retains the existing data-only mount. The host run.sh hands this JSON to Cloud Sync.

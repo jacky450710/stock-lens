@@ -102,3 +102,11 @@ cd /volume1/docker/nas-collector && sh run.sh premarket
 本次未存取NAS或啟用排程。新命令不開SQLite、不跑全市場回補，只讀取五項美股／ADR日收盤及期交所公開日報（必須明列盤後時段、TX月契約；若未公告不冒用日盤）。美股與夜盤日期皆保留實際來源日期；來源不足標PARTIAL、全失敗保留前一版。
 
 輸出 `data/premarket_latest.json`，由既有主機run.sh核對SHA後原子交接到既有 `r2-sync/premarket_latest.json`，讓Cloud Sync照原設定上傳私人R2。容器只寫既有data掛載，不增加r2-sync掛載或S3上傳。交接狀態 `remoteVerified:false`，不把本機完成誤稱遠端已同步。網站讀不到該檔時略過盤前區塊，不遮住今日其他內容。
+
+## 盤前報告v2與晚上重新整理
+
+NAS更新 `minute_batch.py` 並重建原 collector 映像即可，保留既有 `run.sh premarket` 與平日07:00排程。新輸出含四大指數、TSM／UMC／ASX／NVDA／TSLA、USD/TWD、^TNX十年殖利率、官方夜盤高低點與同契約日盤比較；並內嵌 `conclusion`、`nightTable`、`nightLevels`、`focus`（3點）及 `watch`（7項）四大區塊。
+
+兩站預設讀私人R2，卡片重新整理呼叫共用 Pages 後端代理（30秒內單次請求共用、固定來源、有限並行、429停止新Yahoo請求），不寫R2、不扣會員分析額度。夜盤優先嘗試期交所公開盤後報價；如不可用，明示官方日報或保留資料的日期，未收盤不稱收盤。
+
+Yahoo／期交所端點實際可用性尚需上線環境驗證；此任務依要求沒有沙盒對外測試。外資現貨以可驗證BFI82U日期為準；外資期貨淨部位目前尚無已接通的可核對來源，明確留缺，不把價格或零值冒作部位。摘要只用已取得價量事實，不捏造新聞事件、支撐壓力或保證開盤預測。
