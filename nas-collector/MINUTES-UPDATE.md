@@ -130,3 +130,9 @@ sh run.sh export
 `data/quotes_backfill_status.json` 記錄兩市場滿 60 日檔數、逐檔缺少日期及來源錯誤。新上市、停牌、無成交、供應商缺漏或官方既有空值可能少於 60 筆，指標仍依實際可用資料計算。覆蓋不滿時查看 `COVERAGE_PARTIAL`；人工停止後可重跑。
 
 重新匯出會把已標記的 Yahoo 日 K 納入 `market_latest.json.dailyTechnicals`，不新增 Yahoo 的 `quote_reports`，也不把 Yahoo 列納入當日官方報價與對帳。要讓網站取得新版，沿用原 Cloud Sync 發布與遠端驗證流程。
+
+### 上櫃續補與結算日夜盤
+
+從 `deploy/pages` 更新 `install-minute-batch.py` 和 `minute_batch.py`，執行 `python3 install-minute-batch.py .` 和 `docker compose build collector`。然後重跑 `sh run.sh quotes-backfill`，舊進度中標為 `SOURCE_ERROR` 的股票會自動再排入，已滿 60 日或已完成的股票保留進度。Yahoo 日 K 回補使用單一 IPv4 HTTPS 連線，成功回應讀完後重用連線，每次請求至少間隔 3 秒。若 NAS 回報 Errno 99，會額外暫停 15 秒後處理下一檔，429 仍會依原有規則停止整批。回補後執行 `sh run.sh export` 並沿用既有發布流程。
+
+`premarket` 預設保留期交所官方盤後日報，資料尚未到齊時也會查詢官方公開報價。月契約在台北時間第三個週三 13:30 起排除，後續夜盤使用可取得的次月契約。缺少新契約時顯示待更新，日報與公開報價保留來源交易日和時段。特殊假日調整仍須對照期交所公告。

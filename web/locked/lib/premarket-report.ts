@@ -3,8 +3,22 @@ export const PREMARKET_MACRO=[['TWD=X','USD/TWD'],['^TNX','美國10年期公債�
 export const finite=(n:unknown):n is number=>typeof n==='number'&&Number.isFinite(n);
 export const pmNumber=(n:unknown,digits=2)=>finite(n)?n.toLocaleString('zh-TW',{minimumFractionDigits:digits,maximumFractionDigits:digits}):'尚無可核對數值';
 export const pmSigned=(n:unknown,suffix='')=>finite(n)?`${n>0?'+':''}${n.toFixed(2)}${suffix}`:'尚未取得';
+/** Also check the current clock: an old report can outlive its formerly valid contract. */
+export function activeTaifexMonth(month: string, tradeDate: string, now?: Date) {
+ if (!/^\d{6}$/.test(month)) return false;
+ const year=Number(month.slice(0,4)), m=Number(month.slice(4));
+ if (m<1 || m>12) return false;
+ const wednesday=15+(3-new Date(Date.UTC(year,m-1,15)).getUTCDay()+7)%7;
+ const expiry=month.slice(0,4)+'-'+month.slice(4)+'-'+String(wednesday);
+ if (!tradeDate || tradeDate>expiry) return false;
+ if (!now) return true;
+ const local=now.toLocaleDateString('sv-SE',{timeZone:'Asia/Taipei'});
+ const time=now.toLocaleTimeString('en-GB',{timeZone:'Asia/Taipei',hour12:false});
+ return local<expiry || local===expiry&&time<'13:30:00';
+}
+
 export function buildPremarketReport(input:any){
- const markets=PREMARKET_MARKETS.map(([symbol,name])=>({symbol,name,...(input?.markets||[]).find((q:any)=>q.symbol===symbol)})),macro=PREMARKET_MACRO.map(([symbol,name])=>({symbol,name,...(input?.macro||[]).find((q:any)=>q.symbol===symbol)})),night=input?.night||null,spot=input?.observations?.foreignSpot,net=input?.observations?.foreignFutures;
+ const markets=PREMARKET_MARKETS.map(([symbol,name])=>({symbol,name,...(input?.markets||[]).find((q:any)=>q.symbol===symbol)})),macro=PREMARKET_MACRO.map(([symbol,name])=>({symbol,name,...(input?.macro||[]).find((q:any)=>q.symbol===symbol)})),night=input?.night&&activeTaifexMonth(input.night.contractMonth,input.night.date,new Date())?input.night:null,spot=input?.observations?.foreignSpot,net=input?.observations?.foreignFutures;
  const quote=(s:string)=>markets.find(q=>q.symbol===s),fact=(s:string)=>{const q=quote(s);return finite(q?.changePercent)?`${q.name} ${pmSigned(q.changePercent,'%')}（${q.date}）`:`${q?.name||s} 尚無可核對報價`;},fx=macro[0],yield10=macro[1];
  const nightPending=!!night&&(night.awaitingUpdate||night.date<new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Taipei'}));
  const reference=finite(night?.reference)?`來源參考價 ${pmNumber(night.reference)}（非日盤最後成交）`:'來源漲跌參考價，未提供基準數值';

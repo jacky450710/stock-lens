@@ -269,6 +269,73 @@ def parse_yahoo_daily(doc, provider_symbol, name, dates, timezone, invalid):
     return parsed
 
 
+def daily_yahoo_connection(timeout=15):
+    """One persistent HTTPS socket. DNS selects IPv4, while TLS still verifies Yahoo's hostname."""
+    import errno
+    import http.client
+    import socket
+
+    connection = http.client.HTTPSConnection('query1.finance.yahoo.com', timeout=timeout)
+
+    def connect_ipv4(address, timeout, source_address=None):
+        addresses = socket.getaddrinfo(*address, family=socket.AF_INET, type=socket.SOCK_STREAM)
+        error = None
+        for family, kind, protocol, _, peer in addresses:
+            sock = socket.socket(family, kind, protocol)
+            try:
+                sock.settimeout(timeout)
+                if source_address:
+                    sock.bind(source_address)
+                sock.connect(peer)
+                return sock
+            except OSError as exc:
+                error = exc
+                sock.close()
+                if exc.errno == errno.EADDRNOTAVAIL:
+                    raise
+        raise error or OSError('YAHOO_IPV4_UNAVAILABLE')
+
+    connection._create_connection = connect_ipv4
+    return connection
+
+
+def read_daily_yahoo(connection, url, raw_dir, api):
+    import http.client
+    from urllib.error import HTTPError
+
+    invalid = api['Invalid']
+    path = urllib.parse.urlsplit(url)
+    if path.scheme != 'https' or path.netloc != connection.host:
+        raise invalid('HTTP_HOST_NOT_ALLOWED')
+    target = path.path+'?'+path.query
+    started = time.monotonic()
+    try:
+        connection.request('GET', target, headers={
+            'Accept': 'application/json', 'User-Agent': 'StockLensNAS/0.3 personal research',
+            'Connection': 'keep-alive',
+        })
+        with connection.getresponse() as response:
+            status = response.status
+            if status != 200:
+                raise invalid('HTTP_'+str(status)) from HTTPError(url, status, response.reason, response.headers, None)
+            content_type = response.getheader('Content-Type', '')
+            body = response.read(2_000_001)
+            if len(body) > 2_000_000:
+                raise invalid('HTTP_BYTE_LIMIT')
+    except (OSError, http.client.HTTPException, invalid) as error:
+        connection.close()
+        if isinstance(error, http.client.HTTPException):
+            raise OSError(str(error)) from error
+        raise
+    digest = api['digest'](body)
+    receipt = {'url': url, 'httpStatus': status, 'contentType': content_type, 'bytes': len(body),
+               'sha256': digest, 'fetchedAt': dt.datetime.now(api['TZ']).isoformat(),
+               'durationMs': int((time.monotonic()-started)*1000)}
+    api['write'](raw_dir/(digest+'.body'), body)
+    api['write'](raw_dir/(digest+'.'+str(time.time_ns())+'.receipt.json'), api['encoded'](receipt))
+    return body, receipt
+
+
 def backfill_daily_quotes(store, calendar, through, masters, output, args, api):
     """Resume a fixed market window, with one transaction per stock and no official updates."""
     invalid = api['Invalid']
@@ -283,6 +350,7 @@ def backfill_daily_quotes(store, calendar, through, masters, output, args, api):
     markets = {market: calendar.sessions(target, 60, market) for market in MARKETS}
     same_window = previous.get('datesByMarket') == markets
     attempted = dict(previous.get('attempted', {})) if same_window and not args.retry_incomplete else {}
+    attempted = {key: value for key, value in attempted.items() if value != 'SOURCE_ERROR'}
     failures = dict(previous.get('failures', {})) if same_window else {}
     resume_at = previous.get('retryAfterEpoch', 0)
     existing = defaultdict(set)
@@ -315,53 +383,57 @@ def backfill_daily_quotes(store, calendar, through, masters, output, args, api):
         return checkpoint('RATE_LIMIT_WAIT', resume_at)
     queue = [(m, s) for m, s in universe
              if len(existing[m, s]) < 60 and m+':'+s not in attempted]
-    http = api['HTTP'](store.raw_dir, timeout=15)
-    for index, (market, symbol) in enumerate(queue[:args.max_symbols]):
-        if index:
-            time.sleep(3)
-        provider_symbol = symbol+MARKETS[market]
-        key = market+':'+symbol
-        url = ('https://query1.finance.yahoo.com/v8/finance/chart/'+provider_symbol
-               +'?interval=1d&range=3mo&includePrePost=false')
-        try:
-            body, receipt = http.read(url)
-            rows = parse_yahoo_daily(api['official_json'](body, receipt), provider_symbol,
-                                    masters[market][symbol]['name'], set(markets[market]), api['TZ'], invalid)
-        except (invalid, ValueError, KeyError, OSError, TypeError) as error:
-            code = str(error)
-            failures[key] = code
-            if code == 'HTTP_429':
-                header = getattr(error.__cause__, 'headers', None)
-                value = (header.get('Retry-After', '') if header else '') or ''
-                delay = 900
-                try:
-                    if value.isdigit():
-                        delay = max(delay, int(value))
-                    elif value:
-                        from email.utils import parsedate_to_datetime
-                        delay = max(delay, parsedate_to_datetime(value).timestamp()-time.time())
-                except (ValueError, TypeError, OverflowError):
-                    pass
-                return checkpoint('HTTP_429_PAUSED', int(time.time()+delay)+1)
-            attempted[key] = 'SOURCE_ERROR'
-        else:
-            with store.db:
-                for date, row in rows.items():
-                    inserted = store.db.execute(
-                        'INSERT INTO quotes (market,date,symbol,data,source,raw_hash) VALUES (?,?,?,?,?,?) '
-                        'ON CONFLICT(market,date,symbol) DO NOTHING',
-                        (market, date, symbol, api['encoded'](row).decode(),
-                         DAILY_BACKFILL_SOURCE+url, receipt['sha256'])).rowcount
-                    if inserted:
-                        existing[market, symbol].add(date)
-                        saved += 1
-            attempted[key] = 'FETCHED'
-            failures.pop(key, None)
-        # Persist after each committed symbol; compute the full gap report only on exit.
-        api['write'](output, api['encoded']({
-            'state': 'IN_PROGRESS', 'through': target, 'datesByMarket': markets,
-            'attempted': attempted, 'failures': failures, 'retryAfterEpoch': 0}))
-    if len(queue) > args.max_symbols:
+    import errno
+    from contextlib import closing
+    with closing(daily_yahoo_connection()) as connection:
+        for index, (market, symbol) in enumerate(queue[:args.max_symbols]):
+            if index:
+                time.sleep(3)
+            provider_symbol = symbol+MARKETS[market]
+            key = market+':'+symbol
+            url = ('https://query1.finance.yahoo.com/v8/finance/chart/'+provider_symbol
+                   +'?interval=1d&range=3mo&includePrePost=false')
+            try:
+                body, receipt = read_daily_yahoo(connection, url, store.raw_dir, api)
+                rows = parse_yahoo_daily(api['official_json'](body, receipt), provider_symbol,
+                                        masters[market][symbol]['name'], set(markets[market]), api['TZ'], invalid)
+            except (invalid, ValueError, KeyError, OSError, TypeError) as error:
+                code = str(error)
+                failures[key] = code
+                if code == 'HTTP_429':
+                    header = getattr(error.__cause__, 'headers', None)
+                    value = (header.get('Retry-After', '') if header else '') or ''
+                    delay = 900
+                    try:
+                        if value.isdigit():
+                            delay = max(delay, int(value))
+                        elif value:
+                            from email.utils import parsedate_to_datetime
+                            delay = max(delay, parsedate_to_datetime(value).timestamp()-time.time())
+                    except (ValueError, TypeError, OverflowError):
+                        pass
+                    return checkpoint('HTTP_429_PAUSED', int(time.time()+delay)+1)
+                attempted[key] = 'SOURCE_ERROR'
+                if getattr(error, 'errno', None) == errno.EADDRNOTAVAIL:
+                    time.sleep(15)
+            else:
+                with store.db:
+                    for date, row in rows.items():
+                        inserted = store.db.execute(
+                            'INSERT INTO quotes (market,date,symbol,data,source,raw_hash) VALUES (?,?,?,?,?,?) '
+                            'ON CONFLICT(market,date,symbol) DO NOTHING',
+                            (market, date, symbol, api['encoded'](row).decode(),
+                             DAILY_BACKFILL_SOURCE+url, receipt['sha256'])).rowcount
+                        if inserted:
+                            existing[market, symbol].add(date)
+                            saved += 1
+                attempted[key] = 'FETCHED'
+                failures.pop(key, None)
+            # Persist after each committed symbol; compute the full gap report only on exit.
+            api['write'](output, api['encoded']({
+                'state': 'IN_PROGRESS', 'through': target, 'datesByMarket': markets,
+                'attempted': attempted, 'failures': failures, 'retryAfterEpoch': 0}))
+    if len(queue) > args.max_symbols or any(attempted.get(m+':'+symbol) == 'SOURCE_ERROR' for m, symbol in queue):
         state = 'RESUME_REQUIRED'
     else:
         state = 'COMPLETE' if all(len(existing[m, s]) == 60 for m, s in universe) else 'COVERAGE_PARTIAL'
@@ -508,7 +580,7 @@ def decorate_premarket_report(doc):
     summary = f"台指期{night['contractMonth']} {fmt(night.get('close'))} 點，{signed(night.get('change'))} 點；以來源時段與日期為準。" if night else '夜盤最新報價尚未取得；先參考有日期的國際股市與ADR資料。'
     doc.update(schemaVersion=2, dataCutoff=doc['generatedAt'], conclusion={'summary': summary, 'drivers': [fact('^SOX'), fact('TSM'), fact('NVDA')], 'rhythm': rhythm})
     doc['nightTable'] = [
-        {'item': '夜盤收盤', 'value': fmt(night.get('close'))+' 點'+(' · '+night['date'] if night else ''), 'comparison': night.get('source', '不以日盤或推估值替代')},
+        {'item': '夜盤最新（尚非收盤）' if night.get('quoteMode') == 'latest' else '夜盤收盤', 'value': fmt(night.get('close'))+' 點'+(' · '+night['date'] if night else ''), 'comparison': night.get('source', '不以日盤或推估值替代')},
         {'item': '夜盤區間', 'value': fmt(night.get('low'))+' ～ '+fmt(night.get('high')), 'comparison': '同一夜盤月契約的實際高低點'},
         {'item': '日盤最後成交 → 夜盤最後成交', 'value': fmt(night.get('dayClose'))+' → '+fmt(night.get('close')), 'comparison': '日盤 '+night.get('dayDate', '尚未取得')+'／夜盤 '+night.get('date', '尚未取得')},
         {'item': '夜盤漲跌', 'value': signed(night.get('change'))+' 點 / '+signed(night.get('changePercent'), '%'), 'comparison': '來源參考價 '+fmt(night.get('reference'))+'（非日盤最後成交）'}]
@@ -529,6 +601,60 @@ def decorate_premarket_report(doc):
     return doc
 
 
+def active_taifex_month(month, trade_date, now=None):
+    if not re.fullmatch(r'\d{6}', month):
+        return False
+    try:
+        fifteenth = dt.date(int(month[:4]), int(month[4:]), 15)
+        trade_date = dt.date.fromisoformat(trade_date)
+    except ValueError:
+        return False
+    expiry = fifteenth + dt.timedelta(days=(2-fifteenth.weekday()) % 7)
+    if trade_date > expiry:
+        return False
+    return (now is None or now.date() < expiry
+            or now.date() == expiry and now.time() < dt.time(13, 30))
+
+
+def taifex_night_quote(http, api, now, number):
+    url = 'https://mis.taifex.com.tw/futures/api/getQuoteList'
+    body, receipt = http.read(url, json_body={
+        'MarketType': '1', 'SymbolType': 'F', 'KindID': '1', 'CID': 'TXF',
+        'ExpireMonth': '', 'RowSize': '全部', 'PageNo': '', 'SortColumn': '', 'AscDesc': 'A',
+    })
+    report = api['official_json'](body, receipt)
+    rows = report.get('RtData', {}).get('QuoteList')
+    if not isinstance(rows, list):
+        raise ValueError('TAIFEX_LATEST_SCHEMA_UNAVAILABLE')
+    candidates = []
+    for row in rows:
+        symbol = str(row.get('SymbolID') or '').strip()
+        raw_time = re.sub(':', '', str(row.get('TradeTime') or ''))
+        raw_date = re.sub(r'\D', '', str(row.get('TradeDate') or ''))
+        if len(raw_date) == 7:
+            raw_date = str(int(raw_date[:3])+1911)+raw_date[3:]
+        if not re.fullmatch(r'TXF\d{6}', symbol) or not re.fullmatch(r'\d{5,6}', raw_time) or len(raw_date) != 8:
+            continue
+        time = raw_time.zfill(6)
+        try:
+            tick = dt.time(int(time[:2]), int(time[2:4]), int(time[4:]))
+        except ValueError:
+            continue
+        date = raw_date[:4]+'-'+raw_date[4:6]+'-'+raw_date[6:]
+        month, close = symbol[3:], number(row.get('CLastPrice'))
+        if (not (tick >= dt.time(15) or tick <= dt.time(5)) or
+                not active_taifex_month(month, date, now) or close is None or close <= 0):
+            continue
+        candidates.append({'symbol': 'TX', 'contractMonth': month, 'date': date,
+                           'quoteTime': tick.isoformat(), 'close': close,
+                           'high': number(row.get('CHighPrice')), 'low': number(row.get('CLowPrice')),
+                           'reference': number(row.get('CRefPrice')), 'change': number(row.get('CDiff')),
+                           'changePercent': number(row.get('CDiffRate')), 'session': '盤後',
+                           'quoteMode': 'latest', 'source': 'TAIFEX 公開報價／來源時刻，可能延遲',
+                           'url': url, 'rawHash': receipt['sha256'], 'fetchedAt': receipt['fetchedAt']})
+    return min(candidates, key=lambda row: (-dt.date.fromisoformat(row['date']).toordinal(), row['contractMonth']), default=None)
+
+
 def premarket(cfg, base, api):
     """Independent07:00 command; fixed public sources, no SQLite or new uploader."""
     from concurrent.futures import ThreadPoolExecutor
@@ -537,7 +663,7 @@ def premarket(cfg, base, api):
     raw_dir = base/cfg['raw_directory']
     root = base/cfg['output_directory']
     http = api['HTTP'](raw_dir, timeout=10)
-    http.allowed = set(http.allowed) | {'openapi.taifex.com.tw'}
+    http.allowed = set(http.allowed) | {'openapi.taifex.com.tw', 'mis.taifex.com.tw'}
     errors, markets = [], []
     def number(value):
         try:
@@ -613,6 +739,7 @@ def premarket(cfg, base, api):
             except Exception as error:
                 errors.append({'source': symbol, 'reason': str(error)})
     night = None
+    candidates = []
     url = 'https://openapi.taifex.com.tw/v1/DailyMarketReportFut'
     try:
         body, receipt = http.read(url)
@@ -655,22 +782,29 @@ def premarket(cfg, base, api):
                                'low': number(report.get('Low', report.get('最低價'))), 'reference': reference,
                                'source': 'TAIFEX 官方每日盤後行情', 'url': url,
                                'rawHash': receipt['sha256'], 'fetchedAt': receipt['fetchedAt']})
-        nights = [row for row in candidates if night_session.fullmatch(row['session'])]
+        nights = [row for row in candidates if night_session.fullmatch(row['session']) and active_taifex_month(row['contractMonth'], row['date'], now)]
         if nights:
             night = min(nights, key=lambda row: (-dt.date.fromisoformat(row['date']).toordinal(), row['contractMonth']))
-            # TAIFEX night trade dates are attributed to the next trading session.
-            days = [row for row in candidates if row['contractMonth'] == night['contractMonth']
-                    and row['date'] < night['date'] and day_session.fullmatch(row['session'])]
-            if days:
-                day = max(days, key=lambda row: row['date'])
-                night.update(dayClose=day['close'], dayDate=day['date'])
-            night['awaitingUpdate'] = night['date'] < now.date().isoformat()
-            if night['awaitingUpdate']:
-                errors.append({'source': 'TX', 'reason': 'TAIFEX_LATEST_NIGHT_PENDING', 'date': night['date']})
-        else:
-            errors.append({'source': 'TX', 'reason': 'TAIFEX_NIGHT_SESSION_NOT_PUBLISHED'})
     except Exception as error:
-        errors.append({'source': 'TX', 'reason': str(error)})
+        errors.append({'source': 'TX_DAILY', 'reason': str(error)})
+    if not night or night['date'] < now.date().isoformat():
+        try:
+            live = taifex_night_quote(http, api, now, number)
+            if live and (not night or live['date'] > night['date']):
+                night = live
+        except Exception as error:
+            errors.append({'source': 'TX_LATEST', 'reason': str(error)})
+    if night:
+        days = [row for row in candidates if row['contractMonth'] == night['contractMonth']
+                and row['date'] < night['date'] and day_session.fullmatch(row['session'])]
+        if days:
+            day = max(days, key=lambda row: row['date'])
+            night.update(dayClose=day['close'], dayDate=day['date'])
+        night['awaitingUpdate'] = night['date'] < now.date().isoformat()
+        if night['awaitingUpdate']:
+            errors.append({'source': 'TX', 'reason': 'TAIFEX_LATEST_NIGHT_PENDING', 'date': night['date']})
+    else:
+        errors.append({'source': 'TX', 'reason': 'TAIFEX_NIGHT_SESSION_NOT_PUBLISHED'})
     foreign_spot = None
     try:
         saved_market = json.loads((root/'market_latest.json').read_text()) if (root/'market_latest.json').is_file() else {}
@@ -703,7 +837,7 @@ def premarket(cfg, base, api):
     adr = next((row for row in markets if row['symbol'] == 'TSM'), None)
     if adr:
         notes.append(f"台積電 ADR {adr['date']} 收盤 {adr['changePercent']:+.2f}%，留意台股權值股與供應鏈開盤表現。")
-    if night:
+    if night and night.get('quoteMode') == 'closed':
         notes.append(f"台指期{night['contractMonth']}盤後 {night['date']} 收 {night['close']:,.0f} 點；此為已公告盤後報表，非即時報價。")
     now = dt.datetime.now(api['TZ'])
     macro = [row for row in markets if row['symbol'] in ('TWD=X', '^TNX')]

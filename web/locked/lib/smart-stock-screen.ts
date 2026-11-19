@@ -15,28 +15,58 @@ export function technicalScreenMetrics(symbol:string,market:ScreenMetric['market
 export function stockSignals(data:any){const days=(data?.resolvedInstitutionalData?.value?.days||data?.datasets?.institutional?.value?.days||data?.institutionalHistory||[]).slice().sort((a:any,b:any)=>a.date.localeCompare(b.date)),calendar=data?.resolvedInstitutionalData?.value?.calendarDates||data?.datasets?.institutional?.value?.calendarDates||data?.institutionalCalendar||days.map((d:any)=>d.date),last=days.at(-1),prior=days.slice(-21,-1).map((d:any)=>d.total).filter(numeric),mean=avg(prior.map(Math.abs)),labels:{text:string;tone:'buy'|'sell'|'neutral';date:string}[]=[];
  if(last&&prior.length>=4&&mean!==null&&Math.abs(last.total)>mean*1.5&&last.total!==0)labels.push({text:last.total>0?'🔴 法人異常大買':'🟢 法人異常大賣',tone:last.total>0?'buy':'sell',date:last.date});for(const [key,label] of [['trust','🔥 投信'],['foreign','🌊 外資']] as const){const n=observedStreak(days,key,calendar).days;if(n>=3)labels.push({text:`${label}連買 ${n} 日`,tone:'buy',date:last.date});}
  const t=technicalScreenMetrics(data?.id||'',data?.market==='上櫃'?'TPEx':'TWSE',data?.bars||[]),ratio=t.volumeRatio20??t.volumeRatio5;if(ratio!==null&&ratio!==undefined){if(ratio>1.5)labels.push({text:`⚡ 成交量暴增 (${ratio.toFixed(1)}倍)`,tone:'buy',date:t.date||''});else if(ratio<.5)labels.push({text:'❄️ 成交量明顯萎縮',tone:'neutral',date:t.date||''});}if(t.breakout20)labels.push({text:'📈 帶量突破月線',tone:'buy',date:t.date||''});return labels;}
+export function screenSymbol(value: unknown) {
+ return String(value ?? '').trim().replace(/\.(?:TWO|TW)$/i,'');
+}
+
+export function normalizeDailyScreenRecords(input: unknown): Record<string,ScreenMetric> {
+ const records: Record<string,ScreenMetric> = {};
+ if (!input || typeof input!=='object') return records;
+ for (const [key,value] of Object.entries(input)) {
+  if (!value || typeof value!=='object') continue;
+  const row=value as ScreenMetric, parts=key.split(':'), rawSymbol=row.symbol??parts.at(-1);
+  const symbol=screenSymbol(rawSymbol);
+  const marketByName:Record<string,ScreenMetric['market']>={TWSE:'TWSE',TPEx:'TPEx','上市':'TWSE','上櫃':'TPEx'};
+  const market=marketByName[row.market??(parts.length===2?parts[0]:'')]??
+   (/\.TWO$/i.test(String(rawSymbol))?'TPEx':/\.TW$/i.test(String(rawSymbol))?'TWSE':undefined);
+  if (!market || !/^[1-9]\d{3,5}$/.test(symbol) || !/^\d{4}-\d{2}-\d{2}$/.test(row.date??'')) continue;
+  const normalized={...row,market,symbol,r2Technical:true};
+  const id=market+':'+symbol;
+  if (!records[id] || row.date!>=records[id].date!) records[id]=normalized;
+ }
+ return records;
+}
+
 export function smartStockFacts(snapshot:TodaySnapshot|null,stocks:TodayStock[],metrics:Record<string,ScreenMetric>,conditions:Condition[]){
- const quotes=new Map(snapshot?.quotes.map(q=>[q.market+':'+q.symbol,q])||[]);
- return stocks.map(s=>{const days=[...s.days].sort((a,b)=>a.date.localeCompare(b.date)),last=days.at(-1),previousDay=days.at(-2),q=quotes.get(s.market+':'+s.symbol)||s.quote,m=metrics[s.market+':'+s.symbol],calendar=snapshot?.calendar||days.map(d=>d.date),fs=observedStreak(days,'foreign',calendar).days,ts=observedStreak(days,'trust',calendar).days;
+ const quotes=new Map(snapshot?.quotes.map(q=>[q.market+':'+screenSymbol(q.symbol),q])||[]);
+ return stocks.map(s=>{const days=[...s.days].sort((a,b)=>a.date.localeCompare(b.date)),last=days.at(-1),previousDay=days.at(-2),q=quotes.get(s.market+':'+screenSymbol(s.symbol))||s.quote,m=metrics[s.market+':'+screenSymbol(s.symbol)],calendar=snapshot?.calendar||days.map(d=>d.date),fs=observedStreak(days,'foreign',calendar).days,ts=observedStreak(days,'trust',calendar).days;
  let totalStreak=0;const direction=Math.sign(last?.total||0),expected=calendar.filter(d=>d<=(last?.date||''));for(const d of [...days].reverse()){if(!direction||Math.sign(d.total)!==direction||totalStreak&&expected.at(-1-totalStreak)!==d.date)break;totalStreak++;}totalStreak*=direction;
- const previous=days.slice(-21,-1),mean=avg(previous.map(d=>Math.abs(d.total))),sameDate=!!q?.date&&m?.date===q.date,price=q?.close??null,pct=q?.pct??null,quoteOpen=q&&'open'in q?q.open:null,open=numeric(quoteOpen)?quoteOpen:sameDate?m?.open:null,volume=q?.shares??null,ratio=sameDate?Math.max(m?.volumeRatio5??0,m?.volumeRatio20??0):null,ratioDays=(m?.volumeRatio5??0)>=(m?.volumeRatio20??0)?m?.volumeDays5:m?.volumeDays20;
+ const previous=days.slice(-21,-1),mean=avg(previous.map(d=>Math.abs(d.total))),sameDate=!!q?.date&&m?.date===q.date,technicalReady=!!m?.r2Technical||sameDate,technicalClose=m?.r2Technical?m.close:q?.close,price=q?.close??m?.close??null,pct=q?.pct??null,quoteOpen=q&&'open'in q?q.open:null,open=numeric(quoteOpen)?quoteOpen:sameDate?m?.open:null,volume=q?.shares??null,ratio=technicalReady?Math.max(m?.volumeRatio5??0,m?.volumeRatio20??0):null,ratioDays=(m?.volumeRatio5??0)>=(m?.volumeRatio20??0)?m?.volumeDays5:m?.volumeDays20;
  const truth:Partial<Record<Condition,boolean>>={foreignBuy:fs>=3,foreignSell:fs<=-3,trustBuy:ts>=3,trustSell:ts<=-3,totalBuy:totalStreak>=3,totalSell:totalStreak<=-3,together:!!last&&last.foreign>0&&last.trust>0,unusual:!!last&&previous.length>=4&&mean!==null&&last.total>mean*1.5};
  if(last&&previousDay&&expected.at(-2)===previousDay.date)truth.trustTurn=last.trust>0&&previousDay.trust<=0;
  if(last&&last.date===q?.date&&numeric(volume)&&volume>0)truth.participation=last.total/volume>.1;
- for(const key of ['ma5','ma10','ma20'] as const)if(sameDate&&numeric(m?.[key])&&numeric(price)&&(m?.[key==='ma5'?'ma5Days':key==='ma10'?'ma10Days':'ma20Days']??m?.availablePriceDays??0)>=Number(key.slice(2)))truth[key]=price>m![key]!;
- if(sameDate&&(m?.ma20Days??m?.availablePriceDays??0)>=20&&numeric(m?.ma5)&&numeric(m?.ma10)&&numeric(m?.ma20)){truth.aligned=m!.ma5!>m!.ma10!&&m!.ma10!>m!.ma20!;truth.tangled=(Math.max(m!.ma5!,m!.ma10!,m!.ma20!)/Math.min(m!.ma5!,m!.ma10!,m!.ma20!)-1)<.03;}
- if(sameDate&&(numeric(m?.volumeRatio5)&&(m?.volumeDays5??0)>=5||numeric(m?.volumeRatio20)&&(m?.volumeDays20??0)>=20))truth.volume=ratio!>1.5;
+ for(const key of ['ma5','ma10','ma20'] as const)if(technicalReady&&numeric(m?.[key])&&numeric(technicalClose)&&(m?.[key==='ma5'?'ma5Days':key==='ma10'?'ma10Days':'ma20Days']??m?.availablePriceDays??0)>=Number(key.slice(2)))truth[key]=technicalClose>m![key]!;
+ if(technicalReady&&(m?.ma20Days??m?.availablePriceDays??0)>=20&&numeric(m?.ma5)&&numeric(m?.ma10)&&numeric(m?.ma20)){truth.aligned=m!.ma5!>m!.ma10!&&m!.ma10!>m!.ma20!;truth.tangled=(Math.max(m!.ma5!,m!.ma10!,m!.ma20!)/Math.min(m!.ma5!,m!.ma10!,m!.ma20!)-1)<.03;}
+ if(technicalReady&&(numeric(m?.volumeRatio5)&&(m?.volumeDays5??Math.max(0,(m?.availablePriceDays??0)-1))>=5||numeric(m?.volumeRatio20)&&(m?.volumeDays20??Math.max(0,(m?.availablePriceDays??0)-1))>=20))truth.volume=ratio!>1.5;
  if(numeric(open)&&numeric(price))truth.red=price>open;
  if(numeric(pct))truth.strong=pct>4;
  if(numeric(price)&&numeric(pct))truth.limit=stockPriceLimit({symbol:s.symbol,close:price,pct,high:q&&'high'in q?q.high:undefined,hasTrade:volume===null?undefined:volume>0})==='up';
- if(truth.volume!==undefined&&truth.red!==undefined&&numeric(open)&&numeric(price))truth.bigRed=truth.volume&&truth.red&&(price/open-1)>.03;
- if(sameDate&&numeric(m?.high20)&&numeric(price))truth.high20=price>m!.high20!;
- if(sameDate&&numeric(m?.kdK)&&numeric(m?.kdD)&&numeric(m?.kdPrevK)&&numeric(m?.kdPrevD)){truth.kdCross=m.kdK>m.kdD&&m.kdPrevK<=m.kdPrevD;truth.kdLow=truth.kdCross&&m.kdK<40;if((m.availablePriceDays??0)>=11)truth.kdHigh=m.kdHigh3===true;}
- if(sameDate&&numeric(m?.dif)&&numeric(m?.dem)&&numeric(m?.osc)&&numeric(m?.previousOsc)){truth.macdTurn=m.osc>0&&m.previousOsc<=0;truth.macdBull=m.dif>0&&m.dem>0&&m.osc>0;}
- if(sameDate&&numeric(m?.rsi6)&&numeric(m?.rsi12))truth.rsiBull=m.rsi6>m.rsi12&&m.rsi6>60;
+ const technicalOpen=m?.r2Technical?m.open:open;
+ if(truth.volume!==undefined&&numeric(technicalOpen)&&technicalOpen>0&&numeric(technicalClose))truth.bigRed=truth.volume&&(technicalClose/technicalOpen-1)>.03;
+ if(technicalReady&&numeric(m?.high20)&&numeric(technicalClose))truth.high20=technicalClose>m.high20;
+ if(technicalReady){
+  if(numeric(m?.kdK)&&numeric(m?.kdD)&&numeric(m?.kdPrevK)&&numeric(m?.kdPrevD)){
+   truth.kdCross=m.kdK>m.kdD&&m.kdPrevK<=m.kdPrevD;
+   truth.kdLow=truth.kdCross&&m.kdK<40;
+  }
+  if(typeof m?.kdHigh3==='boolean'&&numeric(m.kdK)&&numeric(m.kdD))truth.kdHigh=m.kdHigh3;
+  if(numeric(m?.osc)&&numeric(m?.previousOsc))truth.macdTurn=m.osc>0&&m.previousOsc<=0;
+  if(numeric(m?.dif)&&numeric(m?.dem)&&numeric(m?.osc))truth.macdBull=m.dif>0&&m.dem>0&&m.osc>0;
+  if(numeric(m?.rsi6)&&numeric(m?.rsi12))truth.rsiBull=m.rsi6>m.rsi12&&m.rsi6>60;
+ }
  if(typeof m?.burger==='boolean'&&!!m.burgerDate&&m.burgerState!=='unavailable')truth.burger=m.burger;
  if(numeric(m?.pe))truth.pe=m.pe>0&&m.pe<15;if(numeric(m?.pb))truth.pb=m.pb>0&&m.pb<1.5;if(numeric(m?.yield))truth.yield=m.yield>4;if(numeric(m?.yoy)){truth.yoy=m.yoy>20;truth.yoy50=m.yoy>50;}if(typeof m?.revenueGrowing==='boolean')truth.growing=m.revenueGrowing;if(typeof m?.revenueHigh12==='boolean')truth.revenueHigh=m.revenueHigh12;
- const indicatorTag=(c:Condition)=>c.startsWith('kd')?`K ${m!.kdK!.toFixed(1)} / D ${m!.kdD!.toFixed(1)}`:c.startsWith('macd')?`DIF ${m!.dif!.toFixed(2)} / DEM ${m!.dem!.toFixed(2)} / OSC ${m!.osc!.toFixed(2)}`:c==='rsiBull'?`6RSI ${m!.rsi6!.toFixed(1)} / 12RSI ${m!.rsi12!.toFixed(1)}`:c==='burger'?m?.burgerValues||'':'';
+ const indicatorTag=(c:Condition)=>c.startsWith('kd')?`K ${m!.kdK!.toFixed(1)} / D ${m!.kdD!.toFixed(1)}`:c.startsWith('macd')?(numeric(m?.dif)&&numeric(m?.dem)?`DIF ${m.dif.toFixed(2)} / DEM ${m.dem.toFixed(2)} / OSC ${m.osc!.toFixed(2)}`:`OSC ${m!.osc!.toFixed(2)}`):c==='rsiBull'?`6RSI ${m!.rsi6!.toFixed(1)} / 12RSI ${m!.rsi12!.toFixed(1)}`:c==='burger'?m?.burgerValues||'':'';
  const unknown=conditions.filter(c=>truth[c]===undefined),matches=conditions.every(c=>truth[c]===true),tags=conditions.filter(c=>truth[c]===true).map(c=>c==='foreignBuy'?`外資連買${fs}日`:c==='trustBuy'?`投信連買${ts}日`:c==='volume'?`量增${ratio!.toFixed(1)}倍${ratioDays!==undefined?`（基準${ratioDays}日）`:''}`:smartConditions.find(v=>v[0]===c)![1]+(indicatorTag(c)?' · '+indicatorTag(c):''));
- return {...s,name:q&&'name'in q?String(q.name):s.name||s.symbol,date:last?.date,price,pct,amount:last&&numeric(price)?last.total*price:null,truth,unknown,matches,metrics:m,tags,foreignStreak:fs,trustStreak:ts,totalStreak};});
+ return {...s,symbol:screenSymbol(s.symbol),name:q&&'name'in q?String(q.name):s.name||s.symbol,date:last?.date,price,pct,amount:last&&numeric(price)?last.total*price:null,truth,unknown,matches,metrics:m,tags,foreignStreak:fs,trustStreak:ts,totalStreak};});
 }

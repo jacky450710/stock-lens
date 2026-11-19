@@ -103,6 +103,17 @@ def install(base):
         replace("SELECT data FROM quotes WHERE market=? AND date=? AND symbol=?",
                 "SELECT data FROM quotes WHERE market=? AND date=? AND symbol=? AND (source IS NULL OR source NOT GLOB \\'YAHOO_DAILY_BACKFILL:*\\')")
 
+    # Allow the read-only official TAIFEX quote query used by the premarket fallback.
+    if 'def read(self,url,*,json_body=None):' not in text:
+        replace('    def read(self,url):', '    def read(self,url,*,json_body=None):')
+        replace("        started=time.monotonic();request=urllib.request.Request(url,headers={'Accept':'application/json,text/html','User-Agent':'StockLensNAS/0.3 personal research'})",
+                """        headers={'Accept':'application/json,text/html','User-Agent':'StockLensNAS/0.3 personal research'}
+        if json_body is not None:
+            if url!='https://mis.taifex.com.tw/futures/api/getQuoteList':raise Invalid('HTTP_QUERY_POST_NOT_ALLOWED')
+            headers['Content-Type']='application/json'
+        started=time.monotonic()
+        request=urllib.request.Request(url,data=encoded(json_body) if json_body is not None else None,headers=headers)""")
+
     old_daily_call = 'minute_batch.export_daily_technicals(store,meta,globals())'
     if old_daily_call in text:
         replace(old_daily_call, 'minute_batch.export_daily_technicals(store,meta,globals(),market_dates)')
