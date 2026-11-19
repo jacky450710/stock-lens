@@ -98,7 +98,7 @@ export function StockHome({memberNavigation=false}:{memberNavigation?:boolean}){
   if(!detailSymbol||!enrichChips||busy||refreshingStock)return;
   let active=true;
   const controller=new AbortController();
-  const datasets=enrich?['valuation','company','institutional','etf']:['institutional','etf'];
+  const datasets=enrich?['institutional','valuation','company','etf']:['institutional','etf'];
   async function loadDetails(){
    for(const dataset of datasets){
     if(!active||secondaryLoaded.current.has(dataset))continue;
@@ -125,13 +125,13 @@ export function StockHome({memberNavigation=false}:{memberNavigation?:boolean}){
   async function loadRevenue(){
    if(!enrich||revenueCompleted.current===detailSymbol)return;
    try{
-    await loadRevenueHistory(detailSymbol,controller.signal,state=>{
+    const result=await loadRevenueHistory(detailSymbol,controller.signal,state=>{
      if(!active||!state.rows.length)return;
      setData((old:any)=>old?.id===detailSymbol?{...old,revenue:state.rows,revenueHistory:state.rows,revenueMonth:state.anchor,
       revenueTrends:{threeMonth:state.rows.slice(-3),sixMonth:state.rows.slice(-6)},
       datasets:{...old.datasets,revenue:{value:state,dataDate:state.anchor,status:state.complete?'ready':'partial'}}}:old);
-    });
-    if(active)revenueCompleted.current=detailSymbol;
+    },fetch,sourceData.revenueHistory||[]);
+    if(active){revenueCompleted.current=detailSymbol;if(!result?.rows.length)setDetailsError(old=>old.includes('revenue')?old:[...old,'revenue']);}
    }catch{if(active){revenueCompleted.current=detailSymbol;setDetailsError(old=>old.includes('revenue')?old:[...old,'revenue']);}}
   }
   void loadDetails();void loadRevenue();

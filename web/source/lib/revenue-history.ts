@@ -1,3 +1,4 @@
+import {decodeStockName} from './stock-display';
 import {revenueSeries} from './revenue-series';
 import {validateBeforeWrite,markDatasetPublished} from './dataset-publication';
 import {env} from 'cloudflare:workers';
@@ -8,13 +9,16 @@ const num=(v:unknown)=>{if(v===null||v===undefined||String(v).trim()===''||/^[-�
 export {revenueSeries} from './revenue-series';
 export function revenueTrends(rows:any[]){return {threeMonth:rows.slice(-3),sixMonth:rows.slice(-6)}}
 export function historicalRevenueMonths(now=new Date(),count=36){const today=now.toLocaleDateString('sv-SE',{timeZone:'Asia/Taipei'}),[y,m]=today.split('-').map(Number);return Array.from({length:count},(_,i)=>new Date(Date.UTC(y,m-2-i,1)).toISOString().slice(0,7))}
-const text=(s:string)=>s.replace(/<[^>]*>/g,' ').replace(/&nbsp;|&#160;/gi,' ').replace(/&#(\d+);/g,(_,n)=>String.fromCodePoint(+n)).replace(/&amp;/g,'&').replace(/\s+/g,' ').trim();
+const text=(s:string)=>decodeStockName(s.replace(/<[^>]*>/g,' ')).replace(/\s+/g,' ').trim();
 /** Official MOPS monthly reports: monetary columns are NT$ thousands. */
-export function parseMopsRevenue(html:string,month:string){
+export function parseMopsRevenue(html:string,month:string,requirePeriod=false){
  if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))throw Error('REVENUE_MONTH_INVALID');
- const declared=text(html).match(/(\d{3,4})年\s*(\d{1,2})月/);if(declared){const year=Number(declared[1])+(declared[1].length===3?1911:0);if(`${year}-${declared[2].padStart(2,'0')}`!==month)throw Error('MOPS_REVENUE_MONTH_MISMATCH');}
+ const heading=text(html.slice(0,65_536));
+ const declared=heading.match(/(\d{3,4})\s*年\s*(\d{1,2})\s*月/);
+ if(!declared&&requirePeriod)throw Error('MOPS_REVENUE_MONTH_UNVERIFIED');
+ if(declared){const year=Number(declared[1])+(declared[1].length===3?1911:0);if(`${year}-${declared[2].padStart(2,'0')}`!==month)throw Error('MOPS_REVENUE_MONTH_MISMATCH');}
  const rows:any[]=[];
- for(const tr of html.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)){const cells=[...tr[1].matchAll(/<td\b[^>]*>([\s\S]*?)<\/td>/gi)].map(c=>text(c[1]));if(cells.length<7||!/^\d{4,6}$/.test(cells[0]))continue;const revenue=num(cells[2]);if(revenue===null||revenue<0)continue;rows.push({symbol:cells[0],month,revenue:revenue*1000,priorMonthRevenue:num(cells[3])===null?null:num(cells[3])!*1000,priorYearRevenue:num(cells[4])===null?null:num(cells[4])!*1000,mom:num(cells[5]),yoy:num(cells[6]),source:'MOPS 歷史月營收公告'})}
+ for(const tr of html.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)){const cells=[...tr[1].matchAll(/<t[dh]\b[^>]*>([\s\S]*?)<\/t[dh]>/gi)].map(c=>text(c[1]));if(cells.length<7||!/^\d{4,6}$/.test(cells[0]))continue;const revenue=num(cells[2]);if(revenue===null||revenue<0)continue;rows.push({symbol:cells[0],month,revenue:revenue*1000,priorMonthRevenue:num(cells[3])===null?null:num(cells[3])!*1000,priorYearRevenue:num(cells[4])===null?null:num(cells[4])!*1000,mom:num(cells[5]),yoy:num(cells[6]),source:'MOPS 歷史月營收公告'})}
  if(!rows.length)throw Error('MOPS_REVENUE_REPORT_EMPTY');return rows;
 }
 /** MOPS archive uses Big5 on historical reports. Decode before parsing, not UTF-8 replacement text. */

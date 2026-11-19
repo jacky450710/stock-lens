@@ -130,6 +130,8 @@ export async function pagesStockResource(resource:MarketResource,symbol:string,o
   resource==='history'&&options.get('recordHistory')!=='1'?null:readNasStockPublication(symbol,market,force,resource==='stock'||resource==='summary').catch(()=>null),
  ]);
  const dailyTechnical=publication?.dailyTechnical||null;
+ const revenueHistory=publication?.revenueHistory;
+ const publishedRevenue=revenueHistory?.length?{revenueHistory}:{};
  let quote=publication?.quote,base=saved?.data,updatedAt=saved?.updatedAt||null;
  let bars:any[]=[],adjusted:any=null,revision:any=null;
  function history(raw:any[],candidate:any,version:any){
@@ -167,18 +169,18 @@ export async function pagesStockResource(resource:MarketResource,symbol:string,o
  const completedPublication=resource==='stock'&&quote&&completeR2StockAnalysis({id:symbol,market,quote,dailyTechnical},symbol,market,quote.tradeDate);
  if(completedPublication){
   const analysis=bars.length>=60?analyze(bars,symbol):null;
-  const data=withStockAnalysisData({...base,id:symbol,name:stock.name,market,bars:analysis?bars:[],adjustedBars:adjusted,adjustmentVersion:revision,
+  const data=withStockAnalysisData({...base,...publishedRevenue,id:symbol,name:stock.name,market,bars:analysis?bars:[],adjustedBars:adjusted,adjustmentVersion:revision,
    quote,latestOfficialQuote:quote,dailyTechnical,analysis,summaryOnly:!analysis,priceDataDate:quote.tradeDate,source:quote.source});
   return {data:{...data,analysisStatus:'partial',analysisChargeable:true},effectiveDate:quote.tradeDate,snapshotUpdatedAt:Date.parse(quote.fetchedAt||'')||updatedAt};
  }
  if(bars.length>=60&&(resource==='stock'||resource==='secondary')){
   const date=bars.at(-1).date;
-  const data=withStockAnalysisData({...base,id:symbol,name:stock.name,market,bars,adjustedBars:adjusted,adjustmentVersion:revision,
+  const data=withStockAnalysisData({...base,...publishedRevenue,id:symbol,name:stock.name,market,bars,adjustedBars:adjusted,adjustmentVersion:revision,
    analysis:analyze(bars,symbol),dailyTechnical,quote,latestOfficialQuote:quote,summaryOnly:false,secondaryPending:false,needsRevalidation:false});
   return {data,effectiveDate:date,snapshotUpdatedAt:updatedAt};
  }
  if(!quote)throw new MarketReaderError('R2_STOCK_QUOTE_UNAVAILABLE');
- const data=withStockAnalysisData({id:symbol,name:quote.name||stock.name,market,bars:[],quote,latestOfficialQuote:quote,
+ const data=withStockAnalysisData({id:symbol,name:quote.name||stock.name,market,bars:[],quote,latestOfficialQuote:quote,...publishedRevenue,
   summaryOnly:true,analysis:null,dailyTechnical,source:quote.source,priceDataDate:quote.tradeDate});
  return {data,effectiveDate:quote.tradeDate,snapshotUpdatedAt:Date.parse(quote.fetchedAt||'')||updatedAt};
 }

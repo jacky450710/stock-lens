@@ -56,10 +56,21 @@ export function decisionOverview(data:any,newsOverride?:any){
   if(a.resistance>0&&a.resistance>=close){const distance=(a.resistance/close-1)*100;risk.push(signal('前方壓力距離',distance,100-distance*25,1,'clamp(100 − 壓力距離% × 25)'));}
  }
  const days=validations.institutional.valid?(values.institutional.days||values.institutional.canonicalDays||[]):[];
- const windows=institutionalPeriods(days,values.institutional?.calendarDates||[],days.at(-1)?.date||'',!!values.institutional?.calendarDates?.length),verifiedWindow=(n:number)=>windows.find(w=>w.period===n)?.complete===true;
+ const windows=institutionalPeriods(days,values.institutional?.calendarDates||[],days.at(-1)?.date||'',values.institutional?.calendarVerified!==false&&!!values.institutional?.calendarDates?.length),verifiedWindow=(n:number)=>windows.find(w=>w.period===n)?.complete===true;
  const dateVolume=new Map(bars.map((b:any)=>[b.date,b.volume]));
  for(const period of [5,10,20]){if(!verifiedWindow(period))continue;const window=days.slice(-period);if(window.length!==period||!window.every((d:any)=>finite(d.total)))continue;const volume=window.reduce((n:number,d:any)=>n+Number(dateVolume.get(d.date)||0),0);if(volume<=0||window.some((d:any)=>!dateVolume.has(d.date)))continue;const ratio=window.reduce((n:number,d:any)=>n+d.total,0)/volume*100;chip.push(signal(`${period} 日法人淨買占成交量`,ratio,scaled(ratio,4),1,'clamp(50 + 最近 N 有效交易日法人淨買/同期原始成交股數% × 4)'));}
  const five=days.slice(-5);if(verifiedWindow(5)&&five.length===5&&five.every((d:any)=>dateVolume.has(d.date))){const volume=five.reduce((n:number,d:any)=>n+Number(dateVolume.get(d.date)),0);if(volume>0)for(const [key,label]of[['foreign','外資'],['trust','投信'],['dealer','自營商']])if(five.every((d:any)=>finite(d[key]))){const ratio=five.reduce((n:number,d:any)=>n+d[key],0)/volume*100;chip.push(signal(`${label}近 5 日買賣方向`,ratio,scaled(ratio,4),1,'clamp(50 + 最近 5 日該法人淨買/同期原始成交股數% × 4)'));}}
+ // A shorter sample still supports direction when the longer
+ // volume-normalized windows cannot be evaluated.
+ if(!chip.length){
+  for(const period of [1,3]){
+   const window=windows.find(w=>w.period===period);
+   if(!window||window.availableDays!==period||window.endDate!==days.at(-1)?.date||!finite(window.partialTotal))continue;
+   const net=window.partialTotal,scope=window.complete?period+' 日':period+' 筆有效日';
+   chip.push(signal(scope+'法人合計（張）',net/1000,50+20*Math.sign(net),period===3?1.5:.5,
+    '以實際淨股數判斷方向：買超 70、中性 50、賣超 30；3 日優先於 1 日'));
+  }
+ }
  if(verifiedWindow(5)&&days.length>=5&&bars.length>=6){const window=days.slice(-5),net=window.every((d:any)=>finite(d.total))?window.reduce((n:number,d:any)=>n+d.total,0):null;if(net!==null){const rise=close>bars.at(-6).close;risk.push(signal('價格與法人方向',net,rise&&net<0?100:0,1,'近 5 日價格上漲且法人淨賣 → 100，否則 0'));}}
  const rows=validations.revenue.valid?revenueSeries(values.revenue.rows):[],latest=rows.at(-1);
  if(latest){if(finite(latest.yoy))fund.push(signal('營收年增',latest.yoy,scaled(latest.yoy,1),1,'clamp(50 + 同比營收年增%)'));if(finite(latest.mom))fund.push(signal('營收月增',latest.mom,scaled(latest.mom,2),1,'clamp(50 + 同比營收月增% × 2)'));

@@ -1,3 +1,4 @@
+import {revenueSeries} from './revenue-series';
 import {marketIndexReading} from './today-market-summary';
 import {activeTaifexMonth} from './premarket-report';
 import {normalizeDailyScreenRecords,type ScreenMetric} from './smart-stock-screen';
@@ -113,7 +114,7 @@ export async function readNasStockPublication(symbol:string,market:'上市'|'上
   const warm=todayMarketCache&&Date.now()-todayMarketCache.at<60_000?todayMarketCache.value:null;
   const row=warm?.stocks.find(r=>r.symbol===symbol&&r.market===code);
   const quote=row&&nasStockQuote({...row,date:row.tradeDate,shares:row.volume,pct:row.changePercent},warm?.fetchedAt);
-  if(quote)return {quote,dailyTechnical:null};
+  if(quote)return {quote,dailyTechnical:null,revenueHistory:[]};
  }
  const env=marketReaderEnvironment();
  if(!nasR2Configured(env))return null;
@@ -136,5 +137,13 @@ export async function readNasStockPublication(symbol:string,market:'上市'|'上
  const row=withDailyChange(selected.stocks),metric=selected.records as ScreenMetric|undefined;
  const quote=row?nasStockQuote({...row,symbol,market:code,date:row.date||row.tradeDate,close:num(row.close),open:num(row.open),high:num(row.high),low:num(row.low),shares:num(row.shares??row.volume),pct:row.changePercent},uploaded):null;
  const dailyTechnical=metric?.date&&validDate(metric.date)&&metric.date<=latestCompletedDate()?metric:null;
- return {quote,dailyTechnical};
+ const company=row?.fundamentals,embedded=row?.datasets?.revenue?.value??company?.revenueHistory??row?.revenueHistory??company?.revenue??row?.revenue;
+ const items=Array.isArray(embedded)?embedded:Array.isArray(embedded?.rows)?embedded.rows:embedded&&typeof embedded==='object'?[embedded]:[];
+ const revenueHistory=revenueSeries(items.flatMap((r:any)=>{
+  if(!r||r.symbol!=null&&String(r.symbol)!==symbol||r.market!=null&&r.market!==market&&r.market!==code||
+   r.verified!==true&&embedded?.verified!==true||r.unit&&r.unit!=='TWD')return [];
+  const source=r.source||embedded?.source,fetchedAt=r.fetchedAt||embedded?.fetchedAt||uploaded;
+  return source&&Number.isFinite(Date.parse(fetchedAt||''))?[{...r,symbol,market,source,fetchedAt,verified:true}]:[];
+ })).filter(r=>Number.isSafeInteger(r.revenue)).slice(-24);
+ return {quote,dailyTechnical,revenueHistory};
 }
