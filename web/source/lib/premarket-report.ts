@@ -17,8 +17,22 @@ export function activeTaifexMonth(month: string, tradeDate: string, now?: Date) 
  return local<expiry || local===expiry&&time<'13:30:00';
 }
 
+/** Keep the closing cohort on one NY session, including when a refresh returns an older bar. */
+export function alignPremarketUS(rows:any[], retained:any[]=[]){
+ const all=[...rows,...retained].filter(row=>row&&finite(row.close)&&/^\d{4}-\d{2}-\d{2}$/.test(row.date));
+ const usTradeDate=all.map(row=>row.date).sort().at(-1)||null;
+ const markets=PREMARKET_MARKETS.map(([symbol,name])=>{
+  const current=rows.find(row=>row.symbol===symbol&&row.date===usTradeDate&&finite(row.close));
+  const previous=all.find(row=>row.symbol===symbol&&row.date===usTradeDate);
+  if(current)return current;
+  if(previous)return {...previous,retained:true};
+  return {symbol,name,date:usTradeDate,unavailable:true};
+ });
+ return {markets,usTradeDate};
+}
+
 export function buildPremarketReport(input:any){
- const markets=PREMARKET_MARKETS.map(([symbol,name])=>({symbol,name,...(input?.markets||[]).find((q:any)=>q.symbol===symbol)})),macro=PREMARKET_MACRO.map(([symbol,name])=>({symbol,name,...(input?.macro||[]).find((q:any)=>q.symbol===symbol)})),night=input?.night&&activeTaifexMonth(input.night.contractMonth,input.night.date,new Date())?input.night:null,spot=input?.observations?.foreignSpot,net=input?.observations?.foreignFutures;
+ const {markets,usTradeDate}=alignPremarketUS(input?.markets||[]),macro=PREMARKET_MACRO.map(([symbol,name])=>({symbol,name,...(input?.macro||[]).find((q:any)=>q.symbol===symbol)})),night=input?.night&&activeTaifexMonth(input.night.contractMonth,input.night.date,new Date())?input.night:null,spot=input?.observations?.foreignSpot,net=input?.observations?.foreignFutures;
  const quote=(s:string)=>markets.find(q=>q.symbol===s),fact=(s:string)=>{const q=quote(s);return finite(q?.changePercent)?`${q.name} ${pmSigned(q.changePercent,'%')}（${q.date}）`:`${q?.name||s} 尚無可核對報價`;},fx=macro[0],yield10=macro[1];
  const nightPending=!!night&&(night.awaitingUpdate||night.date<new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Taipei'}));
  const reference=finite(night?.reference)?`來源參考價 ${pmNumber(night.reference)}（非日盤最後成交）`:'來源漲跌參考價，未提供基準數值';
@@ -44,5 +58,5 @@ export function buildPremarketReport(input:any){
   {indicator:'USD/TWD',value:finite(fx.close)?`${pmNumber(fx.close)}（${fx.date}）`:'尚未取得',observation:'報價為每美元兌新台幣；留意匯率與外資風險偏好。'},
   {indicator:'美國10年期公債殖利率',value:finite(yield10.close)?`${pmNumber(yield10.close)}%（${yield10.date}）`:'尚未取得',observation:'Yahoo ^TNX顯示值以百分點呈現，未做額外倍數換算。'}
  ];
- return {...input,schemaVersion:2,markets,macro,night,nightPending,dataCutoff:input?.generatedAt,conclusion:{summary:night?`台指期${night.contractMonth} ${pmNumber(night.close)} 點，${pmSigned(night.change)} 點；以來源時段與日期為準。`:'夜盤最新報價尚未取得；先參考有日期的國際股市與ADR資料。',drivers:[fact('^SOX'),fact('TSM'),fact('NVDA')],rhythm},nightTable,nightLevels:[{label:'盤勢格式判斷',value:rhythm},{label:'關鍵支撐',value:finite(night?.low)?`${pmNumber(night.low)}（夜盤低點，觀察參考）`:'尚未取得，不推算價位'},{label:'關鍵壓力',value:finite(night?.high)?`${pmNumber(night.high)}（夜盤高點，觀察參考）`:'尚未取得，不推算價位'},{label:'結算提醒',value:settlement}],focus,watch};
+ return {...input,schemaVersion:2,markets,usTradeDate,macro,night,nightPending,dataCutoff:input?.generatedAt,conclusion:{summary:night?`台指期${night.contractMonth} ${pmNumber(night.close)} 點，${pmSigned(night.change)} 點；以來源時段與日期為準。`:'夜盤最新報價尚未取得；先參考有日期的國際股市與ADR資料。',drivers:[fact('^SOX'),fact('TSM'),fact('NVDA')],rhythm},nightTable,nightLevels:[{label:'盤勢格式判斷',value:rhythm},{label:'關鍵支撐',value:finite(night?.low)?`${pmNumber(night.low)}（夜盤低點，觀察參考）`:'尚未取得，不推算價位'},{label:'關鍵壓力',value:finite(night?.high)?`${pmNumber(night.high)}（夜盤高點，觀察參考）`:'尚未取得，不推算價位'},{label:'結算提醒',value:settlement}],focus,watch};
 }

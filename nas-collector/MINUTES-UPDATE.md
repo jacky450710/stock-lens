@@ -136,3 +136,9 @@ sh run.sh export
 從 `deploy/pages` 更新 `install-minute-batch.py` 和 `minute_batch.py`，執行 `python3 install-minute-batch.py .` 和 `docker compose build collector`。然後重跑 `sh run.sh quotes-backfill`，舊進度中標為 `SOURCE_ERROR` 的股票會自動再排入，已滿 60 日或已完成的股票保留進度。Yahoo 日 K 回補使用單一 IPv4 HTTPS 連線，成功回應讀完後重用連線，每次請求至少間隔 3 秒。若 NAS 回報 Errno 99，會額外暫停 15 秒後處理下一檔，429 仍會依原有規則停止整批。回補後執行 `sh run.sh export` 並沿用既有發布流程。
 
 `premarket` 預設保留期交所官方盤後日報，資料尚未到齊時也會查詢官方公開報價。月契約在台北時間第三個週三 13:30 起排除，後續夜盤使用可取得的次月契約。缺少新契約時顯示待更新，日報與公開報價保留來源交易日和時段。特殊假日調整仍須對照期交所公告。
+
+### 美股盤前收盤日對齊
+
+從 `deploy/pages` 更新 `install-minute-batch.py` 和 `minute_batch.py`，執行 `python3 install-minute-batch.py .`、`docker compose build collector`，再執行 `sh run.sh premarket`。日 K 的 UTC 午夜日期標籤保留該日期，正常開盤時間戳轉成紐約交易日。缺最後一根日 K 時，可用同日已到收盤時間的例行盤報價，比較上一交易日的日 K 收盤。
+
+`usTradeDate` 是本次美股摘要使用的紐約交易日。若供應商個別代號較慢，會沿用先前已取得的同日收盤，或標示該交易日待更新。例如指數是 11/18 而個股只回 11/17 時，個股的舊漲跌不會混入 11/18 摘要。

@@ -559,7 +559,7 @@ def decorate_premarket_report(doc):
     stocks = [('^DJI', '道瓊'), ('^GSPC', 'S&P 500'), ('^IXIC', '那斯達克'), ('^SOX', '費城半導體'), ('TSM', '台積電 ADR'), ('UMC', '聯電 ADR'), ('ASX', '日月光 ADR'), ('NVDA', '輝達'), ('TSLA', '特斯拉')]
     names = {symbol: name for symbol, name in stocks}
     lookup = {row['symbol']: row for row in doc['markets']}
-    doc['markets'] = [{'symbol': symbol, 'name': name, **lookup.get(symbol, {'unavailable': True})} for symbol, name in stocks]
+    doc['markets'] = [{'symbol': symbol, 'name': name, **lookup.get(symbol, {'unavailable': True, 'date': doc.get('usTradeDate')})} for symbol, name in stocks]
     macros = {row['symbol']: row for row in doc.get('macro', [])}
     doc['macro'] = [{'symbol': symbol, 'name': name, **macros.get(symbol, {'unavailable': True})} for symbol, name in [('TWD=X', 'USD/TWD'), ('^TNX', '美國10年期公債殖利率')]]
     def numeric(value):
@@ -705,31 +705,47 @@ def premarket(cfg, base, api):
         trading_date = now_ny.date().isoformat()
         regular = row['meta'].get('currentTradingPeriod', {}).get('regular') or {}
         start, end = regular.get('start'), regular.get('end')
-        has_session = (type(start) is int and type(end) is int and end > start
-                       and dt.datetime.fromtimestamp(start, ny).date().isoformat() == trading_date)
-        session_ended = now.timestamp() >= end if has_session else now_ny.time() >= dt.time(16)
+        session_date = (dt.datetime.fromtimestamp(start, ny).date().isoformat()
+                        if type(start) is int and type(end) is int and end > start else None)
+
+        def close_reached(date, timestamp):
+            return (timestamp >= end if session_date == date
+                    else dt.datetime.fromtimestamp(timestamp, ny).time() >= dt.time(16))
+
         observations = {}
         for timestamp, value in zip(row.get('timestamp', []), quotes[0].get('close', [])):
             close = number(value)
             if close is None or close <= 0 or type(timestamp) is not int or timestamp > now.timestamp():
                 continue
-            date = dt.datetime.fromtimestamp(timestamp, ny).date().isoformat()
-            if date > trading_date or (date == trading_date and not session_ended):
+            # Preserve a UTC-midnight daily date label; ordinary session times use NY.
+            zone = dt.timezone.utc if timestamp % 86400 == 0 else ny
+            date = dt.datetime.fromtimestamp(timestamp, zone).date().isoformat()
+            if date > trading_date or (date == trading_date and not close_reached(date, now.timestamp())):
                 continue
             if date not in observations or timestamp > observations[date][0]:
                 observations[date] = (timestamp, close)
+
+        market_time = row['meta'].get('regularMarketTime')
+        market_price = number(row['meta'].get('regularMarketPrice'))
+        closing_quote = False
+        if type(market_time) is int and market_time <= now.timestamp() and market_price and market_price > 0:
+            market_date = dt.datetime.fromtimestamp(market_time, ny).date().isoformat()
+            if market_date > max(observations, default='') and close_reached(market_date, market_time):
+                observations[market_date] = (market_time, market_price)
+                closing_quote = True
+
         dates = sorted(observations)
         if len(dates) < 2:
             raise ValueError('PREMARKET_PREVIOUS_CLOSE_MISSING')
         previous_date, date = dates[-2:]
         previous, close = observations[previous_date][1], observations[date][1]
-        close_time = (dt.datetime.fromtimestamp(end, dt.timezone.utc).isoformat()
-                      if has_session and date == trading_date else None)
+        close_stamp = market_time if closing_quote else end if session_date == date else None
+        close_time = dt.datetime.fromtimestamp(close_stamp, dt.timezone.utc).isoformat() if close_stamp is not None else None
         return {'symbol': symbol, 'name': name, 'date': date, 'close': close, 'mode': 'closed',
                 'quoteTime': close_time, 'previousClose': previous,
                 'change': close-previous, 'changePercent': (close-previous)/previous*100,
-                'source': 'Yahoo Finance daily chart / completed US session', 'url': url,
-                'rawHash': receipt['sha256'], 'fetchedAt': receipt['fetchedAt']}
+                'source': 'Yahoo Finance regular-market closing quote' if closing_quote else 'Yahoo Finance daily close',
+                'url': url, 'rawHash': receipt['sha256'], 'fetchedAt': receipt['fetchedAt']}
     instruments = [('^DJI', '道瓊'), ('^GSPC', 'S&P 500'), ('^IXIC', '那斯達克'), ('^SOX', '費城半導體'), ('TSM', '台積電 ADR'), ('UMC', '聯電 ADR'), ('ASX', '日月光 ADR'), ('NVDA', '輝達'), ('TSLA', '特斯拉'), ('TWD=X', 'USD/TWD'), ('^TNX', '美國10年期公債殖利率')]
     with ThreadPoolExecutor(max_workers=3) as pool:
         tasks = [(symbol, pool.submit(us_close, (symbol, name))) for symbol, name in instruments]
@@ -738,6 +754,30 @@ def premarket(cfg, base, api):
                 markets.append(task.result())
             except Exception as error:
                 errors.append({'source': symbol, 'reason': str(error)})
+    us_symbols = {symbol for symbol, _ in instruments} - {'TWD=X', '^TNX'}
+    prior_path = root/'premarket_latest.json'
+    prior = []
+    try:
+        prior = [row for row in json.loads(prior_path.read_bytes()).get('markets', [])
+                 if row.get('symbol') in us_symbols and row.get('mode') != 'latest'
+                 and row.get('date') and number(row.get('close')) is not None]
+    except (OSError, ValueError, AttributeError):
+        pass
+    daily = {row['symbol']: row for row in markets if row['symbol'] in us_symbols}
+    us_date = max((row['date'] for row in [*daily.values(), *prior]), default=None)
+    if us_date:
+        for row in prior:
+            if row['date'] == us_date and daily.get(row['symbol'], {}).get('date') != us_date:
+                daily[row['symbol']] = {**row, 'retained': True}
+        markets = [row for row in markets if row['symbol'] not in us_symbols]
+        for symbol, name in instruments:
+            if symbol not in us_symbols:
+                continue
+            row = daily.get(symbol)
+            if row and row['date'] == us_date:
+                markets.append(row)
+            else:
+                errors.append({'source': symbol, 'reason': 'US_SESSION_CLOSE_PENDING', 'date': us_date})
     night = None
     candidates = []
     url = 'https://openapi.taifex.com.tw/v1/DailyMarketReportFut'
@@ -844,7 +884,7 @@ def premarket(cfg, base, api):
     markets = [row for row in markets if row['symbol'] not in ('TWD=X', '^TNX')]
     doc = {'documentType': 'premarket-summary', 'generationId': 'premarket-'+now.strftime('%Y%m%dT%H%M%S%f'),
            'tradeDate': now.date().isoformat(), 'generatedAt': now.isoformat(), 'timezone': 'Asia/Taipei',
-           'status': 'PARTIAL' if errors else 'COMPLETE', 'mode': 'closed-snapshot', 'markets': markets, 'macro': macro, 'night': night,
+           'status': 'PARTIAL' if errors else 'COMPLETE', 'usTradeDate': us_date, 'mode': 'closed-snapshot', 'markets': markets, 'macro': macro, 'night': night,
            'observations': {'foreignSpot': foreign_spot, 'foreignFutures': None}, 'notes': notes, 'errors': errors}
     doc = decorate_premarket_report(doc)
     payload = api['encoded'](doc)

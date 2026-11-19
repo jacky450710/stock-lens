@@ -1,5 +1,5 @@
 import {readNasPremarket} from './nas-market-snapshot';
-import {activeTaifexMonth,buildPremarketReport,PREMARKET_MARKETS,PREMARKET_MACRO,finite} from './premarket-report';
+import {activeTaifexMonth,alignPremarketUS,buildPremarketReport,PREMARKET_MARKETS,PREMARKET_MACRO,finite} from './premarket-report';
 import {parseOfficialForeign} from './today-market-summary';
 import {latestCompletedDate} from './data-integrity';
 const agent='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36';
@@ -17,12 +17,17 @@ function readYahooQuote(doc: any, symbol: string, name: string, host: string, no
  const macro = symbol === 'TWD=X' || symbol === '^TNX', nowSeconds = now.getTime()/1000, today = nyDay(nowSeconds);
  const day = macro ? (ts: number) => new Date(ts*1000).toLocaleDateString('sv-SE',{timeZone:meta.exchangeTimezoneName||'UTC'}) : nyDay;
  const regular = meta.currentTradingPeriod?.regular;
- const hasSession = finite(regular?.start) && finite(regular?.end) && nyDay(regular.start)===today && regular.end>regular.start;
- const sessionEnded = hasSession ? nowSeconds>=regular.end : nyTime(nowSeconds)>='16:00:00';
+ const hasRegular=finite(regular?.start)&&finite(regular?.end)&&regular.end>regular.start;
+ const closeReached=(date:string,ts:number)=>hasRegular&&nyDay(regular.start)===date?ts>=regular.end:nyTime(ts)>='16:00:00';
+ const hasSession=hasRegular&&nyDay(regular.start)===today;
+ const sessionEnded=closeReached(today,nowSeconds);
  const byDate = new Map<string,{time:number;close:number}>();
  row.timestamp.forEach((ts: unknown, i: number) => {
   if (!finite(ts) || ts>nowSeconds || !finite(values[i]) || values[i]<=0) return;
-  const date = day(ts), old = byDate.get(date);
+  // Some daily candles carry a UTC date label at midnight instead of an exchange-open timestamp.
+  const date = !macro&&ts%86400===0 ? new Date(ts*1000).toISOString().slice(0,10) : day(ts);
+  if (!macro&&date>today) return;
+  const old = byDate.get(date);
   if (!old || ts>old.time) byDate.set(date,{time:ts,close:values[i]});
  });
  const entries = [...byDate].sort(([a],[b])=>a.localeCompare(b));
@@ -31,17 +36,22 @@ function readYahooQuote(doc: any, symbol: string, name: string, host: string, no
  const live = finite(marketTime) && marketTime<=nowSeconds && finite(meta.regularMarketPrice) && meta.regularMarketPrice>0 &&
   (macro || nyDay(marketTime)===today && !sessionEnded && (hasSession ? marketTime>=regular.start && marketTime<regular.end : nyTime(marketTime)>='09:30:00'));
  const last = closed.at(-1);
- if (!live && !last) throw Error('PREMARKET_PRICE_UNAVAILABLE');
- const tradeDate = live ? day(marketTime) : last![0];
- const close = live ? meta.regularMarketPrice : last![1].close;
+ const marketDate=finite(marketTime)&&marketTime<=nowSeconds?nyDay(marketTime):null;
+ // The provider sometimes omits or nulls the last daily candle overnight.
+ const closingQuote=!macro&&marketDate&&(!last||marketDate>last[0])&&
+  closeReached(marketDate,marketTime)&&finite(meta.regularMarketPrice)&&meta.regularMarketPrice>0;
+ const useMarketPrice=live||closingQuote;
+ if (!useMarketPrice && !last) throw Error('PREMARKET_PRICE_UNAVAILABLE');
+ const tradeDate = useMarketPrice ? day(marketTime) : last![0];
+ const close = useMarketPrice ? meta.regularMarketPrice : last![1].close;
  const previous = closed.filter(([d])=>d<tradeDate).at(-1)?.[1].close;
  if (!macro && previous===undefined) throw Error('PREMARKET_PREVIOUS_CLOSE_MISSING');
  const closeTime = !macro && hasSession && tradeDate===today ? regular.end : null;
- const timestamp = live ? marketTime : closeTime;
+ const timestamp = useMarketPrice ? marketTime : closeTime;
  const change = previous===undefined ? null : close-previous;
  return {symbol,name,date:tradeDate,quoteTime:timestamp===null?null:new Date(timestamp*1000).toISOString(),close,previousClose:previous??null,change,
   changePercent:change!==null && previous!==undefined?change/previous*100:null,mode:live?'latest':'closed',
-  source:'Yahoo '+host+'／'+(live?'最新可得報價':'日線收盤'),delayMinutes:meta.exchangeDataDelayedBy??null,fetchedAt:now.toISOString()};
+  source:'Yahoo '+host+'／'+(live?'最新可得報價':closingQuote?'例行盤收盤報價':'日線收盤'),delayMinutes:meta.exchangeDataDelayedBy??null,fetchedAt:now.toISOString()};
 }
 
 const nightSession=(s:string)=>/^(盤後(?:交易(?:時段)?)?|夜盤|after[ -]?hours)$/i.test(s);
@@ -77,6 +87,9 @@ export function refreshPremarket(){if(cached&&Date.now()-cached.at<30000)return 
  pending=(async()=>{const retained=cached?.value?.report||(await readNasPremarket().catch(()=>null))?.report||{},errors:any[]=[],items=[...PREMARKET_MARKETS,...PREMARKET_MACRO],received=new Map<string,any>();let next=0,throttled=false;const blocked=new Set<string>();
  await Promise.allSettled(Array.from({length:4},async()=>{while(next<items.length){const [symbol,name]=items[next++];if(throttled){errors.push({symbol,errorCode:'PROVIDER_429_RETAINED'});continue;}let last:unknown;for(const host of ['query1.finance.yahoo.com','query2.finance.yahoo.com']){if(blocked.has(host))continue;try{const doc=await json(`https://${host}/v8/finance/chart/${encodeURIComponent(symbol)}?interval=1d&range=5d&includePrePost=false`);received.set(symbol,readYahooQuote(doc,symbol,name,host,new Date()));last=null;break;}catch(e){last=e;if(/HTTP_429/.test((e as Error).message)){throttled=true;break;}if(/HTTP_40[13]/.test((e as Error).message))blocked.add(host);}}if(last)errors.push({symbol,errorCode:(last as Error).message});}}));
  const get=(spec:readonly (readonly [string,string])[],old:any[])=>spec.map(([symbol,name])=>received.get(symbol)||(old||[]).find((r:any)=>r.symbol===symbol)?{...(received.get(symbol)||(old||[]).find((r:any)=>r.symbol===symbol)),symbol,name,...(!received.has(symbol)?{retained:true}:{})}:{symbol,name,unavailable:true});
+ const priorCloses=(retained.markets||[]).filter((row:any)=>row.mode!=='latest');
+ const aligned=alignPremarketUS(get(PREMARKET_MARKETS,priorCloses),priorCloses);
+ for(const row of aligned.markets)if(row.unavailable)errors.push({symbol:row.symbol,errorCode:'US_SESSION_CLOSE_PENDING',date:aligned.usTradeDate});
  const [latest,official,spot]=await Promise.allSettled([latestNight(),officialFutures(),(async()=>{const target=latestCompletedDate(),doc=await json(`https://www.twse.com.tw/fund/BFI82U?response=json&dayDate=${target.replaceAll('-','')}&type=day`);return parseOfficialForeign(doc,target);})()]);
  const live=latest.status==='fulfilled'?latest.value:null, publication=official.status==='fulfilled'?official.value:null;
  const published=publication?.night;
@@ -91,6 +104,6 @@ export function refreshPremarket(){if(cached&&Date.now()-cached.at<30000)return 
   if (older) errors.push({symbol:'TX',errorCode:'TAIFEX_LATEST_NIGHT_PENDING',date:night.date});
  }
  for(const [label,result]of [['TAIFEX_LATEST',latest],['TAIFEX_DAILY',official],['FOREIGN_SPOT',spot]] as const)if(result.status==='rejected')errors.push({symbol:label,errorCode:(result.reason as Error)?.message||'UNAVAILABLE'});
- const now=new Date(),report=buildPremarketReport({...retained,documentType:'premarket-summary',tradeDate:now.toLocaleDateString('sv-SE',{timeZone:'Asia/Taipei'}),generatedAt:now.toISOString(),mode:'latest-available',markets:get(PREMARKET_MARKETS,retained.markets),macro:get(PREMARKET_MACRO,retained.macro),night,observations:{...retained.observations,foreignSpot:spot.status==='fulfilled'&&spot.value?spot.value:retained.observations?.foreignSpot||null},refreshErrors:errors,updatedQuotes:received.size,notes:[],status:errors.length?'PARTIAL':'UPDATED'}),value={kind:'premarket',r2Available:!!retained.generatedAt,asOf:report.tradeDate,report};cached={at:Date.now(),value};return value;
+ const now=new Date(),report=buildPremarketReport({...retained,documentType:'premarket-summary',tradeDate:now.toLocaleDateString('sv-SE',{timeZone:'Asia/Taipei'}),generatedAt:now.toISOString(),mode:'latest-available',...aligned,macro:get(PREMARKET_MACRO,retained.macro),night,observations:{...retained.observations,foreignSpot:spot.status==='fulfilled'&&spot.value?spot.value:retained.observations?.foreignSpot||null},refreshErrors:errors,updatedQuotes:received.size,notes:[],status:errors.length?'PARTIAL':'UPDATED'}),value={kind:'premarket',r2Available:!!retained.generatedAt,asOf:report.tradeDate,report};cached={at:Date.now(),value};return value;
  })().finally(()=>{pending=undefined;});return pending;
 }
