@@ -18,23 +18,25 @@ export function MidnightF1({data:input,intraday,onIntraday,requestScope='public'
  const reference=useMemo(()=>resolveCdpReference(data),[data]),symbol=String(data?.id||''),effectiveDate=data?.priceDataDate||reference?.applicableTradeDate;
  const snapshot=intraday?.symbol===symbol?intraday:received?.symbol===symbol?received:null;
  useEffect(()=>{setOpen(false);setChosen(null);setReceived(null);setError('');},[symbol]);
- const retryAfter=useRef<Record<string,number>>({});
+ const retryAfter=useRef<Record<string,number>>({}),lastRetry=useRef(0);
  useEffect(()=>{
   if(!symbol||!active||!reference)return;
   let live=true;
+  const force=retry!==lastRetry.current;lastRetry.current=retry;
+  const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),20_000);
   const read=async()=>{
-   if(document.hidden||Date.now()<(retryAfter.current[symbol]||0))return;
+   if(document.hidden||!force&&Date.now()<(retryAfter.current[symbol]||0))return;
    setBusy(true);
    try{
-    const value=await stockQuery(stockRequestKey(symbol,'intraday60'+(retry?':refresh':''),effectiveDate,requestScope),'/api/intraday?id='+encodeURIComponent(symbol)+(retry?'&refresh=1':''),{cache:'no-store',signal:AbortSignal.timeout(20_000)},30_000,value=>{try{assertIntradayPublication(value);return value.symbol===symbol}catch{return false}});
+    const value=await stockQuery(stockRequestKey(symbol,'intraday60'+(force?':refresh':':published'),effectiveDate,requestScope),'/api/intraday?id='+encodeURIComponent(symbol)+(force?'&refresh=1':'&published=1'),{cache:'no-store',signal:controller.signal},30_000,value=>{try{assertIntradayPublication(value);return value.symbol===symbol}catch{return false}});
     retryAfter.current[symbol]=Date.parse(value.nextRetryAt||'')||0;
     if(live){setReceived(value);onIntraday?.(value);setError(value.refreshFailed?intradayErrorMessage(value)+' 保留最近可信資料。':'');}
    }catch(e:any){retryAfter.current[symbol]=Date.parse(e.nextRetryAt||'')||Date.now()+60_000;if(live)setError(intradayErrorMessage(e));}
    finally{if(live)setBusy(false);}
   };
   // One cache-first read per activation. Only an explicit tap can retry.
-  if(!snapshot||snapshot.stale||Date.now()-Date.parse(snapshot.fetchedAt||'')>300_000||retry)void read();
-  return()=>{live=false;};
+  if(!snapshot||snapshot.stale||Date.now()-Date.parse(snapshot.fetchedAt||'')>300_000||force)void read();
+  return()=>{live=false;clearTimeout(timeout);controller.abort();};
  },[symbol,active,effectiveDate,requestScope,retry]);
  const model=useMemo(()=>buildCdpResonance(reference,snapshot),[reference,snapshot]);
  const chartModel=useMemo(()=>{

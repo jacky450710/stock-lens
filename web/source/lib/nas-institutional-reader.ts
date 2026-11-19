@@ -121,3 +121,60 @@ export function nasInstitutionalReadiness(){
  if(readiness&&Date.now()-readiness.at<300000)return readiness.task;
  const task=nasInstitutional('3324','上櫃').then(result=>{const status={symbol:'3324',status:result?(result.days.length?(result.complete?'verified':'partial'):'unavailable'):'unconfigured',records:result?.days.length||0,through:result?.asOf||null,path:result?.r2Diagnostic.path||null,errorCode:result?null:'R2_CREDENTIALS_MISSING'};console.info(JSON.stringify({event:'nas_r2_readiness',...status,persisted:false}));return status;},error=>{const status={symbol:'3324',status:'unavailable',records:0,through:null,path:error instanceof NasReaderError?error.path:null,errorCode:error instanceof NasReaderError?error.code:'R2_READ_FAILED'};console.warn(JSON.stringify({event:'nas_r2_readiness',...status,persisted:false}));return status;});readiness={at:Date.now(),task};return task;
 }
+
+/** Select individual object rows from named arrays/maps, retaining only the
+ * current row and the matches rather than buffering the published document. */
+export async function selectNasRows(body:ReadableStream<Uint8Array>,selectors:Record<string,(raw:string,key:string)=>unknown>){
+ const reader=body.getReader(),decoder=new TextDecoder('utf-8',{fatal:true});
+ const fields=new Set(Object.keys(selectors)),result:Record<string,unknown>={};
+ const marker=new RegExp('"('+[...fields].join('|')+')"\\s*:\\s*([\\[{])');
+ const tokens=/"(?:[^"\\]|\\.)*(?:"|\\?$)|[{}\[\]]/gs;
+ const flatRow=/\{(?:[^{}"\[\]]|"(?:[^"\\]|\\.)*")*\}/sy;
+ let buffer='',field='',closing='',key='',offset=0,start=0,depth=0,bytes=0;
+ try{
+  while(fields.size){
+   const {value,done}=await reader.read();if(done)break;
+   bytes+=value.byteLength;if(bytes>4_000_000)throw Error('R2_SIZE_LIMIT');
+   buffer+=decoder.decode(value,{stream:true});
+   while(fields.size){
+    if(!field){
+     const match=marker.exec(buffer);
+     if(!match){buffer=buffer.slice(-128);break;}
+     buffer=buffer.slice(match.index+match[0].length);
+     if(!fields.has(match[1]))continue;
+     field=match[1];closing=match[2]==='['?']':'}';key='';offset=0;
+    }
+    tokens.lastIndex=offset;
+    for(let token=tokens.exec(buffer);token;token=tokens.exec(buffer)){
+     const char=token[0][0];
+     if(char==='"'){
+      if(!/(?:^|[^\\])(?:\\\\)*"$/.test(token[0].slice(1)))break;
+      if(depth===0&&closing==='}')key=token[0];
+     }else if(depth===0&&char===closing){
+      fields.delete(field);field='';offset=tokens.lastIndex;break;
+     }else{
+      if(depth===0){
+       if(char!=='{')throw Error('R2_ROW_INVALID');
+       start=token.index;
+       flatRow.lastIndex=start;
+       if(flatRow.test(buffer))tokens.lastIndex=flatRow.lastIndex-1;
+      }
+      if(char==='{'||char==='[')depth++;
+      else depth--;
+      if(depth===0){
+       const match=selectors[field](buffer.slice(start,tokens.lastIndex),key);
+       if(match!=null){result[field]=match;fields.delete(field);field='';offset=tokens.lastIndex;break;}
+      }
+     }
+     offset=tokens.lastIndex;
+    }
+    const consumed=depth?start:offset;
+    buffer=buffer.slice(consumed);offset-=consumed;start=0;
+    if(!field)continue;
+    if(buffer.length>65_536)throw Error('R2_ROW_SIZE_LIMIT');
+    break;
+   }
+  }
+  return encoder.encode(JSON.stringify(result));
+ }finally{void reader.cancel().catch(()=>{});}
+}

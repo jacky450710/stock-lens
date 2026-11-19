@@ -74,7 +74,10 @@ export function resolveStockData(input:any,overrides:{history?:any;news?:any;quo
  // Published latest-day quotes and asynchronous summaries share one display
  // model. A stale summary must not hide a newer verified daily quote; neither
  // candidate is appended to historical bars or used to recompute indicators.
- for(const candidate of [data.latestOfficialQuote,overrides.quote])if(candidate?.id===id&&candidate.market===data.market)try{const validated=validateLiveQuote(candidate),q=withDailyChange(validated,validated.provider==='nas-r2'&&!validated.changeUnavailable?[]:bars);if((q.tradeDate>(bars.at(-1)?.date||'')||q.canonical&&q.tradeDate===bars.at(-1)?.date)&&(!quote||q.tradeDate>quote.tradeDate||q.tradeDate===quote.tradeDate&&(q.provider==='nas-r2'||quote.provider!=='nas-r2')))quote=q;}catch{}
+ for(const candidate of [data.latestOfficialQuote,overrides.quote])if(candidate?.id===id&&candidate.market===data.market)try{const validated=validateLiveQuote(candidate),q=withDailyChange(validated,validated.provider==='nas-r2'&&!validated.changeUnavailable?[]:bars);const published=q.provider==='nas-r2',previousPublished=quote?.provider==='nas-r2';
+  const newerPublication=published&&previousPublished&&(Date.parse(q.fetchedAt||'')||0)>=(Date.parse(quote.fetchedAt||'')||0);
+  if((published||q.tradeDate>(bars.at(-1)?.date||'')||q.canonical&&q.tradeDate===bars.at(-1)?.date)&&
+   (!quote||q.tradeDate>quote.tradeDate||q.tradeDate===quote.tradeDate&&(published&&!previousPublished||newerPublication||!published&&!previousPublished)))quote=q;}catch{}
  const daily=quote?{...quote,date:quote.tradeDate,close:quote.price}:withDailyChange(bars.at(-1)||null,bars);
  const quoteValidation=quote?{...rawValidation,valid:true,complete:!quote.changeUnavailable&&!quote.failed,ratio:quote.changeUnavailable?.5:1,reason:null}:rawValidation;
  const resolvedQuoteData=quality('rawPrice',daily,!!daily,quoteValidation,daily?.date||null,issues);

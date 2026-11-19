@@ -1,9 +1,9 @@
-import {createNasObjectReader,nasR2Configured,nasHash} from './nas-institutional-reader';
+import {createNasObjectReader,nasR2Configured,nasHash,selectNasRows} from './nas-institutional-reader';
 import {marketReaderEnvironment} from './site-mode';
 import {assertIntradayPublication,aggregatePublished15To60,publishedMinuteRows,doubleBurger,doubleBurgerFrames} from './intraday-candles';
 import type {ScreenMetric} from './smart-stock-screen';
 const cache=new Map<string,{at:number;value:any}>(),pending=new Map<string,Promise<any>>();
-function reader(){const e=marketReaderEnvironment();if(!nasR2Configured(e))return null;return createNasObjectReader({account:'f3daff96c8ef17ca3dc70c3ef051546e',bucket:'stock-lens-private',accessKey:String(e.R2_ACCESS_KEY_ID||''),secretKey:String(e.R2_SECRET_ACCESS_KEY||'')},fetch,{timeoutMs:2500});}
+function reader(selectBody?:(body:ReadableStream<Uint8Array>)=>Promise<Uint8Array>){const e=marketReaderEnvironment();if(!nasR2Configured(e))return null;return createNasObjectReader({account:'f3daff96c8ef17ca3dc70c3ef051546e',bucket:'stock-lens-private',accessKey:String(e.R2_ACCESS_KEY_ID||''),secretKey:String(e.R2_SECRET_ACCESS_KEY||'')},fetch,{timeoutMs:2500,selectBody});}
 async function document(path:string,fresh=false,proof?:any){const hit=cache.get(path);if(!fresh&&hit&&Date.now()-hit.at<60000&&(!proof?.generationId||hit.value?.generationId===proof.generationId))return hit.value;if(pending.has(path))return pending.get(path);const read=reader();if(!read)return null;const task=(async()=>{let raw:Uint8Array;try{raw=await read(path);}catch(e){if((e as any)?.httpStatus===404){cache.set(path,{at:Date.now(),value:null});return null;}throw e;}if(proof?.sha256&&await nasHash(raw)!==proof.sha256||proof?.bytes&&raw.length!==proof.bytes)throw Error('R2_MINUTES_HASH_MISMATCH');const value=JSON.parse(new TextDecoder().decode(raw));cache.set(path,{at:Date.now(),value});while(cache.size>190)cache.delete(cache.keys().next().value!);return value;})().finally(()=>pending.delete(path));pending.set(path,task);return task;}
 function normalize(stock:any,market:string,symbol:string){
  const label=market==='TPEx'||market==='上櫃'?'上櫃':'上市';
@@ -43,6 +43,22 @@ export async function r2PublishedIntraday(symbol:string,market:string,interval:1
  try{
   const shard=await document(directPath,fresh);
   if(shard){const result=readStock(shard,directPath);if(result)return result;}
+ }catch{}
+ // Read just this prefix's index descriptor. The embedded market-wide
+ // screening summary is never decoded as JSON by this single-stock route.
+ try{
+  const read=reader(body=>selectNasRows(body,{shards:raw=>{
+   if(!raw.includes(m)||!raw.includes(prefix))return;
+   const entry=JSON.parse(raw);
+   if(entry.market===m&&String(entry.prefix||entry.path?.match(/\/(\d{2})\.json$/)?.[1])===prefix&&
+    typeof entry.path==='string'&&entry.path.endsWith('/'+directPath)&&/^[a-f0-9]{64}$/.test(entry.sha256)&&Number.isSafeInteger(entry.bytes)&&entry.bytes>0)return entry;
+  }}));
+  const descriptor=read?JSON.parse(new TextDecoder().decode(await read('minutes_latest.json'))).shards:null;
+  if(descriptor){
+   const {shard,path}=await shardDocument({...descriptor,market:m,prefix},null,fresh);
+   const result=readStock(shard,path);
+   if(result)return result;
+  }
  }catch{}
  // The root index can contain the full-market screening summary. The
  // generation catalogue provides a bounded fallback when the root shard is absent.
