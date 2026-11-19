@@ -11,7 +11,7 @@ import './today-dashboard.css';
 import {dashboardBaseline,dashboardNotes,dashboardPriceDates} from '@/lib/today-settlement';
 import {retainedDashboard,retainDashboard} from '@/lib/today-retained-cache';
 import {useNasAnalytics,refreshNasAnalytics} from '@/lib/nas-analytics-client';
-import {marketSentiment,type TodayMarketSummary} from '@/lib/today-market-summary';
+import {marketSentiment,type IndexReading,type TodayMarketSummary} from '@/lib/today-market-summary';
 import {homeAnomalyFlows} from '@/lib/nas-analytics';
 import {dashboardMarketSeed} from '@/lib/today-market-seed';
 import {aggregateDashboardSectors} from '@/lib/today-sector-aggregation';
@@ -26,31 +26,53 @@ export function TodayDashboard({onAnalyze,onRanking,marketSnapshot}:{onAnalyze:(
 
  const [marketSummary,setMarketSummary]=useState<TodayMarketSummary|null>(null),[summaryRefresh,setSummaryRefresh]=useState(0);
  const marketSeed=useMemo(()=>dashboardMarketSeed(marketSnapshot),[marketSnapshot]);
- const useRetained=!!cached&&!(snapshot?.serverCalculated&&stocks.length>0)&&(loading||!!failure||warnings>0),source=(useRetained?cached!.snapshot:snapshot||marketSeed)||EMPTY,facts=useRetained?cached!.stocks:stocks;
- const marketDate=source.quoteDate||source.quotes.map(q=>q.date).sort().at(-1)||source.date;
- const enriched=useMemo(()=>{if(!source)return null;const base=dashboardBaseline(source,facts);return {...source,date:base.date,calendar:source.calendar.filter(d=>d<=base.date),sectors:source.serverCalculated?source.sectors:aggregateDashboardSectors(source,facts)};},[source,facts]);
- const baseline=useMemo(()=>source?dashboardBaseline(source,facts):null,[source,facts]);
- const breadth=useMemo(()=>marketBreadth(source?.quotes||[]),[source]),history=useMemo(()=>enriched?foreignHistory(enriched,facts):[],[enriched,facts]),sectors=useMemo(()=>enriched?rankedSectors(enriched,facts,period):[],[enriched,facts,period]),abnormal=useMemo(()=>{const records=analytics.anomalies?.records.filter(r=>r.institution==='total')||[];if(records.length&&source.generationId===analytics.anomalies?.generationId)return records.flatMap(r=>{const q=source.quotes.find(q=>q.symbol===r.symbol&&q.market===r.market);return q&&r.amount!==null?[{...q,amount:r.amount,netShares:r.netBuySell}]:[];}).sort((a,b)=>b.amount-a.amount);return enriched?unusualStocks(enriched,facts):[];},[enriched,facts,analytics.anomalies,source]),notes=useMemo(()=>enriched?dashboardNotes(enriched):[],[enriched]),buyers=distinctSectorLeaders([...sectors].filter(s=>s.amount!==null&&s.amount>0).sort((a,b)=>b.amount!-a.amount!)),sellers=distinctSectorLeaders([...sectors].filter(s=>s.amount!==null&&s.amount<0).sort((a,b)=>a.amount!-b.amount!)),latestForeign=history.at(-1),fear=marketSentiment(breadth.up,breadth.down,marketSummary?.index?.date===marketDate?marketSummary.index.changePercent:null),maxForeign=Math.max(1,...history.map(h=>Math.abs(h.amount||0)));
+ const [r2Market,setR2Market]=useState<{snapshot:TodaySnapshot;index:IndexReading|null}|null>(null);
+ const [marketChecked,setMarketChecked]=useState(false);
+ useEffect(()=>{
+  const controller=new AbortController();
+  const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(8500)]);
+  void fetch('/api/today-dashboard?screen=market'+(summaryRefresh?'&refresh=1':''),{cache:'no-store',signal}).then(async response=>{
+   if(!response.ok)return;
+   const value=await response.json();
+   if(!controller.signal.aborted&&value.snapshot?.quotes?.length)setR2Market(previous=>previous&&previous.snapshot.date>value.snapshot.date?previous:value);
+  }).catch(()=>{}).finally(()=>{if(!controller.signal.aborted)setMarketChecked(true);});
+  return ()=>controller.abort();
+ },[summaryRefresh]);
+ const useRetained=!!cached&&!(snapshot?.serverCalculated&&stocks.length>0)&&(loading||!!failure||warnings>0);
+ // A failed institutional read can retain its own generation without replacing newer quotes.
+ const source=useMemo(()=>[r2Market?.snapshot,snapshot,marketSeed,cached?.snapshot]
+  .filter((value):value is TodaySnapshot=>!!value?.quotes.length)
+  .sort((a,b)=>b.date.localeCompare(a.date))[0]||EMPTY,[r2Market,snapshot,marketSeed,cached]);
+ const flowSource=(useRetained?cached?.snapshot:snapshot)||cached?.snapshot||source;
+ const facts=cached&&flowSource===cached.snapshot?cached.stocks:flowSource===snapshot?stocks:[];
+ const marketDate=useMemo(()=>source.quotes.filter(quote=>quote.market==='TWSE').map(quote=>quote.date).sort().at(-1)||source.quoteDate||source.date,[source]);
+ const enriched=useMemo(()=>{
+  const base=dashboardBaseline(flowSource,facts);
+  return {...flowSource,date:base.date,calendar:flowSource.calendar.filter(d=>d<=base.date),sectors:flowSource.serverCalculated?flowSource.sectors:aggregateDashboardSectors(flowSource,facts)};
+ },[flowSource,facts]);
+ const baseline=useMemo(()=>dashboardBaseline(flowSource,facts),[flowSource,facts]);
+ const indexReading=r2Market?.index?.date===marketDate?r2Market.index:marketSummary?.index?.date===marketDate?marketSummary.index:null;
+ const breadth=useMemo(()=>marketBreadth(source?.quotes||[]),[source]),history=useMemo(()=>enriched?foreignHistory(enriched,facts):[],[enriched,facts]),sectors=useMemo(()=>enriched?rankedSectors(enriched,facts,period):[],[enriched,facts,period]),abnormal=useMemo(()=>{const records=analytics.anomalies?.records.filter(r=>r.institution==='total')||[];if(records.length&&enriched.generationId===analytics.anomalies?.generationId)return records.flatMap(r=>{const q=enriched.quotes.find(q=>q.symbol===r.symbol&&q.market===r.market);return q&&r.amount!==null?[{...q,amount:r.amount,netShares:r.netBuySell}]:[];}).sort((a,b)=>b.amount-a.amount);return enriched?unusualStocks(enriched,facts):[];},[enriched,facts,analytics.anomalies,source]),notes=useMemo(()=>enriched?dashboardNotes(enriched):[],[enriched]),buyers=distinctSectorLeaders([...sectors].filter(s=>s.amount!==null&&s.amount>0).sort((a,b)=>b.amount!-a.amount!)),sellers=distinctSectorLeaders([...sectors].filter(s=>s.amount!==null&&s.amount<0).sort((a,b)=>a.amount!-b.amount!)),latestForeign=history.at(-1),fear=marketSentiment(breadth.up,breadth.down,indexReading?.changePercent??null),maxForeign=Math.max(1,...history.map(h=>Math.abs(h.amount||0)));
  const homeBuy=useMemo(()=>enriched?homeAnomalyFlows(enriched,analytics.anomalies?.generationId===enriched.generationId?analytics.anomalies.records:[],'buy'):[],[enriched,analytics.anomalies]),homeSell=useMemo(()=>enriched?homeAnomalyFlows(enriched,analytics.anomalies?.generationId===enriched.generationId?analytics.anomalies.records:[],'sell'):[],[enriched,analytics.anomalies]);
  useEffect(()=>{if(loading||failure||warnings||!snapshot||!baseline?.covered||snapshot.settlementVerified!==true)return;const members=new Set(aggregateDashboardSectors(snapshot,stocks).flatMap(s=>s.members.map(m=>m.symbol)));void retainDashboard(localStorage,snapshot,stocks,members).catch(()=>{});},[loading,failure,warnings,snapshot,stocks,baseline]);
 
 
- useEffect(()=>{if(!/^\d{4}-\d{2}-\d{2}$/.test(marketDate))return;const controller=new AbortController();void fetch('/api/today-market-summary?'+new URLSearchParams({date:marketDate,refresh:'1'}),{cache:'no-store',signal:controller.signal}).then(async r=>{if(!r.ok)throw Error('MARKET_SUMMARY_UNAVAILABLE');const value=await r.json() as TodayMarketSummary;if(!controller.signal.aborted&&(value.index||value.foreign))setMarketSummary(previous=>({...value,index:value.index||previous?.index||null,foreign:value.foreign||previous?.foreign||null}));}).catch(()=>{});return()=>controller.abort();},[marketDate,summaryRefresh]);
+ useEffect(()=>{if(!marketChecked||!/^\d{4}-\d{2}-\d{2}$/.test(marketDate))return;const controller=new AbortController();void fetch('/api/today-market-summary?'+new URLSearchParams({date:marketDate,refresh:'1'}),{cache:'no-store',signal:controller.signal}).then(async r=>{if(!r.ok)throw Error('MARKET_SUMMARY_UNAVAILABLE');const value=await r.json() as TodayMarketSummary;if(!controller.signal.aborted&&(value.index||value.foreign))setMarketSummary(previous=>({...value,index:value.index||previous?.index||null,foreign:value.foreign||previous?.foreign||null}));}).catch(()=>{});return()=>controller.abort();},[marketDate,summaryRefresh,marketChecked]);
  const [premarket,setPremarket]=useState<any|null>(null);
  useEffect(()=>{const controller=new AbortController();void fetch('/api/today-dashboard?screen=premarket'+(summaryRefresh?'&refresh=1':''),{cache:'no-store',signal:controller.signal}).then(async response=>{if(response.ok){const value=await response.json();if(!controller.signal.aborted&&value.report)setPremarket(value.report);}}).catch(()=>{});return()=>controller.abort();},[summaryRefresh]);
- const indexReading=marketSummary?.index,officialForeign=marketSummary?.foreign?.date===enriched?.date?marketSummary?.foreign||null:null,displayForeign=officialForeign?.amount??latestForeign?.amount??null;
- function reload(){setSummaryRefresh(n=>n+1);void refreshNasAnalytics(true);}
+ const officialForeign=marketSummary?.foreign?.date===enriched?.date?marketSummary?.foreign||null:null,displayForeign=officialForeign?.amount??latestForeign?.amount??null;
+ function reload(){setMarketChecked(false);setSummaryRefresh(n=>n+1);void refreshNasAnalytics(true);}
  function openSector(name:string){setDrawer(name);}
  function sectorSearch(query:string){const q=query.trim().toLowerCase();if(!q)return false;const match=enriched?.sectors.find(s=>s.name.toLowerCase().includes(q));if(!match)return false;openSector(match.name);return true;}
  return <div className="today-dashboard">
-  <div className="td-heading"><div className="td-date-line"><span>行情日 <b>{dashboardPriceDates(source)}</b></span><span>法人日 <b>{enriched?.date||source.date}</b></span><span className="td-plan-badge">市場觀察</span><span>{source?.settlementVerified?'盤後更新前顯示前一完整交易日':'法人以最近可核對報表日為準'}</span></div><button className="td-icon-button" disabled={loading} onClick={reload} aria-label="重新讀取今日資料"><RefreshCw size={16} className={loading?'spin':''}/></button></div>
+  <div className="td-heading"><div className="td-date-line"><span>行情日 <b>{dashboardPriceDates(source)}</b></span><span>法人日 <b>{enriched?.date||source.date}</b></span><span className="td-plan-badge">市場觀察</span><span>{source?.settlementVerified?'盤後更新前顯示前一完整交易日':'法人以最近可核對報表日為準'}</span></div><button className="td-icon-button" onClick={reload} aria-label="重新讀取今日資料"><RefreshCw size={16} className={loading?'spin':''}/></button></div>
   <StockSearch compact busy={false} onSearch={onAnalyze} onSectorSearch={sectorSearch} placeholder="個股、ETF 代號 / 板塊名稱"/>
-  <div className="td-progress" role="status">{analytics.checkingVersion?'正在確認資料版本':analytics.cacheOrigin==='indexeddb'?`已從本地快取載入 ${loaded}/${total} 分片 · 資料時間 ${enriched?.date||source.date}${failure?' · 版本確認暫不可用':''}`:loading?`法人資料讀取中 ${loaded} / ${total||'…'}`:failure?`保留已取得資料 · ${failure}`:warnings?`已讀 ${loaded}/${total} 分片 · ${warnings} 項來源缺漏`:'資料已更新'}{source&&<span>{useRetained?'已保留盤後資料 · ':''}更新 {new Date(source.generatedAt).toLocaleString('zh-TW',{timeZone:'Asia/Taipei',hour12:false})}</span>}</div>
+  <div className="td-progress" role="status">{analytics.checkingVersion?'正在確認資料版本':analytics.cacheOrigin==='indexeddb'?`已從本地快取載入 ${loaded}/${total} 分片 · 資料時間 ${enriched?.date||source.date}${failure?' · 版本確認暫不可用':''}`:loading?`法人資料讀取中 ${loaded} / ${total||'…'}`:failure?`法人資料暫缺 · ${failure}`:warnings?`已讀 ${loaded}/${total} 分片 · ${warnings} 項來源缺漏`:'資料已更新'}{source.generatedAt&&<span>{source===r2Market?.snapshot?'R2 行情 · ':''}更新 {new Date(source.generatedAt).toLocaleString('zh-TW',{timeZone:'Asia/Taipei',hour12:false})}</span>}</div>
   <>
    <section className="td-card td-market-card">
     <div className="td-card-heading"><h2>今日市場 <small>{enriched?.date.slice(5).replace('-','/')}</small></h2><Volume2 size={19} className="td-muted-icon"/></div>
     <div className="td-market-layout">
-     <div className="td-market-primary"><strong className={'td-headline '+((indexReading?.changePercent||0)>=0?'td-up':'td-down')}>{indexReading?signed(indexReading.changePercent):'指數讀取中'}</strong><small>大盤{indexReading?` · ${indexReading.date.slice(5).replace('-','/')}`:''}</small>{indexReading&&<div className="td-index-points"><b>{indexReading.close.toLocaleString('zh-TW',{minimumFractionDigits:2,maximumFractionDigits:2})}</b>{typeof indexReading.changePoints==='number'&&<span className={indexReading.changePoints>=0?'td-up':'td-down'}>（{indexReading.changePoints>0?'+':''}{indexReading.changePoints.toFixed(2)}）</span>}</div>}<p className="td-foreign-value">{officialForeign?'外資（上市官方）':'全市場外資估算'} <b className={(displayForeign||0)>=0?'td-up':'td-down'}>{money(displayForeign)}</b></p>
+     <div className="td-market-primary"><strong className={'td-headline '+((indexReading?.changePercent||0)>=0?'td-up':'td-down')}>{indexReading?signed(indexReading.changePercent):'指數資料待更新'}</strong><small>大盤{indexReading?` · ${indexReading.date.slice(5).replace('-','/')}`:''}</small>{indexReading&&<div className="td-index-points"><b>{indexReading.close.toLocaleString('zh-TW',{minimumFractionDigits:2,maximumFractionDigits:2})}</b>{typeof indexReading.changePoints==='number'&&<span className={indexReading.changePoints>=0?'td-up':'td-down'}>（{indexReading.changePoints>0?'+':''}{indexReading.changePoints.toFixed(2)}）</span>}</div>}<p className="td-foreign-value">{officialForeign?'外資（上市官方）':'全市場外資估算'} <b className={(displayForeign||0)>=0?'td-up':'td-down'}>{money(displayForeign)}</b></p>
       <svg className="td-foreign-spark" viewBox="0 0 200 56" role="img" aria-label="近十日外資淨額估算"><line x1="0" x2="200" y1="28" y2="28" stroke="currentColor" opacity=".15"/>{history.map((h,i)=>h.amount===null?<text key={h.date} x={i*20+4} y="32" fill="currentColor" fontSize="8">—</text>:<rect key={h.date} x={i*20+3} y={h.amount>=0?28-Math.abs(h.amount)/maxForeign*24:28} width="12" height={Math.max(1,Math.abs(h.amount)/maxForeign*24)} rx="1" fill={h.amount>=0?'#eb754c':'#248c74'}/>)}</svg><div className="td-timeline-labels"><span>近 10 日</span><span>今日</span></div>
      </div>
      <div className="td-market-secondary"><div className="td-sentiment"><div><b>今日情緒</b><strong>{fear===null?'續讀中':fear} <span>{fear===null?'依來源更新':fear<35?'樂觀':fear>=75?'恐慌':fear>65?'偏恐慌':'觀望'}</span></strong></div><div className="td-sentiment-track">{fear!==null&&<i style={{left:`${fear}%`}}/>}</div><div className="td-timeline-labels"><span>樂觀</span><span>恐慌</span></div></div><p className="td-breadth">約 <b>{breadth.known?(breadth.up/breadth.known*10).toFixed(1):'計算中'} 成</b>股票上漲<br/><span>上漲 {breadth.up.toLocaleString()} · 下跌 {breadth.down.toLocaleString()} 家</span></p></div>

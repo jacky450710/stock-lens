@@ -1,3 +1,4 @@
+import {marketIndexReading} from './today-market-summary';
 import {activeTaifexMonth} from './premarket-report';
 import {normalizeDailyScreenRecords} from './smart-stock-screen';
 import {repairMarketSnapshotChanges} from './market-change-readthrough';
@@ -48,4 +49,58 @@ export async function readNasPremarket(refresh=false):Promise<any>{
  try{const env=marketReaderEnvironment();if(!nasR2Configured(env))return wrap(null);const read=createNasObjectReader({account:'f3daff96c8ef17ca3dc70c3ef051546e',bucket:'stock-lens-private',accessKey:String(env.R2_ACCESS_KEY_ID||''),secretKey:String(env.R2_SECRET_ACCESS_KEY||'')},fetch,{timeoutMs:2500});
  const report=JSON.parse(new TextDecoder().decode(await read('premarket_latest.json')));if(report.documentType!=='premarket-summary'||!validDate(report.tradeDate)||!Number.isFinite(Date.parse(report.generatedAt))||!Array.isArray(report.markets)||!Array.isArray(report.notes))throw Error('PREMARKET_SCHEMA_INVALID');premarketCache={at:Date.now(),report};return wrap(report);
  }catch{return wrap(premarketCache?.report||null);}
+}
+
+// Read the quote publication independently of the three-root institutional cohort.
+let todayMarketCache:{at:number;value:Awaited<ReturnType<typeof fetchNasTodayMarket>>}|undefined;
+let todayMarketPending:ReturnType<typeof fetchNasTodayMarket>|undefined;
+
+async function fetchNasTodayMarket() {
+ const env=marketReaderEnvironment();
+ if(!nasR2Configured(env))throw Error('R2_CREDENTIALS_MISSING');
+ const read=createNasObjectReader({account:'f3daff96c8ef17ca3dc70c3ef051546e',bucket:'stock-lens-private',
+  accessKey:String(env.R2_ACCESS_KEY_ID||''),secretKey:String(env.R2_SECRET_ACCESS_KEY||'')},fetch,{timeoutMs:2500});
+ const parse=(bytes:Uint8Array)=>JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
+ const decode=async(bytes:Uint8Array,path:string,hash?:string)=>{
+  const raw=parse(bytes),checksum=hash||await nasHash(bytes);
+  const result=normalizeNasMarketSnapshot(raw,checksum);
+  return {...result,nasMarket:{...result.nasMarket,path},index:marketIndexReading(raw.taiex??raw.marketIndex,result.marketDates.TWSE||result.dataDate)};
+ };
+ const [root,pointer]=await Promise.allSettled([
+  read('market_latest.json').then(bytes=>decode(bytes,'market_latest.json')),
+  read('latest.json').then(parse),
+ ]);
+ let value=root.status==='fulfilled'?root.value:null;
+ if(pointer.status==='fulfilled'){
+  const manifest=pointer.value,gen=manifest?.generationId,date=manifest?.targetTradeDate;
+  const descriptor=manifest?.files?.['market_latest.json'];
+  const newer=!value||date>value.dataDate||date===value.dataDate&&gen>value.generationId;
+  if(newer&&typeof gen==='string'&&/^[A-Za-z0-9_-]{1,64}$/.test(gen)&&validDate(date)&&descriptor){
+   try{
+    const path=`generations/${gen}/market_latest.json`,qualified='nas-v036/'+path;
+    if(![path,qualified].includes(descriptor.path)||!/^[a-f0-9]{64}$/.test(descriptor.sha256)||!Number.isSafeInteger(descriptor.bytes)||descriptor.bytes<1)throw Error('R2_MARKET_POINTER_INVALID');
+    const bytes=await read(descriptor.path);
+    if(bytes.length!==descriptor.bytes||await nasHash(bytes)!==descriptor.sha256)throw Error('R2_HASH_MISMATCH');
+    const candidate=await decode(bytes,descriptor.path,descriptor.sha256);
+    if(candidate.generationId!==gen||candidate.dataDate!==date)throw Error('R2_MARKET_POINTER_MISMATCH');
+    value=candidate;
+   }catch(e){if(!value)throw e;}
+  }
+ }
+ if(!value)throw (root.status==='rejected'?root.reason:Error('R2_MARKET_UNAVAILABLE'));
+ return value;
+}
+
+export async function readNasTodayMarket(refresh=false) {
+ if(!refresh&&todayMarketCache&&Date.now()-todayMarketCache.at<60000)return todayMarketCache.value;
+ todayMarketPending??=fetchNasTodayMarket().finally(()=>{todayMarketPending=undefined;});
+ try{
+  const value=await todayMarketPending,old=todayMarketCache?.value;
+  const newest=old&&(old.dataDate>value.dataDate||old.dataDate===value.dataDate&&old.generationId>value.generationId)?old:value;
+  todayMarketCache={at:Date.now(),value:newest};
+  return newest;
+ }catch(error){
+  if(todayMarketCache)return todayMarketCache.value;
+  throw error;
+ }
 }

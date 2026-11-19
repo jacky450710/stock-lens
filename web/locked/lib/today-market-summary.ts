@@ -2,6 +2,13 @@ import {numberOrNull,validDate} from './data-integrity';
 export type IndexReading={date:string;close:number;changePoints?:number;changePercent:number;source:string};
 export type ForeignReading={date:string;amount:number;scope:string;source:string};
 export type TodayMarketSummary={index:IndexReading|null;foreign:ForeignReading|null;errors:string[]};
+export function marketIndexReading(input:unknown, target:string):IndexReading|null {
+ if(!input||typeof input!=='object')return null;
+ const row=input as Record<string,unknown>,date=String(row.date||row.tradeDate||'');
+ const close=numberOrNull(row.close),points=numberOrNull(row.changePoints);
+ if(!validDate(date)||date!==target||close===null||points===null||close<=0||close-points<=0)return null;
+ return {date,close,changePoints:points,changePercent:points/(close-points)*100,source:'NAS R2 / TAIEX'};
+}
 function iso(value:unknown){const s=String(value||'');if(/^\d{8}$/.test(s))return s.slice(0,4)+'-'+s.slice(4,6)+'-'+s.slice(6);const m=s.match(/^(\d{3,4})\/(\d{2})\/(\d{2})$/);return m?`${Number(m[1])+(m[1].length===3?1911:0)}-${m[2]}-${m[3]}`:s;}
 type Report={stat?:string;date?:string;fields?:string[];data?:unknown[][]};
 /** FMTQIK supplies the index close and change in points, NOT percent. */
@@ -28,7 +35,7 @@ export async function readTodayMarketSummary(target:string,transport:typeof fetc
  async function json(url:string,label:string){try{const r=await transport(url,{cache:'no-store',redirect:'manual',signal:AbortSignal.timeout(5000),headers:{Accept:'application/json','User-Agent':'Mozilla/5.0','Cache-Control':'no-cache'}});if(!r.ok){await r.body?.cancel();throw Error(label+'_HTTP_'+r.status);}return await r.json();}catch(e){errors.push(e instanceof Error&&/^[A-Z][A-Z0-9_]+$/.test(e.message)?e.message:label+'_UNAVAILABLE');return null;}}
  const [indexDoc,foreignDoc]=await Promise.all([json(`https://www.twse.com.tw/exchangeReport/FMTQIK?response=json&date=${compact}`,'TAIEX'),json(`https://www.twse.com.tw/fund/BFI82U?response=json&dayDate=${compact}&type=day`,'BFI82U')]);
  let index=indexDoc?parseTaiex(indexDoc,target):null;const foreign=foreignDoc?parseOfficialForeign(foreignDoc,target):null;
- if(!index){const doc=await json('https://query1.finance.yahoo.com/v8/finance/chart/%5ETWII?interval=1d&range=1mo','TAIEX_YAHOO');if(doc)index=parseYahooTaiex(doc,target);}
+ if(index?.date!==target){const doc=await json('https://query1.finance.yahoo.com/v8/finance/chart/%5ETWII?interval=1d&range=1mo','TAIEX_YAHOO');const backup=doc?parseYahooTaiex(doc,target):null;if(backup&&(!index||backup.date>index.date))index=backup;}
  if(!index)errors.push('TAIEX_READING_UNAVAILABLE');if(!foreign)errors.push('OFFICIAL_FOREIGN_UNAVAILABLE');return {index,foreign,errors};
 }
 /** 70% breadth, 30% TAIEX momentum; -2.5% maps to maximum fear momentum. */
