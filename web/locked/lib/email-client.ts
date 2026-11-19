@@ -1,4 +1,20 @@
 'use client';
-import {apiErrorMessage} from './client-api-error';
-export async function memberAPI(action:string,body:Record<string,unknown>={}){const r=await fetch('/api/member',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,...body})}),j=await r.json();if(!r.ok)throw Error(apiErrorMessage(j,'會員操作失敗'));window.dispatchEvent(new Event('stock-lens-auth'));return j}
-export async function profile(){const r=await fetch('/api/member',{cache:'no-store'});if(r.status===401)return null;const j=await r.json();if(!r.ok)throw Error(apiErrorMessage(j,'會員資料載入失敗'));return j.member}
+import {readApiJson} from './client-api-error';
+
+export async function memberAPI(action:string,body:Record<string,unknown>={}){
+ const response=await fetch('/api/member',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,...body})});
+ const result=await readApiJson(response);
+ if(action==='login'||action==='signup'){
+  const current=await profile();
+  if(!current?.id||current.id!==result.member?.id)throw Error('會員登入狀態尚未同步，請重新登入');
+  result.member=current;
+ }
+ window.dispatchEvent(new Event('stock-lens-auth'));
+ return result;
+}
+
+export async function profile(){
+ const response=await fetch('/api/member',{credentials:'same-origin',cache:'no-store'});
+ if(response.status===401)return null;
+ return (await readApiJson(response)).member;
+}

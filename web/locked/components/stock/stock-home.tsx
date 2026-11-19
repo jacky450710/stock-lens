@@ -1,4 +1,5 @@
 'use client';
+import {loadRevenueHistory} from '@/lib/revenue-history-client';
 import {readApiJson} from '@/lib/client-api-error';
 import {requestIntraday} from '@/lib/intraday-client-cache';
 import {FundamentalsPanel} from './fundamentals-panel';
@@ -87,7 +88,55 @@ export function StockHome({memberNavigation=false}:{memberNavigation?:boolean}){
 
 
 
- useEffect(()=>{const receive=(event:Event)=>{const state=(event as CustomEvent).detail;if(!state||state.symbol!==sourceData?.id||!Array.isArray(state.rows))return;setData((old:any)=>old?.id===state.symbol?{...old,revenue:state.rows,revenueHistory:state.rows,revenueMonth:state.anchor,revenueTrends:{threeMonth:state.rows.slice(-3),sixMonth:state.rows.slice(-6)},datasets:{...old.datasets,revenue:{...old.datasets?.revenue,value:state,dataDate:state.anchor,status:state.complete?'ready':'partial',errorReason:state.complete?null:'OFFICIAL_REVENUE_HISTORY_PARTIAL'}}}:old);};window.addEventListener('stock-lens-revenue-data',receive);return()=>window.removeEventListener('stock-lens-revenue-data',receive);},[sourceData?.id]);
+ const [detailsError,setDetailsError]=useState<string[]>([]);
+ const secondaryLoaded=useRef(new Set<string>()),revenueCompleted=useRef('');
+ const enrich=detailTab==='overview'||detailTab==='fundamentals'||detailTab==='decision';
+ const enrichChips=enrich||detailTab==='chips';
+ const detailSymbol=detailOpen&&sourceData?.id===selectedId?selectedId:'';
+ useEffect(()=>{secondaryLoaded.current.clear();revenueCompleted.current='';setDetailsError([]);},[selectedId]);
+ useEffect(()=>{
+  if(!detailSymbol||!enrichChips||busy||refreshingStock)return;
+  let active=true;
+  const controller=new AbortController();
+  const datasets=enrich?['valuation','company','institutional','etf']:['institutional','etf'];
+  async function loadDetails(){
+   for(const dataset of datasets){
+    if(!active||secondaryLoaded.current.has(dataset))continue;
+    if(dataset==='institutional'&&nasAnalytics.stocks.some(stock=>stock.symbol===detailSymbol&&stock.days.length>=60)){
+     secondaryLoaded.current.add(dataset);continue;
+    }
+    try{
+     const result=await stockQuery(stockRequestKey(detailSymbol,'secondary-'+dataset,undefined,requestScope),
+      '/api/stock?id='+detailSymbol+'&secondary=1&dataset='+dataset,{cache:'no-store'},60_000,
+      value=>value?.id===detailSymbol&&value.secondaryDataset===dataset);
+     if(!active)return;
+     secondaryLoaded.current.add(dataset);
+     setData((old:any)=>{
+      if(old?.id!==detailSymbol||old.market!==result.market)return old;
+      const {id,market,secondaryDataset,datasets:added,...fields}=result;
+      if(dataset==='institutional'&&(old.institutionalDataDate||'')>(fields.institutionalDataDate||''))return old;
+      return {...old,...fields,datasets:{...old.datasets,...added}};
+     });
+    }catch{
+     if(active){secondaryLoaded.current.add(dataset);setDetailsError(old=>old.includes(dataset)?old:[...old,dataset]);}
+    }
+   }
+  }
+  async function loadRevenue(){
+   if(!enrich||revenueCompleted.current===detailSymbol)return;
+   try{
+    await loadRevenueHistory(detailSymbol,controller.signal,state=>{
+     if(!active||!state.rows.length)return;
+     setData((old:any)=>old?.id===detailSymbol?{...old,revenue:state.rows,revenueHistory:state.rows,revenueMonth:state.anchor,
+      revenueTrends:{threeMonth:state.rows.slice(-3),sixMonth:state.rows.slice(-6)},
+      datasets:{...old.datasets,revenue:{value:state,dataDate:state.anchor,status:state.complete?'ready':'partial'}}}:old);
+    });
+    if(active)revenueCompleted.current=detailSymbol;
+   }catch{if(active){revenueCompleted.current=detailSymbol;setDetailsError(old=>old.includes('revenue')?old:[...old,'revenue']);}}
+  }
+  void loadDetails();void loadRevenue();
+  return()=>{active=false;controller.abort();};
+ },[detailSymbol,enrich,enrichChips,busy,refreshingStock,requestScope]);
  const originScroll=useRef(0),openingStock=useRef<string|null>(null);
  const [stockPool,setStockPool]=useState<{symbols:string[];source:string}>({symbols:[],source:''});
  const activeViewRef=useRef(activeView);activeViewRef.current=activeView;
@@ -125,19 +174,21 @@ export function StockHome({memberNavigation=false}:{memberNavigation?:boolean}){
  async function ensureHistory(force=false){
   if(!/^\d{4,6}$/.test(selectedId)||historyRequest.current)return;
   const symbol=selectedId,generation=historyGeneration.current;
+  const record=memberNavigation&&sourceData?.id===symbol&&!sourceData.analysisReceipt;
   const market=nasAnalytics.snapshot?.quotes.find(q=>q.symbol===symbol)?.market||(sourceData?.id===symbol&&sourceData.market==='上櫃'?'TPEx':'TWSE');
   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15_000);
   setHistoryBusy(true);setHistoryError('');
   const request=(async()=>{
    const cached=force?[]:await cachedCanonicalBars(symbol,market);
    if(generation!==historyGeneration.current)return;
-   if(cached.length>1&&priceMode==='raw'){
+   if(cached.length>1&&priceMode==='raw'&&!record){
     setHistoryData((old:any)=>old?.symbol===symbol&&(old.raw?.length||0)>=cached.length?old:{symbol,raw:cached});
     return;
    }
    const url='/api/stock?id='+symbol+'&history=1'+(force?'&refresh=1':'');
-   const result=await readApiJson(await fetch(url,{cache:'no-store',signal:controller.signal}));
+   const result=await readApiJson(await fetch(url,{method:record?'POST':'GET',cache:'no-store',signal:controller.signal}));
    if(result.symbol!==symbol||!Array.isArray(result.raw)||!result.raw.length)throw Error('STOCK_HISTORY_INVALID');
+   if(generation===historyGeneration.current&&result.analysisReceipt)setData((old:any)=>old?.id===symbol?{...old,analysisReceipt:result.analysisReceipt}:old);
    if(generation===historyGeneration.current)setHistoryData((old:any)=>{
     if(old?.symbol===symbol&&(old.raw?.at(-1)?.date||'')>result.raw.at(-1).date)return old;
     return result;
@@ -191,12 +242,14 @@ export function StockHome({memberNavigation=false}:{memberNavigation?:boolean}){
  const currentQuote=resolved?.quote,daily=resolved?.daily,technicalDate=isIntraday?activeIntraday?.bars?.at(-1)?.startTime?chartTimeLabel(activeIntraday.bars.at(-1).startTime):null:view?.analysis?.indicatorInputDate||view?.bars?.at(-1)?.date||null;
  const dateQuote=currentQuote||sourceData?.latestOfficialQuote,storedLast=resolved?.bars?.at(-1)||sourceData?.bars?.at(-1),previousDate=dateQuote?(dateQuote.previousTradeDate||null):(storedLast?.previousTradeDate||null),previousValue=dateQuote?dateQuote.previous:storedLast?.previousClose;
  useEffect(()=>{
-  if(!detailOpen||detailTab!=='technical'||isIntraday||!selectedId||view?.bars.length)return;
+  if(!detailOpen||detailTab!=='technical'||isIntraday||!selectedId||busy||memberNavigation&&!detailSymbol)return;
+  const shouldRecord=memberNavigation&&!sourceData?.analysisReceipt&&!!view&&view.bars.length>=60;
+  if(view?.bars.length&&!shouldRecord)return;
   const key=selectedId+':'+priceMode;
   if(historyRequest.current||historyAttempt.current===key)return;
   historyAttempt.current=key;
   void ensureHistory();
- },[detailOpen,detailTab,isIntraday,selectedId,priceMode,view?.bars.length,historyBusy]);
+ },[detailOpen,detailTab,isIntraday,selectedId,priceMode,view?.bars.length,historyBusy,busy,detailSymbol,memberNavigation,sourceData?.analysisReceipt]);
  const count=isIntraday?Math.min(50,view?.bars.length||0):visibleBarCount(view?.bars||[],CHART_RANGES[timeframe][ranges[timeframe]].months);
  const data=resolved?{...resolved,...view,bars:view?.bars||[],analysis:view?.analysis}:null;
  const changeMode=(tf:Timeframe|'hour60'|'minute15',pm:'raw'|'adjusted')=>{setTimeframe(tf);setPriceMode(tf==='hour60'||tf==='minute15'?'raw':pm);setHoverIndex(null)};
@@ -219,10 +272,11 @@ export function StockHome({memberNavigation=false}:{memberNavigation?:boolean}){
     if(old?.id!==id)return j;
     const oldDate=old.latestQuoteDate||old.latestOfficialQuote?.tradeDate||old.priceDataDate||old.bars?.at(-1)?.date||'';
     const date=j.latestQuoteDate||j.latestOfficialQuote?.tradeDate||j.priceDataDate||j.bars?.at(-1)?.date||'';
-    if(oldDate>date)return old;
-    if(old.bars?.length&&!j.bars?.length)return {...old,dailyTechnical:j.dailyTechnical||old.dailyTechnical,quote:j.quote,latestOfficialQuote:j.latestOfficialQuote};
-    return j;
+    if(oldDate>date)return j.analysisReceipt?{...old,analysisReceipt:j.analysisReceipt}:old;
+    if(old.bars?.length&&!j.bars?.length)return {...old,analysisReceipt:j.analysisReceipt||old.analysisReceipt,dailyTechnical:j.dailyTechnical||old.dailyTechnical,quote:j.quote,latestOfficialQuote:j.latestOfficialQuote};
+    return {...old,...j,analysisReceipt:j.analysisReceipt||old.analysisReceipt,datasets:{...old.datasets,...j.datasets}};
    });
+   if(force){secondaryLoaded.current.clear();revenueCompleted.current='';setDetailsError([]);}
    if(force)setRefreshMessage('資料截至 '+(j.latestQuoteDate||j.priceDataDate||j.bars?.at(-1)?.date));
   }catch(e){
    if(sequence===requestSequence.current){
@@ -245,6 +299,10 @@ export function StockHome({memberNavigation=false}:{memberNavigation?:boolean}){
  {hasVisibleQuote&&<div className="stock-data-tools"><span>{dateQuote?.tradeDate||storedLast?.date}{dateQuote?.tradeDate&&dateQuote.tradeDate!==storedLast?.date?storedLast?.date?' · 歷史至 '+storedLast.date:'':''}</span><button disabled={refreshingStock||busy} onClick={()=>load(selectedId,true)}>{refreshingStock?'讀取中…':'↻ 重新讀取'}</button></div>}
  {sourceData?.bars?.length>0&&<details className="stock-data-status"><summary>資料狀態</summary><dl><div><dt>行情連線狀態</dt><dd>{(dateQuote?.onlineSource||sourceData?.onlineSource)?.networkSucceeded?'線上新取得':(dateQuote?.onlineSource||sourceData?.onlineSource)?.mode||'歷史快取'}</dd><dt>最後成功取得</dt><dd>{(dateQuote?.onlineSource||sourceData?.onlineSource)?.lastSuccessAt||dateQuote?.fetchedAt||'尚未確認'}</dd><dt>來源查詢結果</dt><dd>{(dateQuote?.onlineSource||sourceData?.onlineSource)?.errorCode||'—'}</dd><dt>最新報價日期</dt><dd>{dateQuote?.tradeDate||storedLast?.date}</dd></div><div><dt>已驗證前收日期</dt><dd>{previousDate||'未驗證'}{previousDate&&previousValue!=null?' · '+previousValue:''}</dd></div><div><dt>歷史 K 線最後日期</dt><dd>{storedLast?.date}</dd></div><div><dt>技術指標計算日期（原始日 K）</dt><dd>{sourceData.technicalDataDate||sourceData.datasets?.technical?.dataDate||storedLast?.date}</dd></div><div><dt>法人資料日期</dt><dd>{resolved?.institutionalLastDate||'資料不足'}</dd></div><div><dt>已驗證財報期間</dt><dd>{resolved?.financialReportPeriod||'資料不足'}</dd></div></dl><p>還原 K 至 {resolved?.adjustedBars?.at(-1)?.date||'尚無可信資料'}；60 分 K 使用自己的資料日期。</p>{sourceData.historyReadThrough?.verified&&<p>日 K 依各筆標示來源讀回，原歷史儲存仍至 {sourceData.historyReadThrough.storedThrough||storedLast?.date||'尚無歷史紀錄'}。</p>}{sourceData.remoteMarket?.historyGap&&<p>歷史尚未銜接，保留原歷史日期的技術分析。</p>}{resolved?.missingDatasets?.length>0&&<ul>{resolved.missingDatasets.map((item:any,index:number)=><li key={item.dataset+':'+index}>{item.dataset}：{item.reason}</li>)}</ul>}</details>}
  {refreshMessage&&<p className="stock-data-status" role="status">{refreshMessage}</p>}
+ {memberNavigation&&sourceData?.id===selectedId&&sourceData.analysisReceipt&&
+ <p className="stock-data-status" role="status">分析紀錄已同步 · {sourceData.analysisReceipt.tradeDate}{sourceData.analysisReceipt.remaining!=null?' · 剩餘 '+sourceData.analysisReceipt.remaining+' 次':''}</p>}
+ {enrich&&detailsError.length>0&&<p className="stock-data-status">部分資料暫未取得 · {detailsError.map(key=>({valuation:'估值',company:'公司資料',institutional:'法人明細',etf:'ETF 持股',revenue:'營收'}[key]||key)).join('、')}</p>}
+
  {error&&!hasVisibleQuote&&<div className="error" role="alert"><Info size={20}/><div><b>目前無法完成分析</b><p>{error}</p></div><button onClick={()=>load(selectedId,true)}>強制重新取得</button></div>}
  {busy&&!hasVisibleQuote&&<div className="loading" role="status"><RefreshCw className="spin"/><b>正在載入行情…</b><p>最近有效籌碼與報價先顯示，其他資料背景載入。</p></div>}
  {<><PremiumHero data={resolved} id={selectedId} onWatch={()=>window.dispatchEvent(new CustomEvent('stock-lens-watch-toggle',{detail:{id:selectedId}}))}/>

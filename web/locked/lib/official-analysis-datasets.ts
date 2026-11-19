@@ -41,9 +41,9 @@ async function officialValuation(symbol:string,market:string){
  const row=(await officialValuationTable(market==='上櫃'?'上櫃':'上市')).find(r=>r.symbol===symbol);if(!row)throw Error('OFFICIAL_VALUATION_SYMBOL_MISSING_OR_DUPLICATED');const value=row.metrics;
  return {...value,reportYearQuarter:row.reportYearQuarter,ttmEps:null,bookValuePerShare:null,announcementDate:null,limitations:['TTM_EPS_NOT_DISCLOSED_IN_DAILY_RATIOS','BOOK_VALUE_NOT_INFERRED_FROM_PRICE_RATIO','REPORT_ANNOUNCEMENT_DATE_NOT_PROVIDED']};
 }
-export async function onlineValuation(symbol:string,market:string){
+export async function onlineValuation(symbol:string,market:string,shared=false){
  try{const value=await officialValuation(symbol,market);if(value.pe?.value>0)return value;try{const vendor=await yahooValuation(symbol,market);return {...value,...vendor,pb:value.pb?.value!=null?value.pb:vendor.pb,yield:value.yield?.value!=null?value.yield:vendor.yield};}catch{return value;}}catch(officialError){
-  if(personalFinmindAllowed())try{return normalizeFinmindPer(await personalFinmindRows('TaiwanStockPER',symbol,latestCompletedDate()),symbol);}catch{/* Independent read-only valuation evidence is still usable. */}
+  if(!shared&&personalFinmindAllowed())try{return normalizeFinmindPer(await personalFinmindRows('TaiwanStockPER',symbol,latestCompletedDate()),symbol);}catch{/* Independent read-only valuation evidence is still usable. */}
   try{return await yahooValuation(symbol,market);}catch{/* Keep the latest valid retained official metrics if public vendors fail. */}
   const db=marketReaderEnvironment().DB as {prepare(sql:string):{bind(...values:string[]):{first():Promise<{trade_date:string;payload:string}|null>}}}|undefined;
   const saved=await db?.prepare('SELECT trade_date,payload FROM valuation_snapshots WHERE symbol=? AND trade_date<=? ORDER BY trade_date DESC LIMIT 1').bind(symbol,latestCompletedDate()).first().catch(()=>null);

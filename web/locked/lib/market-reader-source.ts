@@ -1,3 +1,5 @@
+import {officialCompanyProfile} from './official-market-fundamentals';
+import {readStockEtfEvidence} from './decision-etf';
 import {smartScreenRead} from './smart-screen-source';
 import {analyticsReaderOptions} from './dashboard-reader-options';
 import {dashboardBatch,dashboardGeneration,dashboardRoots} from './nas-dashboard-source';
@@ -24,11 +26,11 @@ import {tpexHeatmapQuote,referenceTpexQuote,tpexMonthlyQuote} from './tpex-share
 import {officialInstitutionalPage} from './official-institutional-page';
 import {etfPriceObservation} from './etf-price-observation';
 import {officialEtfRead} from './official-etf-read';
-import {enrichOfficialAnalysis,onlineInstitutionalHistory,officialAnalysisStatus} from './official-analysis-datasets';
+import {enrichOfficialAnalysis,onlineInstitutionalHistory,officialAnalysisStatus,onlineValuation} from './official-analysis-datasets';
 import {officialOnline,onlineQuote,onlineHeatmap,onlineFlow,onlineHistory,onlineStockResult} from './official-online-market';
 import {nativeMarketDate,nativeQuoteAfter,nativeHistory,nativeInstitutionalView,nativeInstitutionalStock} from './native-published-reader';
 import {officialHistoryReadthrough} from './official-history-readthrough';
-import {trustedAnalysisHistory,withStockAnalysisData} from './stock-analysis-data';
+import {trustedAnalysisHistory,withStockAnalysisData,completeR2StockAnalysis} from './stock-analysis-data';
 import {marketReaderEnvironment} from './site-mode';
 import {claimReaderNonce} from './market-reader-replay';
 import hosting from '../.openai/hosting.json';
@@ -61,7 +63,7 @@ async function publishedStockSnapshot(symbol:string){
  const stock=catalog.stocks.find(s=>s.id===symbol);if(!stock)return null;
  return {...detail,data:{...data,id:symbol,name:stock.name,market:stock.market,bars,source:data?.datasets?.rawPrice?.source||data.source,historyFallback:'published-detail-raw-price'}};
 }
-import {STOCK_ANALYSIS_CONTRACT,MARKET_READER_SOURCE_ID,MARKET_READER_CLIENT_ID,MARKET_READER_PATH,MARKET_READER_VERSION,resourceValid,symbolResource,readerMac,macEqual,readerRequestText,MarketReaderError,readerError,type MarketResource} from './market-reader-protocol';
+import {stockSecondaryDatasets,STOCK_ANALYSIS_CONTRACT,MARKET_READER_SOURCE_ID,MARKET_READER_CLIENT_ID,MARKET_READER_PATH,MARKET_READER_VERSION,resourceValid,symbolResource,readerMac,macEqual,readerRequestText,MarketReaderError,readerError,type MarketResource} from './market-reader-protocol';
 /** SELECT-only published data plus optional pinned official dated reference GET; no writes or background tasks. */
 async function onlineStoredStatus(){
  const db=(readerEnv as any).DB,states=[];
@@ -88,6 +90,33 @@ async function stockQuoteRead(symbol:string,fresh=false){
 }
 async function safeStockQuoteRead(symbol:string,fresh=false){try{return await stockQuoteRead(symbol,fresh);}catch(e){if(catalog.stocks.find(s=>s.id===symbol)?.market!=='上櫃')return {quote:null,online:{errorCode:'TWSE_SOURCE_UNAVAILABLE',httpStatus:null,networkSucceeded:false,mode:'unavailable'},attempts:[]};const failure=tpexReadFailure(e,'quote:TPEx');return {quote:null,online:{errorCode:failure.errorCode,httpStatus:failure.httpStatus,networkSucceeded:false,mode:'unavailable'},attempts:(e as any).attempts||[]};}}
 async function safePublishedStock(symbol:string){try{const saved=await publishedStockSnapshot(symbol);if(saved&&catalog.stocks.find(s=>s.id===symbol)?.market==='上櫃'){if(saved.data?.id!==symbol||saved.data?.market!=='上櫃')throw Error('TPEX_RETAINED_STOCK_IDENTITY_INVALID');trustedAnalysisHistory(saved.data.bars,symbol,'上櫃');}return saved;}catch(e){console.warn(JSON.stringify({event:'stock_retained_cache_unavailable',symbol,...tpexReadFailure(e,'read-only-cache'),persisted:false}));return null;}}
+async function pagesStockSecondary(symbol:string,market:'上市'|'上櫃',requested:string){
+ if(!stockSecondaryDatasets.some(key=>key===requested))throw new MarketReaderError('MARKET_READER_REQUEST_INVALID',400);
+ const date=latestCompletedDate();
+ const dataset=(value:any,source:string,dataDate:string|null)=>({value,source,dataDate,status:'ready',validation:{valid:true}});
+ let fields:Record<string,unknown>;
+ if(requested==='valuation'){
+  const valuation=await onlineValuation(symbol,market,true),dataDate=[valuation.pe?.dataDate,valuation.pb?.dataDate,valuation.yield?.dataDate].filter(Boolean).sort().at(-1)||null;
+  if(!assertValuationAvailable(valuation))throw new MarketReaderError('STOCK_VALUATION_UNAVAILABLE');
+  fields={valuation,valuationDate:dataDate,datasets:{valuation:dataset(valuation,valuation.pe?.source||valuation.pb?.source||valuation.yield?.source,dataDate)}};
+ }else if(requested==='company'){
+  const profile=await officialCompanyProfile(symbol,market);
+  fields={company:profile,industry:profile.industry,datasets:{companyProfile:dataset(profile,profile.source,profile.dataDate)}};
+ }else if(requested==='institutional'){
+  const value=await nasInstitutional(symbol,market),last=value?.days?.at(-1)?.date;
+  if(!value||!last)throw new MarketReaderError('STOCK_INSTITUTIONAL_NOT_PUBLISHED');
+  fields={institutionalHistory:value.days,institutionalDataDate:last,institutionalCalendar:value.calendarDates,datasets:{institutional:dataset(value,value.source,last)}};
+ }else{
+  fields=await readStockEtfEvidence(symbol,market,date);
+ }
+ return {data:{id:symbol,market,secondaryDataset:requested,...fields},effectiveDate:date,snapshotUpdatedAt:null};
+}
+function assertValuationAvailable(value:any){
+ return ['pe','pb','yield'].some(k=>Number.isFinite(value?.[k]?.value))||!!value?.epsMetric;
+}
+function initialPublishedQuoteMatches(quote:any,last:any,date:string){
+ return quote?.provider==='nas-r2'&&quote.canonical===true&&!quote.stale&&quote.tradeDate===date&&last?.close>0&&Math.abs(last.close-quote.price)<.005;
+}
 /** Pages individual-stock routes. Read one published quote and one stock's
  * retained history. Explicit refresh can use a single market-specific vendor. */
 export async function pagesStockResource(resource:MarketResource,symbol:string,options:URLSearchParams){
@@ -95,9 +124,10 @@ export async function pagesStockResource(resource:MarketResource,symbol:string,o
  const stock=catalog.stocks.find(s=>s.id===symbol);
  if(!stock||stock.market!=='上市'&&stock.market!=='上櫃')throw new MarketReaderError('MARKET_READER_SYMBOL_INVALID',400);
  const market=stock.market,force=options.get('refresh')==='1';
+ if(resource==='secondary'&&options.has('dataset'))return pagesStockSecondary(symbol,market,options.get('dataset')||'');
  const [saved,publication]=await Promise.all([
   resource==='quote'||resource==='summary'?null:safePublishedStock(symbol),
-  resource==='history'?null:readNasStockPublication(symbol,market,force,resource==='stock'||resource==='summary').catch(()=>null),
+  resource==='history'&&options.get('recordHistory')!=='1'?null:readNasStockPublication(symbol,market,force,resource==='stock'||resource==='summary').catch(()=>null),
  ]);
  const dailyTechnical=publication?.dailyTechnical||null;
  let quote=publication?.quote,base=saved?.data,updatedAt=saved?.updatedAt||null;
@@ -127,11 +157,19 @@ export async function pagesStockResource(resource:MarketResource,symbol:string,o
   const data={symbol,market,raw:bars,adjusted,adjustmentVersion:revision,latestDataDate:latest,adjustedLatestDataDate:adjusted?.at(-1)?.date||null,
    adjustmentStatus:adjusted?'VALIDATED':'DATA_UNAVAILABLE',adjustmentCompleteness:adjusted?.length===bars.length?'complete':'partial',priceCalendar:base?.priceCalendar,gapBasis:base?.gapBasis};
   assertReaderHistory(data,symbol);
-  return {data,effectiveDate:latest,snapshotUpdatedAt:updatedAt};
+  const historyRecordable=options.get('recordHistory')==='1'&&bars.length>=60&&initialPublishedQuoteMatches(publication?.quote,bars.at(-1),latest);
+  return {data,effectiveDate:latest,snapshotUpdatedAt:updatedAt,historyRecordable};
  }
  if(resource==='quote'){
   if(!quote)throw new MarketReaderError('R2_STOCK_QUOTE_UNAVAILABLE');
   return {data:quote,effectiveDate:quote.tradeDate,snapshotUpdatedAt:Date.parse(quote.fetchedAt||'')||updatedAt};
+ }
+ const completedPublication=resource==='stock'&&quote&&completeR2StockAnalysis({id:symbol,market,quote,dailyTechnical},symbol,market,quote.tradeDate);
+ if(completedPublication){
+  const analysis=bars.length>=60?analyze(bars,symbol):null;
+  const data=withStockAnalysisData({...base,id:symbol,name:stock.name,market,bars:analysis?bars:[],adjustedBars:adjusted,adjustmentVersion:revision,
+   quote,latestOfficialQuote:quote,dailyTechnical,analysis,summaryOnly:!analysis,priceDataDate:quote.tradeDate,source:quote.source});
+  return {data:{...data,analysisStatus:'partial',analysisChargeable:true},effectiveDate:quote.tradeDate,snapshotUpdatedAt:Date.parse(quote.fetchedAt||'')||updatedAt};
  }
  if(bars.length>=60&&(resource==='stock'||resource==='secondary')){
   const date=bars.at(-1).date;

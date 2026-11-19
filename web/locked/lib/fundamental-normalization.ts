@@ -1,3 +1,4 @@
+import {decodeStockName} from './stock-display';
 import {numberOrNull,validDate,latestCompletedDate} from './data-integrity';
 
 /** Dates are disclosure evidence, never the time a provider was fetched. */
@@ -41,5 +42,5 @@ export function officialValuationMetrics(row:any,source:string){
 export function normalizedCompanyProfile(row:any,symbol:string,market:string,source:string){
  const business=String(row.mainBusiness||row.business||row['主要經營業務']||row['主要營業項目']||row.BusinessScope||'').trim();
  const sourceUrl=/^(TWSE|TPEx)\b/.test(source)?market==='上櫃'?'https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap03_O':'https://openapi.twse.com.tw/v1/opendata/t187ap03_L':row.sourceUrl||null;
- return {...row,symbol,market,name:String(row.name||row['公司名稱']||row['公司簡稱']||row.CompanyName||''),mainBusiness:business,business,description:business,operatingFocus:business,source,sourceUrl,dataDate:disclosureDate(row.dataDate||row['出表日期']||row.Date)};
+ return {...row,symbol,market,name:decodeStockName(row.name||row['公司名稱']||row['公司簡稱']||row.CompanyName),mainBusiness:business,business,description:business,operatingFocus:business,source,sourceUrl,dataDate:disclosureDate(row.dataDate||row['出表日期']||row.Date)};
 }

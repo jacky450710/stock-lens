@@ -49,3 +49,19 @@ export function degradedAnalysisValid(data:Record<string,unknown>,symbol:string,
  if(!data.quote)return date===latestCompletedDate();
  try{const q=validateLiveQuote(data.quote);return q.id===symbol&&q.market===market&&q.tradeDate===date;}catch{return false;}
 }
+
+/** A current quote and a same-session, full published indicator set can
+ * complete the analysis without downloading or synthesizing historical bars. */
+export function completeR2StockAnalysis(data:any,symbol:string,market:string,date:string){
+ const metric=data?.dailyTechnical;
+ if(data?.id!==symbol||data.market!==market||metric?.symbol!==symbol||metric.market!==(market==='上櫃'?'TPEx':'TWSE')||
+  metric.r2Technical!==true||!Number.isInteger(metric.availablePriceDays)||metric.availablePriceDays<60||
+  metric.date!==date||!validDate(date)||date>latestCompletedDate()||
+  !['ma5','ma10','ma20','kdK','kdD','dif','dem','osc','rsi6','rsi12','close'].every(key=>Number.isFinite(metric[key]))||
+  ![metric.ma5,metric.ma10,metric.ma20,metric.close].every(n=>n>0))return false;
+ try{
+  const quote=validateLiveQuote(data.latestOfficialQuote||data.quote);
+  return quote.id===symbol&&quote.market===market&&quote.tradeDate===date&&quote.provider==='nas-r2'&&
+   quote.canonical===true&&!quote.stale&&Math.abs(quote.price-metric.close)<.005;
+ }catch{return false;}
+}

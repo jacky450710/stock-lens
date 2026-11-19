@@ -1,11 +1,12 @@
+import {readApiJson} from './client-api-error';
 import {revenueWindow} from './revenue-window';
 const resumes=new Map<string,{at:number;anchor:string;rows:any[]}>();
 /** Public market rows only; each request still crosses the normal member/HMAC boundary. */
 export async function loadRevenueHistory(symbol:string,signal:AbortSignal,onPage:(state:any)=>void,read:typeof fetch=fetch){
  const hit=resumes.get(symbol),rows=new Map<string,any>((hit&&Date.now()-hit.at<900000?hit.rows:[]).map(r=>[r.month,r]));let anchor='',requested:string[]|null=null;const attempted=new Set<string>(),failures=new Map<string,any>();
- for(let page=0;page<7;page++){
+ for(let page=0;page<24;page++){
   const query:string=requested?'&anchor='+anchor+'&months='+encodeURIComponent(requested!.join(',')):'';
-  const response:Response=await read('/api/stock?id='+symbol+'&revenueHistory=1'+query,{signal,cache:'no-store'}),j:any=await response.json();if(!response.ok)throw Error(j.errorCode||'REVENUE_HISTORY_UNAVAILABLE');
+  const response:Response=await read('/api/stock?id='+symbol+'&revenueHistory=1'+query,{signal,cache:'no-store'}),j:any=await readApiJson(response);
   if(j.symbol!==symbol||!['上市','上櫃'].includes(j.market)||j.unit!=='TWD'||anchor&&j.anchor!==anchor||!Array.isArray(j.pageMonths)||j.pageMonths.length<1||j.pageMonths.length>4||new Set(j.pageMonths).size!==j.pageMonths.length||requested&&JSON.stringify([...requested].sort())!==JSON.stringify([...j.pageMonths].sort()))throw Error('REVENUE_PAGE_IDENTITY_INVALID');
   if(!anchor){anchor=j.anchor;for(const m of [...rows.keys()])if(!j.expectedMonths.includes(m))rows.delete(m);}
   for(const m of j.pageMonths)attempted.add(m);for(const e of j.errors||[])failures.set(e.month,e);
@@ -14,8 +15,8 @@ export async function loadRevenueHistory(symbol:string,signal:AbortSignal,onPage
   if(JSON.stringify(state.expectedMonths)!==JSON.stringify(j.expectedMonths))throw Error('REVENUE_CALENDAR_INVALID');
   if(resumes.size>=16&&!resumes.has(symbol))resumes.delete(resumes.keys().next().value!);resumes.set(symbol,{at:Date.now(),anchor,rows:state.rows});onPage(state);
   // Keep the declared anchor and missing-month list; one missing report must not stop older available months.
-  const fatal=j.errors?.find((e:any)=>/HTTP_(?:401|403|429)$|REDIRECT|IDENTITY|DUPLICATE|CONFLICT/.test(e.errorCode));if(fatal)throw Error(fatal.errorCode);
-  if(state.complete)return state;requested=state.missingMonths.filter(m=>!attempted.has(m)).slice(-4).reverse();if(!requested.length)return state;
+  const fatal=j.errors?.find((e:any)=>/HTTP_(?:401|429)$|IDENTITY|DUPLICATE|CONFLICT/.test(e.errorCode));if(fatal)throw Error(fatal.errorCode);
+  if(state.complete)return state;requested=state.missingMonths.filter(m=>!attempted.has(m)).slice(-1);if(!requested.length)return state;
  }
  throw Error('REVENUE_HISTORY_PAGE_LIMIT');
 }

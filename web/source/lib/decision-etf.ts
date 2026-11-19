@@ -1,3 +1,4 @@
+import {officialEtfRead} from './official-etf-read';
 import {readEtf} from './etf-holdings';
 import {stockResonance,holdingChanges} from './etf-model';
 import {ETF_PRIORITY_CODES} from './etf-production-universe';
@@ -31,4 +32,17 @@ export function decisionEtfFromHoldings(data:any,symbol:string,marketDate:string
  const funds=r.funds.filter((f:any)=>f.comparable&&f.previousDate===previousDate&&f.currentDate===currentDate).map((f:any)=>({etfCode:f.etfCode,etfName:data.allFunds.find((fund:any)=>fund.etfCode===f.etfCode)?.etfName||f.etfName||null,kind:f.kind,currentDate:f.currentDate,previousDate:f.previousDate,sharesDelta:f.sharesDelta,weightDelta:f.weightDelta,direction:f.direction,adjustmentStatus:f.adjustmentStatus,comparable:f.comparable,stale:f.stale,source:sources.get(f.etfCode)||null}));
  const stale=!!marketDate&&currentDate<marketDate,ratio=Math.min(1,data.coverage.total/ETF_PRIORITY_CODES.length)*(r.funds.length?funds.length/r.funds.length:1);
  return {symbol,previousDate,currentDate,coverage:data.coverage.total,funds,stale,validation:{valid:true,complete:ratio===1&&!stale,ratio:stale?ratio*.5:ratio,publicationFailed:false}};
+}
+
+/** Keep verified period comparisons when available, otherwise read one current
+ * issuer disclosure and report a holding without inferring a holding change. */
+export async function readStockEtfEvidence(symbol:string,market:'上市'|'上櫃',date:string){
+ const comparison=await readDecisionEtf(symbol,date).catch(()=>null);
+ if(comparison?.funds.length)return {etfDecisionFlow:comparison};
+ const fund=market==='上市'?{kind:'passive',code:'0050'}:{kind:'active',code:'00981A'};
+ const report=await officialEtfRead(fund.kind,fund.code,false,true),current=report.current;
+ const row=current?.rows.find((r:any)=>r.id===symbol);
+ if(!current)throw Error('ETF_HOLDINGS_SOURCE_UNAVAILABLE');
+ const holding=row?{etfCode:fund.code,etfName:report.fund.etfName,date:current.dataDate,shares:row.shares,weight:row.weight,source:current.source}:null;
+ return {etfDecisionFlow:comparison,etfHoldings:holding?[holding]:[],etfHoldingCoverage:{etfCode:fund.code,date:current.dataDate}};
 }
