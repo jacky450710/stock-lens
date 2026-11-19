@@ -21,12 +21,13 @@ const hex=(b:ArrayBuffer)=>Array.from(new Uint8Array(b),n=>n.toString(16).padSta
 export const nasHash=async(b:Uint8Array)=>hex(await crypto.subtle.digest('SHA-256',new Uint8Array(b).buffer));
 async function hmac(key:Uint8Array,text:string){return new Uint8Array(await crypto.subtle.sign('HMAC',await crypto.subtle.importKey('raw',new Uint8Array(key).buffer,{name:'HMAC',hash:'SHA-256'},false,['sign']),encoder.encode(text)));}
 export const nasR2Configured=(e:Record<string,unknown>)=>!!(e.STOCK_LENS_R2&&typeof (e.STOCK_LENS_R2 as any).get==='function')||!!(e.R2_ACCESS_KEY_ID&&e.R2_SECRET_ACCESS_KEY);
-async function bindingRead(binding:any,path:string,options:{method?:'GET'|'HEAD';onResponse?:(path:string,response:Response)=>void}){
+type ObjectReadOptions={method?:'GET'|'HEAD';onResponse?:(path:string,response:Response)=>void;selectBody?:(body:ReadableStream<Uint8Array>)=>Promise<Uint8Array>};
+async function bindingRead(binding:any,path:string,options:ObjectReadOptions){
  const object=await (options.method==='HEAD'?binding.head(path):binding.get(path));if(!object)throw new NasReaderError('R2_NOT_FOUND',path,404);if(!Number.isSafeInteger(object.size)||object.size<0||object.size>4000000)throw new NasReaderError('R2_SIZE_LIMIT',path,200);
- const headers=new Headers();if(object.uploaded)headers.set('Last-Modified',new Date(object.uploaded).toUTCString());headers.set('Content-Length',String(object.size));if(object.httpEtag)headers.set('ETag',object.httpEtag);options.onResponse?.(path,new Response(null,{status:200,headers}));if(options.method==='HEAD')return new Uint8Array();const bytes=new Uint8Array(await object.arrayBuffer());if(bytes.length!==object.size)throw new NasReaderError('R2_SIZE_MISMATCH',path,200);return bytes;
+ const headers=new Headers();if(object.uploaded)headers.set('Last-Modified',new Date(object.uploaded).toUTCString());headers.set('Content-Length',String(object.size));if(object.httpEtag)headers.set('ETag',object.httpEtag);options.onResponse?.(path,new Response(null,{status:200,headers}));if(options.method==='HEAD')return new Uint8Array();if(options.selectBody)return options.selectBody(object.body);const bytes=new Uint8Array(await object.arrayBuffer());if(bytes.length!==object.size)throw new NasReaderError('R2_SIZE_MISMATCH',path,200);return bytes;
 }
 /** Server-only S3 GET: no public bucket, redirects, query credentials or writes. */
-export function createNasObjectReader(config:{account:string;bucket:string;accessKey:string;secretKey:string},transport:typeof fetch=fetch,options:{timeoutMs?:number;listManifests?:boolean;method?:'GET'|'HEAD';onResponse?:(path:string,response:Response)=>void}={}){
+export function createNasObjectReader(config:{account:string;bucket:string;accessKey:string;secretKey:string},transport:typeof fetch=fetch,options:ObjectReadOptions&{timeoutMs?:number;listManifests?:boolean}={}){
  if(!/^[a-f0-9]{32}$/.test(config.account)||!/^[a-z0-9-]{3,63}$/.test(config.bucket))throw Error('NAS_R2_CONFIG_INVALID');
  return async(path:string)=>{
   if(options.listManifests?path!=='':!safePath(path))throw new NasReaderError('R2_PATH_INVALID','');
@@ -40,6 +41,7 @@ export function createNasObjectReader(config:{account:string;bucket:string;acces
   options.onResponse?.(path,response);
   if(!response.ok){await response.body?.cancel().catch(()=>{});throw new NasReaderError(response.status===404?'R2_NOT_FOUND':response.status===403?'R2_FORBIDDEN':response.status===429?'R2_RATE_LIMITED':'R2_HTTP_'+response.status,path,response.status);}
   if(method==='HEAD'){await response.body?.cancel().catch(()=>{});return new Uint8Array();}
+  if(options.selectBody&&response.body)return options.selectBody(response.body);
   const reader=response.body?.getReader();if(!reader)throw new NasReaderError('R2_BODY_EMPTY',path,response.status);const chunks:Uint8Array[]=[];let size=0;
   try{for(;;){const r=await reader.read();if(r.done)break;size+=r.value.length;if(size>4000000)throw new NasReaderError('R2_SIZE_LIMIT',path,response.status);chunks.push(r.value);}}finally{await reader.cancel().catch(()=>{});}
   const bytes=new Uint8Array(size);let offset=0;for(const c of chunks){bytes.set(c,offset);offset+=c.length;}return bytes;

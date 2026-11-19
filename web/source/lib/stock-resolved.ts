@@ -1,3 +1,4 @@
+import {marketMovement} from './market-movement';
 import {withDailyChange} from './daily-change';
 import {adjustedWindow} from './adjusted-window';
 import {revenueWindow} from './revenue-window';
@@ -73,10 +74,11 @@ export function resolveStockData(input:any,overrides:{history?:any;news?:any;quo
  // Published latest-day quotes and asynchronous summaries share one display
  // model. A stale summary must not hide a newer verified daily quote; neither
  // candidate is appended to historical bars or used to recompute indicators.
- for(const candidate of [data.latestOfficialQuote,overrides.quote])if(candidate?.id===id)try{const q=withDailyChange(validateLiveQuote(candidate),bars);if((q.tradeDate>(bars.at(-1)?.date||'')||q.canonical&&q.tradeDate===bars.at(-1)?.date)&&(!quote||q.tradeDate>=quote.tradeDate))quote=q;}catch{}
- const daily=withDailyChange(quote?{...quote,date:quote.tradeDate,close:quote.price}:bars.at(-1)||null,bars);
+ for(const candidate of [data.latestOfficialQuote,overrides.quote])if(candidate?.id===id&&candidate.market===data.market)try{const validated=validateLiveQuote(candidate),q=withDailyChange(validated,validated.provider==='nas-r2'&&!validated.changeUnavailable?[]:bars);if((q.tradeDate>(bars.at(-1)?.date||'')||q.canonical&&q.tradeDate===bars.at(-1)?.date)&&(!quote||q.tradeDate>quote.tradeDate||q.tradeDate===quote.tradeDate&&(q.provider==='nas-r2'||quote.provider!=='nas-r2')))quote=q;}catch{}
+ const daily=quote?{...quote,date:quote.tradeDate,close:quote.price}:withDailyChange(bars.at(-1)||null,bars);
  const quoteValidation=quote?{...rawValidation,valid:true,complete:!quote.changeUnavailable&&!quote.failed,ratio:quote.changeUnavailable?.5:1,reason:null}:rawValidation;
  const resolvedQuoteData=quality('rawPrice',daily,!!daily,quoteValidation,daily?.date||null,issues);
+ if(quote?.provider==='nas-r2'){resolvedQuoteData.validation.valid=true;resolvedQuoteData.validation.publicationFailed=false;}
  if(quote&&!quote.canonical){resolvedQuoteData.status='partial';resolvedQuoteData.ratio=Math.min(.75,resolvedQuoteData.ratio);resolvedQuoteData.validation.complete=false;}
  const adjustedCandidates=[{adjusted:overrides.history?.adjusted,revision:overrides.history?.adjustmentVersion},{adjusted:data.adjustedBars,revision:data.adjustmentVersion},ds.adjustedPrice?.value];
  const adjustedValue=adjustedCandidates.map(v=>adjustedWindow(bars,v,id,data.market)).filter(Boolean).sort((a:any,b:any)=>b.through.localeCompare(a.through)||b.adjusted.length-a.adjusted.length)[0]||null;
@@ -113,5 +115,13 @@ export function resolveStockData(input:any,overrides:{history?:any;news?:any;quo
  const resolvedTechnicalData=bars.length?analyze(bars,id):null;
  const resolvedDatasets={rawPrice:resolvedQuoteData,history,adjustedPrice:resolvedAdjustedData,institutional:resolvedInstitutionalData,revenue:resolvedRevenueData,valuation:resolvedValuationData,news:resolvedNewsData};
  for(const [key,resolved]of Object.entries(resolvedDatasets)){if(key==='history')continue;ds[key]={...ds[key],value:key==='rawPrice'?bars:resolved.value,validation:key==='rawPrice'?{...rawValidation,valid:history.validation.valid,publicationFailed:failed('rawPrice')}:resolved.validation,dataDate:resolved.dataDate};}
- return {...data,priceCalendar:overrides.history?.priceCalendar||data.priceCalendar,...stockAnalysisData({...data,bars,quote,valuation,resolvedTechnicalData,datasets:ds}),per:resolvedPer,resolvedVersion:RESOLVED_VERSION,resolvedDatasets,resolvedQuoteData,resolvedAdjustedData,resolvedPriceSeries:history,resolvedInstitutionalData,resolvedRevenueData,resolvedValuationData,resolvedNewsData,resolvedEtfData,resolvedTechnicalData,resolvedSupportResistance:resolvedTechnicalData?{support:resolvedTechnicalData.support,resistance:resolvedTechnicalData.resistance}:null,datasets:ds,bars,adjustedBars,adjustmentVersion:adjustedValue?.revision,quote,daily,dailyPrice:daily,priceHistory:bars,adjustedPriceHistory:adjustedBars,valuation,revenueHistory:revenue,revenue,newsSnapshot:news,institutionalHistory:days,flowAnalysis:days.length&&institutionalValidation.valid?analyzeFlow(bars,[],resolvedInstitutionalData.source||'',new Date(),days,institutionalValue.calendarDates):flow};
+ return {...data,priceCalendar:overrides.history?.priceCalendar||data.priceCalendar,...stockAnalysisData({...data,bars,quote,valuation,resolvedTechnicalData,datasets:ds}),per:resolvedPer,resolvedVersion:RESOLVED_VERSION,resolvedDatasets,resolvedQuoteData,resolvedAdjustedData,resolvedPriceSeries:history,resolvedInstitutionalData,resolvedRevenueData,resolvedValuationData,resolvedNewsData,resolvedEtfData,resolvedTechnicalData,resolvedSupportResistance:resolvedTechnicalData?{support:resolvedTechnicalData.support,resistance:resolvedTechnicalData.resistance}:null,datasets:ds,bars,adjustedBars,adjustmentVersion:adjustedValue?.revision,quote,daily,dailyPrice:daily,priceHistory:bars,adjustedPriceHistory:adjustedBars,valuation,revenueHistory:revenue,revenue,newsSnapshot:news,institutionalHistory:days,flowAnalysis:withFlowQuote(days.length&&institutionalValidation.valid?analyzeFlow(bars,[],resolvedInstitutionalData.source||'',new Date(),days,institutionalValue.calendarDates,daily):flow,daily,resolvedQuoteData.validation.valid&&!resolvedQuoteData.validation.publicationFailed)};
+}
+
+/** The price card and institutional view use the same validated quote. */
+export function withFlowQuote(flow:any,daily:any,valid:boolean){
+ if(!flow)return flow;
+ const movement=marketMovement(daily,valid);
+ return {...flow,quoteDate:valid?daily?.date||null:null,pct:movement.percent,
+  ratio:valid&&daily?.date===flow.displayDate&&daily.volume>0&&flow.net!=null?flow.net/daily.volume*100:null};
 }

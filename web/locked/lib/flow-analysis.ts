@@ -1,3 +1,4 @@
+import {marketMovement} from './market-movement';
 import {institutionalPeriods as buildInstitutionalPeriods} from './institutional-periods';
 import type {Bar} from './analysis';
 
@@ -9,12 +10,12 @@ function daily(rows:ChipRow[],date:string){
  return groups.map(g=>{const values=g.names.map(name=>{const r=byName.get(name),buy=number(r?.buy),sell=number(r?.sell);return buy===null||sell===null?null:buy-sell});return {label:g.label,net:values.every(v=>v!==null)?values.reduce<number>((s,v)=>s+v!,0):null}});
 }
 export function hasCompleteChips(rows:ChipRow[],date:string){return daily(rows,date).every(g=>g.net!==null)}
-export function analyzeFlow(bars:Bar[],rows:ChipRow[],source:string,now=new Date(),canonicalDays?:any[],verifiedInstitutionalDates?:string[]){
+export function analyzeFlow(bars:Bar[],rows:ChipRow[],source:string,now=new Date(),canonicalDays?:any[],verifiedInstitutionalDates?:string[],dailyQuote?:any){
  const canonical=new Map((canonicalDays||[]).map(d=>[d.date,d]));
  const at=(date:string)=>{const d=canonical.get(date);return d?['foreign','trust','dealer'].map((key,i)=>({label:groups[i].label,net:Number.isFinite(d[key])?d[key]:null})):daily(rows,date)};
- const last=bars.at(-1),prev=bars.at(-2),date=last?.date||'',candidateDates=[...new Set([...canonical.keys(),...rows.filter(r=>r.name==='Foreign_Dealer_Self'||groups.some(g=>g.names.includes(r.name))).map(r=>r.date)])].sort().reverse(),latestDate=candidateDates.find(d=>at(d).some(g=>g.net!==null))||null;
+ const last=bars.at(-1),prev=bars.at(-2),date=dailyQuote?.date||last?.date||'',candidateDates=[...new Set([...canonical.keys(),...rows.filter(r=>r.name==='Foreign_Dealer_Self'||groups.some(g=>g.names.includes(r.name))).map(r=>r.date)])].sort().reverse(),latestDate=candidateDates.find(d=>at(d).some(g=>g.net!==null))||null;
  const displayDate=latestDate,investors=displayDate?at(displayDate):at(date),complete=investors.every(g=>g.net!==null),usedLatest=!!(displayDate&&displayDate!==date);
- const net=complete?investors.reduce((s,g)=>s+g.net!,0):null,pct=last&&prev&&prev.close>0?(last.close/prev.close-1)*100:null;
+ const net=complete?investors.reduce((s,g)=>s+g.net!,0):null,pct=dailyQuote?marketMovement(dailyQuote).percent:last&&prev&&prev.close>0?(last.close/prev.close-1)*100:null;
  // Windows use observed/verified trading sessions; absent rows remain visible as partial coverage.
  const verifiedDates=[...new Set(verifiedInstitutionalDates?.length?verifiedInstitutionalDates:candidateDates)].filter(d=>/^\d{4}-\d{2}-\d{2}$/.test(d)&&d<=String(displayDate)).sort();
  const institutionalPeriods=buildInstitutionalPeriods((canonicalDays||[]).length?canonicalDays!:candidateDates.map(date=>{const g=at(date);return {date,foreign:g[0].net,trust:g[1].net,dealer:g[2].net,total:g.every(x=>x.net!==null)?g.reduce((n,x)=>n+x.net!,0):null};}),verifiedDates,String(displayDate),!!verifiedInstitutionalDates?.length);

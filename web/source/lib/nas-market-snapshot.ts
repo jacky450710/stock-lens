@@ -5,6 +5,7 @@ import {repairMarketSnapshotChanges} from './market-change-readthrough';
 import {withDailyChange} from './daily-change';
 import {marketReaderEnvironment} from './site-mode';
 import {nasR2Configured,createNasObjectReader,nasHash} from './nas-institutional-reader';
+import {nasStockQuote} from './live-market';
 import {validDate,latestCompletedDate} from './data-integrity';
 type Row=Record<string,unknown>;
 const num=(v:unknown)=>typeof v==='number'||typeof v==='string'&&v.trim()!==''?Number.isFinite(Number(v))?Number(v):null:null;
@@ -103,4 +104,73 @@ export async function readNasTodayMarket(refresh=false) {
   if(todayMarketCache)return todayMarketCache.value;
   throw error;
  }
+}
+
+/** Only parse the requested quote. Skip the technical summary and cancel the
+ * stream as soon as the matching row ends. */
+async function selectStock(body:ReadableStream<Uint8Array>,symbol:string,market:string){
+ const reader=body.getReader(),decoder=new TextDecoder('utf-8',{fatal:true});
+ const stockKey=/"stocks"\s*:\s*\[/,identity=new RegExp('"symbol"\\s*:\\s*(?:"'+symbol+'"|'+symbol+'(?=\\s*[,}]))');
+ const structure=/"(?:[^"\\]|\\.)*(?:"|\\?$)|[{}\[\]]/gs;
+ let buffer='',foundArray=false,offset=0,start=0,depth=0,bytes=0;
+ try{
+  for(;;){
+   const {value,done}=await reader.read();if(done)break;
+   bytes+=value.byteLength;
+   if(bytes>4_000_000)throw Error('R2_SIZE_LIMIT');
+   buffer+=decoder.decode(value,{stream:true});
+   if(!foundArray){
+    const match=stockKey.exec(buffer);
+    if(!match){buffer=buffer.slice(-64);continue;}
+    foundArray=true;buffer=buffer.slice(match.index+match[0].length);
+   }
+   structure.lastIndex=offset;
+   for(let token=structure.exec(buffer);token;token=structure.exec(buffer)){
+    // A complete string token is opaque even if it contains braces.
+    if(token[0][0]==='"'){if(!/(?:^|[^\\])(?:\\\\)*"$/.test(token[0].slice(1)))break;offset=structure.lastIndex;continue;}
+    const char=token[0];
+    if(depth===0){
+     if(char===']')return new Uint8Array();
+     if(char!=='{')throw Error('NAS_MARKET_ROW_INVALID');
+     start=token.index;
+    }
+    if(char==='{'||char==='[')depth++;
+    else depth--;
+    offset=structure.lastIndex;
+    if(depth===0){
+     const row=buffer.slice(start,offset);
+     if(identity.test(row)){
+      const parsed=JSON.parse(row);
+      if(String(parsed.symbol)===symbol&&parsed.market===market)return new TextEncoder().encode(row);
+     }
+    }
+   }
+   const consumed=depth?start:offset;
+   buffer=buffer.slice(consumed);offset-=consumed;start=0;
+   if(buffer.length>65_536)throw Error('NAS_MARKET_ROW_SIZE_LIMIT');
+  }
+  return new Uint8Array();
+ }finally{void reader.cancel().catch(()=>{});}
+}
+
+export async function readNasStockQuote(symbol:string,market:'上市'|'上櫃',refresh=false){
+ const code=market==='上櫃'?'TPEx':'TWSE';
+ if(!refresh){
+  const recent=todayMarketCache&&Date.now()-todayMarketCache.at<60_000?todayMarketCache:undefined;
+  const warm=recent?.value;
+  const row=warm?.stocks.find(r=>r.symbol===symbol&&r.market===code);
+  if(row){const quote=nasStockQuote({...row,date:row.tradeDate,shares:row.volume,pct:row.changePercent},warm!.fetchedAt);if(quote)return quote;}
+ }
+ const env=marketReaderEnvironment();
+ if(!nasR2Configured(env))return null;
+ let uploaded:string|null=null;
+ const read=createNasObjectReader({account:'f3daff96c8ef17ca3dc70c3ef051546e',bucket:'stock-lens-private',
+  accessKey:String(env.R2_ACCESS_KEY_ID||''),secretKey:String(env.R2_SECRET_ACCESS_KEY||'')},fetch,{
+  timeoutMs:2500,onResponse:(_,response)=>{uploaded=response.headers.get('Last-Modified');},
+  selectBody:body=>selectStock(body,symbol,code),
+ });
+ const record=await read('market_latest.json');
+ if(!record.length)return null;
+ const row=withDailyChange(JSON.parse(new TextDecoder().decode(record)));
+ return nasStockQuote({...row,symbol,market:code,date:row.date||row.tradeDate,close:num(row.close),open:num(row.open),high:num(row.high),low:num(row.low),shares:num(row.shares??row.volume),pct:row.changePercent},uploaded);
 }

@@ -4,7 +4,7 @@ import {nasReadDiagnostic} from './nas-read-context';
 import {ensurePersonalStockIdentity} from './personal-stock-universe';
 import {probeFugleOtc} from './source-fugle-otc';
 import catalog from './stock-universe';
-import {publishedMarketResource} from './market-reader-source';
+import {pagesStockResource} from './market-reader-source';
 import {MarketReaderError,readerError,symbolResource,type MarketResource} from './market-reader-protocol';
 import {jsonUtf8} from './json-response';
 import {RemoteMarketError} from './remote-market-reader';
@@ -32,12 +32,12 @@ export async function productMarketResponse(request:Request){try{
  if(request.method==='POST'&&(request.headers.get('origin')!==url.origin||Number(request.headers.get('content-length')||0)>0||request.body))throw new MarketReaderError('MARKET_READER_REQUEST_INVALID',403);
  if(resource==='status'&&url.searchParams.get('audit')==='freshness')return jsonUtf8(await nasSourceFreshness(),{headers:{'Cache-Control':'private, no-store'}});
  const symbol=url.searchParams.get('id')||url.searchParams.get('symbol')||'';
- if(/^[1-9]\d{3}$/.test(symbol)&&!catalog.stocks.some(s=>s.id===symbol))await ensurePersonalStockIdentity(symbol);
+ if(!['stock','quote','summary','secondary','history'].includes(resource)&&/^[1-9]\d{3}$/.test(symbol)&&!catalog.stocks.some(s=>s.id===symbol))await ensurePersonalStockIdentity(symbol);
  if((symbolResource(resource)||resource==='etf'&&symbol)&&!catalog.stocks.some(s=>s.id===symbol))throw new MarketReaderError('MARKET_READER_SYMBOL_INVALID',400);
  if(url.pathname==='/api/institutional'&&url.searchParams.has('market')&&url.searchParams.get('market')!==(catalog.stocks.find(s=>s.id===symbol)?.market==='上櫃'?'TPEx':'TWSE'))throw new MarketReaderError('MARKET_READER_MARKET_INVALID',400);
  if(url.searchParams.has('capability')){if(request.method!=='GET'||url.pathname!=='/api/quote'||symbol!=='6173'||url.searchParams.get('capability')!=='fugle-otc')throw new MarketReaderError('MARKET_READER_REQUEST_INVALID',400);return jsonUtf8(await probeFugleOtc(),{headers:{'Cache-Control':'private, no-store'}});}
  if(resource==='heatmap')try{return jsonUtf8(await readNasMarketSnapshot(url.searchParams.get('refresh')==='1'),{headers:{'Cache-Control':'private, no-store','X-Stock-Lens-Read-Only':'nas-r2-market'}});}catch{}
- const result=await publishedMarketResource(resource,symbol,url.searchParams);
+ const result=await pagesStockResource(resource,symbol,url.searchParams);
  const r2=nasReadDiagnostic(symbol);let data=result.data;
  if(r2&&data&&typeof data==='object'&&!Array.isArray(data))data={...data,providerStatus:{...data.providerStatus,institutional:{...data.providerStatus?.institutional,source:r2.errorCode?data.providerStatus?.institutional?.source||data.datasets?.institutional?.source||'NAS R2 / existing fallback':'NAS R2 / '+r2.market+' official institutional',records:data.institutionalHistory?.length||data.providerStatus?.institutional?.records||0,r2}}};
  return jsonUtf8(data,{headers:{'Cache-Control':'private, no-store','X-Stock-Lens-Read-Only':'official-read-through-no-d1-writes'}});

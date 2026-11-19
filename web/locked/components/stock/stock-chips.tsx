@@ -17,7 +17,7 @@ export function StockChips({data,institutionalDate}:{data?:ChipsData|null;instit
   <InstitutionalAmountChart data={data}/>
   {flow&&<details className="chips-observation"><summary>籌碼判讀與5日累計</summary><p>{flow.headline} · {flow.advice}</p><InstitutionalAnomalyPanel anomaly={data?.institutionalAnomaly}/><p>近5日累計：{flow.rolling===null?'部分期間':(flow.rolling/1000).toLocaleString('zh-TW')+' 張'} · 行情 {flow.quoteDate}／法人 {flow.displayDate}</p></details>}
   <details className="chips-observation"><summary>原張數分組趨勢圖</summary><div className="midnight-institutional"><PremiumInstitutionalChart data={data}/></div></details>
-  {flow&&<><p className="dataset-date">法人資料 {flow.displayDate}</p><InstitutionalPeriods symbol={data?.id} flow={flow} cacheManaged={data?.sharedInstitutional}/></>}
+  {flow&&<><p className="dataset-date">法人資料 {flow.displayDate}</p><InstitutionalPeriods symbol={data?.id} flow={flow} cacheManaged/></>}
   <StockEtfEvidence data={data?.resolvedEtfData}/>
  </>;
 }

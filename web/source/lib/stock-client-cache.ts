@@ -1,7 +1,7 @@
 'use client';
 import {degradedAnalysisValid} from './stock-analysis-data';
 import {incompleteMarketData} from './institutional-cache-policy';
-import {apiErrorMessage} from './client-api-error';
+import {readApiJson} from './client-api-error';
 import {validateDataset} from './dataset-validation';
 import {validateLiveQuote} from './live-market';
 import {latestCompletedDate} from './data-integrity';
@@ -32,7 +32,7 @@ export function rememberStock(data:any,privateMode=false){
 export function stockQuery(key:string,url:string,init:RequestInit={},ttl=0,validator:(data:any)=>boolean=()=>true){
  const hit=cache.get(key);if(ttl&&hit&&!incompleteMarketData(hit.data)&&Date.now()-hit.at<ttl)return Promise.resolve(hit.data);
  if(pending.has(key))return pending.get(key)!;
- const task=fetch(url,init).then(async r=>{const data=await r.json();if(!r.ok)throw Object.assign(Error(apiErrorMessage(data,'資料暫時無法取得')),{status:r.status,nextRetryAt:data.nextRetryAt||null,sourceStatus:data.sourceStatus||null,errorCode:typeof data.errorCode==='string'&&/^[A-Z0-9_]{1,80}$/.test(data.errorCode)?data.errorCode:null,upstreamStatus:typeof data.upstreamStatus==='number'?data.upstreamStatus:null});if(!validator(data))throw Error('資料驗證未通過，保留最近有效資料');if(ttl&&!incompleteMarketData(data))cache.set(key,{at:Date.now(),data});else cache.delete(key);return data;}).finally(()=>pending.delete(key));pending.set(key,task);return task;
+ const task=fetch(url,init).then(async r=>{const data=await readApiJson(r);if(!validator(data))throw Error('資料驗證未通過，保留最近有效資料');if(ttl&&!incompleteMarketData(data))cache.set(key,{at:Date.now(),data});else cache.delete(key);return data;}).finally(()=>pending.delete(key));pending.set(key,task);return task;
 }
 export function stockSummary(id:string,force=false){
  const key=summaryKey(id),hit=cache.get(key);

@@ -13,8 +13,8 @@ export function marketMovement(quote: any, validated = true) {
   if (!finite(change)) change = calculated;
   if (!finite(percent)) percent = calculated / previous * 100;
  }
- if (finite(change) && finite(percent) && Math.sign(change) !== Math.sign(percent)) issues.push('PRICE_MOVEMENT_DIRECTION_CONFLICT');
- if (issues.length) return {direction: 'inconsistent' as MarketDirection, change: finite(change) ? change : null, percent: finite(percent) ? percent : null, issues};
- return {direction: (!finite(change) ? 'unavailable' : change > 0 ? 'up' : change < 0 ? 'down' : 'flat') as MarketDirection, change: finite(change) ? change : null, percent: finite(percent) ? percent : null, issues};
+ if (finite(change) && finite(percent) && Math.abs(percent) >= .005 && Math.sign(change) !== Math.sign(percent)) issues.push('PRICE_MOVEMENT_DIRECTION_CONFLICT');
+ const signed = finite(change) ? change : finite(percent) ? percent : null;
+ return {direction: (signed === null ? 'unavailable' : signed > 0 ? 'up' : signed < 0 ? 'down' : 'flat') as MarketDirection, change: finite(change) ? change : null, percent: finite(percent) ? percent : null, issues};
 }
 export const marketMovementClass = (direction: MarketDirection) => direction === 'up' ? 'price-up' : direction === 'down' ? 'price-down' : 'price-flat';

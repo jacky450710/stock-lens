@@ -26,10 +26,42 @@ async function shardDocument(entry:any,index:any,fresh=false){
  throw failure||Error('R2_MINUTE_SHARD_NOT_FOUND');
 }
 export async function r2PublishedIntraday(symbol:string,market:string,interval:15|60,fresh=false){
- const m=market==='上櫃'||market==='TPEx'?'TPEx':'TWSE',prefix=symbol.slice(0,2);let index:any=null;try{index=await minuteIndex(fresh);}catch{}
- try{const entry=entries(index).find((e:any)=>e.market===m&&e.prefix===prefix)||{market:m,prefix,path:`minutes/${m}/${prefix}.json`},{shard,path}=await shardDocument(entry,index,fresh),stock=shard?.stocks?.find((s:any)=>String(s.symbol)===symbol&&(s.market===m||s.market===market||!s.market))||shard?.symbol===symbol&&shard;
- if(!stock)return null;const meta={sourceStatus:'nas-r2',generationId:index?.generationId||shard.generationId,generatedAt:index?.generatedAt||shard.generatedAt,minutesVersion:`${version(index||shard)}:${index?.generatedAt||shard.generatedAt||''}`,r2Path:path};
- if(interval===60){const hour=stock.sixty||stock.minutes60||stock.intervals?.['60']||(stock.intervalMinutes===60?stock:null);if(hour?.bars?.length){assertIntradayPublication(hour);if(hour.symbol===symbol&&hour.market===(m==='TPEx'?'上櫃':'上市'))return {...hour,...meta};}}const value=normalize(stock,m,symbol);return value?{...(interval===60?aggregatePublished15To60(value):value),...meta}:null;}catch{return null;}
+ const m=market==='上櫃'||market==='TPEx'?'TPEx':'TWSE',prefix=symbol.slice(0,2);
+ const directPath=`minutes/${m}/${prefix}.json`;
+ function readStock(shard:any,path:string,index?:any){
+  const stock=shard?.stocks?.find((s:any)=>String(s.symbol)===symbol&&(s.market===m||s.market===market||!s.market))||shard?.symbol===symbol&&shard;
+  if(!stock)return null;
+  const metadata=index||shard,generationId=metadata.generationId,generatedAt=metadata.generatedAt;
+  const meta={sourceStatus:'nas-r2',generationId,generatedAt,minutesVersion:`${version(metadata)}:${generatedAt||''}`,r2Path:path};
+  if(interval===60){
+   const hour=stock.sixty||stock.minutes60||stock.intervals?.['60']||(stock.intervalMinutes===60?stock:null);
+   if(hour?.bars?.length){assertIntradayPublication(hour);if(hour.symbol===symbol&&hour.market===(m==='TPEx'?'上櫃':'上市'))return {...hour,...meta};}
+  }
+  const value=normalize(stock,m,symbol);
+  return value?{...(interval===60?aggregatePublished15To60(value):value),...meta}:null;
+ }
+ try{
+  const shard=await document(directPath,fresh);
+  if(shard){const result=readStock(shard,directPath);if(result)return result;}
+ }catch{}
+ // The root index can contain the full-market screening summary. The
+ // generation catalogue provides a bounded fallback when the root shard is absent.
+ try{
+  const catalog=await document('nas-v036/latest.json',fresh);
+  for(const release of (catalog?.releases||[]).slice(0,3)){
+   try{
+    const manifest=await document(release.path,fresh,{sha256:release.sha256});
+    if(manifest?.generationId!==release.generationId||manifest.quality?.dailyMarketPublishable!==true)continue;
+    const proof=manifest.files?.[directPath];
+    if(!proof||!proof.sha256||!proof.bytes)continue;
+    const path=proof.path.startsWith('nas-v036/')?proof.path:'nas-v036/'+proof.path;
+    if(path!==`nas-v036/generations/${release.generationId}/${directPath}`)continue;
+    const result=readStock(await document(path,fresh,proof),path);
+    if(result)return result;
+   }catch{}
+  }
+  return null;
+ }catch{return null;}
 }
 /** Index first, then bounded prefix pages. Partial markets and per-stock gaps are returned, never discarded. */
 export async function r2MinuteScreen(fresh=false,cursor?:string,generation=''){

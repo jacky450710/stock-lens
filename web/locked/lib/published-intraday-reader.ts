@@ -10,10 +10,11 @@ import {MarketReaderError} from './market-reader-protocol';
 const cached=new Map<string,Fugle60mSnapshot>(),pending=new Map<string,Promise<Fugle60mSnapshot>>(),requests:number[]=[];
 let cooldownUntil=0,cooldownCode='FUGLE_COOLDOWN';
 /** An existing Secret is not proof of provider entitlement. All gates default off. */
-export async function publishedIntraday(symbol:string,market:string,stored:any,interval:15|60=60,force=false){
+export async function publishedIntraday(symbol:string,market:string,stored:any,interval:15|60=60,force=false,publishedOnly=false){
  const r2=await r2PublishedIntraday(symbol,market,interval,force);if(r2)return r2;
  let trusted:any=null;if(stored)try{assertIntradayPublication(stored);if(stored.symbol===symbol&&stored.market===market&&(interval===15?stored.intervalMinutes===15:stored.intervalMinutes!==15))trusted=stored;}catch{}
  const key=market+':'+symbol+':'+interval,hit=cached.get(key);if(!force&&hit&&fugleCacheFresh(hit))return hit;if(!force&&trusted&&fugleCacheFresh(trusted))return trusted;
+ if(publishedOnly){if(hit||trusted)return {...(hit||trusted),stale:true};throw new MarketReaderError('R2_INTRADAY_NOT_PUBLISHED');}
  if(!intradayLiveEnabled(env as any)||!(env as any).FUGLE_API_KEY){
   const vars=env as any;if(vars.MARKET_INTRADAY_LIVE_ENABLED!=='0'&&vars.MARKET_INTRADAY_YAHOO_FALLBACK!=='0')try{return await yahooPublishedIntraday(symbol,market,interval,trusted,fetch,force);}catch(e){if(trusted)return {...trusted,stale:true,refreshFailed:true,autoRetry:false,errorCode:e instanceof MarketReaderError?e.code:'YAHOO_INTRADAY_UNAVAILABLE'};throw e;}
   if(trusted)return {...trusted,stale:true,needsRefresh:false,sourceStatus:'published_only',autoRetry:false};
