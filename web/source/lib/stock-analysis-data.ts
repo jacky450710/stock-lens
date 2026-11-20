@@ -35,7 +35,7 @@ export function stockAnalysisData(data:any){
  if(data?.onlineSource?.errorCode)missing('latestQuote',data.onlineSource.errorCode);
  const core=historyValid&&bars.length>=60&&!!analysis&&indicatorLastDate===historicalLastBarDate;
  // Non-core gaps remain independently visible. A stale/failed core read never consumes a credit.
- const analysisChargeable=core&&!data?.rawPriceStale&&!quote?.fallbackUsed&&!data?.officialEnrichment?.errors?.length&&!data?.onlineSource?.errorCode&&!data?.historyReadError&&!data?.remoteReadError&&!data?.nativeReadError&&(!latestQuoteDate||latestQuoteDate<=historicalLastBarDate);
+ const analysisChargeable=core&&!data?.rawPriceStale&&!quote?.fallbackUsed&&!data?.onlineSource?.errorCode&&!data?.historyReadError&&!data?.remoteReadError&&!data?.nativeReadError&&(!latestQuoteDate||latestQuoteDate<=historicalLastBarDate);
  return {latestQuoteDate,latestQuoteSource,historicalLastBarDate,indicatorLastDate,institutionalLastDate:missingDatasets.some(d=>d.dataset==='institutional')?null:data?.institutionalDataDate||ds.institutional?.dataDate||null,financialReportPeriod,analysisStatus:!historyValid||!bars.length?'unavailable':missingDatasets.length||!core?'partial':'ready',missingDatasets,analysisChargeable};
 }
 export function withStockAnalysisData(data:any){return {...data,...stockAnalysisData(data)};}
@@ -50,14 +50,15 @@ export function degradedAnalysisValid(data:Record<string,unknown>,symbol:string,
  try{const q=validateLiveQuote(data.quote);return q.id===symbol&&q.market===market&&q.tradeDate===date;}catch{return false;}
 }
 
-/** A current quote and a same-session, full published indicator set can
+/** A current quote and a same-session, validated published moving averages can
  * complete the analysis without downloading or synthesizing historical bars. */
 export function completeR2StockAnalysis(data:any,symbol:string,market:string,date:string){
  const metric=data?.dailyTechnical;
  if(data?.id!==symbol||data.market!==market||metric?.symbol!==symbol||metric.market!==(market==='上櫃'?'TPEx':'TWSE')||
-  metric.r2Technical!==true||!Number.isInteger(metric.availablePriceDays)||metric.availablePriceDays<60||
+  metric.r2Technical!==true||!Number.isInteger(metric.availablePriceDays)||metric.availablePriceDays<20||
   metric.date!==date||!validDate(date)||date>latestCompletedDate()||
-  !['ma5','ma10','ma20','kdK','kdD','dif','dem','osc','rsi6','rsi12','close'].every(key=>Number.isFinite(metric[key]))||
+  (metric.ma5Days??metric.availablePriceDays)<5||(metric.ma10Days??metric.availablePriceDays)<10||(metric.ma20Days??metric.availablePriceDays)<20||
+  !['ma5','ma10','ma20','close'].every(key=>Number.isFinite(metric[key]))||
   ![metric.ma5,metric.ma10,metric.ma20,metric.close].every(n=>n>0))return false;
  try{
   const quote=validateLiveQuote(data.latestOfficialQuote||data.quote);

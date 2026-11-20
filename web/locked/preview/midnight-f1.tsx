@@ -20,7 +20,7 @@ export function MidnightF1({data:input,intraday,onIntraday,requestScope='public'
  useEffect(()=>{setOpen(false);setChosen(null);setReceived(null);setError('');},[symbol]);
  const retryAfter=useRef<Record<string,number>>({}),lastRetry=useRef(0);
  useEffect(()=>{
-  if(!symbol||!active||!reference)return;
+  if(!symbol||!active)return;
   let live=true;
   const force=retry!==lastRetry.current;lastRetry.current=retry;
   const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),20_000);
@@ -28,14 +28,14 @@ export function MidnightF1({data:input,intraday,onIntraday,requestScope='public'
    if(document.hidden||!force&&Date.now()<(retryAfter.current[symbol]||0))return;
    setBusy(true);
    try{
-    const value=await stockQuery(stockRequestKey(symbol,'intraday60'+(force?':refresh':':published'),effectiveDate,requestScope),'/api/intraday?id='+encodeURIComponent(symbol)+(force?'&refresh=1':'&published=1'),{cache:'no-store',signal:controller.signal},30_000,value=>{try{assertIntradayPublication(value);return value.symbol===symbol}catch{return false}});
+    const value=await stockQuery(stockRequestKey(symbol,'intraday60'+(force?':refresh':':published'),effectiveDate,requestScope),'/api/intraday?id='+encodeURIComponent(symbol)+'&resonance=1&published=1'+(force?'&refresh=1':''),{cache:'no-store',signal:controller.signal},30_000,value=>{try{assertIntradayPublication(value);return value.symbol===symbol}catch{return false}});
     retryAfter.current[symbol]=Date.parse(value.nextRetryAt||'')||0;
     if(live){setReceived(value);onIntraday?.(value);setError(value.refreshFailed?intradayErrorMessage(value)+' 保留最近可信資料。':'');}
    }catch(e:any){retryAfter.current[symbol]=Date.parse(e.nextRetryAt||'')||Date.now()+60_000;if(live)setError(intradayErrorMessage(e));}
    finally{if(live)setBusy(false);}
   };
   // One cache-first read per activation. Only an explicit tap can retry.
-  if(!snapshot||snapshot.stale||Date.now()-Date.parse(snapshot.fetchedAt||'')>300_000||force)void read();
+  if(!snapshot||snapshot.bars.filter((bar:any)=>!bar.provisional&&bar.completeness==='complete').length<60||snapshot.stale||Date.now()-Date.parse(snapshot.fetchedAt||'')>300_000||force)void read();
   return()=>{live=false;clearTimeout(timeout);controller.abort();};
  },[symbol,active,effectiveDate,requestScope,retry]);
  const model=useMemo(()=>buildCdpResonance(reference,snapshot),[reference,snapshot]);
@@ -78,7 +78,7 @@ export function MidnightF1({data:input,intraday,onIntraday,requestScope='public'
   </div>
   <p className="f1-current-state"><Flag size={18}/><span>{view.sentence}</span></p>
   <p className="visual-note">CDP 基準 {view.baseDate} · 適用 {view.priceDate}{view.flat?' · 五價位重合':''}</p>
-  <p className="visual-note">60 分資料 {model.dataDate||'尚未取得'} · {model.status==='complete'?'已完成資料':model.status==='partial'?'部分可用資料':'資料待補'}{snapshot?.stale?' · 最近有效資料，更新待確認':snapshot?.source?.includes('Yahoo')?' · 可能延遲':''}</p>
+  <p className="visual-note">60 分資料 {chartModel.dataDate||'尚未取得'} · {model.status==='complete'?'已完成資料':model.status==='partial'?'部分可用資料':'資料待補'}{snapshot?.stale?' · 最近有效資料，更新待確認':snapshot?.source?.includes('Yahoo')?' · 可能延遲':''}</p>
   <div className="f1-resonance-summary" aria-label="60 分智慧共振摘要"><p>{INTRADAY_SAFE_HOLD&&!model.bars.length?'資料來源暫不可用':busy&&!snapshot?'正在讀取可信 60 分資料…':error||model.reason}</p><div>{[[support,'下方共振支撐'],[resistance,'上方共振壓力'],[testing,'區域測試中']].filter(([z])=>!!z).map(([item,label])=>{const z=item as ResonanceZone;return <button key={label as string} onClick={()=>pickZone(z)}><span>{label as string} · {z.strength}</span><b>{z.anchorMa?z.anchorMa+' 主軸｜':''}{z.anchorCdpLevel} × {z.evidence.some(e=>e.group==='pivot')?'已確認轉折':z.anchorMa||'轉折'}</b><strong>{formatPrice(z.lowerBound,symbol)}～{formatPrice(z.upperBound,symbol)}</strong><small>{z.direction} · {z.lifecycleStatus}</small></button>})}</div><p>{model.stage.label} · {model.stage.reason}</p><button disabled={!chartModel.bars.length} aria-expanded={open} onClick={()=>setOpen(v=>!v)}>{open?'收合':'展開'} 60 分共振詳圖</button>{!INTRADAY_SAFE_HOLD&&<button disabled={busy} onClick={()=>setRetry(n=>n+1)}>重新讀取 60 分資料</button>}</div>
   {open&&<Suspense fallback={<p role="status">正在載入互動詳圖…</p>}><ResonanceChart model={chartModel} zone={zone} onPick={pickZone} currentPrice={view.current}/></Suspense>}
   <details className="premium-details premium-race-details"><summary>查看詳細說明 <ChevronDown size={16}/></summary><p>位置依真實五價位比例顯示。「碰到、站穩、收復、突破、跌破」為觀察條件，不代表交易建議。</p></details>

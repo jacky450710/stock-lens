@@ -57,7 +57,16 @@ BEGIN
   UPDATE locked_v2.members SET role='admin' WHERE id=mid;
   m:=locked_v2.member_view(mid);
  END IF;
- IF p_op='session' THEN RETURN m; END IF;
+ -- Touch authenticated activity at most every 15 minutes. A new Taipei
+ -- calendar day bypasses the throttle, including sessions opened near midnight.
+ IF p_op IN ('session','member_state') THEN
+  UPDATE locked_v2.members SET last_login_at=now_ms
+   WHERE id=mid AND coalesce(last_login_at,0)<now_ms
+   AND (coalesce(last_login_at,0)<=now_ms-900000
+     OR (to_timestamp(coalesce(last_login_at,0)/1000.0) AT TIME ZONE 'Asia/Taipei')::date
+        <> (to_timestamp(now_ms/1000.0) AT TIME ZONE 'Asia/Taipei')::date);
+ END IF;
+ IF p_op='session' THEN RETURN locked_v2.member_view(mid); END IF;
  IF p_op='member_state' THEN
   IF coalesce((p->>'open')::boolean,false) THEN UPDATE locked_v2.members SET opens_count=opens_count+1 WHERE id=mid; END IF;
   RETURN jsonb_build_object('member',locked_v2.member_view(mid),'recent',coalesce((SELECT jsonb_agg(x) FROM (SELECT * FROM locked_v2.analysis_history WHERE member_id=mid ORDER BY created_at DESC,id DESC LIMIT 25)x),'[]'::jsonb));

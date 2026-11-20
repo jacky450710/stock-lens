@@ -1,11 +1,11 @@
 import {readNasPremarket} from './nas-market-snapshot';
 import {activeTaifexMonth,alignPremarketUS,buildPremarketReport,PREMARKET_MARKETS,PREMARKET_MACRO,finite} from './premarket-report';
 import {parseOfficialForeign} from './today-market-summary';
-import {latestCompletedDate} from './data-integrity';
+import {latestCompletedDate,validDate} from './data-integrity';
 const agent='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36';
 const num=(v:any)=>v===null||v===undefined||String(v).trim()===''?null:Number.isFinite(Number(String(v).replace(/[,％%]/g,'').replace('−','-')))?Number(String(v).replace(/[,％%]/g,'').replace('−','-')):null;
 let pending:Promise<any>|undefined,cached:{at:number;value:any}|undefined;
-async function json(url:string,body?:any){const response=await fetch(url,{method:body?'POST':'GET',headers:{Accept:'application/json','User-Agent':agent,...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined,cache:'no-store',redirect:'manual',signal:AbortSignal.timeout(2500)});if(!response.ok){await response.body?.cancel().catch(()=>{});throw Error('PREMARKET_HTTP_'+response.status);}const raw=await response.text();if(raw.length>2500000)throw Error('PREMARKET_RESPONSE_TOO_LARGE');return JSON.parse(raw);}
+async function json(url:string,body?:any){const response=await fetch(url,{method:body?'POST':'GET',headers:{Accept:'application/json','User-Agent':agent,...(body?{'Content-Type':'application/json',Origin:'https://mis.taifex.com.tw',Referer:'https://mis.taifex.com.tw/futures/'}:{})},body:body?JSON.stringify(body):undefined,cache:'no-store',redirect:'manual',signal:AbortSignal.timeout(2500)});if(!response.ok){await response.body?.cancel().catch(()=>{});throw Error('PREMARKET_HTTP_'+response.status);}const raw=await response.text();if(raw.length>2500000)throw Error('PREMARKET_RESPONSE_TOO_LARGE');return JSON.parse(raw);}
 function date(value:any){const s=String(value||'').replace(/\D/g,'');if(s.length===8)return s.slice(0,4)+'-'+s.slice(4,6)+'-'+s.slice(6);if(s.length===7)return `${Number(s.slice(0,3))+1911}-${s.slice(3,5)}-${s.slice(5)}`;return null;}
 const nyDay = (ts: number) => new Date(ts * 1000).toLocaleDateString('sv-SE', {timeZone:'America/New_York'});
 const nyTime = (ts: number) => new Date(ts * 1000).toLocaleTimeString('en-GB', {timeZone:'America/New_York', hour12:false});
@@ -78,22 +78,60 @@ function withDayComparison(night:any, days:any[]) {
  const day=days.filter(row=>row.contractMonth===night.contractMonth&&row.date<night.date).sort((a,b)=>b.date.localeCompare(a.date))[0];
  return day ? {...night,dayClose:day.close,dayDate:day.date} : night;
 }
-async function latestNight(){
- const doc=await json('https://mis.taifex.com.tw/futures/api/getQuoteList',{MarketType:'1',SymbolType:'F',KindID:'1',CID:'TXF',ExpireMonth:'',RowSize:'全部',PageNo:'',SortColumn:'',AscDesc:'A'}),rows=doc?.RtData?.QuoteList;if(!Array.isArray(rows))throw Error('TAIFEX_LATEST_SCHEMA_UNAVAILABLE');
- const parsed=rows.flatMap((r:any)=>{const id=String(r.SymbolID||''),close=num(r.CLastPrice),d=date(r.TradeDate),time=String(r.TradeTime||'').replace(/:/g,'').padStart(6,'0'),minute=Number(time.slice(0,2))*60+Number(time.slice(2,4));if(!/^TXF\d{6}$/.test(id)||!finite(close)||close<=0||!d||!activeTaifexMonth(id.slice(3),d,new Date())||!r.TradeTime||!/^\d{6}$/.test(time)||!(minute>=900&&minute<1440||minute<=300))return [];return [{symbol:'TX',contractMonth:id.slice(3),date:d,quoteTime:time.slice(0,2)+':'+time.slice(2,4)+':'+time.slice(4),close,high:num(r.CHighPrice),low:num(r.CLowPrice),reference:num(r.CRefPrice),change:num(r.CDiff),changePercent:num(r.CDiffRate),session:'盤後',quoteMode:'latest',source:'TAIFEX 公開報價／來源時刻，可能延遲'}];});return parsed.sort((a:any,b:any)=>b.date.localeCompare(a.date)||a.contractMonth.localeCompare(b.contractMonth))[0]||null;
+const taipeiClock=(now:Date)=>now.toLocaleTimeString('en-GB',{timeZone:'Asia/Taipei',hour12:false});
+const morningNightWindow=(now:Date)=>taipeiClock(now)>='05:00:00'&&taipeiClock(now)<'08:45:00';
+
+export function parseTaifexNightQuote(doc:any,now:Date){
+ const envelope=doc?.RtData,rows=envelope?.QuoteList;
+ if(!Array.isArray(rows))throw Error('TAIFEX_LATEST_SCHEMA_UNAVAILABLE');
+ const today=taipeiDay(now),clock=taipeiClock(now);
+ const parsed=rows.flatMap((row:any)=>{
+  const id=String(row.SymbolID||'').trim(),close=num(row.CLastPrice);
+  const digits=String(row.TradeTime??row.CTradeTime??row.CDealTime??row.CTime??'').trim().split('.')[0].replace(/:/g,'');
+  if(!/^TXF\d{6}$/.test(id)||!finite(close)||close<=0||!/^\d{5,6}$/.test(digits))return [];
+  const time=digits.padStart(6,'0').replace(/^(..)(..)(..)$/, '$1:$2:$3');
+  if(!/^(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d$/.test(time)||time>'05:00:00'&&time<'15:00:00')return [];
+  const calendar=date(row.QuoteDate??row.CDate??row.CTradeDate??row.DealDate);
+  let session=date(row.TradingDate??row.TradeDate??envelope.TradingDate??envelope.TradeDate);
+  if(calendar){
+   if(!validDate(calendar))return [];
+   const day=Date.parse(calendar+'T12:00:00+08:00');
+   if(!Number.isFinite(day))return [];
+   let next=day+(time>='15:00:00'?86400000:0);
+   if(time>='15:00:00')while([0,6].includes(new Date(next).getUTCDay()))next+=86400000;
+   const derived=new Date(next).toISOString().slice(0,10);
+   if(!session||session===calendar)session=derived;
+  }
+  if(!session||!validDate(session)||!activeTaifexMonth(id.slice(3),session,now))return [];
+  if(clock<'15:00:00'&&(session>today||session===today&&time<='05:00:00'&&time>clock))return [];
+  const reference=num(row.CRefPrice),change=num(row.CDiff)??(reference&&reference>0?close-reference:null);
+  const changePercent=num(row.CDiffRate)??(reference&&reference>0&&change!==null?change/reference*100:null);
+  const closed=session<=today&&clock>='05:00:00'&&clock<'15:00:00';
+  return [{symbol:'TX',contractMonth:id.slice(3),date:session,quoteTime:time,close,high:num(row.CHighPrice),low:num(row.CLowPrice),
+   reference,change,changePercent,session:'盤後',quoteMode:closed?'closed':'latest',source:closed?'TAIFEX 公開報價／夜盤最後成交':'TAIFEX 公開報價／來源時刻'}];
+ });
+ return parsed.sort((a,b)=>b.date.localeCompare(a.date)||a.contractMonth.localeCompare(b.contractMonth)
+  ||(b.quoteTime<'15:00:00'?1:0)-(a.quoteTime<'15:00:00'?1:0)||b.quoteTime.localeCompare(a.quoteTime))[0]||null;
+}
+async function latestNight(now:Date){
+ const doc=await json('https://mis.taifex.com.tw/futures/api/getQuoteList',{MarketType:'1',SymbolType:'F',KindID:'1',CID:'TXF',ExpireMonth:'',RowSize:'全部',PageNo:'',SortColumn:'',AscDesc:'A'});
+ return parseTaifexNightQuote(doc,now);
 }
 /** User-requested server refresh, coalesced for30 seconds; never writes R2 or member data. */
 export function refreshPremarket(){if(cached&&Date.now()-cached.at<30000)return Promise.resolve(cached.value);if(pending)return pending;
  pending=(async()=>{const retained=cached?.value?.report||(await readNasPremarket().catch(()=>null))?.report||{},errors:any[]=[],items=[...PREMARKET_MARKETS,...PREMARKET_MACRO],received=new Map<string,any>();let next=0,throttled=false;const blocked=new Set<string>();
+ const nightNow=new Date();
+ const futures=Promise.allSettled([latestNight(nightNow),officialFutures(),(async()=>{const target=latestCompletedDate(),doc=await json(`https://www.twse.com.tw/fund/BFI82U?response=json&dayDate=${target.replaceAll('-','')}&type=day`);return parseOfficialForeign(doc,target);})()]);
  await Promise.allSettled(Array.from({length:4},async()=>{while(next<items.length){const [symbol,name]=items[next++];if(throttled){errors.push({symbol,errorCode:'PROVIDER_429_RETAINED'});continue;}let last:unknown;for(const host of ['query1.finance.yahoo.com','query2.finance.yahoo.com']){if(blocked.has(host))continue;try{const doc=await json(`https://${host}/v8/finance/chart/${encodeURIComponent(symbol)}?interval=1d&range=5d&includePrePost=false`);received.set(symbol,readYahooQuote(doc,symbol,name,host,new Date()));last=null;break;}catch(e){last=e;if(/HTTP_429/.test((e as Error).message)){throttled=true;break;}if(/HTTP_40[13]/.test((e as Error).message))blocked.add(host);}}if(last)errors.push({symbol,errorCode:(last as Error).message});}}));
  const get=(spec:readonly (readonly [string,string])[],old:any[])=>spec.map(([symbol,name])=>received.get(symbol)||(old||[]).find((r:any)=>r.symbol===symbol)?{...(received.get(symbol)||(old||[]).find((r:any)=>r.symbol===symbol)),symbol,name,...(!received.has(symbol)?{retained:true}:{})}:{symbol,name,unavailable:true});
  const priorCloses=(retained.markets||[]).filter((row:any)=>row.mode!=='latest');
  const aligned=alignPremarketUS(get(PREMARKET_MARKETS,priorCloses),priorCloses);
  for(const row of aligned.markets)if(row.unavailable)errors.push({symbol:row.symbol,errorCode:'US_SESSION_CLOSE_PENDING',date:aligned.usTradeDate});
- const [latest,official,spot]=await Promise.allSettled([latestNight(),officialFutures(),(async()=>{const target=latestCompletedDate(),doc=await json(`https://www.twse.com.tw/fund/BFI82U?response=json&dayDate=${target.replaceAll('-','')}&type=day`);return parseOfficialForeign(doc,target);})()]);
+ const [latest,official,spot]=await futures;
  const live=latest.status==='fulfilled'?latest.value:null, publication=official.status==='fulfilled'?official.value:null;
  const published=publication?.night;
- let night=published && (!live || published.date>=live.date) ? published : live;
+ const morningClose=morningNightWindow(nightNow)&&live?.date===taipeiDay(nightNow)&&live.quoteMode==='closed';
+ let night=morningClose?live:published&&(!live||published.date>=live.date)?published:live;
  const priorNight=retained.night;
  if (priorNight && activeTaifexMonth(priorNight.contractMonth,priorNight.date,new Date()) && (!night || priorNight.date>night.date)) night={...priorNight,retained:true};
  night=withDayComparison(night,publication?.days||[]);

@@ -1,17 +1,24 @@
 import {r2PublishedIntraday} from './r2-intraday-reader';
-import {yahooPublishedIntraday} from './yahoo-published-intraday';
+import {yahooPublishedIntraday,yahooResonanceHour} from './yahoo-published-intraday';
 import {intradayLiveEnabled} from './intraday-live-gate';
 // Read-only intraday: licensed Fugle when configured, validated Yahoo aggregation otherwise; no D1 writes.
 // @ts-expect-error Hosting supplies Workers runtime bindings.
 import {env} from 'cloudflare:workers';
-import {assertIntradayPublication} from './intraday-candles';
+import {assertIntradayPublication,completedHourBars,mergeResonanceHour} from './intraday-candles';
 import {requestFugleCandles,fugleCacheFresh,type Fugle60mSnapshot} from './fugle-60m';
 import {MarketReaderError} from './market-reader-protocol';
 const cached=new Map<string,Fugle60mSnapshot>(),pending=new Map<string,Promise<Fugle60mSnapshot>>(),requests:number[]=[];
 let cooldownUntil=0,cooldownCode='FUGLE_COOLDOWN';
 /** An existing Secret is not proof of provider entitlement. All gates default off. */
-export async function publishedIntraday(symbol:string,market:string,stored:any,interval:15|60=60,force=false,publishedOnly=false){
- const r2=await r2PublishedIntraday(symbol,market,interval,force);if(r2)return r2;
+export async function publishedIntraday(symbol:string,market:string,stored:any,interval:15|60=60,force=false,publishedOnly=false,resonance=false){
+ const r2=await r2PublishedIntraday(symbol,market,interval,force);if(resonance&&interval===60){
+  if(completedHourBars(r2).length>=60)return r2;
+  if((env as any).MARKET_INTRADAY_YAHOO_FALLBACK!=='0')try{
+   const supplemented=mergeResonanceHour(await yahooResonanceHour(symbol,market,force),r2);
+   return completedHourBars(supplemented).length>completedHourBars(r2).length?supplemented:r2;
+  }catch(error){if(!r2)throw error;}
+ }
+ if(r2)return r2;
  let trusted:any=null;if(stored)try{assertIntradayPublication(stored);if(stored.symbol===symbol&&stored.market===market&&(interval===15?stored.intervalMinutes===15:stored.intervalMinutes!==15))trusted=stored;}catch{}
  const key=market+':'+symbol+':'+interval,hit=cached.get(key);if(!force&&hit&&fugleCacheFresh(hit))return hit;if(!force&&trusted&&fugleCacheFresh(trusted))return trusted;
  if(publishedOnly){if(hit||trusted)return {...(hit||trusted),stale:true};throw new MarketReaderError('R2_INTRADAY_NOT_PUBLISHED');}

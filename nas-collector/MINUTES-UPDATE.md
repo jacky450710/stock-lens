@@ -142,3 +142,7 @@ sh run.sh export
 從 `deploy/pages` 更新 `install-minute-batch.py` 和 `minute_batch.py`，執行 `python3 install-minute-batch.py .`、`docker compose build collector`，再執行 `sh run.sh premarket`。日 K 的 UTC 午夜日期標籤保留該日期，正常開盤時間戳轉成紐約交易日。缺最後一根日 K 時，可用同日已到收盤時間的例行盤報價，比較上一交易日的日 K 收盤。
 
 `usTradeDate` 是本次美股摘要使用的紐約交易日。若供應商個別代號較慢，會沿用先前已取得的同日收盤，或標示該交易日待更新。例如指數是 11/18 而個股只回 11/17 時，個股的舊漲跌不會混入 11/18 摘要。
+
+### 05:00～08:45 台指期夜盤
+
+從 `deploy/pages` 更新 `minute_batch.py` 與 `install-minute-batch.py`，執行 `python3 install-minute-batch.py .`、`docker compose build collector`。既有 `sh run.sh premarket` 排程會在台北時間 05:00～08:45 優先採用同交易日、有效近月的期交所公開最後成交。若期交所只回舊資料，保留來源日期及待更新提示。既有同步流程照常。

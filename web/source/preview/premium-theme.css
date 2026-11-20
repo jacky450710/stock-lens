@@ -120,8 +120,28 @@ html[data-premium-preview] .legend span:nth-child(4){color:var(--mm-purple)}
 .premium-assessment-depth dt{color:var(--mm-secondary);font-size:14px}
 .premium-assessment-depth dd{margin:0;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .premium-assessment-depth ul,.premium-overview-signals ul{padding-left:20px;display:grid;gap:8px}
-.premium-assessment-full>details{scroll-margin-top:80px;border-top:1px solid var(--mm-border)}
-.premium-assessment-full>details>summary{min-height:52px;align-items:center;display:flex;justify-content:space-between;font-size:16px;padding:12px 0}
+.aspect-card-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:10px}
+.aspect-card{min-width:0;scroll-margin-top:80px;border:1px solid var(--mm-border);border-radius:14px;padding:0 12px;background:var(--mm-panel,var(--card))}
+.aspect-card>summary{display:grid;gap:8px;padding:12px 0;list-style:none}
+.aspect-card>summary::-webkit-details-marker{display:none}
+.aspect-heading{display:flex;align-items:center;gap:7px;font-size:16px}
+.aspect-heading svg:last-child{margin-left:auto;flex-shrink:0}
+.aspect-card[open] .aspect-heading svg:last-child{transform:rotate(180deg)}
+.aspect-status{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.aspect-tone-badge,.aspect-data-badge{display:inline-block;padding:3px 7px;border:1px solid var(--mm-border);border-radius:999px;font-size:12px;line-height:1.3;overflow-wrap:anywhere}
+.aspect-tone-badge{background:var(--mm-blue-soft);color:var(--mm-text);font-weight:650}
+.aspect-card[data-tone=pass] .aspect-tone-badge{background:color-mix(in srgb,#e27456 16%,transparent)}
+.aspect-card[data-tone=fail] .aspect-tone-badge{background:color-mix(in srgb,#169579 20%,transparent)}
+.aspect-card time{font-size:12px;color:var(--mm-secondary)}
+.aspect-card-metrics{display:grid;gap:5px}
+.aspect-card-metrics>span{display:flex;gap:3px 8px;align-items:baseline;justify-content:space-between;flex-wrap:wrap}
+.aspect-card-metrics small{color:var(--mm-secondary);font-size:12px}
+.aspect-card-metrics b{font-size:14px}
+.aspect-card[open]{grid-column:span 2}
+.aspect-card .premium-assessment-depth{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;font-size:14px}
+.aspect-card .premium-assessment-depth section{border-top:1px solid var(--mm-border);padding-top:10px}
+.aspect-card .premium-assessment-depth h4{font-size:15px;margin-bottom:6px}
+@media(max-width:480px){.aspect-card{padding-inline:9px}.aspect-card .premium-assessment-depth{grid-template-columns:1fr}}
 .premium-decision-link{min-height:44px;padding:10px 14px;border:1px solid var(--mm-border);border-radius:12px;color:var(--mm-mint);background:var(--mm-mint-soft);font-size:16px}
 #premium-decision-analysis{scroll-margin-top:80px}
 /* Premium V2.2: compact disclosures and shared candle viewport. */

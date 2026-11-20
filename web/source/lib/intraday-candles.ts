@@ -26,7 +26,7 @@ function aggregateSession(input:MinuteBar[],symbol:string,intervalMinutes=5,now=
  });
 }
 export function aggregateIntraday60(input:MinuteBar[],symbol:string,intervalMinutes=5,now=new Date()):HourBar[]{return aggregateSession(input,symbol,intervalMinutes,now,60);}
-function yahooRows(payload:any,symbol:string,market:string,now=new Date()){
+function yahooRows(payload:any,symbol:string,market:string,now=new Date(),hour=false){
  const providerError=payload?.chart?.error;
  if(providerError){
   const text=String(providerError.description||'');
@@ -36,7 +36,7 @@ function yahooRows(payload:any,symbol:string,market:string,now=new Date()){
  }
  const suffix=market==='上櫃'?'TWO':'TW',r=payload?.chart?.result?.[0],meta=r?.meta,q=r?.indicators?.quote?.[0];
  if(!/^\d{4,6}$/.test(symbol)||!['上市','上櫃'].includes(market))throw Error('INTRADAY_PROVIDER_IDENTITY_INVALID');
- if(meta?.symbol!==symbol+'.'+suffix||meta.currency!=='TWD'||meta.exchangeTimezoneName!==INTRADAY_ZONE||!['5m','15m'].includes(meta.dataGranularity)||!Array.isArray(r.timestamp)||!q)throw Error('INTRADAY_PROVIDER_IDENTITY_INVALID');
+ if(meta?.symbol!==symbol+'.'+suffix||meta.currency!=='TWD'||meta.exchangeTimezoneName!==INTRADAY_ZONE||!(hour?['60m','1h']:['5m','15m']).includes(meta.dataGranularity)||!Array.isArray(r.timestamp)||!q)throw Error('INTRADAY_PROVIDER_IDENTITY_INVALID');
  if(!r.timestamp.length)throw Error('INTRADAY_SOURCE_EMPTY');
  if(!['open','high','low','close','volume'].every(k=>Array.isArray(q[k])&&q[k].length===r.timestamp.length))throw Error('INTRADAY_PROVIDER_SCHEMA_INVALID');
  if(r.timestamp.some((t:any)=>typeof t!=='number'||!Number.isSafeInteger(t)||!Number.isFinite(new Date(t*1000).getTime())))throw Error('INTRADAY_TIMESTAMP_INVALID');
@@ -54,12 +54,39 @@ export function parseYahooPublishedIntraday(payload:any,symbol:string,market:str
  const value={symbol,market,source,sourceLabel:'Yahoo Finance '+inputInterval+' 分 K 聚合（可能延遲）',timezone:INTRADAY_ZONE,intervalMinutes:interval,bars,fetchedAt:now.toISOString(),dataDate:bars.at(-1)!.tradeDate,providerMetadata:{providerSymbol:symbol+(market==='上櫃'?'.TWO':'.TW'),inputGranularity:inputInterval+'m',aggregation:'session-start-fixed',volumeUnit:'shares',timestampConvention:'start',closingAuctionTickExcluded:true},validation:{valid:true,complete:bars.every(b=>b.completeness==='complete'&&!b.provisional)},persistence:'memory-only',autoRetry:false};
  assertIntradayPublication(value,undefined,now);return value;
 }
+export function parseYahooHour(payload:any,symbol:string,market:string,now=new Date()){
+ const {rows}=yahooRows(payload,symbol,market,now,true),source='yahoo-60m-direct';
+ const bars=rows.flatMap(row=>{
+  const t=local(row.startTime),minute=t.getUTCHours()*60+t.getUTCMinutes(),tradeDate=t.toISOString().slice(0,10);
+  if([0,6].includes(t.getUTCDay())||minute<540||minute>=810||(minute-540)%60||!validOHLC(row))return [];
+  const endTime=iso(tradeDate,Math.min(minute+60,810));
+  if(Date.parse(endTime)>now.getTime())return [];
+  return [{...row,source,date:row.startTime,endTime,tradeDate,timezone:INTRADAY_ZONE,inputCount:1,expectedCount:1,provisional:false,completeness:'complete'}];
+ }).sort((a,b)=>a.startTime.localeCompare(b.startTime));
+ const value={symbol,market,source,sourceLabel:'Yahoo Finance 60 分 K',timezone:INTRADAY_ZONE,intervalMinutes:60,bars,
+  fetchedAt:now.toISOString(),dataDate:bars.at(-1)?.tradeDate,providerMetadata:{providerSymbol:symbol+(market==='上櫃'?'.TWO':'.TW'),inputGranularity:'60m',timestampConvention:'start',volumeUnit:'shares'},validation:{valid:true,complete:true}};
+ assertIntradayPublication(value,undefined,now);return value;
+}
+export function completedHourBars(snapshot:any){
+ return (snapshot?.bars||[]).filter((bar:HourBar)=>bar.completeness==='complete'&&!bar.provisional&&!bar.sessionKind&&Date.parse(bar.endTime)<=Date.now());
+}
+export function mergeResonanceHour(yahoo:any,published:any){
+ if(!published)return yahoo;
+ const source='nas-yahoo-60m',rows=new Map<string,HourBar>();
+ for(const bar of [...completedHourBars(yahoo),...completedHourBars(published)]){
+  rows.set(bar.startTime,{...bar,originalSource:bar.source,source,inputCount:1,expectedCount:1} as HourBar);
+ }
+ const bars=[...rows.values()].sort((a,b)=>a.startTime.localeCompare(b.startTime));
+ const value={...yahoo,source,sourceLabel:'NAS R2 分 K／Yahoo 補缺',bars,dataDate:bars.at(-1)?.tradeDate};
+ assertIntradayPublication(value);return value;
+}
 export function assertIntradayPublication(next:any,previous?:any,now=new Date()){
  const yahooAggregate=['yahoo-5m-aggregate','yahoo-15m-aggregate','verified-15m-aggregate'].includes(next?.source)&&[15,60].includes(next.intervalMinutes)&&next.providerMetadata?.providerSymbol===next.symbol+(next.market==='上櫃'?'.TWO':'.TW')&&next.providerMetadata?.inputGranularity===(next.source==='yahoo-5m-aggregate'?'5m':'15m')&&next.providerMetadata?.aggregation==='session-start-fixed'&&next.providerMetadata?.volumeUnit==='shares'&&next.providerMetadata?.timestampConvention==='start';
+ const yahooHour=['yahoo-60m-direct','nas-yahoo-60m'].includes(next?.source)&&next.intervalMinutes===60&&next.providerMetadata?.inputGranularity==='60m'&&next.providerMetadata?.timestampConvention==='start'&&next.providerMetadata?.volumeUnit==='shares'&&next.providerMetadata?.providerSymbol===next.symbol+(next.market==='上櫃'?'.TWO':'.TW');
  const direct60=next?.source==='fugle'&&[15,60].includes(next.intervalMinutes)&&next.providerMetadata?.timeframe===String(next.intervalMinutes)&&next.providerMetadata?.timestampConvention==='start'&&next.providerMetadata?.volumeUnit==='shares'&&next.providerMetadata?.inputVolumeUnit==='lots'&&next.providerMetadata?.endpoint==='historical/candles';
- if(!next?.validation?.valid||next.timezone!==INTRADAY_ZONE||next.intervalMinutes!==5&&!direct60&&!yahooAggregate||!/^\d{4,6}$/.test(next.symbol)||!['上市','上櫃'].includes(next.market)||!next.bars?.length)throw Error('INTRADAY_SNAPSHOT_INVALID');
- const interval=direct60||yahooAggregate?next.intervalMinutes:60;const seen=new Set<string>();
- for(const b of next.bars){const dt=local(b.startTime),minute=dt.getUTCHours()*60+dt.getUTCMinutes(),end=Math.min(minute+interval,810);if(!validOHLC(b)||b.symbol!==next.symbol||b.source!==next.source||b.timezone!==INTRADAY_ZONE||b.date!==b.startTime||b.tradeDate!==dt.toISOString().slice(0,10)||[0,6].includes(dt.getUTCDay())||minute<540||(direct60?minute>810:minute>=810)||(direct60&&minute===810?b.sessionKind!=='closing-auction':(minute-540)%interval!==0)||b.endTime!==iso(b.tradeDate,end)||seen.has(b.startTime)||Date.parse(b.startTime)>now.getTime()||!Number.isInteger(b.inputCount)||b.inputCount<=0||b.expectedCount!==(direct60?1:(end-minute)/(next.providerMetadata?.inputGranularity==='15m'?15:5))||b.inputCount>b.expectedCount||b.completeness!==(b.inputCount===b.expectedCount?'complete':'partial')||Date.parse(b.endTime)>now.getTime()&&!b.provisional||direct60&&(dt.getUTCSeconds()!==0||dt.getUTCMilliseconds()!==0||b.provisional))throw Error('INTRADAY_BAR_INVALID');seen.add(b.startTime);}
+ if(!next?.validation?.valid||next.timezone!==INTRADAY_ZONE||next.intervalMinutes!==5&&!direct60&&!yahooAggregate&&!yahooHour||!/^\d{4,6}$/.test(next.symbol)||!['上市','上櫃'].includes(next.market)||!next.bars?.length)throw Error('INTRADAY_SNAPSHOT_INVALID');
+ const interval=direct60||yahooAggregate||yahooHour?next.intervalMinutes:60;const seen=new Set<string>();
+ for(const b of next.bars){const dt=local(b.startTime),minute=dt.getUTCHours()*60+dt.getUTCMinutes(),end=Math.min(minute+interval,810);if(!validOHLC(b)||b.symbol!==next.symbol||b.source!==next.source||b.timezone!==INTRADAY_ZONE||b.date!==b.startTime||b.tradeDate!==dt.toISOString().slice(0,10)||[0,6].includes(dt.getUTCDay())||minute<540||(direct60?minute>810:minute>=810)||(direct60&&minute===810?b.sessionKind!=='closing-auction':(minute-540)%interval!==0)||b.endTime!==iso(b.tradeDate,end)||seen.has(b.startTime)||Date.parse(b.startTime)>now.getTime()||!Number.isInteger(b.inputCount)||b.inputCount<=0||b.expectedCount!==((direct60||yahooHour)?1:(end-minute)/(next.providerMetadata?.inputGranularity==='15m'?15:5))||b.inputCount>b.expectedCount||b.completeness!==(b.inputCount===b.expectedCount?'complete':'partial')||Date.parse(b.endTime)>now.getTime()&&!b.provisional||(direct60||yahooHour)&&(dt.getUTCSeconds()!==0||dt.getUTCMilliseconds()!==0||b.provisional))throw Error('INTRADAY_BAR_INVALID');seen.add(b.startTime);}
  if(next.dataDate!==next.bars.at(-1).tradeDate||next.bars.some((b:HourBar,i:number)=>i&&b.startTime<=next.bars[i-1].startTime))throw Error('INTRADAY_ORDER_INVALID');
  const old=previous?.data||previous;if(old&&old.intervalMinutes!==next.intervalMinutes)throw Error('INTRADAY_INTERVAL_MISMATCH');
  if(old?.symbol&&old.symbol!==next.symbol||old?.market&&old.market!==next.market||old?.dataDate&&next.dataDate<old.dataDate)throw Error('INTRADAY_DATE_REGRESSION');

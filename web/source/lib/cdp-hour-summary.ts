@@ -6,7 +6,7 @@ import {taipeiDate} from './live-market';
 export const CDP_HOUR_V1=Object.freeze({nearPct:.003,trendPct:.001,trendBars:3});
 export type CdpHourState='強多共振'|'偏多觀察'|'偏空觀察'|'無明確共振';
 export type CdpHourSummary={state:CdpHourState;eligible:boolean;reason:string;reasons:string[];
- symbol:string;levels:CdpReference['levels']|null;price:number|null;close60:number|null;ma60:number|null;
+ symbol:string;levels:CdpReference['levels']|null;price:number|null;close60:number|null;ma60:number|null;ma5?:number|null;ma10?:number|null;ma20?:number|null;
  aboveMa60:boolean|null;trend:'上'|'下'|'盤整'|null;basicResonance:boolean|null;
  cdpDate:string|null;hourDate:string|null;lastEndTime:string|null;source:string|null;
  nearDistance:number|null;trendThreshold:number|null};
@@ -20,26 +20,29 @@ export function summarizeCdpHour(reference:CdpReference|null,snapshot:any,price:
   nearDistance:null,trendThreshold:null};
  const unavailable=(reason:string)=>({...result,reason,reasons:[reason]});
  const l=reference?.levels;
+ if(!snapshot)return unavailable('60 分 K 暫不可用，暫無法判定共振');
+ try{assertIntradayPublication(snapshot,undefined,now);}catch{return unavailable('60 分 K 未通過可信資料驗證，暫無法判定共振');}
+ if(snapshot.intervalMinutes===15||reference&&snapshot.symbol!==reference.symbol)return unavailable('60 分 K 與股票資料不一致');
+ const bars:HourBar[]=snapshot.bars.filter((b:HourBar)=>!b.provisional&&b.completeness==='complete'&&!b.sessionKind&&Date.parse(b.endTime)<=now.getTime());
+ if(!bars.length)return unavailable('60 分 K 暫不可用，暫無法判定共振');
+ result.symbol=snapshot.symbol;result.hourDate=bars.at(-1)!.tradeDate;result.lastEndTime=bars.at(-1)!.endTime;result.source=snapshot.sourceLabel||snapshot.source;
+ result.close60=bars.at(-1)!.close;
+ const averages=hourlyIndicators(bars).ma,ma=averages.MA60.at(-1);
+ result.ma5=averages.MA5.at(-1)??null;result.ma10=averages.MA10.at(-1)??null;result.ma20=averages.MA20.at(-1)??null;
+ if(bars.length>=CDP_HOUR_V1.trendBars){
+  const last=bars.slice(-CDP_HOUR_V1.trendBars),delta=last.at(-1)!.close-last[0].close;
+  const threshold=Math.max(quoteTick(result.close60,snapshot.symbol),result.close60*CDP_HOUR_V1.trendPct);
+  const up=last.every((b,i)=>!i||b.close>=last[i-1].close),down=last.every((b,i)=>!i||b.close<=last[i-1].close);
+  result.trend=delta>threshold&&up?'上':delta< -threshold&&down?'下':'盤整';result.trendThreshold=threshold;
+ }
+ if(!positive(ma))return unavailable('完整 60 分 K 不足 60 根，先顯示可用均線與趨勢');
+ result.ma60=ma;result.aboveMa60=result.close60>ma;
  if(!reference||!l||!Object.values(l).every(positive)||!(l.AL<=l.NL&&l.NL<=l.CDP&&l.CDP<=l.NH&&l.NH<=l.AH)||
   !/^\d{4}-\d{2}-\d{2}$/.test(reference.applicableTradeDate)||reference.sourceTradeDate>=reference.applicableTradeDate||reference.applicableTradeDate>taipeiDate(now))
   return unavailable('CDP 五價位資料不足，暫無法判定共振');
- if(!snapshot)return unavailable('60 分 K 暫不可用，暫無法判定共振');
- try{assertIntradayPublication(snapshot,undefined,now);}catch{return unavailable('60 分 K 未通過可信資料驗證，暫無法判定共振');}
- if(snapshot.symbol!==reference.symbol)return unavailable('股票代號不一致，暫無法判定共振');
- const bars:HourBar[]=snapshot.bars.filter((b:HourBar)=>!b.provisional&&b.completeness==='complete'&&Date.parse(b.endTime)<=now.getTime());
- if(!bars.length)return unavailable('60 分 K 暫不可用，暫無法判定共振');
- result.hourDate=bars.at(-1)!.tradeDate;result.lastEndTime=bars.at(-1)!.endTime;result.source=snapshot.source;
- result.close60=bars.at(-1)!.close;
- const ma=hourlyIndicators(bars).ma.MA60.at(-1);
- if(!positive(ma))return unavailable('完整 60 分 K 不足 60 根，MA60 資料不足');
- result.ma60=ma;result.aboveMa60=result.close60>ma;
  if(!positive(price))return unavailable('可信現價不足，暫無法判定共振');
  if(result.hourDate!==reference.applicableTradeDate)return unavailable(`資料日期不同：CDP 適用 ${reference.applicableTradeDate}，60 分 K ${result.hourDate}`);
  if(snapshot.stale||snapshot.refreshFailed)return unavailable('目前為最近有效分時快取，更新待確認，暫無法判定目前共振');
- const last=bars.slice(-CDP_HOUR_V1.trendBars),delta=last.at(-1)!.close-last[0].close;
- const threshold=Math.max(quoteTick(result.close60,reference.symbol),result.close60*CDP_HOUR_V1.trendPct);
- const up=last.every((b,i)=>!i||b.close>=last[i-1].close),down=last.every((b,i)=>!i||b.close<=last[i-1].close);
- result.trend=delta>threshold&&up?'上':delta< -threshold&&down?'下':'盤整';result.trendThreshold=threshold;
  const nearDistance=Math.max(quoteTick(l.NH,reference.symbol),l.NH*CDP_HOUR_V1.nearPct),nearNh=price>=l.NH-nearDistance;
  const nearCdp=Math.abs(price-l.CDP)<=Math.max(quoteTick(l.CDP,reference.symbol),l.CDP*CDP_HOUR_V1.nearPct);
  result.nearDistance=nearDistance;result.eligible=true;

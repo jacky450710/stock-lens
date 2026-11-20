@@ -1,7 +1,7 @@
 @import './midnight-tokens.css';
 /* Midnight Mint V2 is loaded only by the isolated preview entry. */
 html[data-premium-preview],html[data-premium-preview] body{color-scheme:dark;margin:0;background:var(--mm-midnight);color:var(--mm-text)}
-.premium-preview{min-height:100svh;background:radial-gradient(ellipse at 96% 0,var(--mm-blue-soft),transparent 32%),radial-gradient(ellipse at 0 60%,var(--mm-mint-soft),transparent 45%),var(--mm-midnight);color:var(--mm-text);font-family:'Noto Sans TC','PingFang TC','Microsoft JhengHei',Arial,sans-serif;line-height:1.5;font-variant-numeric:tabular-nums}
+.premium-preview{min-height:100svh;background:radial-gradient(ellipse at 96% 0,var(--mm-blue-soft),transparent 32%),radial-gradient(ellipse at 0 60%,var(--mm-mint-soft),transparent 45%),var(--mm-midnight);color:var(--mm-text);font-family:var(--stock-font-sans,Inter,'Noto Sans TC','PingFang TC','Microsoft JhengHei',system-ui,sans-serif);line-height:1.5;font-variant-numeric:tabular-nums}
 .premium-preview *,.premium-preview *:before,.premium-preview *:after{box-sizing:border-box;min-width:0}
 .premium-preview button{font:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}
 .premium-preview button:focus-visible,.premium-preview summary:focus-visible,.premium-preview [tabindex]:focus-visible{outline:2px solid var(--mm-mint);outline-offset:3px}

@@ -114,6 +114,12 @@ def install(base):
         started=time.monotonic()
         request=urllib.request.Request(url,data=encoded(json_body) if json_body is not None else None,headers=headers)""")
 
+    # Refresh headers on installations that already have the read-only MIS adapter.
+    quote_header = "            headers['Content-Type']='application/json'"
+    mis_headers = "            headers.update({'Content-Type':'application/json','Origin':'https://mis.taifex.com.tw','Referer':'https://mis.taifex.com.tw/futures/'})"
+    if quote_header in text:
+        replace(quote_header, mis_headers)
+
     old_daily_call = 'minute_batch.export_daily_technicals(store,meta,globals())'
     if old_daily_call in text:
         replace(old_daily_call, 'minute_batch.export_daily_technicals(store,meta,globals(),market_dates)')
