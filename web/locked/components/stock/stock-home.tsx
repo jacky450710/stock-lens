@@ -98,8 +98,7 @@ export function StockHome({memberNavigation=false}:{memberNavigation?:boolean}){
   if(!detailSymbol||!enrichChips||busy||refreshingStock)return;
   let active=true;
   const controller=new AbortController();
-  const datasets=enrich?['institutional','valuation','company','etf']:['institutional','etf'];
-  async function loadDetails(){
+  async function loadDetails(datasets:string[]){
    for(const dataset of datasets){
     if(!active||secondaryLoaded.current.has(dataset))continue;
     if(dataset==='institutional'&&nasAnalytics.stocks.some(stock=>stock.symbol===detailSymbol&&stock.days.length>=60)){
@@ -115,6 +114,16 @@ export function StockHome({memberNavigation=false}:{memberNavigation?:boolean}){
       if(old?.id!==detailSymbol||old.market!==result.market)return old;
       const {id,market,secondaryDataset,datasets:added,...fields}=result;
       if(dataset==='institutional'&&(old.institutionalDataDate||'')>(fields.institutionalDataDate||''))return old;
+      if(dataset==='valuation'){
+       const valuation={...old.valuation,...fields.valuation};
+       for(const key of ['pe','pb','yield']){
+        const previous=old.valuation?.[key],next=valuation[key];
+        if(Number.isFinite(previous?.value)&&(!Number.isFinite(next?.value)||previous.dataDate>next.dataDate))valuation[key]=previous;
+       }
+       const dates=['pe','pb','yield'].map(key=>valuation[key]?.dataDate).filter(Boolean).sort();
+       fields.valuation=valuation;
+       if(added?.valuation)added.valuation={...added.valuation,value:valuation,dataDate:dates.at(-1)||null};
+      }
       return {...old,...fields,datasets:{...old.datasets,...added}};
      });
     }catch{
@@ -134,7 +143,9 @@ export function StockHome({memberNavigation=false}:{memberNavigation?:boolean}){
     if(active){revenueCompleted.current=detailSymbol;if(!result?.rows.length)setDetailsError(old=>old.includes('revenue')?old:[...old,'revenue']);}
    }catch{if(active){revenueCompleted.current=detailSymbol;setDetailsError(old=>old.includes('revenue')?old:[...old,'revenue']);}}
   }
-  void loadDetails();void loadRevenue();
+  if(enrich)void loadDetails(['valuation']);
+  void loadDetails(enrich?['institutional','company','etf']:['institutional','etf']);
+  void loadRevenue();
   return()=>{active=false;controller.abort();};
  },[detailSymbol,enrich,enrichChips,busy,refreshingStock,requestScope]);
  const originScroll=useRef(0),openingStock=useRef<string|null>(null);

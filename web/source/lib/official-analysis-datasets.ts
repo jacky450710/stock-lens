@@ -1,5 +1,6 @@
+import {rememberMarketGood,lastMarketGood} from './market-last-good';
 import {yahooValuation} from './yahoo-valuation-read';
-import {officialCompanyProfile,officialValuationTable,parseOfficialCsv} from './official-market-fundamentals';
+import {officialCompanyProfile,officialValuationTable,parseOfficialCsv,retainedOfficialValuation} from './official-market-fundamentals';
 import {marketReaderEnvironment} from './site-mode';
 import {nasInstitutional} from './nas-institutional-reader';
 import {institutionalHistoryAnchor} from './institutional-history-anchor';
@@ -40,6 +41,24 @@ export async function onlineRevenue(symbol:string,market:string,retained:any[]=[
 async function officialValuation(symbol:string,market:string){
  const row=(await officialValuationTable(market==='上櫃'?'上櫃':'上市')).find(r=>r.symbol===symbol);if(!row)throw Error('OFFICIAL_VALUATION_SYMBOL_MISSING_OR_DUPLICATED');const value=row.metrics;
  return {...value,reportYearQuarter:row.reportYearQuarter,ttmEps:null,bookValuePerShare:null,announcementDate:null,limitations:['TTM_EPS_NOT_DISCLOSED_IN_DAILY_RATIOS','BOOK_VALUE_NOT_INFERRED_FROM_PRICE_RATIO','REPORT_ANNOUNCEMENT_DATE_NOT_PROVIDED']};
+}
+/** Metric-by-metric last good values prevent a partial table from erasing valid ratios. */
+export async function pagesStockValuation(symbol:string,market:'上市'|'上櫃'){
+ const key='fund-stock:valuation:'+(market==='上市'?'TWSE':'TPEx')+':'+symbol;
+ const [cached,official]=await Promise.all([
+  lastMarketGood(key,(value:any)=>hydrateValuation(value,value?.date)),
+  officialValuation(symbol,market).catch(()=>null),
+ ]);
+ const seed=retainedOfficialValuation(symbol,market),valuation:any={};
+ for(const key of ['pe','pb','yield']){
+  valuation[key]=[official?.[key],cached?.value?.[key],seed?.[key]]
+   .filter(metric=>Number.isFinite(metric?.value)&&metric.dataDate)
+   .sort((a,b)=>b.dataDate.localeCompare(a.dataDate))[0]||{value:null};
+ }
+ if(!['pe','pb','yield'].some(key=>Number.isFinite(valuation[key].value)))return onlineValuation(symbol,market,true);
+ const date=['pe','pb','yield'].map(key=>valuation[key].dataDate).filter(Boolean).sort().at(-1);
+ if(official&&date)await rememberMarketGood(key,{...valuation,date});
+ return valuation;
 }
 export async function onlineValuation(symbol:string,market:string,shared=false){
  try{const value=await officialValuation(symbol,market);if(value.pe?.value>0)return value;try{const vendor=await yahooValuation(symbol,market);return {...value,...vendor,pb:value.pb?.value!=null?value.pb:vendor.pb,yield:value.yield?.value!=null?value.yield:vendor.yield};}catch{return value;}}catch(officialError){

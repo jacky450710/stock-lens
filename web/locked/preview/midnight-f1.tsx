@@ -2,9 +2,9 @@ import {useMemo,useId,useEffect,useState,useRef,lazy,Suspense} from 'react';
 import {ArrowRight,Flag,ChevronDown} from 'lucide-react';
 import {PremiumRaceCar} from './premium-race-car';
 import {resolveCdpReference,buildCdpResonance,hourlyIndicators,CDP_KEYS,type ResonanceZone} from '@/lib/cdp-resonance';
-import {stockQuery,stockRequestKey} from '@/lib/stock-client-cache';
+import {requestIntraday} from '@/lib/intraday-client-cache';
 import {INTRADAY_SAFE_HOLD,intradayErrorMessage} from '@/lib/intraday-source-policy';
-import {assertIntradayPublication} from '@/lib/intraday-candles';
+import {assertIntradayPublication,completedHourBars} from '@/lib/intraday-candles';
 import {resolveStockData} from '@/lib/stock-resolved';
 import {quoteTick} from '@/lib/price-format';
 import {summarizeCdpHour} from '@/lib/cdp-hour-summary';
@@ -16,19 +16,20 @@ export function MidnightF1({data:input,intraday,onIntraday,requestScope='public'
  const data=useMemo(()=>resolveStockData(input),[input]);
  const [received,setReceived]=useState<any>(null),[error,setError]=useState(''),[busy,setBusy]=useState(false),[open,setOpen]=useState(false),[chosen,setChosen]=useState<string|null>(null),[retry,setRetry]=useState(0);
  const reference=useMemo(()=>resolveCdpReference(data),[data]),symbol=String(data?.id||''),effectiveDate=data?.priceDataDate||reference?.applicableTradeDate;
- const snapshot=intraday?.symbol===symbol?intraday:received?.symbol===symbol?received:null;
+ const snapshot=[intraday,received].filter(value=>value?.symbol===symbol&&value.intervalMinutes===60)
+  .sort((a,b)=>b.dataDate.localeCompare(a.dataDate)||completedHourBars(b).length-completedHourBars(a).length)[0]||null;
  useEffect(()=>{setOpen(false);setChosen(null);setReceived(null);setError('');},[symbol]);
  const retryAfter=useRef<Record<string,number>>({}),lastRetry=useRef(0);
  useEffect(()=>{
   if(!symbol||!active)return;
   let live=true;
   const force=retry!==lastRetry.current;lastRetry.current=retry;
-  const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),20_000);
+  const controller=new AbortController();
   const read=async()=>{
    if(document.hidden||!force&&Date.now()<(retryAfter.current[symbol]||0))return;
    setBusy(true);
    try{
-    const value=await stockQuery(stockRequestKey(symbol,'intraday60'+(force?':refresh':':published'),effectiveDate,requestScope),'/api/intraday?id='+encodeURIComponent(symbol)+'&resonance=1&published=1'+(force?'&refresh=1':''),{cache:'no-store',signal:controller.signal},30_000,value=>{try{assertIntradayPublication(value);return value.symbol===symbol}catch{return false}});
+    const value=await requestIntraday(symbol,60,force,cached=>{if(live)setReceived(cached);},controller.signal,true,true);
     retryAfter.current[symbol]=Date.parse(value.nextRetryAt||'')||0;
     if(live){setReceived(value);onIntraday?.(value);setError(value.refreshFailed?intradayErrorMessage(value)+' 保留最近可信資料。':'');}
    }catch(e:any){retryAfter.current[symbol]=Date.parse(e.nextRetryAt||'')||Date.now()+60_000;if(live)setError(intradayErrorMessage(e));}
@@ -36,7 +37,7 @@ export function MidnightF1({data:input,intraday,onIntraday,requestScope='public'
   };
   // One cache-first read per activation. Only an explicit tap can retry.
   if(!snapshot||snapshot.bars.filter((bar:any)=>!bar.provisional&&bar.completeness==='complete').length<60||snapshot.stale||Date.now()-Date.parse(snapshot.fetchedAt||'')>300_000||force)void read();
-  return()=>{live=false;clearTimeout(timeout);controller.abort();};
+  return()=>{live=false;controller.abort();};
  },[symbol,active,effectiveDate,requestScope,retry]);
  const model=useMemo(()=>buildCdpResonance(reference,snapshot),[reference,snapshot]);
  const chartModel=useMemo(()=>{

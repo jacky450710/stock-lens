@@ -1,6 +1,6 @@
 import snapshot from './data/official-fundamentals-snapshot.json';
 import {officialCompanyBusiness} from './official-company-business';
-import {officialPublicRead} from './official-public-read';
+import {officialPublicRead,officialFundamentalsRead} from './official-public-read';
 import {normalizedCompanyProfile,officialValuationMetrics,disclosureDate} from './fundamental-normalization';
 import {OFFICIAL_INDUSTRIES} from './industry-classification';
 import {latestCompletedDate} from './data-integrity';
@@ -14,7 +14,24 @@ export function normalizeOfficialValuations(raw:unknown,market:Market,source:str
 const pending=new Map<string,Promise<unknown>>(),completed=new Map<string,{at:number;value:unknown}>();
 async function publicTable<T>(key:string,network:()=>Promise<T>,validate:(v:unknown)=>T):Promise<T>{const hit=completed.get(key);if(hit&&Date.now()-hit.at<(key.includes(':profile:')?86400000:900000))return hit.value as T;if(pending.has(key))return pending.get(key) as Promise<T>;const task=(async()=>{try{const value=await network();await rememberMarketGood(key,value);completed.set(key,{at:Date.now(),value});return value;}catch(e){const retained=await lastMarketGood(key,validate);if(retained){completed.set(key,{at:Date.now(),value:retained.value});return retained.value;}throw e;}})().finally(()=>pending.delete(key));pending.set(key,task);return task;}
 export function officialProfileTable(market:Market){const e=fundamentalEndpoints[market],key='fund-table:profile:'+(market==='上市'?'TWSE':'TPEx');return publicTable(key,async()=>{try{return normalizeOfficialProfiles(await officialPublicRead(e.profile),market,e.profile);}catch{try{return normalizeOfficialProfiles(parseOfficialCsv(await officialPublicRead(e.csv,'csv')),market,e.csv);}catch{return normalizeOfficialProfiles(snapshot.profiles[market],market,e.profile).map(p=>({...p,fallbackUsed:true,snapshotVersion:snapshot.version}));}}},v=>{if(!Array.isArray(v)||!v.length||!v.every(p=>p.symbol&&p.market===market&&p.source))throw Error('PROFILE_CACHE_INVALID');return v as ReturnType<typeof normalizeOfficialProfiles>;});}
-export function officialValuationTable(market:Market){const e=fundamentalEndpoints[market],key='fund-table:valuation:'+(market==='上市'?'TWSE':'TPEx');return publicTable(key,async()=>{try{return normalizeOfficialValuations(await officialPublicRead(e.valuation),market,e.valuation);}catch(error){if(market==='上櫃')return normalizeOfficialValuations(snapshot.valuations[market],market,e.valuation).map(v=>({...v,fallbackUsed:true}));const source='https://www.twse.com.tw/rwd/zh/afterTrading/BWIBBU_d?selectType=ALL&response=json';try{return normalizeOfficialValuations(await officialPublicRead(source),market,source);}catch{return normalizeOfficialValuations(snapshot.valuations[market],market,e.valuation).map(v=>({...v,fallbackUsed:true}));}}},v=>{if(!Array.isArray(v)||!v.length||!v.every(r=>r.symbol&&r.market===market&&r.dataDate<=latestCompletedDate()))throw Error('VALUATION_CACHE_INVALID');return v as ReturnType<typeof normalizeOfficialValuations>;});}
+export function retainedOfficialValuation(symbol:string,market:Market){
+ const row=(snapshot.valuations[market] as Row[]).find(r=>String(r.Code??r['證券代號']??r.SecuritiesCompanyCode)===symbol);
+ return row?officialValuationMetrics(row,fundamentalEndpoints[market].valuation):null;
+}
+export function officialValuationTable(market:Market){
+ const e=fundamentalEndpoints[market],key='fund-table:valuation:'+(market==='上市'?'TWSE':'TPEx');
+ return publicTable(key,async()=>{
+  try{return normalizeOfficialValuations(await officialFundamentalsRead(e.valuation),market,e.valuation);}
+  catch(error){
+   if(market==='上櫃'||/HTTP_429$/.test((error as Error).message))throw error;
+   const source='https://www.twse.com.tw/rwd/zh/afterTrading/BWIBBU_d?selectType=ALL&response=json';
+   return normalizeOfficialValuations(await officialPublicRead(source),market,source);
+  }
+ },v=>{
+  if(!Array.isArray(v)||!v.length||!v.every(r=>r.symbol&&r.market===market&&r.dataDate<=latestCompletedDate()))throw Error('VALUATION_CACHE_INVALID');
+  return v as ReturnType<typeof normalizeOfficialValuations>;
+ }).catch(()=>normalizeOfficialValuations(snapshot.valuations[market],market,e.valuation).map(v=>({...v,fallbackUsed:true})));
+}
 export async function officialCompanyProfile(symbol:string,market:Market){const p=(await officialProfileTable(market)).find(p=>p.symbol===symbol);if(!p)throw Error('OFFICIAL_PROFILE_SYMBOL_MISSING');return p;}
 export function calculateOfficialPeerPe(symbol:string,market:Market,profiles:Awaited<ReturnType<typeof officialProfileTable>>,valuations:Awaited<ReturnType<typeof officialValuationTable>>,asOf=latestCompletedDate()){
  const target=profiles.find(p=>p.symbol===symbol&&p.market===market);if(!target?.industry)throw Error('OFFICIAL_PEER_INDUSTRY_MISSING');const members=new Map(profiles.filter(p=>p.industry===target.industry).map(p=>[p.market+':'+p.symbol,p])),unique=new Map<string,(typeof valuations)[number]>();

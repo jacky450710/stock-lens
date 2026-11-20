@@ -8,11 +8,18 @@ async function document(path:string,fresh=false,proof?:any){const hit=cache.get(
 function normalize(stock:any,market:string,symbol:string){
  const label=market==='TPEx'||market==='上櫃'?'上櫃':'上市';
  const saved=[stock.fifteen,stock.minutes15,stock.intervals?.['15'],stock.snapshots?.['15'],stock.intervalMinutes===15?stock:null].find(s=>s?.bars?.length);
- if(saved?.validation?.valid){assertIntradayPublication(saved);if(saved.symbol!==symbol||saved.market!==label)throw Error('R2_MINUTES_IDENTITY_MISMATCH');return {...saved,sourceLabel:'NAS R2 · '+(saved.sourceLabel||'15分K')};}
- const rows=stock.bars15||stock.minutes?.['15']||stock.intervals?.['15']||stock.bars||stock.rows;
+ if(saved?.validation?.valid)try{assertIntradayPublication(saved);if(saved.symbol!==symbol||saved.market!==label)throw Error('R2_MINUTES_IDENTITY_MISMATCH');return {...saved,sourceLabel:'NAS R2 · '+(saved.sourceLabel||'15分K')};}catch{}
+ const rows=stock.bars15||stock.minutes15?.bars||stock.minutes?.['15']?.bars||stock.minutes?.['15']||stock.intervals?.['15']?.bars||stock.intervals?.['15']||stock.bars||stock.rows;
  if(!Array.isArray(rows)||stock.intervalMinutes&&stock.intervalMinutes!==15||stock.unit&&stock.unit!=='shares')return null;
- const now=Date.now(),fine=rows.filter((b:any)=>['open','high','low','close','volume'].every(k=>b[k]!==null&&b[k]!==undefined&&String(b[k]).trim()!=='')&&!b.provisional&&b.completeness!=='partial').map((b:any)=>({symbol,source:'nas-r2',startTime:b.startTime||b.time||(typeof b.timestamp==='number'?new Date(b.timestamp*1000).toISOString():b.date),open:Number(b.open),high:Number(b.high),low:Number(b.low),close:Number(b.close),volume:Number(b.volume)})).filter((b:any)=>['open','high','low','close','volume'].every(k=>Number.isFinite(b[k]))&&Date.parse(b.startTime)+15*60000<=now);
- if(!fine.length)return null;return publishedMinuteRows(fine,symbol,label);
+ const now=Date.now(),fine=rows.filter((b:any)=>['open','high','low','close','volume'].every(k=>b[k]!==null&&b[k]!==undefined&&String(b[k]).trim()!=='')&&!b.provisional&&b.completeness!=='partial').flatMap((b:any)=>{
+  const epoch=Number(b.timestamp),time=b.startTime||b.time||(Number.isFinite(epoch)&&epoch>0?epoch*(epoch>=1e12?1:1000):b.date);
+  const at=typeof time==='number'?time:Date.parse(time);
+  if(!Number.isFinite(at)||at+15*60000>now||at%900000)return [];
+  const [open,high,low,close,volume]=['open','high','low','close','volume'].map(key=>Number(b[key]));
+  return [open,high,low,close,volume].every(Number.isFinite)&&low>0&&low<=Math.min(open,close)&&high>=Math.max(open,close)&&volume>=0?
+   [{symbol,source:'nas-r2',startTime:new Date(at).toISOString(),open,high,low,close,volume}]:[];
+ });
+ if(!fine.length)return null;return publishedMinuteRows([...new Map<string,any>(fine.map((row:any)=>[row.startTime,row])).values()],symbol,label);
 }
 async function minuteIndex(fresh=false){
  let rootError:unknown;try{const root=await document('minutes_latest.json',fresh);if(root)return root;}catch(e){rootError=e;}
@@ -35,7 +42,7 @@ export async function r2PublishedIntraday(symbol:string,market:string,interval:1
   const meta={sourceStatus:'nas-r2',generationId,generatedAt,minutesVersion:`${version(metadata)}:${generatedAt||''}`,r2Path:path};
   if(interval===60){
    const hour=stock.sixty||stock.minutes60||stock.intervals?.['60']||(stock.intervalMinutes===60?stock:null);
-   if(hour?.bars?.length){assertIntradayPublication(hour);if(hour.symbol===symbol&&hour.market===(m==='TPEx'?'上櫃':'上市'))return {...hour,...meta};}
+   if(hour?.bars?.length)try{assertIntradayPublication(hour);if(hour.symbol===symbol&&hour.market===(m==='TPEx'?'上櫃':'上市')&&hour.bars.some((bar:any)=>!bar.provisional&&bar.completeness==='complete'))return {...hour,...meta};}catch{}
   }
   const value=normalize(stock,m,symbol);
   return value?{...(interval===60?aggregatePublished15To60(value):value),...meta}:null;

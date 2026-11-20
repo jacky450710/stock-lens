@@ -11,7 +11,7 @@ function read(url:string,format:'json'|'html'|'csv'='json',timeoutMs=2500){
  if(active>=8)return Promise.reject(Error('OFFICIAL_PUBLIC_BUSY'));
  active++;const started=Date.now(),entry={at:started,bytes:0,task:null as any};
  entry.task=(async()=>{let response:Response|undefined;
-  try{const init:RequestInit={redirect:'manual',headers:{Accept:format==='json'?'application/json':format==='csv'?'text/csv,text/plain,application/octet-stream':'text/html'},signal:AbortSignal.timeout(timeoutMs)};
+  try{const init:RequestInit={redirect:'manual',headers:{'User-Agent':'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36',Accept:format==='json'?'application/json':format==='csv'?'text/csv,text/plain,application/octet-stream':'text/html'},signal:AbortSignal.timeout(timeoutMs)};
    // Dated T86 may move within TWSE. Reuse the one-hop, same-origin guard;
    // never follow cross-host, challenge or error redirects. Other readers stay unchanged.
    response=await (format==='json'&&(u.hostname==='www.tpex.org.tw'||u.hostname==='www.twse.com.tw'&&u.pathname==='/rwd/zh/fund/T86')?fetchOfficialJson(url,init,requestUpstream):requestUpstream(url,init));
@@ -30,3 +30,13 @@ function read(url:string,format:'json'|'html'|'csv'='json',timeoutMs=2500){
 return Object.assign(read,{invalidate:(url:string)=>entries.delete('official-public-v69:'+url)});
 }
 export const officialPublicRead=createOfficialPublicReader();
+
+/** Retry one transient read. Denied or rate-limited requests are left to cache fallback. */
+export async function officialFundamentalsRead(url:string,format:'json'|'csv'='json'){
+ const read=()=>officialPublicRead(url,format,2500);
+ try{return await read();}catch(error){
+  if(!/^(TimeoutError|AbortError)$/.test((error as Error)?.name||'')&&
+   !/^OFFICIAL_PUBLIC_(?:HTTP_50[234]|BODY_TIMEOUT|TIMEOUT)$/.test((error as Error)?.message||''))throw error;
+  return read();
+ }
+}

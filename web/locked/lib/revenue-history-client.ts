@@ -14,6 +14,7 @@ export async function loadRevenueHistory(symbol:string,signal:AbortSignal,onPage
 
  for(let page=0;page<24;page++){
   if(signal.aborted)throw new DOMException('Aborted','AbortError');
+  let rateLimited=false;
   const query=requested?'&anchor='+anchor+'&months='+encodeURIComponent(requested):'';
   try{
    const response=await read('/api/stock?id='+encodeURIComponent(symbol)+'&revenueHistory=1'+query,{signal,cache:'no-store'});
@@ -36,7 +37,7 @@ export async function loadRevenueHistory(symbol:string,signal:AbortSignal,onPage
     failures.delete(row.month);
    }
    const limited=(result.errors||[]).find((e:any)=>/HTTP_(?:401|429)$/.test(e.errorCode));
-   if(limited&&failures.has(limited.month))throw Object.assign(Error(limited.errorCode),{status:Number(limited.errorCode.slice(-3))});
+   rateLimited=!!limited&&failures.has(limited.month);
   }catch(error:any){
    if(signal.aborted||[400,401,402,403,429].includes(error?.status)||/REVENUE_(?:PAGE|ROW|CALENDAR)_/.test(error?.message||''))throw error;
    anchor||=provisional();
@@ -51,6 +52,6 @@ export async function loadRevenueHistory(symbol:string,signal:AbortSignal,onPage
   if(state.rows.length)resumes.set(symbol,{at:Date.now(),anchor,rows:state.rows});
   onPage(state);
   requested=state.missingMonths.filter(m=>!attempted.has(m)).at(-1)||null;
-  if(state.complete||!requested)return state;
+  if(rateLimited||state.complete||!requested)return state;
  }
 }

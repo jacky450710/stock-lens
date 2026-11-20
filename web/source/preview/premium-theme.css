@@ -166,3 +166,61 @@ html[data-premium-preview] .price-up{color:var(--price-up)!important}
 html[data-premium-preview] .price-down{color:var(--price-down)!important}
 html[data-premium-preview] .price-flat{color:var(--price-flat)!important}
 .premium-quote-price>strong.price-up,.premium-quote-price>strong.price-down{ text-shadow:none }
+
+/* Stock assessment and decision signals */
+html[data-premium-preview]{
+ --signal-bull:var(--price-up);
+ --signal-bear:var(--price-down);
+ --signal-watch:#f4c36c;
+ --signal-risk:#ff899a;
+ --signal-sky:#7fbcfa;
+ --signal-violet:#c4a8fc;
+}
+html[data-premium-preview][data-theme=light]{
+ --signal-watch:#845314;
+ --signal-risk:#b51f3d;
+ --signal-sky:#205f9c;
+ --signal-violet:#6a4296;
+}
+.premium-seven :is([data-node=industry],[data-node=technical]),.aspect-card:is([data-aspect=industry],[data-aspect=technical]){--aspect-accent:var(--signal-sky)}
+.premium-seven :is([data-node=valuation],[data-node=revenue]),.aspect-card:is([data-aspect=valuation],[data-aspect=revenue]){--aspect-accent:var(--signal-watch)}
+.premium-seven [data-node=etf],.aspect-card[data-aspect=etf]{--aspect-accent:var(--signal-violet)}
+.premium-seven [data-node=institutional],.aspect-card[data-aspect=institutional]{--aspect-accent:var(--signal-bear)}
+.premium-seven [data-node=risk],.aspect-card[data-aspect=risk]{--aspect-accent:var(--signal-risk)}
+.premium-step>b,.premium-step .premium-step-icon svg,.aspect-card .aspect-heading :is(strong,svg:first-child){color:var(--aspect-accent,var(--mm-text))}
+.premium-seven-summary{justify-content:flex-end}
+:is(.premium-step-pass,.aspect-card[data-tone=pass]){--status-color:var(--signal-bull)}
+:is(.premium-step-watch,.aspect-card[data-tone=watch]){--status-color:var(--signal-watch)}
+:is(.premium-step-fail,.aspect-card[data-tone=fail]){--status-color:var(--signal-bear)}
+:is(.premium-step-fail[data-node=risk],.aspect-card[data-aspect=risk][data-tone=fail]){--status-color:var(--signal-risk)}
+.premium-step .premium-step-status,.aspect-card .aspect-tone-badge{
+ color:var(--status-color,var(--mm-secondary));
+ background:color-mix(in srgb,var(--status-color,var(--mm-secondary)) 11%,transparent);
+ border-radius:999px;padding:3px 7px;font-size:12px;
+}
+.decision-state-blocks{font-variant-numeric:tabular-nums}
+.decision-state-blocks [data-direction=bullish]{--decision-accent:var(--signal-bull,#b51f3d)}
+.decision-state-blocks [data-direction=bearish]{--decision-accent:var(--signal-bear,#087145)}
+.decision-state-blocks [data-direction=neutral]{--decision-accent:var(--signal-watch,#845314)}
+.decision-pills{display:flex;flex-wrap:wrap;gap:6px}
+.decision-pill{display:inline-flex;align-items:center;padding:3px 9px;border-radius:999px;font-size:13px;font-weight:650;color:var(--decision-accent,var(--mm-secondary));background:color-mix(in srgb,var(--decision-accent,var(--mm-secondary)) 13%,transparent)}
+.decision-flow-periods{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:12px 0 6px}
+.decision-flow-periods>div,.decision-energy-factors>div{min-width:0;padding:9px 11px;border:1px solid var(--mm-border,var(--border));border-radius:12px}
+.decision-flow-periods dt{color:var(--mm-secondary);font-size:13px}
+.decision-flow-periods dd{margin:4px 0 0;color:var(--decision-accent,var(--mm-text));font-weight:700}
+.decision-energy-meter{appearance:none;display:block;width:100%;height:9px;margin:9px 0 13px;border:0;border-radius:999px;overflow:hidden;background:var(--mm-border,var(--border));accent-color:var(--decision-accent)}
+.decision-energy-meter::-webkit-progress-bar{background:transparent}
+.decision-energy-meter::-webkit-progress-value{background:var(--decision-accent);border-radius:999px}
+.decision-energy-meter::-moz-progress-bar{background:var(--decision-accent);border-radius:999px}
+.decision-state-blocks .decision-energy-factors{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:8px}
+.decision-energy-factors>div{background:color-mix(in srgb,var(--decision-accent) 8%,transparent)}
+.decision-energy-factors h4,.decision-energy-factors li span{color:var(--decision-accent)}
+.decision-energy-factors ul{margin:0;padding:0;list-style:none}
+.decision-energy-factors li{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:2px 6px;padding-block:4px;font-size:13px}
+.decision-energy-factors p{margin:0;font-size:13px}
+.decision-risk[data-risk=高]{--decision-accent:var(--signal-risk,#b51f3d)}
+.decision-risk[data-risk=中]{--decision-accent:var(--signal-watch,#845314)}
+.decision-risk[data-risk=低]{--decision-accent:var(--signal-bear,#087145)}
+.decision-risk{border-inline-start:3px solid var(--decision-accent,var(--border))}
+.decision-risk .decision-pill{font-size:13px;white-space:nowrap}
+.decision-risk p{font-size:14px;color:var(--mm-secondary)}
