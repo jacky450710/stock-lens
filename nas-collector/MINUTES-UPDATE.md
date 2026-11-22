@@ -143,6 +143,10 @@ sh run.sh export
 
 `usTradeDate` 是本次美股摘要使用的紐約交易日。若供應商個別代號較慢，會沿用先前已取得的同日收盤，或標示該交易日待更新。例如指數是 11/18 而個股只回 11/17 時，個股的舊漲跌不會混入 11/18 摘要。
 
-### 05:00～08:45 台指期夜盤
+### 台指期 MIS 夜盤時間與日報比對
 
-從 `deploy/pages` 更新 `minute_batch.py` 與 `install-minute-batch.py`，執行 `python3 install-minute-batch.py .`、`docker compose build collector`。執行 `sh run.sh premarket` 即可更新。每次收集都比對期交所 MIS 夜盤最新成交與官方日報。輸出的 `quoteAt` 是台北實際成交時間，`date` 是期交所交易日。週五開盤、週六凌晨收盤的夜盤通常歸屬週一。若期交所只回舊資料，保留來源日期及待更新提示。既有同步流程照常。
+從 `deploy/pages` 更新 `minute_batch.py` 與 `install-minute-batch.py`，執行 `python3 install-minute-batch.py .`、`docker compose build collector` 和 `sh run.sh premarket`。既有同步流程會發布新版 `premarket_latest.json`。
+
+期交所 MIS 的 `MarketType=1` 回傳夜盤開盤日 `CDate`。`CTime` 早於 06:00 時，實際成交日為開盤日加一日。交易日為開盤日之後的第一個台股交易日，依收集器保存的官方行事曆跳過已知休市日。輸出 `quoteAt` 為台北實際成交時間，`date`／`tradeDate` 為歸屬交易日。
+
+例如 `TXFL6-M` 的 `CDate=20261120`、`CTime=045959`，成交時間為 `2026-11-21 04:59:59`，歸屬 `2026-11-23`。月契約依代碼辨識，現貨和價差單會排除。`Status=TC` 或該夜盤已過 05:00 時標為收盤。MIS 的有效近月交易日與日報相同或更新時採用 MIS 報價。

@@ -165,7 +165,7 @@ def install(base):
             finally:
                 if staged.exists():
                     staged.unlink()
-    print('Minute and premarket integration ready. Rebuild the collector image to apply the updated TAIFEX overnight session logic.')
+    print('Minute and premarket integration ready. Rebuild the collector image to apply the TAIFEX MIS opening-date and monthly-contract mapping.')
 
 
 if __name__ == '__main__':

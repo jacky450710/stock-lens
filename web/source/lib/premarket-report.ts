@@ -1,3 +1,5 @@
+import {VERIFIED_2026_CLOSURES} from './institutional-calendar-evidence';
+
 export const PREMARKET_MARKETS=[['^DJI','道瓊'],['^GSPC','S&P 500'],['^IXIC','那斯達克'],['^SOX','費城半導體'],['TSM','台積電 ADR'],['UMC','聯電 ADR'],['ASX','日月光 ADR'],['NVDA','輝達'],['TSLA','特斯拉']] as const;
 export const PREMARKET_MACRO=[['TWD=X','USD/TWD'],['^TNX','美國10年期公債殖利率']] as const;
 export const finite=(n:unknown):n is number=>typeof n==='number'&&Number.isFinite(n);
@@ -7,16 +9,21 @@ export const pmSigned=(n:unknown,suffix='')=>finite(n)?`${n>0?'+':''}${n.toFixed
 export function shiftDate(day:string,offset:number){
  return new Date(Date.parse(day+'T00:00:00Z')+offset*86400000).toISOString().slice(0,10);
 }
-export function businessDay(day:string,direction:1|-1){
+export function isStockSession(day:string,closures:readonly string[]=VERIFIED_2026_CLOSURES){
+ const weekday=new Date(day+'T00:00:00Z').getUTCDay();
+ return weekday>0&&weekday<6&&!closures.includes(day);
+}
+export function businessDay(day:string,direction:1|-1,closures?:readonly string[]){
  let result=shiftDate(day,direction);
- while([0,6].includes(new Date(result+'T00:00:00Z').getUTCDay()))result=shiftDate(result,direction);
+ while(!isStockSession(result,closures))result=shiftDate(result,direction);
  return result;
 }
-export function latestNightSession(now:Date){
+export function latestNightSession(now:Date,closures?:readonly string[]){
  const today=now.toLocaleDateString('sv-SE',{timeZone:'Asia/Taipei'});
  const time=now.toLocaleTimeString('en-GB',{timeZone:'Asia/Taipei',hour12:false});
- const weekday=new Date(today+'T00:00:00Z').getUTCDay();
- return weekday>0&&weekday<6&&time>='15:00:00'?businessDay(today,1):businessDay(businessDay(today,-1),1);
+ return isStockSession(today,closures)&&time>='15:00:00'
+  ?businessDay(today,1,closures)
+  :businessDay(businessDay(today,-1,closures),1,closures);
 }
 export function nightLabel(night:any){
  return night.quoteDate&&night.quoteTime?night.quoteDate+' '+night.quoteTime+'（交易日 '+night.date+'）':night.date;
@@ -52,7 +59,7 @@ export function alignPremarketUS(rows:any[], retained:any[]=[]){
 export function buildPremarketReport(input:any){
  const {markets,usTradeDate}=alignPremarketUS(input?.markets||[]),macro=PREMARKET_MACRO.map(([symbol,name])=>({symbol,name,...(input?.macro||[]).find((q:any)=>q.symbol===symbol)})),night=input?.night&&activeTaifexMonth(input.night.contractMonth,input.night.date,new Date())?input.night:null,spot=input?.observations?.foreignSpot,net=input?.observations?.foreignFutures;
  const quote=(s:string)=>markets.find(q=>q.symbol===s),fact=(s:string)=>{const q=quote(s);return finite(q?.changePercent)?`${q.name} ${pmSigned(q.changePercent,'%')}（${q.date}）`:`${q?.name||s} 尚無可核對報價`;},fx=macro[0],yield10=macro[1];
- const nightPending=!!night&&night.date<latestNightSession(new Date());
+ const nightPending=!!night&&night.date<latestNightSession(new Date(),input?.nightClosures);
  const reference=finite(night?.reference)?`來源參考價 ${pmNumber(night.reference)}（非日盤最後成交）`:'來源漲跌參考價，未提供基準數值';
  const nightTable=[
   {item:night?.quoteMode==='latest'?'夜盤最新（尚非收盤）':'夜盤收盤',value:night?`${pmNumber(night.close)} 點 · ${nightLabel(night)}${nightPending?' · 最新盤後待更新':''}`:'尚無可核對夜盤數值',comparison:night?`${night.contractMonth} · ${night.source}`:'不以日盤或推估值替代'},
