@@ -26,9 +26,9 @@ export function requestIntraday(symbol:string,interval:15|60,force=false,onCache
  const active=pending.get(key);if(active&&!active.signal?.aborted)return active.task;
  const task=(async()=>{
   let old=await cachedIntraday(symbol,interval);
-  if(resonance&&!old){
+  if(interval===60&&!completedHourBars(old).length){
    const fine=await cachedIntraday(symbol,15);
-   if(fine)try{old=aggregatePublished15To60(fine);}catch{}
+   if(fine)try{old={...aggregatePublished15To60(fine),clientCacheAt:fine.clientCacheAt};}catch{}
   }
   if(old)onCached?.(old);
   if(!force&&old&&Date.now()-old.clientCacheAt<300000&&(!resonance||completedHourBars(old).length>=60))return old;

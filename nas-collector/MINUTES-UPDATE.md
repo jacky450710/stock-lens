@@ -145,4 +145,4 @@ sh run.sh export
 
 ### 05:00～08:45 台指期夜盤
 
-從 `deploy/pages` 更新 `minute_batch.py` 與 `install-minute-batch.py`，執行 `python3 install-minute-batch.py .`、`docker compose build collector`。既有 `sh run.sh premarket` 排程會在台北時間 05:00～08:45 優先採用同交易日、有效近月的期交所公開最後成交。若期交所只回舊資料，保留來源日期及待更新提示。既有同步流程照常。
+從 `deploy/pages` 更新 `minute_batch.py` 與 `install-minute-batch.py`，執行 `python3 install-minute-batch.py .`、`docker compose build collector`。執行 `sh run.sh premarket` 即可更新。每次收集都比對期交所 MIS 夜盤最新成交與官方日報。輸出的 `quoteAt` 是台北實際成交時間，`date` 是期交所交易日。週五開盤、週六凌晨收盤的夜盤通常歸屬週一。若期交所只回舊資料，保留來源日期及待更新提示。既有同步流程照常。

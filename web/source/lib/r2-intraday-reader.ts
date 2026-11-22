@@ -1,6 +1,6 @@
 import {createNasObjectReader,nasR2Configured,nasHash,selectNasRows} from './nas-institutional-reader';
 import {marketReaderEnvironment} from './site-mode';
-import {assertIntradayPublication,aggregatePublished15To60,publishedMinuteRows,doubleBurger,doubleBurgerFrames} from './intraday-candles';
+import {assertIntradayPublication,aggregatePublished15To60,publishedNativeHour,publishedMinuteRows,doubleBurger,doubleBurgerFrames} from './intraday-candles';
 import type {ScreenMetric} from './smart-stock-screen';
 const cache=new Map<string,{at:number;value:any}>(),pending=new Map<string,Promise<any>>();
 function reader(selectBody?:(body:ReadableStream<Uint8Array>)=>Promise<Uint8Array>){const e=marketReaderEnvironment();if(!nasR2Configured(e))return null;return createNasObjectReader({account:'f3daff96c8ef17ca3dc70c3ef051546e',bucket:'stock-lens-private',accessKey:String(e.R2_ACCESS_KEY_ID||''),secretKey:String(e.R2_SECRET_ACCESS_KEY||'')},fetch,{timeoutMs:2500,selectBody});}
@@ -43,6 +43,14 @@ export async function r2PublishedIntraday(symbol:string,market:string,interval:1
   if(interval===60){
    const hour=stock.sixty||stock.minutes60||stock.intervals?.['60']||(stock.intervalMinutes===60?stock:null);
    if(hour?.bars?.length)try{assertIntradayPublication(hour);if(hour.symbol===symbol&&hour.market===(m==='TPEx'?'上櫃':'上市')&&hour.bars.some((bar:any)=>!bar.provisional&&bar.completeness==='complete'))return {...hour,...meta};}catch{}
+   if(Array.isArray(stock.bars60)){
+    const rows=stock.bars60.flatMap((bar:any)=>{
+     if(!bar||bar.provisional||bar.completeness==='partial'||!Number.isFinite(bar.timestamp))return [];
+     const at=new Date(bar.timestamp*(bar.timestamp<1e12?1000:1));
+     return Number.isFinite(at.getTime())?[{...bar,symbol,source:'nas-60m-direct',startTime:at.toISOString()}]:[];
+    });
+    try{return {...publishedNativeHour(rows,symbol,m==='TPEx'?'上櫃':'上市','nas-60m-direct'),...meta};}catch{}
+   }
   }
   const value=normalize(stock,m,symbol);
   return value?{...(interval===60?aggregatePublished15To60(value):value),...meta}:null;

@@ -3,6 +3,24 @@ export const PREMARKET_MACRO=[['TWD=X','USD/TWD'],['^TNX','美國10年期公債�
 export const finite=(n:unknown):n is number=>typeof n==='number'&&Number.isFinite(n);
 export const pmNumber=(n:unknown,digits=2)=>finite(n)?n.toLocaleString('zh-TW',{minimumFractionDigits:digits,maximumFractionDigits:digits}):'尚無可核對數值';
 export const pmSigned=(n:unknown,suffix='')=>finite(n)?`${n>0?'+':''}${n.toFixed(2)}${suffix}`:'尚未取得';
+// Session dates follow TAIFEX trading days. Calendar timestamps use Taipei time.
+export function shiftDate(day:string,offset:number){
+ return new Date(Date.parse(day+'T00:00:00Z')+offset*86400000).toISOString().slice(0,10);
+}
+export function businessDay(day:string,direction:1|-1){
+ let result=shiftDate(day,direction);
+ while([0,6].includes(new Date(result+'T00:00:00Z').getUTCDay()))result=shiftDate(result,direction);
+ return result;
+}
+export function latestNightSession(now:Date){
+ const today=now.toLocaleDateString('sv-SE',{timeZone:'Asia/Taipei'});
+ const time=now.toLocaleTimeString('en-GB',{timeZone:'Asia/Taipei',hour12:false});
+ const weekday=new Date(today+'T00:00:00Z').getUTCDay();
+ return weekday>0&&weekday<6&&time>='15:00:00'?businessDay(today,1):businessDay(businessDay(today,-1),1);
+}
+export function nightLabel(night:any){
+ return night.quoteDate&&night.quoteTime?night.quoteDate+' '+night.quoteTime+'（交易日 '+night.date+'）':night.date;
+}
 /** Also check the current clock: an old report can outlive its formerly valid contract. */
 export function activeTaifexMonth(month: string, tradeDate: string, now?: Date) {
  if (!/^\d{6}$/.test(month)) return false;
@@ -34,10 +52,10 @@ export function alignPremarketUS(rows:any[], retained:any[]=[]){
 export function buildPremarketReport(input:any){
  const {markets,usTradeDate}=alignPremarketUS(input?.markets||[]),macro=PREMARKET_MACRO.map(([symbol,name])=>({symbol,name,...(input?.macro||[]).find((q:any)=>q.symbol===symbol)})),night=input?.night&&activeTaifexMonth(input.night.contractMonth,input.night.date,new Date())?input.night:null,spot=input?.observations?.foreignSpot,net=input?.observations?.foreignFutures;
  const quote=(s:string)=>markets.find(q=>q.symbol===s),fact=(s:string)=>{const q=quote(s);return finite(q?.changePercent)?`${q.name} ${pmSigned(q.changePercent,'%')}（${q.date}）`:`${q?.name||s} 尚無可核對報價`;},fx=macro[0],yield10=macro[1];
- const nightPending=!!night&&(night.awaitingUpdate||night.date<new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Taipei'}));
+ const nightPending=!!night&&night.date<latestNightSession(new Date());
  const reference=finite(night?.reference)?`來源參考價 ${pmNumber(night.reference)}（非日盤最後成交）`:'來源漲跌參考價，未提供基準數值';
  const nightTable=[
-  {item:night?.quoteMode==='latest'?'夜盤最新（尚非收盤）':'夜盤收盤',value:night?`${pmNumber(night.close)} 點 · ${night.date}${night.quoteTime?' '+night.quoteTime:''}${nightPending?' · 最新盤後待更新':''}`:'尚無可核對夜盤數值',comparison:night?`${night.contractMonth} · ${night.source}`:'不以日盤或推估值替代'},
+  {item:night?.quoteMode==='latest'?'夜盤最新（尚非收盤）':'夜盤收盤',value:night?`${pmNumber(night.close)} 點 · ${nightLabel(night)}${nightPending?' · 最新盤後待更新':''}`:'尚無可核對夜盤數值',comparison:night?`${night.contractMonth} · ${night.source}`:'不以日盤或推估值替代'},
   {item:'夜盤區間',value:finite(night?.low)&&finite(night?.high)?`${pmNumber(night.low)} ～ ${pmNumber(night.high)}`:'尚未取得夜盤高低點',comparison:'同一夜盤月契約的實際高低點'},
   {item:'日盤最後成交 → 夜盤最後成交',value:finite(night?.dayClose)&&finite(night?.close)?`${pmNumber(night.dayClose)} → ${pmNumber(night.close)}`:'尚缺同契約日盤最後成交',comparison:night?.dayDate?`日盤 ${night.dayDate}／夜盤 ${night.date}`:'不可將結算價當作日盤最後成交'},
   {item:'夜盤漲跌',value:finite(night?.change)?`${pmSigned(night.change)} 點${finite(night.changePercent)?' / '+pmSigned(night.changePercent,'%'):''}`:'尚未取得可比漲跌',comparison:reference}

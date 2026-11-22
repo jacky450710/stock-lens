@@ -55,7 +55,10 @@ export function parseYahooPublishedIntraday(payload:any,symbol:string,market:str
  assertIntradayPublication(value,undefined,now);return value;
 }
 export function parseYahooHour(payload:any,symbol:string,market:string,now=new Date()){
- const {rows}=yahooRows(payload,symbol,market,now,true),source='yahoo-60m-direct';
+ const {rows}=yahooRows(payload,symbol,market,now,true);
+ return publishedNativeHour(rows,symbol,market,'yahoo-60m-direct',now);
+}
+export function publishedNativeHour(rows:MinuteBar[],symbol:string,market:string,source:'nas-60m-direct'|'yahoo-60m-direct',now=new Date()){
  const bars=rows.flatMap(row=>{
   const t=local(row.startTime),minute=t.getUTCHours()*60+t.getUTCMinutes(),tradeDate=t.toISOString().slice(0,10);
   if([0,6].includes(t.getUTCDay())||minute<540||minute>=810||(minute-540)%60||!validOHLC(row))return [];
@@ -63,7 +66,7 @@ export function parseYahooHour(payload:any,symbol:string,market:string,now=new D
   if(Date.parse(endTime)>now.getTime())return [];
   return [{...row,source,date:row.startTime,endTime,tradeDate,timezone:INTRADAY_ZONE,inputCount:1,expectedCount:1,provisional:false,completeness:'complete'}];
  }).sort((a,b)=>a.startTime.localeCompare(b.startTime));
- const value={symbol,market,source,sourceLabel:'Yahoo Finance 60 分 K',timezone:INTRADAY_ZONE,intervalMinutes:60,bars,
+ const value={symbol,market,source,sourceLabel:source==='nas-60m-direct'?'NAS R2 · 60 分 K':'Yahoo Finance 60 分 K',timezone:INTRADAY_ZONE,intervalMinutes:60,bars,
   fetchedAt:now.toISOString(),dataDate:bars.at(-1)?.tradeDate,providerMetadata:{providerSymbol:symbol+(market==='上櫃'?'.TWO':'.TW'),inputGranularity:'60m',timestampConvention:'start',volumeUnit:'shares'},validation:{valid:true,complete:true}};
  assertIntradayPublication(value,undefined,now);return value;
 }
@@ -82,7 +85,7 @@ export function mergeResonanceHour(yahoo:any,published:any){
 }
 export function assertIntradayPublication(next:any,previous?:any,now=new Date()){
  const yahooAggregate=['yahoo-5m-aggregate','yahoo-15m-aggregate','verified-15m-aggregate'].includes(next?.source)&&[15,60].includes(next.intervalMinutes)&&next.providerMetadata?.providerSymbol===next.symbol+(next.market==='上櫃'?'.TWO':'.TW')&&next.providerMetadata?.inputGranularity===(next.source==='yahoo-5m-aggregate'?'5m':'15m')&&next.providerMetadata?.aggregation==='session-start-fixed'&&next.providerMetadata?.volumeUnit==='shares'&&next.providerMetadata?.timestampConvention==='start';
- const yahooHour=['yahoo-60m-direct','nas-yahoo-60m'].includes(next?.source)&&next.intervalMinutes===60&&next.providerMetadata?.inputGranularity==='60m'&&next.providerMetadata?.timestampConvention==='start'&&next.providerMetadata?.volumeUnit==='shares'&&next.providerMetadata?.providerSymbol===next.symbol+(next.market==='上櫃'?'.TWO':'.TW');
+ const yahooHour=['yahoo-60m-direct','nas-60m-direct','nas-yahoo-60m'].includes(next?.source)&&next.intervalMinutes===60&&next.providerMetadata?.inputGranularity==='60m'&&next.providerMetadata?.timestampConvention==='start'&&next.providerMetadata?.volumeUnit==='shares'&&next.providerMetadata?.providerSymbol===next.symbol+(next.market==='上櫃'?'.TWO':'.TW');
  const direct60=next?.source==='fugle'&&[15,60].includes(next.intervalMinutes)&&next.providerMetadata?.timeframe===String(next.intervalMinutes)&&next.providerMetadata?.timestampConvention==='start'&&next.providerMetadata?.volumeUnit==='shares'&&next.providerMetadata?.inputVolumeUnit==='lots'&&next.providerMetadata?.endpoint==='historical/candles';
  if(!next?.validation?.valid||next.timezone!==INTRADAY_ZONE||next.intervalMinutes!==5&&!direct60&&!yahooAggregate&&!yahooHour||!/^\d{4,6}$/.test(next.symbol)||!['上市','上櫃'].includes(next.market)||!next.bars?.length)throw Error('INTRADAY_SNAPSHOT_INVALID');
  const interval=direct60||yahooAggregate||yahooHour?next.intervalMinutes:60;const seen=new Set<string>();

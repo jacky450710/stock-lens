@@ -1,4 +1,5 @@
 'use client';
+import {nightLabel} from '@/lib/premarket-report';
 import {useEffect,useMemo,useState} from 'react';
 import {createPortal} from 'react-dom';
 import {ArrowLeft,ArrowRight,RefreshCw} from 'lucide-react';
@@ -14,7 +15,7 @@ export function PremarketBrief({report,onChange}:{report:any;onChange:(value:any
  const refreshButton=<button type="button" className="pm-refresh" onClick={e=>{e.stopPropagation();void refresh();}} disabled={busy}><RefreshCw size={14} className={busy?'spin':''}/>{busy?'更新中':'重新整理'}</button>;
  return <><section className="td-notes td-premarket pm-preview" role="button" tabIndex={0} aria-label="開啟市場重點與開盤展望" onClick={()=>setOpen(true)} onKeyDown={e=>{if(e.target===e.currentTarget&&(e.key==='Enter'||e.key===' ')){e.preventDefault();setOpen(true);}}}>
   <header><h3>盤前重點 <small>{report?report.tradeDate+' · '+(report.mode==='latest-available'?'最新可得':'NAS收盤摘要'):'每日07:00 NAS更新'}</small></h3>{refreshButton}</header>
-  {report?<><div className="td-premarket-quotes">{view.markets.filter((q:any)=>finite(q.changePercent)).slice(0,5).map((q:any)=><div key={q.symbol}><span>{q.name}</span><b className={tone(q.changePercent)}>{pmSigned(q.changePercent,'%')}</b><small>{q.date}{q.retained?' · 沿用':''}</small></div>)}{view.night&&<div><span>台指期{view.night.quoteMode==='latest'?'夜盤最新':'夜盤收盤'}</span><b className={tone(view.night.changePercent)}>{pmNumber(view.night.close,0)}</b><small>{view.night.date} {view.night.quoteTime||''}{view.nightPending?' · 最新盤後待更新':''}</small></div>}</div><p className="pm-concise">{view.conclusion.rhythm}</p><small>截至 {stamp(report.generatedAt)} · 來源可能延遲</small></>:<p className="pm-concise">尚無NAS盤前摘要，可按重新整理取得最新可用報價。</p>}
+  {report?<><div className="td-premarket-quotes">{view.markets.filter((q:any)=>finite(q.changePercent)).slice(0,5).map((q:any)=><div key={q.symbol}><span>{q.name}</span><b className={tone(q.changePercent)}>{pmSigned(q.changePercent,'%')}</b><small>{q.date}{q.retained?' · 沿用':''}</small></div>)}{view.night&&<div><span>台指期{view.night.quoteMode==='latest'?'夜盤最新':'夜盤收盤'}</span><b className={tone(view.night.changePercent)}>{pmNumber(view.night.close,0)}</b><small>{nightLabel(view.night)}{view.nightPending?' · 最新盤後待更新':''}</small></div>}</div><p className="pm-concise">{view.conclusion.rhythm}</p><small>截至 {stamp(report.generatedAt)} · 來源可能延遲</small></>:<p className="pm-concise">尚無NAS盤前摘要，可按重新整理取得最新可用報價。</p>}
   {message&&<p className="pm-status" role="status">{message}</p>}<span className="pm-open">完整市場重點與開盤展望 <ArrowRight size={13}/></span>
  </section>
  {open&&typeof document!=='undefined'&&createPortal(<div className="pm-detail" role="dialog" aria-modal="true" aria-label="市場重點與開盤展望"><div className="pm-detail-inner"><header className="pm-detail-header"><button type="button" onClick={()=>setOpen(false)} aria-label="返回今日" autoFocus><ArrowLeft size={19}/></button><div><h1>市場重點與開盤展望</h1><small>資料截止時間 {stamp(view.dataCutoff)}（台北）</small></div>{refreshButton}</header>

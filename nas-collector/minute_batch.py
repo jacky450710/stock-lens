@@ -580,7 +580,7 @@ def decorate_premarket_report(doc):
     summary = f"台指期{night['contractMonth']} {fmt(night.get('close'))} 點，{signed(night.get('change'))} 點；以來源時段與日期為準。" if night else '夜盤最新報價尚未取得；先參考有日期的國際股市與ADR資料。'
     doc.update(schemaVersion=2, dataCutoff=doc['generatedAt'], conclusion={'summary': summary, 'drivers': [fact('^SOX'), fact('TSM'), fact('NVDA')], 'rhythm': rhythm})
     doc['nightTable'] = [
-        {'item': '夜盤最新（尚非收盤）' if night.get('quoteMode') == 'latest' else '夜盤收盤', 'value': fmt(night.get('close'))+' 點'+(' · '+night['date'] if night else ''), 'comparison': night.get('source', '不以日盤或推估值替代')},
+        {'item': '夜盤最新（尚非收盤）' if night.get('quoteMode') == 'latest' else '夜盤收盤', 'value': fmt(night.get('close'))+' 點'+(' · '+(night.get('quoteAt') or night['date']) if night else ''), 'comparison': night.get('source', '不以日盤或推估值替代')},
         {'item': '夜盤區間', 'value': fmt(night.get('low'))+' ～ '+fmt(night.get('high')), 'comparison': '同一夜盤月契約的實際高低點'},
         {'item': '日盤最後成交 → 夜盤最後成交', 'value': fmt(night.get('dayClose'))+' → '+fmt(night.get('close')), 'comparison': '日盤 '+night.get('dayDate', '尚未取得')+'／夜盤 '+night.get('date', '尚未取得')},
         {'item': '夜盤漲跌', 'value': signed(night.get('change'))+' 點 / '+signed(night.get('changePercent'), '%'), 'comparison': '來源參考價 '+fmt(night.get('reference'))+'（非日盤最後成交）'}]
@@ -616,6 +616,21 @@ def active_taifex_month(month, trade_date, now=None):
             or now.date() == expiry and now.time() < dt.time(13, 30))
 
 
+def business_day(day, direction):
+    delta = dt.timedelta(days=direction)
+    day += delta
+    while day.weekday() >= 5:
+        day += delta
+    return day
+
+
+def latest_night_session(now):
+    today = now.date()
+    if today.weekday() < 5 and now.time() >= dt.time(15):
+        return business_day(today, 1)
+    return business_day(business_day(today, -1), 1)
+
+
 def taifex_night_quote(http, api, now, number):
     url = 'https://mis.taifex.com.tw/futures/api/getQuoteList'
     body, receipt = http.read(url, json_body={
@@ -639,27 +654,37 @@ def taifex_night_quote(http, api, now, number):
                 return dt.date(int(digits[:4]), int(digits[4:6]), int(digits[6:])) if len(digits) == 8 else None
             except ValueError:
                 return None
-        if not re.fullmatch(r'TXF\d{6}', symbol) or not re.fullmatch(r'\d{5,6}', raw_time):
+        short = re.fullmatch(r'TXF([A-L])(\d)', symbol)
+        month = symbol[3:] if re.fullmatch(r'TXF\d{6}', symbol) else None
+        if short:
+            year = now.year + (int(short[2]) - now.year % 10) % 10
+            month = f'{year}{ord(short[1])-64:02d}'
+        if not month or not re.fullmatch(r'\d{5,6}', raw_time):
             continue
         time = raw_time.zfill(6)
         try:
             tick = dt.time(int(time[:2]), int(time[2:4]), int(time[4:]))
         except ValueError:
             continue
-        calendar = quote_date(row.get('QuoteDate') or row.get('CDate') or row.get('CTradeDate') or row.get('DealDate'))
+        calendar = quote_date(row.get('DealDate') or row.get('QuoteDate') or row.get('CDate') or row.get('CTradeDate'))
         envelope = report['RtData']
         trade_day = quote_date(row.get('TradingDate') or row.get('TradeDate') or envelope.get('TradingDate') or envelope.get('TradeDate'))
-        if calendar and (not trade_day or trade_day == calendar):
-            trade_day = calendar
-            if tick >= dt.time(15):
-                trade_day += dt.timedelta(days=1)
-                while trade_day.weekday() >= 5:
-                    trade_day += dt.timedelta(days=1)
-        if not trade_day or now.time() < dt.time(15) and (trade_day > now.date() or
-           trade_day == now.date() and tick <= dt.time(5) and tick > now.time()):
+        evening = tick >= dt.time(15)
+        if not calendar and trade_day:
+            start = business_day(trade_day, -1)
+            calendar = start if evening else start + dt.timedelta(days=1)
+        if not calendar:
+            continue
+        start = calendar if evening else calendar - dt.timedelta(days=1)
+        if start.weekday() >= 5:
+            continue
+        if not trade_day or trade_day == calendar:
+            trade_day = business_day(start, 1)
+        quote_at = dt.datetime.combine(calendar, tick, now.tzinfo)
+        if quote_at > now or trade_day <= start:
             continue
         date = trade_day.isoformat()
-        month, close = symbol[3:], number(row.get('CLastPrice'))
+        close = number(row.get('CLastPrice'))
         if (not (tick >= dt.time(15) or tick <= dt.time(5)) or
                 not active_taifex_month(month, date, now) or close is None or close <= 0):
             continue
@@ -668,9 +693,9 @@ def taifex_night_quote(http, api, now, number):
             change = close-reference
         if pct is None and reference and reference > 0 and change is not None:
             pct = change/reference*100
-        closed = trade_day <= now.date() and dt.time(5) <= now.time() < dt.time(15)
+        closed = now >= dt.datetime.combine(start + dt.timedelta(days=1), dt.time(5), now.tzinfo)
         candidates.append({'symbol': 'TX', 'contractMonth': month, 'date': date,
-                           'quoteTime': tick.isoformat(), 'close': close,
+                           'quoteAt': quote_at.isoformat(), 'quoteDate': calendar.isoformat(), 'quoteTime': tick.isoformat(), 'close': close,
                            'high': number(row.get('CHighPrice')), 'low': number(row.get('CLowPrice')),
                            'reference': reference, 'change': change, 'changePercent': pct, 'session': '盤後',
                            'quoteMode': 'closed' if closed else 'latest',
@@ -781,8 +806,10 @@ def premarket(cfg, base, api):
     us_symbols = {symbol for symbol, _ in instruments} - {'TWD=X', '^TNX'}
     prior_path = root/'premarket_latest.json'
     prior = []
+    prior_report = {}
     try:
-        prior = [row for row in json.loads(prior_path.read_bytes()).get('markets', [])
+        prior_report = json.loads(prior_path.read_bytes())
+        prior = [row for row in prior_report.get('markets', [])
                  if row.get('symbol') in us_symbols and row.get('mode') != 'latest'
                  and row.get('date') and number(row.get('close')) is not None]
     except (OSError, ValueError, AttributeError):
@@ -803,13 +830,11 @@ def premarket(cfg, base, api):
             else:
                 errors.append({'source': symbol, 'reason': 'US_SESSION_CLOSE_PENDING', 'date': us_date})
     night = None
-    morning_window = dt.time(5) <= now.time() < dt.time(8, 45)
     live = None
-    if morning_window:
-        try:
-            live = taifex_night_quote(http, api, now, number)
-        except Exception as error:
-            errors.append({'source': 'TX_LATEST', 'reason': str(error)})
+    try:
+        live = taifex_night_quote(http, api, now, number)
+    except Exception as error:
+        errors.append({'source': 'TX_LATEST', 'reason': str(error)})
     candidates = []
     url = 'https://openapi.taifex.com.tw/v1/DailyMarketReportFut'
     try:
@@ -839,7 +864,7 @@ def premarket(cfg, base, api):
                 continue
             last_trade_date = fifteenth + dt.timedelta(days=(2-fifteenth.weekday()) % 7)
             close = number(report.get('Last', report.get('最後成交價')))
-            if trade_date > min(now.date(), last_trade_date) or close is None or close <= 0:
+            if trade_date > min(latest_night_session(now), last_trade_date) or close is None or close <= 0:
                 continue
             change = number(report.get('Change', report.get('漲跌價')))
             pct = number(report.get('Change%', report.get('漲跌%', report.get('漲跌幅%'))))
@@ -858,24 +883,29 @@ def premarket(cfg, base, api):
             night = min(nights, key=lambda row: (-dt.date.fromisoformat(row['date']).toordinal(), row['contractMonth']))
     except Exception as error:
         errors.append({'source': 'TX_DAILY', 'reason': str(error)})
-    if morning_window and live and live['date'] == now.date().isoformat() and live['quoteMode'] == 'closed':
-        night = live
-    elif morning_window and live and (not night or live['date'] > night['date']):
-        night = live
-    elif not morning_window and (not night or night['date'] < now.date().isoformat()):
-        try:
-            live = taifex_night_quote(http, api, now, number)
-            if live and (not night or live['date'] > night['date']):
+    if live:
+        if not night or live['date'] > night['date']:
+            night = live
+        elif live['date'] == night['date']:
+            session_start = business_day(dt.date.fromisoformat(night['date']), -1)
+            close_at = dt.datetime.combine(session_start + dt.timedelta(days=1), dt.time(5), now.tzinfo)
+            if (live['contractMonth'] < night['contractMonth'] or
+                    live['contractMonth'] == night['contractMonth'] and dt.datetime.fromisoformat(live['quoteAt']) > close_at):
                 night = live
-        except Exception as error:
-            errors.append({'source': 'TX_LATEST', 'reason': str(error)})
+    previous = prior_report.get('night')
+    if (previous and number(previous.get('close')) is not None and
+            active_taifex_month(previous.get('contractMonth', ''), previous.get('date', ''), now) and
+            (not night or previous['date'] > night['date'] or
+             previous['date'] == night['date'] and previous.get('quoteAt') and night.get('quoteAt') and
+             previous['quoteAt'] > night['quoteAt'] and previous['contractMonth'] == night['contractMonth'])):
+        night = {**previous, 'retained': True}
     if night:
         days = [row for row in candidates if row['contractMonth'] == night['contractMonth']
                 and row['date'] < night['date'] and day_session.fullmatch(row['session'])]
         if days:
             day = max(days, key=lambda row: row['date'])
             night.update(dayClose=day['close'], dayDate=day['date'])
-        night['awaitingUpdate'] = night['date'] < now.date().isoformat()
+        night['awaitingUpdate'] = night['date'] < latest_night_session(now).isoformat()
         if night['awaitingUpdate']:
             errors.append({'source': 'TX', 'reason': 'TAIFEX_LATEST_NIGHT_PENDING', 'date': night['date']})
     else:

@@ -3,12 +3,12 @@ import {formatIntradayPrice as formatPrice} from '@/lib/intraday-chart-presentat
 import {chartTimeLabel} from '@/lib/intraday-candles';
 import type {CdpHourSummary} from '@/lib/cdp-hour-summary';
 
-export function CdpHourSummaryCard({model:m}:{model:CdpHourSummary}){
+export function CdpHourSummaryCard({model:m,loading=false}:{model:CdpHourSummary;loading?:boolean}){
  const tone=m.state==='強多共振'?'strong':m.state==='偏多觀察'?'bull':m.state==='偏空觀察'?'bear':'neutral';
  const price=(v:number|null)=>v===null?'—':formatPrice(v,m.symbol);
  return <section className="cdp-hour-summary" aria-label="CDP × 60分K 共振區" data-state={tone}>
   <header><h3>CDP × 60分K 共振區</h3><span>V1 · 條件觀察</span></header>
-  <p className="cdp-hour-verdict" role="status">{m.state}</p><p className="cdp-hour-reason">{m.reason}</p>
+  <p className="cdp-hour-verdict" role="status">{m.state}</p><p className="cdp-hour-reason">{loading&&m.close60===null?'正在讀取這檔股票的 60 分 K…':m.reason}</p>
   <dl className="cdp-hour-metrics"><div><dt>60 分收盤</dt><dd>{price(m.close60)}</dd></div><div><dt>MA60</dt><dd>{price(m.ma60)}</dd></div><div><dt>近 3 根趨勢</dt><dd>{m.trend||'資料不足'}</dd></div>{([['MA5',m.ma5],['MA10',m.ma10],['MA20',m.ma20]] as const).map(([label,value])=>value!=null&&<div key={label}><dt>{label}</dt><dd>{price(value)}</dd></div>)}</dl>
   <p className="cdp-hour-status">MA60 位置：{m.aboveMa60===null?'資料不足':m.close60===m.ma60?'碰到':m.aboveMa60?'上方':'下方'} · 基本共振：{m.basicResonance===null?'暫不判定':m.basicResonance?'具備偏多條件':'未形成偏多條件'}</p>
   <details><summary>五價位與判斷依據</summary>
