@@ -39,7 +39,7 @@ export function refreshNasAnalytics(force=false):Promise<void>{
  const members=p.stocks.get(cursor)||new Map<string,TodayStock>();for(const s of batch.stocks)members.set(s.market+':'+s.symbol,s);p.stocks.set(cursor,members);
  const failed=batch.diagnostics?.filter(d=>d.records===0&&!d.contentSha256).length??0,expected=Math.min(NAS_ANALYTICS_BATCH_SIZE,p.total-cursor),success=expected-failed,seen=p.shards.get(cursor)||new Set<string>();for(const d of batch.diagnostics||[])if(d.records>0||d.contentSha256)seen.add(d.path.match(/institutional\/(TWSE|TPEx)\/(\d{2})\.json/)?.[0]||d.path);p.shards.set(cursor,seen);p.counts.set(cursor,Math.min(expected,seen.size||success));
  p.parts.set(cursor,failed&&p.parts.has(cursor)||!batch.analytics?buildNasAnalytics(p.root,[...members.values()]):batch.analytics);if(p.counts.get(cursor)===expected)p.completed.add(cursor);
- p.issues.set(cursor,batch.errors?.length||0);if(batch.upstreamStopped){lastError='R2_UPSTREAM_DEFERRED';stopped=true;}
+ p.issues.set(cursor,batch.errors?.filter(issue=>issue.path.includes('#')).length||0);if(batch.upstreamStopped){lastError='R2_UPSTREAM_DEFERRED';stopped=true;}
  }catch(e){lastError=e instanceof Error&&/^[A-Z][A-Z0-9_]+$/.test(e.message)?e.message:'NAS_BATCH_RETRY_PENDING';if((e as any)?.status===409){progress=undefined;stopped=true;}if([401,403,429].includes((e as any)?.status))stopped=true;}}
  publish(true,lastError);if(stopped)break;}
  checked=Date.now();publish(false,p.completed.size<Math.ceil(p.total/NAS_ANALYTICS_BATCH_SIZE)?lastError||'NAS_PARTIAL_SHARDS_RETRY_PENDING':'');

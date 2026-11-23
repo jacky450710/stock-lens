@@ -21,3 +21,30 @@ export function refreshStockNews(symbol:string,force=false):Promise<any>{
   return readStockNews(symbol);
  })().finally(()=>pending.delete(symbol));pending.set(symbol,task);return task;
 }
+
+// Pages can refresh public feeds without a publisher or a writable database.
+const pagesPending=new Map<string,Promise<any>>();
+const recent=new Map<string,{expires:number;data:Awaited<ReturnType<typeof readStockNews>>}>();
+export function pagesStockNews(symbol:string){
+ const hit=recent.get(symbol);
+ if(hit&&hit.expires>Date.now())return Promise.resolve(hit.data);
+ const pending=pagesPending.get(symbol);
+ if(pending)return pending;
+ const task=(async()=>{
+  const previous=hit?.data??await readStockNews(symbol);
+  if(!hit&&!previous.needsRefresh&&previous.news.length)return previous;
+  const result=await stockNews(symbol,previous.companyName);
+  const retained=selectNews(previous.news||[],symbol,previous.companyName);
+  const failed=result.sources.some(source=>source.status==='unavailable');
+  const combined=selectNews([...result.news,...(failed?retained:[])],symbol,previous.companyName);
+  const company=combined.filter(item=>item.scope==='stock');
+  const news=company.length?company:combined;
+  const stale=!result.news.length&&news.length>0;
+  const data={...previous,...result,news,stale,status:stale?'stale':failed&&!news.length?'unavailable':'ready',
+   snapshotUpdatedAt:stale?previous.snapshotUpdatedAt:new Date().toISOString(),needsRefresh:false};
+  if(recent.size>=128)recent.delete(recent.keys().next().value!);
+  recent.set(symbol,{expires:Date.now()+(failed||!news.length?300_000:ttl()),data});
+  return data;
+ })().finally(()=>pagesPending.delete(symbol));
+ pagesPending.set(symbol,task);return task;
+}

@@ -59,7 +59,7 @@ export function alignPremarketUS(rows:any[], retained:any[]=[]){
 export function buildPremarketReport(input:any){
  const {markets,usTradeDate}=alignPremarketUS(input?.markets||[]),macro=PREMARKET_MACRO.map(([symbol,name])=>({symbol,name,...(input?.macro||[]).find((q:any)=>q.symbol===symbol)})),night=input?.night&&activeTaifexMonth(input.night.contractMonth,input.night.date,new Date())?input.night:null,spot=input?.observations?.foreignSpot,net=input?.observations?.foreignFutures;
  const quote=(s:string)=>markets.find(q=>q.symbol===s),fact=(s:string)=>{const q=quote(s);return finite(q?.changePercent)?`${q.name} ${pmSigned(q.changePercent,'%')}（${q.date}）`:`${q?.name||s} 尚無可核對報價`;},fx=macro[0],yield10=macro[1];
- const nightPending=!!night&&night.date<latestNightSession(new Date(),input?.nightClosures);
+ const nightPending=!!night&&(night.awaitingUpdate ?? ((night.tradeDate||night.date)<latestNightSession(new Date(),input?.nightClosures)));
  const reference=finite(night?.reference)?`來源參考價 ${pmNumber(night.reference)}（非日盤最後成交）`:'來源漲跌參考價，未提供基準數值';
  const nightTable=[
   {item:night?.quoteMode==='latest'?'夜盤最新（尚非收盤）':'夜盤收盤',value:night?`${pmNumber(night.close)} 點 · ${nightLabel(night)}${nightPending?' · 最新盤後待更新':''}`:'尚無可核對夜盤數值',comparison:night?`${night.contractMonth} · ${night.source}`:'不以日盤或推估值替代'},

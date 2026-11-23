@@ -1,14 +1,20 @@
-import catalog from './data/stocks.json';
-import {classifyStock} from './market-themes';
+import sax from 'sax';
+import {stockIdentity} from './stock-universe';
+import officialSnapshot from './data/official-fundamentals-snapshot.json';
+import {classifyStock,officialIndustryName} from './market-themes';
 export type NewsCategory='company'|'earnings'|'industry'|'policy'|'supplyChain';
-export type StockNews={title:string;url:string;date:string;source:string;topic:string;publishedAt?:string;stockSymbol?:string;companyName?:string;relevanceScore?:number;category?:NewsCategory;tag?:string;relatedTickers?:string[];companyMatch?:boolean};
+export type StockNews={title:string;url:string;date:string;source:string;topic:string;publishedAt?:string;stockSymbol?:string;companyName?:string;relevanceScore?:number;category?:NewsCategory;tag?:string;relatedTickers?:string[];companyMatch?:boolean;scope?:'stock'|'industry'};
 export const cleanNewsText=(s:unknown)=>String(s??'').replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g,'$1').replace(/<[^>]*>/g,'').replace(/&amp;/g,'&').replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/&nbsp;/g,' ').trim();
 const normalize=(s:string)=>s.replaceAll('臺','台').toLowerCase();
 const aliases:Record<string,string[]>={'2330':['台積電','台灣積體電路','TSMC'],'2303':['聯電','聯華電子','UMC'],'2383':['台光電','Elite Material'],'2317':['鴻海','Hon Hai','Foxconn'],'6488':['環球晶','環球晶圓','GlobalWafers']};
 export function newsContext(symbol:string,name=''){
- const stock=catalog.stocks.find(s=>s.id===symbol),classification=classifyStock(symbol,null),companyName=stock?.name||(name&&!/^\d+$/.test(name)?name:symbol);
- const companyAliases=[...new Set([companyName,name,stock?.fullName,...(aliases[symbol]||[])].filter((s):s is string=>!!s&&!/^\d+$/.test(s)))];
- const industryKeywords=[classification.subSector,...classification.tags].filter(s=>s&&s!=='待分類'&&s!=='AI'&&s!=='Server'&&s!=='GPU Server');
+ const stock=stockIdentity(symbol),classification=classifyStock(symbol,null),companyName=stock?.name||(name&&!/^\d+$/.test(name)?name:symbol);
+ const companyAliases=[...new Set([companyName,companyName.replace(/(?:[*＊]|-KY)+$/gi,''),name,stock?.fullName,...(aliases[symbol]||[])].filter((s):s is string=>!!s&&!/^\d+$/.test(s)))];
+ const profile=stock&&(officialSnapshot.profiles[stock.market as '上市'|'上櫃'] as Record<string,string>[]|undefined)?.find(r=>String(r['公司代號']??r.SecuritiesCompanyCode)===symbol);
+ const sector=officialIndustryName(profile?.['產業別']??profile?.SecuritiesIndustryCode);
+ const industryKeywords=[...new Set([classification.subSector,...classification.tags,sector,classification.officialSector,stock?.industry]
+  .filter((word):word is string=>!!word&&!/待分類|待確認|^其他$|^其他業$/.test(word))
+  .map(word=>word.replace(/(?:工業|業)$/,'')||word))];
  return {symbol,companyName,companyAliases,industryKeywords};
 }
 export function classifyNewsTitle(title:string):{category:NewsCategory;tag:string;priority:number}{
@@ -27,29 +33,70 @@ export function selectNews(items:StockNews[],id:string,name:string,now=Date.now(
   const direct=context.companyAliases.some(a=>normalized.includes(normalize(a)))||symbolPattern.test(title);
   const providerMatch=!!item.companyMatch||(item.relatedTickers||[]).some(t=>t===`${id}.TW`||t===`${id}.TWO`);
   const industryHits=context.industryKeywords.filter(k=>normalized.includes(normalize(k))).length;
-  const relevantEvent=/供需|需求|供應|接單|訂單|擴產|產能|新產品|關稅|匯率|出口管制|demand|supply|capacity|tariff/i.test(title);
-  if(!direct&&/台股盤勢|大盤|美股盤勢|Nasdaq|S&P 500/i.test(title))return [];
-  const relevanceScore=direct?100:providerMatch?90:industryHits&&relevantEvent?Math.min(85,60+industryHits*10):0;
+  const relevanceScore=direct?100:providerMatch?90:industryHits?Math.min(85,60+industryHits*10):0;
   if(relevanceScore<70)return [];
   const key=normalized.replace(/\s/g,'');if(seen.has(key))return [];seen.add(key);
-  const category=classifyNewsTitle(title);return [{...item,title,date:new Date(time).toISOString(),publishedAt:new Date(time).toISOString(),stockSymbol:id,companyName:context.companyName,relevanceScore,category:category.category,tag:category.tag,topic:category.category==='earnings'?'營運財報':category.tag}];
+  const category=classifyNewsTitle(title);return [{...item,title,date:new Date(time).toISOString(),publishedAt:new Date(time).toISOString(),stockSymbol:id,companyName:context.companyName,relevanceScore,scope:direct||providerMatch?'stock' as const:'industry' as const,category:category.category,tag:category.tag,topic:category.category==='earnings'?'營運財報':category.tag}];
  }).sort((a,b)=>(b.relevanceScore-a.relevanceScore)||(classifyNewsTitle(b.title).priority-classifyNewsTitle(a.title).priority)||Date.parse(b.date)-Date.parse(a.date)).slice(0,20);
 }
-const published=(v:unknown)=>{const n=typeof v==='number'?v*(v>1e12?1:1000):String(v||''),d=new Date(n);return Number.isFinite(d.getTime())?d.toISOString():''};
+function parseGoogleRss(xml:string):StockNews[]{
+ const parser=sax.parser(true),rows:StockNews[]=[];
+ let item:Record<string,string>|null=null,field='',rss=false;
+ const tags:string[]=[];
+ parser.onopentag=node=>{
+  const name=node.name.toLowerCase(),parent=tags.at(-1);
+  tags.push(name);
+  if(tags.length===1)rss=name==='rss';
+  if(name==='item'&&parent==='channel')item={};
+  else if(item&&parent==='item'&&['title','source','link','pubdate'].includes(name))field=name;
+ };
+ parser.ontext=parser.oncdata=text=>{if(item&&field)item[field]=(item[field]||'')+text;};
+ parser.onclosetag=()=>{
+  const tag=tags.pop();
+  if(tag===field)field='';
+  if(tag!=='item'||!item)return;
+  const source=cleanNewsText(item.source),title=cleanNewsText(item.title),suffix=' - '+source;
+  rows.push({title:source&&title.endsWith(suffix)?title.slice(0,-suffix.length):title,
+   url:(item.link||'').trim(),source:source||'Google 新聞',date:(item.pubdate||'').trim(),topic:''});
+  item=null;
+ };
+ parser.write(xml).close();
+ if(!rss)throw Error('NEWS_RSS_SCHEMA_INVALID');
+ return rows;
+}
 export async function stockNews(id:string,name:string,request:typeof fetch=fetch){
- const context=newsContext(id,name),query=[context.companyName,id,...context.companyAliases.filter(s=>s!==context.companyName).slice(0,2)].join(' ');
- const result=await Promise.allSettled([
-  (async()=>{const r=await request(`https://api.cnyes.com/media/api/v1/search?q=${encodeURIComponent(context.companyName)}&limit=30`,{signal:AbortSignal.timeout(8000)});if(!r.ok)throw Error(`HTTP_${r.status}`);const j=await r.json();if(!Array.isArray(j.items?.data))throw Error('NEWS_SOURCE_SCHEMA_INVALID');return j.items.data.filter((v:any)=>/^\d+$/.test(String(v.newsId))).map((v:any)=>({title:cleanNewsText(v.title),url:`https://news.cnyes.com/news/id/${v.newsId}`,date:published(v.publishAt),source:'鉅亨網',topic:'',companyMatch:classifyNewsTitle(cleanNewsText(v.title)).category!=='industry'&&context.companyAliases.some(a=>normalize(cleanNewsText(v.content).slice(0,180)).includes(normalize(a)))}))})(),
-  (async()=>{const r=await request(`https://query1.finance.yahoo.com/v1/finance/search?q=${encodeURIComponent(context.companyName||id)}&quotesCount=0&newsCount=20`,{signal:AbortSignal.timeout(8000)});if(!r.ok)throw Error(`HTTP_${r.status}`);const j=await r.json();if(!Array.isArray(j.news))throw Error('NEWS_SOURCE_SCHEMA_INVALID');return j.news.map((v:any)=>({title:cleanNewsText(v.title),url:v.link,date:published(v.providerPublishTime),source:cleanNewsText(v.publisher)||'Yahoo 財經',topic:'',relatedTickers:v.relatedTickers||[]}))})()
- ]);
- const sources=result.map((r,i)=>({source:i===0?'鉅亨網':'Yahoo 財經',status:r.status==='fulfilled'?'ready':'unavailable',count:r.status==='fulfilled'?r.value.length:0,errorReason:r.status==='rejected'?String(r.reason?.message||'NEWS_PROVIDER_FAILED'):null}));
- let news=selectNews(result.flatMap(r=>r.status==='fulfilled'?r.value:[]),id,context.companyName);
- if(news.length<5){try{
-  const industry=context.industryKeywords.slice(0,3).map(k=>`"${k}"`).join(' OR ');
-  const search=`((${[id,...context.companyAliases.slice(0,4).map(a=>`"${a}"`)].join(' OR ')})${industry?` OR ((${industry}) (供需 OR 訂單 OR 擴產 OR 關稅))`:''}) when:14d`;
-  const r=await request(`https://news.google.com/rss/search?q=${encodeURIComponent(search)}&hl=zh-TW&gl=TW&ceid=TW:zh-Hant`,{signal:AbortSignal.timeout(8000)});if(!r.ok)throw Error(`HTTP_${r.status}`);const xml=await r.text();if(!/<rss|<feed/i.test(xml))throw Error('NEWS_RSS_SCHEMA_INVALID');
-  const rows=[...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)].map(m=>{const get=(tag:string)=>cleanNewsText(m[1].match(new RegExp(`<${tag}[^>]*>([\\s\\S]*?)<\\/${tag}>`))?.[1]);return {title:get('title'),url:get('link'),date:get('pubDate'),source:get('source')||'Google News',topic:''};});
-  news=selectNews([...news,...rows],id,context.companyName);sources.push({source:'Google News',status:'ready',count:rows.length,errorReason:null});
- }catch(e){sources.push({source:'Google News',status:'unavailable',count:0,errorReason:e instanceof Error?e.message:'NEWS_PROVIDER_FAILED'});}}
- return {news,sources,query,industryKeywords:context.industryKeywords,statuses:sources.map(s=>`${s.source}：${s.status==='ready'?`${s.count} 筆`:(s.errorReason||'未取得')}`)};
+ const context=newsContext(id,name);
+ const query=[id,...context.companyAliases.slice(0,2)].map(word=>'"'+word.replaceAll('"','')+'"').join(' OR ');
+ const sources:{source:string;status:string;count:number;errorReason:string|null}[]=[];
+ async function load(label:string,fetchRows:()=>Promise<StockNews[]>){
+  try{const rows=await fetchRows();sources.push({source:label,status:'ready',count:rows.length,errorReason:null});return rows;}
+  catch{sources.push({source:label,status:'unavailable',count:0,errorReason:'NEWS_PROVIDER_FAILED'});return [];}
+ }
+ function google(terms:string,label:string){
+  return load(label,async()=>{
+   const url=new URL('https://news.google.com/rss/search');
+   url.search=new URLSearchParams({q:'('+terms+') when:14d',hl:'zh-TW',gl:'TW',ceid:'TW:zh-Hant'}).toString();
+   const response=await request(url.toString(),{signal:AbortSignal.timeout(4500),headers:{Accept:'application/rss+xml, application/xml'}});
+   if(!response.ok)throw Error('NEWS_HTTP_ERROR');
+   return parseGoogleRss(await response.text());
+  });
+ }
+ const select=(rows:StockNews[])=>selectNews(rows,id,context.companyName);
+ const [rss,cnyes]=await Promise.all([google(query,'Google 新聞・個股'),load('鉅亨網',async()=>{
+  const response=await request('https://api.cnyes.com/media/api/v1/search?'+new URLSearchParams({q:context.companyName,limit:'20'}),{signal:AbortSignal.timeout(3500)});
+  if(!response.ok)throw Error('NEWS_HTTP_ERROR');
+  const {items}=await response.json();
+  return items.data.flatMap((v:any)=>{
+   if(!/^\d+$/.test(String(v.newsId)))return [];
+   const stamp=Number(v.publishAt),time=Number.isFinite(stamp)?stamp*(stamp<1e12?1000:1):Date.parse(v.publishAt);
+   return Number.isFinite(time)?[{title:cleanNewsText(v.title),url:'https://news.cnyes.com/news/id/'+v.newsId,date:new Date(time).toISOString(),source:'鉅亨網',topic:''}]:[];
+  });
+ })]);
+ const primary=select([...rss,...cnyes]),company=primary.filter(item=>item.scope==='stock');
+ let news=company;
+ if(!company.length&&context.industryKeywords.length){
+  const terms=context.industryKeywords.slice(0,4).map(k=>'"'+k.replaceAll('"','')+'"').join(' OR ');
+  news=select([...primary,...await google(terms,'Google 新聞・產業')]);
+ }
+ return {news,sources,query,industryKeywords:context.industryKeywords,statuses:sources.map(s=>s.source+'：'+(s.status==='ready'?s.count+' 筆':'暫不可用'))};
 }

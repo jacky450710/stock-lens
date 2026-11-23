@@ -134,3 +134,20 @@ main .decision-scenarios .scenario-observation{font-size:var(--font-meta);margin
 .stock-limit-up{background:#ce1732!important;border-color:#f26878!important;color:#fff!important}.stock-limit-down{background:#087d56!important;border-color:#36d99a!important;color:#fff!important}
 .premium-quote-price strong.stock-limit{padding:5px 10px;line-height:1.2}.premium-quote-price>.stock-limit{font-size:14px}.rank-company>.stock-limit{margin-left:5px}.watch-list button{gap:10px}.watch-list button>span{min-width:0}.watch-list .stock-limit{margin-left:4px}
 html[data-premium-preview] .stock-limit.stock-limit-up,html[data-premium-preview] .stock-limit.stock-limit-down{color:#fff!important}
+
+.recent-signals,.stock-story-list{list-style:none;margin:0;padding:4px 14px 10px}
+.recent-signals li,.stock-story-list li{padding:9px 0;border-bottom:1px solid var(--border)}
+.recent-signals li:last-child,.stock-story-list li:last-child{border:0}
+.recent-signals li>div,.stock-story-meta{display:flex;flex-wrap:wrap;align-items:center;gap:5px 10px;justify-content:space-between}
+.recent-signals strong{font-size:0.92rem;border-inline-start:3px solid var(--mm-mint,#36b6a2);padding-inline-start:7px}
+.recent-signals p{margin:5px 0 0;color:var(--muted-foreground);font-size:.83rem;line-height:1.55;overflow-wrap:anywhere}
+.recent-signals span[data-tone]{font-size:.76rem;font-weight:650;border-radius:1em;padding:2px 9px;color:#805000;background:#fff1d4}
+.recent-signals span[data-tone=up]{color:#943a2c;background:#ffe8df}
+.recent-signals span[data-tone=down]{color:#076956;background:#d8f3eb}
+html[data-theme=dark] .recent-signals span[data-tone]{color:#f3cf88;background:#453a29}
+html[data-theme=dark] .recent-signals span[data-tone=up]{color:#ffb19d;background:#492e30}
+html[data-theme=dark] .recent-signals span[data-tone=down]{color:#91e2cd;background:#193d36}
+.stock-story-list a{display:block;color:inherit;text-decoration:none}
+.stock-story-list a:hover strong,.stock-story-list a:focus-visible strong{text-decoration:underline}
+.stock-story-list strong{display:block;font-size:.95rem;line-height:1.55;overflow-wrap:anywhere}
+.stock-story-meta{justify-content:flex-start;margin-bottom:3px;color:var(--muted-foreground);font-size:.76rem}

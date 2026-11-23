@@ -45,7 +45,7 @@ import {useCoreMode} from '@/lib/core-access';
 import {DeductionPanel} from '@/components/stock/deduction-panel';
 import {useEffect,useState,useRef,useMemo,useId} from 'react';
 import {Search,Activity,RefreshCw,Info,BarChart3} from 'lucide-react';
-import {Table,TableBody,TableCell,TableHead,TableHeader,TableRow} from '@/components/ui/table';
+import {RecentSignals} from './recent-signals';
 import {selectedBarIndex} from '@/lib/chart-selection';
 import {PatternPanel} from '@/components/stock/pattern-panel';
 import {TradePlanPanel} from '@/components/stock/trade-plan-panel';
@@ -332,7 +332,7 @@ export function StockHome({memberNavigation=false}:{memberNavigation?:boolean}){
  <div className="three-grid"><Panel title="KD 指標" tag={(isIntraday?view?.bars.at(-1)?.provisional:liveSeries.provisional)?'盤中暫估 · '+(isIntraday?chartTimeLabel(view.bars.at(-1).date):technicalDate):'9, 3, 3'}><div className="indicator-values"><span>K <b>{fmt(k?.k)}</b></span><span>D <b>{fmt(k?.d)}</b></span></div>{a&&<Lines series={[a.kd.slice(-60).map((v:any)=>v?.k??null),a.kd.slice(-60).map((v:any)=>v?.d??null)]}/>}<div className="signal">{k?(k.k>80?'高檔區，留意回檔':k.k<20?'低檔區，等待止穩':k.k>k.d?'K 高於 D，動能偏多':'K 低於 D，動能偏弱'):'等待資料'}</div></Panel><Panel title="MACD 指標" tag={(isIntraday?view?.bars.at(-1)?.provisional:liveSeries.provisional)?'盤中暫估 · '+(isIntraday?chartTimeLabel(view.bars.at(-1).date):technicalDate):'12, 26, 9'}><div className="indicator-values"><span>DIF <b>{fmt(a?.dif[n])}</b></span><span>DEA <b>{fmt(a?.dea[n])}</b></span></div>{a&&<Lines series={[a.hist.slice(-60)]} bars/>}<div className="signal">{a&&a.hist[n]!=null?(a.hist[n]>0?'柱狀體為正，短期動能偏多':'柱狀體為負，短期動能偏弱'):'等待資料'}</div></Panel><Panel title="成交量分析" tag={"近 60 "+unit}><div className="indicator-values"><span>量比 <b>{fmt(a?.vr)} 倍</b></span></div>{data?.bars?.length>0&&<Lines series={[data.bars.slice(-60).map((v:any)=>v.volume/1000)]} bars/>}<div className="signal">{a&&a.vr!=null?(a.vr>1.5?'相對前 20 根均量放大':a.vr<.7?'量能收斂':'量能接近近期平均'):'等待資料'}</div></Panel></div>
  <F1Cdp data={resolved} levelsOnly/>
  <details className="stock-secondary"><summary>均線扣抵與型態明細</summary> <DeductionPanel data={a?.deductions}/><PatternPanel data={view?data:null}/></details>
- <Panel title="✨ 近期訊號" tag="規則判讀"><Table><TableHeader><TableRow><TableHead>指標</TableHead><TableHead>觀察結果</TableHead><TableHead>判讀依據</TableHead></TableRow></TableHeader><TableBody>{[['MA20 位置',a?(bull?'站上 MA20':'MA20 下方'):'—','收盤價與 MA20 比較'],['技術結構',a?.structure?.label||'—','波段高低點／區間／有效 M、W'],['量價關係',a?(a.vr>1.5?'放量觀察':'量能中性或收斂'):'—','本期量／前 20 根均量'],['短線勝率','未提供','尚未進行策略回測，無法估計勝率']].map(row=><TableRow key={row[0]}>{row.map((v,i)=><TableCell key={i}>{v}</TableCell>)}</TableRow>)}</TableBody></Table></Panel>
+ <Panel title="✨ 近期訊號" tag={modeLabel}><RecentSignals analysis={a} bars={data.bars}/></Panel>
  </>}
  </>}</div>
  <div className="stock-tab-panel" role="tabpanel" id="stock-panel-decision" aria-labelledby="stock-tab-decision" hidden={detailTab!=="decision"}>{(visitedTabs.has('decision')||detailTab==='decision')&&<><IntegratedObservation data={resolved} fifteen={intraday15} sixty={intraday}/><PremiumAssessmentDetails data={resolved} assessment={assessment} comparison={peerPe}/><details className="stock-secondary"><summary>七步詳細評估</summary><SevenSteps data={resolved}/></details><Panel className="premium-f1" title="F1 闖 CDP｜60 分智慧共振" tag="雙週期觀察"><MidnightF1 data={resolved} intraday={intraday} onIntraday={setIntraday} requestScope={requestScope} active={detailTab==='decision'}/></Panel><div id="premium-decision-analysis">{sourceData&&<DecisionOverview data={resolved} variant="detail"/>}</div><details className="stock-secondary"><summary>條件式計畫與風報試算</summary>
@@ -340,7 +340,7 @@ export function StockHome({memberNavigation=false}:{memberNavigation?:boolean}){
  </details><AnalysisShare data={view?data:null}/></>}</div>
  <div className="stock-tab-panel" role="tabpanel" id="stock-panel-fundamentals" aria-labelledby="stock-tab-fundamentals" hidden={detailTab!=="fundamentals"}>{(visitedTabs.has('fundamentals')||detailTab==='fundamentals')&&<>
  <FundamentalsPanel data={resolved} comparison={peerPe}/>
- <StockNewsPanel data={resolved?.newsSnapshot}/></>}</div></>}
+ <StockNewsPanel key={detailSymbol} symbol={detailSymbol} active={detailTab==='fundamentals'} data={resolved?.newsSnapshot}/></>}</div></>}
  </>}
  <footer className="stock-disclaimer">研究參考，不構成投資建議。</footer></main>
 }
