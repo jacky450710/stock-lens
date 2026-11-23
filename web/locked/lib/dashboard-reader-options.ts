@@ -1,7 +1,7 @@
 import {validDate,latestCompletedDate} from './data-integrity';
 /** Closed option schema shared by the two signed Reader ends; no arbitrary URL/key/SQL. */
 export function analyticsReaderOptions(resource:string,params:URLSearchParams):Record<string,string>{
- const allowed=resource==='dashboard'?['cursor','generation','refresh','meta','screen','symbols','dates','months','window','roots','lean']:resource==='market-summary'?['date','refresh']:[];
+ const allowed=resource==='dashboard'?['cursor','generation','refresh','meta','screen','symbols','dates','months','window','roots','lean','financialMarket']:resource==='market-summary'?['date','refresh']:[];
  if(resource!=='dashboard'&&resource!=='market-summary'){if(['cursor','generation','date','meta','screen','symbols','window','roots','lean'].some(k=>params.has(k)))throw Error('MARKET_READER_REQUEST_INVALID');return {};}
  if(params.get('symbol')||params.has('resource')&&params.get('resource')!==resource)throw Error('MARKET_READER_REQUEST_INVALID');
  const result:Record<string,string>={};for(const key of allowed)if(params.has(key))result[key]=params.get(key)!;
@@ -11,7 +11,8 @@ export function analyticsReaderOptions(resource:string,params:URLSearchParams):R
  if(params.has('lean')&&(resource!=='dashboard'||result.lean!=='1'||params.has('screen')||params.has('roots')||params.has('meta')))throw Error('MARKET_READER_REQUEST_INVALID');
  if(params.has('roots')&&(resource!=='dashboard'||result.roots!=='1'||params.has('screen')||params.has('cursor')||params.has('meta')))throw Error('MARKET_READER_REQUEST_INVALID');
  if(params.has('meta')&&(resource!=='dashboard'||result.meta!=='1'))throw Error('MARKET_READER_REQUEST_INVALID');
- if(params.has('screen')&&(resource!=='dashboard'||!['overview','fundamentals','technical','revenue-history','history','minutes','daily','premarket','premarket-live','market'].includes(result.screen)||params.has('meta')||(params.has('cursor')||params.has('generation'))&&result.screen!=='minutes'))throw Error('MARKET_READER_REQUEST_INVALID');
+ if(params.has('screen')&&(resource!=='dashboard'||!['overview','fundamentals','technical','revenue-history','history','minutes','daily','premarket','premarket-live','market','financials'].includes(result.screen)||params.has('meta')||(params.has('cursor')||params.has('generation'))&&result.screen!=='minutes'))throw Error('MARKET_READER_REQUEST_INVALID');
+ if(result.screen==='financials'?!['TWSE','TPEx'].includes(result.financialMarket):params.has('financialMarket'))throw Error('MARKET_READER_REQUEST_INVALID');
  if(params.has('window')&&(result.screen!=='history'||!['5','21','60'].includes(result.window)))throw Error('MARKET_READER_REQUEST_INVALID');
  if(params.has('symbols'))throw Error('MARKET_READER_REQUEST_INVALID');
  if(params.has('dates')&&(result.screen!=='technical'||! /^\d{4}-\d{2}-\d{2}(?:,\d{4}-\d{2}-\d{2})?$/.test(result.dates)||result.dates.split(',').some(d=>!validDate(d)||d>latestCompletedDate())))throw Error('MARKET_READER_REQUEST_INVALID');

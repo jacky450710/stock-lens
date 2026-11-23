@@ -12,3 +12,19 @@
 .fund-revenue-bars{height:125px;display:flex;align-items:flex-end;gap:5px;padding:5px 0 23px;margin:6px 0 0;border-bottom:1px solid #8c9aa633}.fund-revenue-bars>div{position:relative;display:flex;align-items:flex-end;justify-content:center;flex:1;height:100%;min-width:0}.fund-revenue-bars i{width:75%;background:linear-gradient(#4bafae,#237c91);border-radius:4px 4px 0 0;min-height:0}.fund-revenue-bars small{position:absolute;bottom:-20px;font-size:10px;opacity:.65}
 
 [data-theme="dark"] .fundamentals-dashboard,[data-theme="night"] .fundamentals-dashboard{--card:#151b26;--foreground:#e2e9f2;color:#e2e9f2}
+
+.fund-financial{font-variant-numeric:tabular-nums}
+.fund-financial-labels{display:flex;align-items:center;justify-content:flex-end;gap:6px;flex-wrap:wrap;text-align:right}
+.three-rates-badge,.stock-signal-tags .three-rates-badge{display:inline-flex;align-items:center;gap:4px;padding:3px 8px;border-radius:999px;background:#fff1c9;border:1px solid #e3a95a;color:#7d350d;font-size:.76rem;font-weight:750;white-space:nowrap}
+html[data-theme=dark] :is(.three-rates-badge,.stock-signal-tags .three-rates-badge){background:#4c2d20;color:#ffcb7f;border-color:#a86d43}
+.fund-financial .fund-kpis{margin-top:8px;gap:7px}
+.fund-financial .fund-kpi{gap:2px;padding:9px;min-width:0}
+.fund-financial .fund-kpi h3{color:var(--muted-foreground)}
+.fund-financial .fund-kpi strong{font-size:clamp(1.08rem,5vw,1.42rem)}
+.fund-financial-comparison{margin:0;color:var(--muted-foreground);font-size:.78rem}
+.fund-financial-aux{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:10px 0}
+.fund-financial-aux div{padding:6px 8px;border-radius:8px;border:1px solid var(--border)}
+.fund-financial-aux dt{color:var(--muted-foreground);font-size:.76rem}
+.fund-financial-aux dd{margin:2px 0 0;font-weight:650}
+.fund-eps-table caption{text-align:left;font-size:.84rem;font-weight:650;padding:7px 0 4px}
+.fund-eps-table td,.fund-eps-table th{white-space:normal}
