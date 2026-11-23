@@ -11,6 +11,7 @@
     "components/member/admin-panel.css",
     "components/member/admin-panel.tsx",
     "components/stock/analysis-share.tsx",
+    "components/stock/app-error-boundary.tsx",
     "components/stock/candle-chart.tsx",
     "components/stock/cdp-hour-summary.tsx",
     "components/stock/chart-error-boundary.tsx",

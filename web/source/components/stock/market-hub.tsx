@@ -7,11 +7,12 @@ import {useNasAnalytics,refreshNasAnalytics,getNasAnalyticsState} from '@/lib/na
 import {flowStatusLine} from '@/lib/flow-presentation';
 import {requestNativeMarketUpdate,nativeUpdateMessage,NATIVE_UPDATE_STATUS,NATIVE_PUBLICATION_CHANGED} from '@/lib/native-market-refresh-client';
 import {TodayDashboard} from './today-dashboard';
+import {AppErrorBoundary} from './app-error-boundary';
 import {ViewportDock} from './viewport-dock';
 import {stockQuery} from '@/lib/stock-client-cache';
 import {incompleteMarketData} from '@/lib/institutional-cache-policy';
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   Activity,
   RefreshCw,
@@ -74,7 +75,8 @@ export function MarketHub({
   }, [flow]);
   useEffect(() => {
     try {
-      setWatch(JSON.parse(localStorage.getItem("stock-lens-watch") || "[]"));
+      const savedWatch:unknown=JSON.parse(localStorage.getItem("stock-lens-watch")||"[]");
+      if(Array.isArray(savedWatch))setWatch(savedWatch.filter(id=>typeof id==='string'&&/^\d{4,6}$/.test(id)));
       const saved = JSON.parse(
           localStorage.getItem("stock-lens-market-flow-v35-anomaly-v2") || "null",
         ),
@@ -290,6 +292,8 @@ export function MarketHub({
   return (
     <>
       <section id="market-hub" className={'market-hub'+(tab==='dashboard'?' td-home-hub':'')+(['today','waterfall','ranking'].includes(tab)?' compact-market-hub':'')} hidden={detailOpen}>
+        <AppErrorBoundary key={tab} label={tabs.find(([id])=>id===tab)?.[1]||'市場分頁'}>
+          <MarketTabContent render={()=> <>
         {!["dashboard","today","waterfall","ranking"].includes(tab) && (
           <div className="market-hub-head">
             <div>
@@ -357,7 +361,7 @@ export function MarketHub({
             </div>
             <div className="watch-list">
               {watch.length ? (
-                watch.map((id)=>{const quote=analytics.snapshot?.quotes.find(q=>q.symbol===id);return <button key={id} onClick={()=>onAnalyze(id)}><span><b>{chineseStockName(id,quote?.name)}</b> <small>{id}</small></span><span>{quote?`${formatPrice(quote.close,id)} · ${quote.pct===null?'漲跌待更新':(quote.pct>0?'+':'')+quote.pct.toFixed(2)+'%'}`:'立即分析 →'} <PriceLimitBadge quote={{symbol:id,close:quote?.close,changePercent:quote?.pct}}/></span></button>;})
+                watch.map((id)=>{const quote=analytics.snapshot?.quotes.find(q=>q.symbol===id);return <button key={id} onClick={()=>onAnalyze(id)}><span><b>{chineseStockName(id,quote?.name)}</b> <small>{id}</small></span><span>{quote?`${formatPrice(quote.close,id)} · ${typeof quote.pct!=='number'||!Number.isFinite(quote.pct)?'漲跌待更新':(quote.pct>0?'+':'')+quote.pct.toFixed(2)+'%'}`:'立即分析 →'} <PriceLimitBadge quote={{symbol:id,close:quote?.close,changePercent:quote?.pct}}/></span></button>;})
               ) : (
                 <p>尚未加入自選股。</p>
               )}
@@ -371,21 +375,28 @@ export function MarketHub({
               ? `${flow.source}；共解析 ${flow.count} 檔一般個股，已排除 ETF／ETN。未取得資料不填 0；當日未發布時保留最近有效交易日。`
               : "資料以來源最新完整交易日為準。"}
         </p></details>
+          </>}/>
+        </AppErrorBoundary>
       </section>
-      <ViewportDock><nav className="mobile-dock" style={{gridTemplateColumns:`repeat(${isTrialEmbed||memberNavigation?6:5},minmax(0,1fr))`}} aria-label="主要功能">
-        {(isTrialEmbed||memberNavigation ? [...tabs, ["account", "我的", UserRound] as const] : tabs).map(([id, label, Icon]) => (
-          <button
-            key={id}
-            aria-current={tab === id ? "page" : undefined}
-            onClick={() => choose(id)}
-          >
-            <Icon />
-            <span>{label}</span>
-          </button>
-        ))}
-      </nav></ViewportDock>
+      <MarketDock tab={tab} showAccount={isTrialEmbed||memberNavigation} onChoose={choose}/>
     </>
   );
+}
+
+// Evaluate tab markup inside its boundary, including cached data used directly in the markup.
+function MarketTabContent({render}:{render:()=>ReactNode}){return render();}
+
+export function MarketDock({tab,showAccount=false,onChoose}:{tab?:string;showAccount?:boolean;onChoose?:(id:string)=>void}){
+  const items=showAccount?[...tabs,["account","我的",UserRound] as const]:tabs;
+  return <ViewportDock><nav className="mobile-dock" style={{gridTemplateColumns:`repeat(${items.length},minmax(0,1fr))`}} aria-label="主要功能">
+    {items.map(([id,label,Icon])=>{
+      const entry=<><Icon/><span>{label}</span></>;
+      const current=tab===id?'page' as const:undefined;
+      return onChoose
+        ?<button key={id} aria-current={current} onClick={()=>onChoose(id)}>{entry}</button>
+        :<a key={id} aria-current={current} href={id==='account'?'/account':'/?tab='+id}>{entry}</a>;
+    })}
+  </nav></ViewportDock>;
 }
 
 function loadAnomalySnapshot(force=false){return refreshNasAnalytics(force).then(()=>getNasAnalyticsState().anomalies);}

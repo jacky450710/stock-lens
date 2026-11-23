@@ -55,7 +55,8 @@ import {StockSearch} from '@/components/stock/stock-search';
 import {DayTheme} from '@/components/stock/day-theme';
 import {InstallApp} from '@/components/stock/install-app';
 import {Skeleton} from '@/components/ui/skeleton';
-import {MarketHub} from '@/components/stock/market-hub';
+import {MarketDock,MarketHub} from '@/components/stock/market-hub';
+import {AppErrorBoundary} from '@/components/stock/app-error-boundary';
 import {AnalysisShare} from '@/components/stock/analysis-share';
 
 import {setDetailPriority} from '@/lib/stock-detail-priority';
@@ -68,7 +69,12 @@ const fmt=(v:any,d=2)=>typeof v==='number'&&Number.isFinite(v)?v.toLocaleString(
 function MemberBanner(){const mode=useCoreMode();return <div className="unlocked-banner"><span>{mode==='unlocked'?'Stock Lens Premium · Unlocked・免登入':mode==='pending'?'確認會員狀態…':mode==='unauthorized'?'Stock Lens Premium · Locked・請登入或開通會員':`Stock Lens Premium · Locked・${mode==='trial'?'免費試用':mode==='admin'?'管理員':'授權會員'}`}</span>{mode!=='unlocked'&&<a href="/account">{['trial','member','admin'].includes(mode)?'我的會員':'登入 / 註冊'}</a>}</div>}
 function Panel({title,tag,children,className=''}:any){return <section className={'panel '+className}><div className="panel-head"><h2>{title}</h2>{tag&&<span>{tag}</span>}</div>{children}</section>}
 function Lines({series,colors=['#b45309','#087f8c'],bars=false}:any){const valid=(v:any)=>typeof v==='number'&&Number.isFinite(v),vals=series.flat().filter(valid),lo=Math.min(0,...vals),hi=Math.max(0,...vals),y=(v:number)=>115-(v-lo)/(hi-lo||1)*100;return <svg className="mini-chart" viewBox="0 0 300 130" role="img" aria-label="指標歷史走勢">{[20,65,115].map(n=><line key={n} x1="0" x2="300" y1={n} y2={n} stroke="#e4eaf3"/>)}{series.map((s:any[],j:number)=>{if(bars)return s.map((v,i)=>valid(v)?<rect key={i} x={i*300/s.length} y={Math.min(y(v),y(0))} width={Math.max(1,300/s.length-1)} height={Math.max(1,Math.abs(y(v)-y(0)))} fill={v>=0?'#d6364b':'#168348'}/>:null);let d='',drawing=false;for(let i=0;i<s.length;i++){if(!valid(s[i])){drawing=false;continue;}d+=(drawing?' L':' M')+i*300/Math.max(1,s.length-1)+','+y(s[i]);drawing=true;}return <path key={j} d={d} fill="none" stroke={colors[j]} strokeWidth="1.8"/>})}</svg>}
-export function StockHome({memberNavigation=false}:{memberNavigation?:boolean}){const [input,setInput]=useState('2383'),[sourceData,setData]=useState<any>(null),[busy,setBusy]=useState(false),[refreshingStock,setRefreshingStock]=useState(false),[refreshMessage,setRefreshMessage]=useState(''),[error,setError]=useState(''),[hoverIndex,setHoverIndex]=useState<number|null>(null),[activeView,setActiveView]=useState('dashboard');
+export function StockHome({memberNavigation=false}:{memberNavigation?:boolean}){
+ return <AppErrorBoundary label="Stock Lens" navigation={<MarketDock showAccount={memberNavigation}/>}>
+  <StockWorkspace memberNavigation={memberNavigation}/>
+ </AppErrorBoundary>;
+}
+function StockWorkspace({memberNavigation}:{memberNavigation:boolean}){const [input,setInput]=useState('2383'),[sourceData,setData]=useState<any>(null),[busy,setBusy]=useState(false),[refreshingStock,setRefreshingStock]=useState(false),[refreshMessage,setRefreshMessage]=useState(''),[error,setError]=useState(''),[hoverIndex,setHoverIndex]=useState<number|null>(null),[activeView,setActiveView]=useState('dashboard');
  const nasAnalytics=useNasAnalytics();
  useEffect(()=>()=>setDetailPriority(''),[]);
  const clientScope=useId(),requestScope=memberNavigation?'private:'+clientScope:'public';
@@ -96,7 +102,7 @@ export function StockHome({memberNavigation=false}:{memberNavigation?:boolean}){
  const enrichChips=enrich||detailTab==='chips';
  const detailSymbol=detailOpen&&sourceData?.id===selectedId?selectedId:'';
  const [financialData,setFinancialData]=useState<{symbol:string;report:FinancialReport|null}|null>(null);
- const financialReport=financialData?.symbol===detailSymbol?financialData.report:null;
+ const financialReport=financialData&&financialData.symbol===detailSymbol?financialData.report:null;
  const financialMarket=detailSymbol?sourceData.market:'';
  useEffect(()=>{
   if(!detailSymbol||refreshingStock||!['上市','上櫃'].includes(financialMarket))return;

@@ -67,8 +67,17 @@ export function smartStockFacts(snapshot:TodaySnapshot|null,stocks:TodayStock[],
  }
  if(typeof m?.burger==='boolean'&&!!m.burgerDate&&m.burgerState!=='unavailable')truth.burger=m.burger;
  if(numeric(m?.pe))truth.pe=m.pe>0&&m.pe<15;if(numeric(m?.pb))truth.pb=m.pb>0&&m.pb<1.5;if(numeric(m?.yield))truth.yield=m.yield>4;if(numeric(m?.yoy)){truth.yoy=m.yoy>20;truth.yoy50=m.yoy>50;}if(typeof m?.revenueGrowing==='boolean')truth.growing=m.revenueGrowing;if(typeof m?.revenueHigh12==='boolean')truth.revenueHigh=m.revenueHigh12;
- if(typeof m?.financial?.threeRatesUp==='boolean')truth.threeRatesUp=m.financial.threeRatesUp;
- const indicatorTag=(c:Condition)=>c.startsWith('kd')?`K ${m!.kdK!.toFixed(1)} / D ${m!.kdD!.toFixed(1)}`:c.startsWith('macd')?(numeric(m?.dif)&&numeric(m?.dem)?`DIF ${m.dif.toFixed(2)} / DEM ${m.dem.toFixed(2)} / OSC ${m.osc!.toFixed(2)}`:`OSC ${m!.osc!.toFixed(2)}`):c==='rsiBull'?`6RSI ${m!.rsi6!.toFixed(1)} / 12RSI ${m!.rsi12!.toFixed(1)}`:c==='burger'?m?.burgerValues||'':c==='threeRatesUp'&&m?.financial?.changes?financialComparisonLabel(m.financial)+' '+(['gross','operating','net'] as const).map(key=>'+'+m.financial!.changes![key]!.toFixed(2)).join('／')+' 個百分點':'';
+ const financial=m?.financial;
+ let financialTag='';
+ if(typeof financial?.threeRatesUp==='boolean'){
+  const changes=financial.changes;
+  if(numeric(changes?.gross)&&numeric(changes.operating)&&numeric(changes.net)){
+   truth.threeRatesUp=financial.threeRatesUp;
+   financialTag=financialComparisonLabel(financial)+' '+[changes.gross,changes.operating,changes.net]
+    .map(value=>'+'+value.toFixed(2)).join('／')+' 個百分點';
+  }
+ }
+ const indicatorTag=(c:Condition)=>c.startsWith('kd')?`K ${m!.kdK!.toFixed(1)} / D ${m!.kdD!.toFixed(1)}`:c.startsWith('macd')?(numeric(m?.dif)&&numeric(m?.dem)?`DIF ${m.dif.toFixed(2)} / DEM ${m.dem.toFixed(2)} / OSC ${m.osc!.toFixed(2)}`:`OSC ${m!.osc!.toFixed(2)}`):c==='rsiBull'?`6RSI ${m!.rsi6!.toFixed(1)} / 12RSI ${m!.rsi12!.toFixed(1)}`:c==='burger'?m?.burgerValues||'':c==='threeRatesUp'?financialTag:'';
  const unknown=conditions.filter(c=>truth[c]===undefined),matches=conditions.every(c=>truth[c]===true),tags=conditions.filter(c=>truth[c]===true).map(c=>c==='foreignBuy'?`外資連買${fs}日`:c==='trustBuy'?`投信連買${ts}日`:c==='volume'?`量增${ratio!.toFixed(1)}倍${ratioDays!==undefined?`（基準${ratioDays}日）`:''}`:smartConditions.find(v=>v[0]===c)![1]+(indicatorTag(c)?' · '+indicatorTag(c):''));
  return {...s,symbol:screenSymbol(s.symbol),name:q&&'name'in q?String(q.name):s.name||s.symbol,date:last?.date,price,pct,amount:last&&numeric(price)?last.total*price:null,truth,unknown,matches,metrics:m,tags,foreignStreak:fs,trustStreak:ts,totalStreak};});
 }

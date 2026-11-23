@@ -32,9 +32,14 @@ export function SmartStockScreener({onPick}:{onPick:(symbol:string)=>void}){
  useEffect(()=>{if(!ready||!generation||detailPriority)return;const controller=backgroundController();setDailyStatus('loading');void(async()=>{try{const response=await fetch('/api/today-dashboard?screen=daily&refresh=1',{cache:'no-store',signal:AbortSignal.any([controller.signal,AbortSignal.timeout(6000)])}),value=await response.json();if(!response.ok)throw Error(value.errorCode||'R2_DAILY_TECHNICAL_UNAVAILABLE');if(controller.signal.aborted)return;const records=normalizeDailyScreenRecords(value.records),r2Available=Object.keys(records).length>0;setDaily({...value,records,r2Available});setDailyStatus(r2Available?'available':'absent');setDailyChecked(`${generation}:${retry}`);if(value.r2Available)setCanonicalProgress('');}catch(error){if(!controller.signal.aborted){setDailyStatus('error');setDailyChecked(`${generation}:${retry}`);setErrors(old=>[...new Set([...old,(error as Error).message])]);}}})();return()=>controller.abort();},[ready,generation,retry,detailPriority]);
  // Fetch total tables ahead of checkbox interaction. Never request individual stock IDs.
  useEffect(()=>{if(!ready||!generation||detailPriority)return;const controller=backgroundController();void(async()=>{try{const response=await fetch('/api/today-dashboard?screen=overview',{cache:'no-store',signal:controller.signal}),value=await response.json();if(!response.ok)throw Error(value.errorCode||'SCREEN_OVERVIEW_UNAVAILABLE');setBase(old=>{const next={...old};for(const r of value.records||[])next[r.market+':'+r.symbol]={...next[r.market+':'+r.symbol],...r};return next;});setErrors(value.errors?.map((e:any)=>`${e.dataset||''} ${e.market||''} ${e.errorCode}`)||[]);}catch(e){if(!controller.signal.aborted)setErrors(old=>[...old,e instanceof Error?e.message:'SCREEN_OVERVIEW_UNAVAILABLE']);}})();return()=>controller.abort();},[ready,generation,retry,detailPriority]);
- const [financials,setFinancials]=useState<Partial<Record<FinancialMarket,FinancialScreenSnapshot>>>(()=>({
-  TWSE:currentFinancialScreen('TWSE'),TPEx:currentFinancialScreen('TPEx')
- }));
+ const [financials,setFinancials]=useState<Partial<Record<FinancialMarket,FinancialScreenSnapshot>>>(()=> {
+  const available:Partial<Record<FinancialMarket,FinancialScreenSnapshot>>={};
+  for(const market of ['TWSE','TPEx'] as const){
+   const snapshot=currentFinancialScreen(market);
+   if(snapshot)available[market]=snapshot;
+  }
+  return available;
+ });
  const [financialLoading,setFinancialLoading]=useState(false);
  const financialRetry=useRef(0);
  useEffect(()=>{
