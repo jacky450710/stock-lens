@@ -1,4 +1,4 @@
-import {readNasFinancialReports} from './nas-financial-reports';
+import {readNasFinancialReports,readNasFinancialSummary} from './nas-financial-reports';
 import {financialMarketReports} from './official-financial-reports';
 import {dashboardMarketSeed} from './today-market-seed';
 import {refreshPremarket} from './premarket-live';
@@ -26,6 +26,9 @@ export const smartScreenFundamentals=smartScreenOverview;
 export async function smartScreenTechnical(dates:string){const days:any[]=[],errors:any[]=[];await Promise.all(dates.split(',').flatMap(date=>(['TWSE','TPEx'] as const).map(async market=>{try{days.push(await wholeMarketDay(market,date));}catch(e){errors.push({market,date,errorCode:screenError(e)});}})));return {kind:'technical',asOf:latestCompletedDate(),days,records:[],errors};}
 export async function smartScreenRevenue(months:string){const records:any[]=[],errors:any[]=[];await Promise.all(months.split(',').flatMap(month=>(['TWSE','TPEx'] as const).map(async market=>{try{const rows=await officialRevenueReport(market==='TWSE'?'上市':'上櫃',month);for(const r of rows)if(/^[1-9]\d{3}$/.test(r.symbol))records.push({symbol:r.symbol,market,month:r.month,revenue:r.revenue});}catch(e){errors.push({market,month,errorCode:screenError(e)});}})));return {kind:'revenue-history',asOf:latestCompletedDate(),revenues:records,records:[],errors};}
 async function smartScreenFinancials(market:'TWSE'|'TPEx',refresh:boolean){
+ const summary=await readNasFinancialSummary(refresh);
+ const recordsForMarket=summary?.records.filter(row=>row.market===market);
+ if(summary&&recordsForMarket?.length)return {asOf:summary.generatedAt.slice(0,10),market,records:recordsForMarket,generationId:summary.generationId,revenueSummary:true};
  const publication=await readNasFinancialReports(refresh);
  const published=publication?[...publication.reports.values()].filter(row=>row.market===market):[];
  const rows=published.length?published:await financialMarketReports(market);

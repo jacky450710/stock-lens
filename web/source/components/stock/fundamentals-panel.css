@@ -37,3 +37,5 @@ html[data-theme=dark] :is(.three-rates-badge,.stock-signal-tags .three-rates-bad
 .fund-eps-mode{display:inline-flex;gap:2px;padding:2px;border:1px solid var(--border);border-radius:8px}
 .fund-eps-mode button{font:inherit;font-size:.75rem;padding:4px 10px;color:var(--muted-foreground);background:transparent;border:0;border-radius:6px;cursor:pointer}
 .fund-eps-mode button[aria-pressed=true]{background:color-mix(in srgb,#26b999 22%,var(--card));color:var(--foreground);font-weight:700}
+
+.fund-revenue .fund-revenue-table td:nth-child(2){white-space:nowrap;font-variant-numeric:tabular-nums}

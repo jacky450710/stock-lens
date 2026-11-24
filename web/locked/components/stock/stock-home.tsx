@@ -1,4 +1,6 @@
 'use client';
+import {financialScreenDisk} from '@/lib/nas-analytics-disk';
+import type {PublishedRevenue} from '@/lib/nas-financial-reports';
 import {loadRevenueHistory} from '@/lib/revenue-history-client';
 import {readApiJson} from '@/lib/client-api-error';
 import {requestIntraday} from '@/lib/intraday-client-cache';
@@ -101,17 +103,39 @@ function StockWorkspace({memberNavigation}:{memberNavigation:boolean}){const [in
  const enrich=detailTab==='overview'||detailTab==='fundamentals'||detailTab==='decision';
  const enrichChips=enrich||detailTab==='chips';
  const detailSymbol=detailOpen&&sourceData?.id===selectedId?selectedId:'';
- const [financialData,setFinancialData]=useState<{symbol:string;report:FinancialReport|null}|null>(null);
+ const [financialData,setFinancialData]=useState<{symbol:string;report:FinancialReport|null;publishedRevenue:boolean}|null>(null);
  const financialReport=financialData&&financialData.symbol===detailSymbol?financialData.report:null;
  const financialMarket=detailSymbol?sourceData.market:'';
  useEffect(()=>{
   if(!detailSymbol||refreshingStock||!['上市','上櫃'].includes(financialMarket))return;
   let active=true;
+  const scope=`stock:${financialMarket}:${detailSymbol}` as const;
   const query=new URLSearchParams({id:detailSymbol,secondary:'1',dataset:'financials'});
-  void stockQuery(stockRequestKey(detailSymbol,'financials',undefined,requestScope),'/api/stock?'+query,
-   {cache:'no-store'},15*60_000,value=>value.id===detailSymbol&&value.secondaryDataset==='financials').then(value=>{
-    if(active)setFinancialData({symbol:detailSymbol,report:value.financialReport||null});
-   }).catch(()=>{if(active)setFinancialData(previous=>previous?.symbol===detailSymbol?previous:{symbol:detailSymbol,report:null});});
+  type PublishedStock={generationId:string;readAt:number;financialReport:FinancialReport|null;revenueHistory:PublishedRevenue[]};
+  const apply=(value:{financialReport?:FinancialReport|null;revenueHistory?:PublishedRevenue[]})=>{
+   if(!active)return;
+   const rows=Array.isArray(value.revenueHistory)?value.revenueHistory:[];
+   setFinancialData(previous=>({symbol:detailSymbol,report:value.financialReport||
+    (previous?.symbol===detailSymbol?previous.report:null),publishedRevenue:rows.length>0||
+    (!!(previous?.symbol===detailSymbol&&previous.publishedRevenue))}));
+   if(rows.length){
+    const anchor=rows.at(-1)!.month;
+    setData((old:any)=>old?.id===detailSymbol?{...old,revenue:rows,revenueHistory:rows,revenueMonth:anchor,
+     datasets:{...old.datasets,revenue:{value:{rows},dataDate:anchor,status:'ready'}}}:old);
+   }
+  };
+  void (async()=>{
+   const retained=await financialScreenDisk<PublishedStock>(scope);
+   if(retained&&Date.now()-retained.readAt<7*86400000)apply(retained);
+   if(!active)return;
+   try{
+    const value=await stockQuery(stockRequestKey(detailSymbol,'financials',undefined,requestScope),'/api/stock?'+query,
+     {cache:'no-store'},15*60_000,data=>data.id===detailSymbol&&data.secondaryDataset==='financials');
+    apply(value);
+    if(value.generationId)void financialScreenDisk(scope,{generationId:value.generationId,readAt:Date.now(),
+     financialReport:value.financialReport,revenueHistory:value.revenueHistory});
+   }catch{apply({});}
+  })();
   return()=>{active=false;};
  },[detailSymbol,financialMarket,requestScope,refreshingStock]);
  useEffect(()=>{secondaryLoaded.current.clear();revenueCompleted.current='';setDetailsError([]);},[selectedId]);
@@ -152,8 +176,16 @@ function StockWorkspace({memberNavigation}:{memberNavigation:boolean}){const [in
     }
    }
   }
+  if(enrich)void loadDetails(['valuation']);
+  void loadDetails(enrich?['institutional','company','etf']:['institutional','etf']);
+  return()=>{active=false;controller.abort();};
+ },[detailSymbol,enrich,enrichChips,busy,refreshingStock,requestScope]);
+ useEffect(()=>{
+  if(!detailSymbol||!enrich||busy||refreshingStock)return;
+  let active=true;
+  const controller=new AbortController();
   async function loadRevenue(){
-   if(!enrich||revenueCompleted.current===detailSymbol)return;
+   if(!enrich||revenueCompleted.current===detailSymbol||financialData?.symbol!==detailSymbol||financialData.publishedRevenue)return;
    try{
     const result=await loadRevenueHistory(detailSymbol,controller.signal,state=>{
      if(!active||!state.rows.length)return;
@@ -164,11 +196,10 @@ function StockWorkspace({memberNavigation}:{memberNavigation:boolean}){const [in
     if(active){revenueCompleted.current=detailSymbol;if(!result?.rows.length)setDetailsError(old=>old.includes('revenue')?old:[...old,'revenue']);}
    }catch{if(active){revenueCompleted.current=detailSymbol;setDetailsError(old=>old.includes('revenue')?old:[...old,'revenue']);}}
   }
-  if(enrich)void loadDetails(['valuation']);
-  void loadDetails(enrich?['institutional','company','etf']:['institutional','etf']);
   void loadRevenue();
   return()=>{active=false;controller.abort();};
- },[detailSymbol,enrich,enrichChips,busy,refreshingStock,requestScope]);
+ },[detailSymbol,enrich,busy,refreshingStock,financialData]);
+
  const originScroll=useRef(0),openingStock=useRef<string|null>(null);
  const [stockPool,setStockPool]=useState<{symbols:string[];source:string}>({symbols:[],source:''});
  const activeViewRef=useRef(activeView);activeViewRef.current=activeView;

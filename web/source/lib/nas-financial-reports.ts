@@ -79,3 +79,98 @@ export function readNasFinancialReports(refresh=false){
 export async function readNasStockFinancialReport(symbol:string,market:FinancialMarket){
  return (await readNasFinancialReports())?.reports.get(market+':'+symbol)??null;
 }
+
+const source='MOPS 歷史月營收公告';
+export type PublishedRevenue={month:string;revenue:number;mom:number|null;yoy:number|null;cumRevenue:number|null;cumYoy:number|null;symbol:string;market:string;source:string;verified:true};
+type RevenueMetrics={revenueMonth?:string;revenue?:number|null;mom?:number|null;yoy?:number|null;revenueGrowthMonths?:number|null;revenueGrowing?:boolean;revenueHigh12?:boolean};
+export type PublishedFinancialMetric=Omit<import('./financial-report').FinancialScreenMetric,'period'>&{period:number|null}&RevenueMetrics;
+
+function publicationIdentity(doc:any,type:string){
+ return doc?.documentType===type&&doc.schemaVersion===2&&/^fundamentals-[\da-f]{32}$/.test(doc.generationId)&&
+  Number.isFinite(Date.parse(doc.generatedAt))&&Array.isArray(doc.records);
+}
+
+function screeningRecord(market:FinancialMarket,symbol:string,name:string,fields:any[],revenue:any[]):PublishedFinancialMetric{
+ const [period,comparison,,threeRatesUp,gross,operating,net,grossRate,operatingRate,netRate,eps,cumEps]=fields;
+ const [month,amount,mom,yoy,streak,growing,high]=revenue;
+ return {symbol,market,name,period:Number.isSafeInteger(period)?period:null,comparison:comparison==='qoq'||comparison==='yoy'?comparison:null,
+  changes:{gross:number(gross),operating:number(operating),net:number(net)},threeRatesUp:typeof threeRatesUp==='boolean'?threeRatesUp:null,
+  rates:{gross:number(grossRate),operating:number(operatingRate),net:number(netRate)},quarterEps:number(eps),cumulativeEps:number(cumEps),
+  ...(/^\d{4}-(0[1-9]|1[0-2])$/.test(month)?{revenueMonth:month,revenue:number(amount),mom:number(mom),yoy:number(yoy),revenueGrowthMonths:number(streak),
+   revenueGrowing:typeof growing==='boolean'?growing:undefined,revenueHigh12:typeof high==='boolean'?high:undefined}:{})};
+}
+
+export function parseNasFinancialSummary(doc:any){
+ if(!publicationIdentity(doc,'fundamentals-summary')||doc.records.length>5000||doc.count!==doc.records.length)throw Error('R2_FUNDAMENTALS_SUMMARY_INVALID');
+ const records:PublishedFinancialMetric[]=[];
+ for(const row of doc.records){
+  if(!Array.isArray(row))continue;
+  const [market,symbol,name,financial,revenue]=row;
+  if(!['TWSE','TPEx'].includes(market)||!/^[1-9]\d{3}$/.test(symbol)||!Array.isArray(financial)||!Array.isArray(revenue))continue;
+  records.push(screeningRecord(market,symbol,typeof name==='string'?name:symbol,financial,revenue));
+ }
+ if(!records.length)throw Error('R2_FUNDAMENTALS_SUMMARY_EMPTY');
+ return {generationId:doc.generationId as string,generatedAt:doc.generatedAt as string,records};
+}
+
+export function parseNasFinancialShard(doc:any,market:FinancialMarket,prefix:string){
+ if(!publicationIdentity(doc,'fundamentals-shard')||doc.market!==market||doc.prefix!==prefix||doc.records.length>100)
+  throw Error('R2_FUNDAMENTALS_SHARD_INVALID');
+ const stocks=new Map<string,{financialReport:FinancialReport|null;revenueHistory:PublishedRevenue[]}>();
+ const reports=[];
+ for(const row of doc.records){
+  if(!Array.isArray(row))continue;
+  const [symbol,name,financial,history,revenue]=row;
+  if(!/^[1-9]\d{3}$/.test(symbol)||!symbol.startsWith(prefix)||!Array.isArray(financial)||!Array.isArray(revenue)||!Array.isArray(history)||
+   revenue.length>15||history.length>12)continue;
+  const revenueHistory:PublishedRevenue[]=revenue.flatMap((v:unknown)=>{
+   if(!Array.isArray(v))return [];
+   const [month,amount,mom,yoy,cumulative,cumYoy]=v;
+   if(typeof month!=='string'||!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)||number(amount)===null||amount<0)return [];
+   return [{month,revenue:amount,mom:number(mom),yoy:number(yoy),cumRevenue:number(cumulative),cumYoy:number(cumYoy),
+    symbol,market:market==='TWSE'?'上市':'上櫃',source,verified:true}];
+  }).sort((a:PublishedRevenue,b:PublishedRevenue)=>a.month.localeCompare(b.month));
+  stocks.set(symbol,{financialReport:null,revenueHistory});
+  const [period,comparison,comparisonPeriod,threeRatesUp,grossMarginDelta,operatingMarginDelta,netMarginDelta]=financial;
+  if(Number.isSafeInteger(period)&&history.length)reports.push({symbol,name,market,period,comparison,comparisonPeriod,threeRatesUp,grossMarginDelta,
+   operatingMarginDelta,netMarginDelta,history:history.filter(Array.isArray).map(([period,grossMargin,operatingMargin,netMargin,cumGrossMargin,
+    cumOperatingMargin,cumNetMargin,eps,cumEps,netIncome,cumNetIncome]:any[])=>({period,grossMargin,operatingMargin,netMargin,
+    cumGrossMargin,cumOperatingMargin,cumNetMargin,eps,cumEps,netIncome,cumNetIncome}))});
+ }
+ if(reports.length){
+  const result=parseNasFinancialReports({...doc,documentType:'fundamentals-history',schemaVersion:1,stocks:reports,count:reports.length});
+  for(const report of result.reports.values())stocks.get(report.symbol)!.financialReport=report;
+ }
+ return {generationId:doc.generationId as string,stocks};
+}
+
+const lightweight=new Map<string,{at:number;value:unknown}>();
+const lightPending=new Map<string,Promise<unknown>>();
+function readLight<T>(path:string,parse:(doc:any)=>T,refresh=false):Promise<T|null>{
+ const previous=lightweight.get(path);
+ if(!refresh&&previous&&Date.now()-previous.at<60_000)return Promise.resolve(previous.value as T|null);
+ const pending=lightPending.get(path);
+ if(pending)return pending as Promise<T|null>;
+ const task=(async()=>{
+  const env=marketReaderEnvironment();
+  let value=(previous?.value??null) as T|null;
+  if(nasR2Configured(env))try{
+   const read=createNasObjectReader({account:'f3daff96c8ef17ca3dc70c3ef051546e',bucket:'stock-lens-private',
+    accessKey:String(env.R2_ACCESS_KEY_ID||''),secretKey:String(env.R2_SECRET_ACCESS_KEY||'')},fetch,{timeoutMs:3500});
+   value=parse(JSON.parse(new TextDecoder().decode(await read(path))));
+  }catch{}
+  if(lightweight.size>=72&&!lightweight.has(path))lightweight.delete(lightweight.keys().next().value!);
+  lightweight.set(path,{at:Date.now(),value});
+  return value;
+ })().finally(()=>lightPending.delete(path));
+ lightPending.set(path,task);
+ return task;
+}
+export const readNasFinancialSummary=(refresh=false)=>readLight('fundamentals_summary.json',parseNasFinancialSummary,refresh);
+export async function readNasFinancialStock(symbol:string,market:FinancialMarket,refresh=false){
+ if(!/^[1-9]\d{3}$/.test(symbol))return null;
+ const prefix=symbol.slice(0,2);
+ const shard=await readLight('fundamentals/'+market+'/'+prefix+'.json',doc=>parseNasFinancialShard(doc,market,prefix),refresh);
+ const stock=shard?.stocks.get(symbol);
+ return stock&&shard?{...stock,generationId:shard.generationId}:null;
+}

@@ -1,16 +1,17 @@
 'use client';
 import {financialScreenDisk,screenDisk} from './nas-analytics-disk';
-import type {FinancialMarket, FinancialScreenMetric} from './financial-report';
+import type {FinancialMarket} from './financial-report';
+import type {PublishedFinancialMetric} from './nas-financial-reports';
 import {readApiJson} from './client-api-error';
 
-export type FinancialScreenSnapshot={records:FinancialScreenMetric[];readAt:number;generationId:string|null};
+export type FinancialScreenSnapshot={records:PublishedFinancialMetric[];readAt:number;generationId:string|null;revenueSummary?:boolean};
 const retained=new Map<FinancialMarket,FinancialScreenSnapshot>();
 const pending=new Map<FinancialMarket,Promise<FinancialScreenSnapshot>>();
 const ttl=15*60_000;
-function isFinancialRecord(row:unknown,market:FinancialMarket):row is FinancialScreenMetric{
+function isFinancialRecord(row:unknown,market:FinancialMarket):row is PublishedFinancialMetric{
  if(!row||typeof row!=='object')return false;
- const value=row as Partial<FinancialScreenMetric>;
- return value.market===market&&typeof value.symbol==='string'&&/^[1-9]\d{3}$/.test(value.symbol)&&Number.isInteger(value.period);
+ const value=row as Partial<PublishedFinancialMetric>;
+ return value.market===market&&typeof value.symbol==='string'&&/^[1-9]\d{3}$/.test(value.symbol)&&(Number.isInteger(value.period)||!!value.revenueMonth);
 }
 export const currentFinancialScreen=(market:FinancialMarket)=>retained.get(market);
 export async function cachedFinancialScreen(market:FinancialMarket){
@@ -33,13 +34,13 @@ export function requestFinancialScreen(market:FinancialMarket,refresh=false){
   if(data.market!==market||!Array.isArray(data.records)||!data.records.length)throw Error('FINANCIAL_SCREEN_EMPTY');
   const generationId=typeof data.generationId==='string'?data.generationId:null;
   if(old?.generationId&&!generationId)return old;
-  const records=new Map<string,FinancialScreenMetric>();
+  const records=new Map<string,PublishedFinancialMetric>();
   for(const row of data.records){
    if(!isFinancialRecord(row,market))continue;
    const previous=records.get(row.symbol);
-   if(!previous||row.period>=previous.period)records.set(row.symbol,row);
+   if(!previous||(row.period??0)>=(previous.period??0))records.set(row.symbol,row);
   }
-  const saved={records:[...records.values()],readAt:Date.now(),generationId};
+  const saved={records:[...records.values()],readAt:Date.now(),generationId,revenueSummary:data.revenueSummary===true};
   retained.set(market,saved);
   void financialScreenDisk(market,saved);
   return saved;

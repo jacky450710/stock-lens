@@ -1,3 +1,4 @@
+import {readNasFinancialStock} from './nas-financial-reports';
 import {stockFinancialReport} from './official-financial-reports';
 import {retainedOfficialValuation} from './official-market-fundamentals';
 import {officialCompanyProfile} from './official-market-fundamentals';
@@ -92,7 +93,7 @@ async function stockQuoteRead(symbol:string,fresh=false){
 }
 async function safeStockQuoteRead(symbol:string,fresh=false){try{return await stockQuoteRead(symbol,fresh);}catch(e){if(catalog.stocks.find(s=>s.id===symbol)?.market!=='上櫃')return {quote:null,online:{errorCode:'TWSE_SOURCE_UNAVAILABLE',httpStatus:null,networkSucceeded:false,mode:'unavailable'},attempts:[]};const failure=tpexReadFailure(e,'quote:TPEx');return {quote:null,online:{errorCode:failure.errorCode,httpStatus:failure.httpStatus,networkSucceeded:false,mode:'unavailable'},attempts:(e as any).attempts||[]};}}
 async function safePublishedStock(symbol:string){try{const saved=await publishedStockSnapshot(symbol);if(saved&&catalog.stocks.find(s=>s.id===symbol)?.market==='上櫃'){if(saved.data?.id!==symbol||saved.data?.market!=='上櫃')throw Error('TPEX_RETAINED_STOCK_IDENTITY_INVALID');trustedAnalysisHistory(saved.data.bars,symbol,'上櫃');}return saved;}catch(e){console.warn(JSON.stringify({event:'stock_retained_cache_unavailable',symbol,...tpexReadFailure(e,'read-only-cache'),persisted:false}));return null;}}
-async function pagesStockSecondary(symbol:string,market:'上市'|'上櫃',requested:string){
+async function pagesStockSecondary(symbol:string,market:'上市'|'上櫃',requested:string,refresh=false){
  if(!stockSecondaryDatasets.some(key=>key===requested))throw new MarketReaderError('MARKET_READER_REQUEST_INVALID',400);
  const date=latestCompletedDate();
  const dataset=(value:any,source:string,dataDate:string|null)=>({value,source,dataDate,status:'ready',validation:{valid:true}});
@@ -109,7 +110,9 @@ async function pagesStockSecondary(symbol:string,market:'上市'|'上櫃',reques
   if(!value||!last)throw new MarketReaderError('STOCK_INSTITUTIONAL_NOT_PUBLISHED');
   fields={institutionalHistory:value.days,institutionalDataDate:last,institutionalCalendar:value.calendarDates,datasets:{institutional:dataset(value,value.source,last)}};
  }else if(requested==='financials'){
-  fields={financialReport:await stockFinancialReport(symbol,market==='上櫃'?'TPEx':'TWSE')};
+  const code=market==='上櫃'?'TPEx':'TWSE';
+  const published=await readNasFinancialStock(symbol,code,refresh);
+  fields=published??{financialReport:await stockFinancialReport(symbol,code)};
  }else{
   fields=await readStockEtfEvidence(symbol,market,date);
  }
@@ -132,7 +135,7 @@ export async function pagesStockResource(resource:MarketResource,symbol:string,o
  const stock=catalog.stocks.find(s=>s.id===symbol);
  if(!stock||stock.market!=='上市'&&stock.market!=='上櫃')throw new MarketReaderError('MARKET_READER_SYMBOL_INVALID',400);
  const market=stock.market,force=options.get('refresh')==='1';
- if(resource==='secondary'&&options.has('dataset'))return pagesStockSecondary(symbol,market,options.get('dataset')||'');
+ if(resource==='secondary'&&options.has('dataset'))return pagesStockSecondary(symbol,market,options.get('dataset')||'',force);
  const [saved,publication]=await Promise.all([
   resource==='quote'||resource==='summary'?null:safePublishedStock(symbol),
   resource==='history'&&options.get('recordHistory')!=='1'?null:readNasStockPublication(symbol,market,force,resource==='stock'||resource==='summary').catch(()=>null),

@@ -163,4 +163,10 @@ sh run.sh fundamentals
 
 首次執行以表單 POST 依市場與季別讀取 MOPS 綜合損益表。每次請求間隔 0.75 秒，保存最近 12 季與用於換算最早單季的比較基期。新表 `financial_mops_reports` 位於既有 SQLite，保留已完成的歷史與最近一次取得的報表。重跑會跳過已存的舊季，最近兩季每 24 小時可重新讀取。若個別季別回傳空表或暫不可用，已取得的資料仍會匯出，缺欄位保留空值。執行紀錄在 `data/collector.log`。
 
-`sh run.sh fundamentals` 會直接從 SQLite 匯出 `data/fundamentals_latest.json`。`sh run.sh export` 也會一併匯出季報。主機端 `run.sh` 將檔案原子交接到既有 Cloud Sync 目錄的 `r2-sync/fundamentals_latest.json`，由原同步工作上傳私人 R2 根目錄。財報使用自己的內容版本號，不需等待行情生成新版本。若要自動更新，可在原 DSM 排程機制安排 `sh run.sh fundamentals`，避免與其他使用同一資料庫的收集工作同時執行。
+`sh run.sh fundamentals` 會直接從 SQLite 匯出季報，`sh run.sh export` 也會一併匯出。主機端 `run.sh` 將檔案交接到既有 `r2-sync/` 目錄，由原同步工作上傳私人 R2。財報使用自己的內容版本號，不需等待行情生成新版本。若要自動更新，可在原 DSM 排程機制安排 `sh run.sh fundamentals`，避免與其他使用同一資料庫的收集工作同時執行。
+
+### 近 15 個月營收與基本面分片
+
+`sh run.sh fundamentals` 同時抓取 MOPS 上市／上櫃的國內（`_0`）及國外（`_1`）Big5 月報，依市場、月份、來源記錄於 SQLite。完成的來源可續用，缺報會在下次執行補抓。
+
+`fundamentals` 和 `export` 產生 `data/fundamentals_summary.json` 與 `data/fundamentals/{TWSE|TPEx}/{前兩碼}.json`。既有 Cloud Sync 需包含這個檔案及子目錄。選股讀摘要，個股只讀對應前綴分片。舊 `fundamentals_latest.json` 可留作相容備援。同期成長或新高只依已公布且連續的月份計算，未公告月份不補零。

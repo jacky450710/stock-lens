@@ -145,6 +145,11 @@ def install(base):
                 except (ValueError,OSError,sqlite3.Error) as e:
                     print(json.dumps({'fundamentalsExportError':str(e)},ensure_ascii=False),file=sys.stderr)""")
 
+    if 'minute_batch.collect_monthly_revenue(' not in text:
+        replace('                result=minute_batch.collect_fundamentals(store.db,now)',
+                "                result=minute_batch.collect_fundamentals(store.db,now)\n"
+                "                result['monthlyRevenue']=minute_batch.collect_monthly_revenue(store.db,now)")
+
     docker_text = docker.read_text(encoding='utf-8')
     if 'COPY minute_batch.py /app/minute_batch.py' not in docker_text:
         needle = 'COPY main.py /app/main.py'

@@ -13,7 +13,7 @@ export async function screenDisk<T>(value?:T,key:'screen-latest'|'canonical-tech
 
 type FinancialDiskSnapshot={generationId:string|null;readAt:number};
 /** The pointer and one generation per market share the existing snapshots store. */
-export async function financialScreenDisk<T extends FinancialDiskSnapshot>(market:'TWSE'|'TPEx',value?:T):Promise<T|null>{
+export async function financialScreenDisk<T extends FinancialDiskSnapshot>(market:'TWSE'|'TPEx'|`stock:${string}`,value?:T):Promise<T|null>{
  const factory=globalThis.indexedDB;
  if(!factory)return null;
  let db:IDBDatabase|undefined;

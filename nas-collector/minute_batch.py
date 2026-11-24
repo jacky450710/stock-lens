@@ -998,14 +998,14 @@ def handoff_cloud_sync(config_path, fundamentals=False):
     base = config_path.parent
     cfg = json.loads(config_path.read_text())
     root = base/cfg['output_directory']
-    name = FUNDAMENTALS_FILE if fundamentals else 'premarket_latest.json'
+    name = 'fundamentals_summary.json' if fundamentals else 'premarket_latest.json'
     path = root/name
     if fundamentals and not path.is_file():
         return
     payload = path.read_bytes()
     doc = json.loads(payload)
     if fundamentals:
-        if doc.get('documentType') != 'fundamentals-history' or not doc.get('count'):
+        if doc.get('documentType') != 'fundamentals-summary' or not doc.get('count'):
             raise ValueError('FUNDAMENTALS_HANDOFF_NOT_READY')
     else:
         status = json.loads((root/'premarket_status.json').read_text())
@@ -1014,26 +1014,31 @@ def handoff_cloud_sync(config_path, fundamentals=False):
     sync = base/'r2-sync'
     if not sync.is_dir():
         raise ValueError('EXISTING_CLOUD_SYNC_DIRECTORY_REQUIRED')
-    destination = sync/name
-    if fundamentals and destination.is_file() and destination.read_bytes() == payload:
-        return
-    staged = None
-    try:
-        with tempfile.NamedTemporaryFile(dir=base, prefix='cloud-handoff-', delete=False) as handle:
-            staged = pathlib.Path(handle.name)
-            handle.write(payload)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.replace(staged, destination)
-    finally:
-        if staged is not None and staged.exists():
-            staged.unlink()
+    paths = doc['shards'] + [name] if fundamentals else [name]
+    if fundamentals and any(not re.fullmatch(r'fundamentals/(TWSE|TPEx)/[1-9]\d\.json', key)
+                            or json.loads((root/key).read_bytes()).get('generationId') != doc['generationId'] for key in doc['shards']):
+        raise ValueError('FUNDAMENTALS_SHARD_GENERATION_MISMATCH')
+    for key in paths:
+        content = payload if key == name else (root/key).read_bytes()
+        destination = sync/key
+        if fundamentals and destination.is_file() and destination.read_bytes() == content:
+            continue
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        staged = None
+        try:
+            with tempfile.NamedTemporaryFile(dir=base, prefix='cloud-handoff-', delete=False) as handle:
+                staged = pathlib.Path(handle.name)
+                handle.write(content)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(staged, destination)
+        finally:
+            if staged is not None and staged.exists():
+                staged.unlink()
     print(json.dumps({'state': 'CLOUD_SYNC_HANDOFF', 'generatedAt': doc['generatedAt'], 'remoteVerified': False}))
 
 
 MOPS_INCOME_URL = 'https://mopsov.twse.com.tw/mops/web/ajax_t163sb04'
-FUNDAMENTALS_FILE = 'fundamentals_latest.json'
-FUNDAMENTALS_MAX_BYTES = 18_000_000
 INCOME_FIELDS = {
     'revenue': r'營業收入(?:合計|淨額)?|利息淨收益及利息以外淨收益(?:合計)?|收益合計|總收益',
     'grossProfit': r'營業毛利(?:毛損)?(?:淨額)?|毛利(?:毛損)?',
@@ -1043,9 +1048,13 @@ INCOME_FIELDS = {
 }
 
 
-def parse_mops_income(html):
-    from html.parser import HTMLParser
+def nfkc(text):
     from unicodedata import normalize
+    return normalize('NFKC', text)
+
+
+def mops_tables(html):
+    from html.parser import HTMLParser
 
     class IncomeTables(HTMLParser):
         def __init__(self):
@@ -1081,20 +1090,25 @@ def parse_mops_income(html):
             elif tag == 'table':
                 self.tables.append(self.stack.pop()['rows'])
 
-    def number(value):
-        value = normalize('NFKC', value).replace(',', '').replace('−', '-').strip()
-        if value.startswith('(') and value.endswith(')'):
-            value = '-' + value[1:-1]
-        return float(value) if re.fullmatch(r'[+-]?\d+(?:\.\d+)?', value) else None
-
     parser = IncomeTables()
     parser.feed(html)
+    return parser.tables
+
+
+def mops_number(value):
+    value = nfkc(value).replace(',', '').replace('−', '-').strip()
+    if value.startswith('(') and value.endswith(')'):
+        value = '-' + value[1:-1]
+    return float(value) if re.fullmatch(r'[+-]?\d+(?:\.\d+)?', value) else None
+
+
+def parse_mops_income(html):
     records = {}
     conflicts = set()
-    for table in parser.tables:
+    for table in mops_tables(html):
         columns = {}
         for row in table:
-            labels = [re.sub(r'[\s()]', '', normalize('NFKC', value)) for value in row]
+            labels = [re.sub(r'[\s()]', '', nfkc(value)) for value in row]
             if '公司代號' in labels and any(re.fullmatch(INCOME_FIELDS['eps'], name) for name in labels):
                 columns = {'symbol': labels.index('公司代號')}
                 if '公司名稱' in labels:
@@ -1107,10 +1121,10 @@ def parse_mops_income(html):
                 continue
             if not columns or len(row) <= max(columns.values()):
                 continue
-            symbol = normalize('NFKC', row[columns['symbol']]).strip()
+            symbol = nfkc(row[columns['symbol']]).strip()
             if not re.fullmatch(r'[1-9]\d{3}', symbol):
                 continue
-            record = {key: number(row[columns[key]]) if key in columns else None for key in INCOME_FIELDS}
+            record = {key: mops_number(row[columns[key]]) if key in columns else None for key in INCOME_FIELDS}
             if all(value is None for value in record.values()):
                 continue
             record['name'] = row[columns['name']] if 'name' in columns else symbol
@@ -1183,15 +1197,13 @@ def export_fundamentals(db, root, now, api):
         (_fundamentals_period(now) - 13, _fundamentals_period(now))):
         for symbol, row in json.loads(data).items():
             cohorts[market, symbol][period] = row
-    if not cohorts:
-        return None
 
     def subtract(current, previous):
         return current - previous if current is not None and previous is not None else None
 
     def margins(row):
         revenue = row.get('revenue')
-        return [round(100 * row[field] / revenue, 8) if revenue and revenue > 0 and row.get(field) is not None else None
+        return [round(100 * row[field] / revenue, 5) if revenue and revenue > 0 and row.get(field) is not None else None
                 for field in ('grossProfit', 'operatingIncome', 'netIncome')]
 
     rates = ('grossMargin', 'operatingMargin', 'netMargin')
@@ -1234,20 +1246,157 @@ def export_fundamentals(db, root, now, api):
                        'comparisonLabel': {'qoq': '較上季', 'yoy': '較去年同期'}.get(comparison),
                        **dict(zip((key + 'Delta' for key in rates), changes)),
                        'history': list(history.values())})
-    if not stocks:
+    return write_fundamental_shards(db, root, now, api, stocks)
+
+REVENUE_FIELDS = ('revenue', 'mom', 'yoy', 'cumRevenue', 'cumYoy')
+
+
+def parse_mops_monthly_revenue(html, month):
+    heading = re.sub(r'<[^>]+>', ' ', html[:65536])
+    declared = re.search(r'(\d{3,4})\s*年\s*(\d{1,2})\s*月', heading)
+    if declared:
+        year, mon = map(int, declared.groups())
+        if f'{year + 1911 if year < 1911 else year}-{mon:02d}' != month:
+            raise ValueError('MOPS_REVENUE_MONTH_MISMATCH')
+    records = {}
+    for table in mops_tables(html):
+        headers = None
+        identifiers = []
+        for row in table:
+            labels = [re.sub(r'[\s()%]', '', nfkc(value)) for value in row]
+            if '公司代號' in labels and '當月營收' not in labels:
+                identifiers = labels[:2]
+            if '當月營收' in labels:
+                if '公司代號' not in labels:
+                    labels = identifiers + labels
+                if '公司代號' not in labels:
+                    continue
+                labels = [label for label in labels if label not in ('營業收入', '累計營業收入')]
+                headers = {key: labels.index(label) for key, label in (
+                    ('symbol', '公司代號'), ('name', '公司名稱'), ('revenue', '當月營收'),
+                    ('mom', '上月比較增減'), ('yoy', '去年同月增減'),
+                    ('cumRevenue', '當月累計營收'), ('cumYoy', '前期比較增減'),
+                ) if label in labels}
+                continue
+            if not headers or len(row) <= max(headers.values()):
+                continue
+            symbol = row[headers['symbol']].strip()
+            if not re.fullmatch(r'[1-9]\d{3}', symbol):
+                continue
+            fields = {key: mops_number(row[headers[key]]) if key in headers else None for key in REVENUE_FIELDS}
+            if fields['revenue'] is None or fields['revenue'] < 0:
+                continue
+            for key in ('revenue', 'cumRevenue'):
+                if fields[key] is not None:
+                    fields[key] = round(fields[key] * 1000)
+            records[symbol] = {**fields, 'name': row[headers['name']] if 'name' in headers else symbol}
+    return records
+
+
+def _revenue_month(now, offset):
+    year, month = divmod(now.year * 12 + now.month - 2 - offset, 12)
+    return f'{year}-{month+1:02d}'
+
+
+def collect_monthly_revenue(db, now):
+    import urllib.request
+
+    db.execute('CREATE TABLE IF NOT EXISTS financial_mops_revenue (market TEXT, month TEXT, origin INTEGER, data TEXT NOT NULL, PRIMARY KEY (market, month, origin))')
+    errors, fetched = [], 0
+    for offset in range(15):
+        month = _revenue_month(now, offset)
+        year, mon = map(int, month.split('-'))
+        for market, code in (('TWSE', 'sii'), ('TPEx', 'otc')):
+            for origin in (0, 1):
+                if db.execute('SELECT 1 FROM financial_mops_revenue WHERE market=? AND month=? AND origin=?',
+                              (market, month, origin)).fetchone():
+                    continue
+                url = f'https://mopsov.twse.com.tw/nas/t21/{code}/t21sc03_{year-1911}_{mon}_{origin}.html'
+                try:
+                    request = urllib.request.Request(url, headers={'User-Agent': 'StockLensNAS/0.3'})
+                    with urllib.request.urlopen(request, timeout=18) as response:
+                        body = response.read(4_000_001)
+                    if len(body) > 4_000_000:
+                        raise ValueError('MOPS_REVENUE_TOO_LARGE')
+                    rows = parse_mops_monthly_revenue(body.decode('big5', errors='replace'), month)
+                    if not rows:
+                        raise ValueError('MOPS_REVENUE_EMPTY')
+                    with db:
+                        db.execute('INSERT OR IGNORE INTO financial_mops_revenue VALUES (?,?,?,?)',
+                                   (market, month, origin, json.dumps(rows, ensure_ascii=False)))
+                    fetched += 1
+                except (OSError, ValueError) as error:
+                    errors.append({'market': market, 'month': month, 'origin': origin, 'error': str(error)})
+                finally:
+                    time.sleep(0.75)
+    return {'fetched': fetched, 'errors': errors}
+
+
+def write_fundamental_shards(db, root, now, api, stocks):
+    revenues = defaultdict(dict)
+    exists = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='financial_mops_revenue'").fetchone()
+    if exists:
+        for market, month, raw in db.execute('SELECT market,month,data FROM financial_mops_revenue WHERE month BETWEEN ? AND ? ORDER BY month DESC, origin',
+                                              (_revenue_month(now, 14), _revenue_month(now, 0))):
+            for symbol, row in json.loads(raw).items():
+                revenues[market, symbol][month] = row
+    entries = {(row['market'], row['symbol']): row for row in stocks}
+    summaries, shards = [], defaultdict(list)
+    for market, symbol in sorted(entries.keys() | revenues.keys()):
+        quarterly = entries.get((market, symbol), {})
+        monthly = revenues.get((market, symbol), {})
+        months = sorted(monthly, reverse=True)
+        latest_month = months[0] if months else None
+        last = monthly.get(latest_month, {})
+        name = quarterly.get('name') or last.get('name') or symbol
+        streak = high = growing = None
+        if latest_month:
+            y, m = map(int, latest_month.split('-'))
+            ref = dt.date(y + (m == 12), m % 12 + 1, 1)
+            ordered = [monthly.get(_revenue_month(ref, i)) for i in range(15)]
+            pairs = list(zip(ordered, ordered[1:]))
+            streak = 0
+            for a, b in pairs:
+                if not a or not b or a['revenue'] <= b['revenue']:
+                    break
+                streak += 1
+            if all(ordered[:3]):
+                growing = streak >= 2
+            if all(ordered[:12]):
+                high = last['revenue'] > max(row['revenue'] for row in ordered[1:12])
+
+        trend = quarterly.get('history', [])
+        current = trend[0] if trend else {}
+        fields = ('grossMargin', 'operatingMargin', 'netMargin')
+        prefix = 'cum' if quarterly.get('comparison') == 'yoy' else ''
+        selected_rates = [current.get(('cum' + key[0].upper() + key[1:]) if prefix else key) for key in fields]
+        financial = [quarterly.get('period'), quarterly.get('comparison'), quarterly.get('comparisonPeriod'),
+                     quarterly.get('threeRatesUp'), *(quarterly.get(key + 'Delta') for key in fields),
+                     *selected_rates, current.get('eps'), current.get('cumEps')]
+        revenue = [latest_month, last.get('revenue'), last.get('mom'), last.get('yoy'), streak, growing, high]
+        summaries.append([market, symbol, name, financial, revenue])
+        history = [[row['period'], *(row[key] for key in fields),
+                    row['cumGrossMargin'], row['cumOperatingMargin'], row['cumNetMargin'],
+                    row['eps'], row['cumEps'], row['netIncome'], row['cumNetIncome']] for row in trend]
+        monthly_rows = [[month, *(monthly[month][key] for key in REVENUE_FIELDS)] for month in months]
+        shards[market, symbol[:2]].append([symbol, name, financial, history, monthly_rows])
+
+    if not summaries:
         return None
-    generation = 'fundamentals-' + api['digest'](api['encoded'](stocks))[:32]
-    path = root / FUNDAMENTALS_FILE
-    if path.exists():
-        previous = json.loads(path.read_bytes())
-        if previous.get('generationId') == generation:
+    generation = 'fundamentals-' + api['digest'](api['encoded']([summaries, list(shards.items())]))[:32]
+    summary_path = root/'fundamentals_summary.json'
+    if summary_path.is_file():
+        previous = json.loads(summary_path.read_bytes())
+        if previous.get('generationId') == generation and all((root/key).is_file() for key in previous.get('shards', [])):
             return previous
-    doc = {'documentType': 'fundamentals-history', 'schemaVersion': 1, 'generationId': generation,
-           'generatedAt': now.isoformat(), 'count': len(stocks), 'stocks': stocks}
-    payload = api['encoded'](doc)
-    if len(payload) > FUNDAMENTALS_MAX_BYTES:
-        raise ValueError('FUNDAMENTALS_EXPORT_TOO_LARGE')
-    api['write'](path, payload)
+    meta = {'schemaVersion': 2, 'generationId': generation, 'generatedAt': now.isoformat()}
+    files = []
+    for (market, prefix), rows in shards.items():
+        path = f'fundamentals/{market}/{prefix}.json'
+        files.append(path)
+        api['write'](root/path, api['encoded']({**meta, 'documentType': 'fundamentals-shard', 'market': market, 'prefix': prefix, 'records': rows}))
+    doc = {**meta, 'documentType': 'fundamentals-summary', 'shards': files, 'count': len(summaries), 'records': summaries}
+    api['write'](root/'fundamentals_summary.json', api['encoded'](doc))
     return doc
 
 if __name__ == '__main__':
