@@ -144,6 +144,7 @@
   "stock-consistency.ts",
   "stock-data-diagnostics.ts",
   "stock-display.ts",
+  "stock-financial-history.ts",
   "stock-news-cache.ts",
   "stock-news.ts",
   "stock-price-limit.ts",

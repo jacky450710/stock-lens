@@ -1,7 +1,7 @@
 import {parseOfficialCsv} from './official-market-fundamentals';
 import {createOfficialPublicReader} from './official-public-read';
 import {batchMemo} from './screen-market-source';
-import {yahooQuarterlyIncome} from './yahoo-valuation-read';
+import {readStockFinancialHistory} from './stock-financial-history';
 import {stockIdentity} from './stock-universe';
 import {buildFinancialReport,fiscalPeriod,fiscalQuarter,fiscalYear,type FinancialStatement,type FinancialMarket,type FinancialReport} from './financial-report';
 
@@ -12,7 +12,7 @@ const fieldNames={
  year:/^(?:年度|年|Year)$/i,
  quarter:/^(?:季別|季度|季|Quarter)$/i,
  revenue:/^(?:營業收入(?:合計|淨額)?|利息淨收益及利息以外淨收益(?:合計)?|收益合計|總收益|OperatingRevenue)$/i,
- gross:/^(?:營業毛利(?:毛損)?(?:淨額)?|毛利(?:毛損)?|GrossProfit)$/i,
+ gross:/^(?:營業毛利(?:毛損)?(?:淨額|淨利)?|營業毛(?:利|損)淨額|毛利(?:毛損)?|GrossProfit(?:Loss)?)$/i,
  operating:/^(?:營業利益(?:損失|淨額)?|營業淨利(?:淨損)?|OperatingIncome)$/i,
  net:/^(?:本期(?:稅後)?淨利(?:淨損)?|本期(?:稅後)?損益|稅後淨利(?:淨損)?|本期純益(?:純損)?|ProfitLoss)$/i,
  eps:/^(?:基本每股盈餘(?:損失)?(?:元)?|EPS|BasicEarningsPerShare)$/i,
@@ -99,7 +99,7 @@ async function openIncome(market:FinancialMarket){
 }
 export function financialMarketReports(market:FinancialMarket){
  // At most six whole-market reads per exchange, independent of how many symbols are screened.
- return batchMemo('financial-reports-v1:'+market,async()=>{
+ return batchMemo('financial-reports-v2:'+market,async()=>{
   const open=openIncome(market);
   const readPeriods=(periods:number[])=>Promise.all(periods.map(offset=>archived(market,publishedQuarter(offset)).catch(()=>[])));
   const history=(async()=>[...await readPeriods([0,1,2]),...await readPeriods([3,4])].flat())();
@@ -122,35 +122,42 @@ export function financialMarketReports(market:FinancialMarket){
   });
  },rows=>Array.isArray(rows)&&rows.length>0);
 }
-function parseYahooStatement(raw:any,symbol:string,market:FinancialMarket,name:string):FinancialStatement|null{
- const timestamp=number(raw.endDate?.raw??raw.endDate);
- if(timestamp===null)return null;
- const date=new Date(timestamp*1000);
- if(!Number.isFinite(date.getTime()))return null;
- const month=date.getUTCMonth()+1;
- if(month%3!==0||(date.getUTCDate()!==new Date(Date.UTC(date.getUTCFullYear(),month,0)).getUTCDate()))return null;
- const period=fiscalPeriod(date.getUTCFullYear(),month/3);
- if(period>publishedQuarter(0))return null;
- const get=(value:any)=>number(value?.raw??value);
- const revenue=get(raw.totalRevenue),gross=get(raw.grossProfit),operating=get(raw.operatingIncome),net=get(raw.netIncome),eps=get(raw.basicEPS??raw.dilutedEPS);
- if(revenue===null&&net===null&&eps===null)return null;
- return {symbol,name,market,period,basis:'quarter',source:'https://finance.yahoo.com/quote/'+symbol+(market==='TPEx'?'.TWO':'.TW')+'/financials/',
-  revenue,gross,operating,net,eps,bps:null,roe:null,debtRatio:null};
-}
 export async function stockFinancialReport(symbol:string,market:FinancialMarket):Promise<FinancialReport|null>{
- const report=await financialMarketReports(market).then(rows=>rows.find(row=>row.symbol===symbol)??null).catch(()=>null);
- if(report||market!=='TPEx')return report;
- try{
-  const result=await yahooQuarterlyIncome(symbol,'上櫃');
-  const currency=result.price?.financialCurrency?.raw??result.price?.financialCurrency??result.price?.currency?.raw??result.price?.currency;
-  const name=stockIdentity(symbol)?.name??symbol;
-  const rows:FinancialStatement[]=result.incomeStatementHistoryQuarterly.incomeStatementHistory.flatMap((raw:any)=>{
-   const row=parseYahooStatement(raw,symbol,market,name);
-   if(!row)return [];
-   return [{...row,eps:currency==='TWD'?row.eps:null}];
-  });
-  // Vendor data may fill a detail card. Only exchange filings participate in the market screen.
-  const fallback=buildFinancialReport(rows);
-  return fallback?{...fallback,net:currency==='TWD'?fallback.net:null,changes:null,comparison:null,comparisonPeriod:null,threeRatesUp:null}:null;
- }catch{return null;}
+ const name=stockIdentity(symbol)?.name??symbol;
+ const [latest,finmind]=await Promise.all([
+  openIncome(market).then(rows=>rows.filter(row=>row.symbol===symbol)).catch(()=>[]),
+  readStockFinancialHistory('finmind',symbol,market,name).catch(()=>[]),
+ ]);
+ const complete=(report:FinancialReport|null)=>{
+  if(!report||report.basis!=='quarter'||(report.rateHistory?.length??0)<8)return false;
+  const periods=new Set(report.epsHistory.filter(row=>row.quarter!==null).map(row=>row.period));
+  return Array.from({length:8},(_,i)=>report.period-i).every(period=>periods.has(period))
+   &&Object.values(report.rates).every(rate=>rate!==null);
+ };
+ const rows=[...finmind,...latest];
+ const initial=buildFinancialReport(rows);
+ if(complete(initial))return initial;
+ rows.push(...await readStockFinancialHistory('yahoo',symbol,market,name).catch(()=>[]));
+ const merged=buildFinancialReport(rows);
+ if(complete(merged))return merged;
+
+ // MOPS supplies a comparable cumulative statement for missing direct quarters.
+ // Include the preceding quarter needed to derive the oldest displayed quarter.
+ const last=merged?.period??publishedQuarter(0);
+ const direct=merged?.rateHistory??[];
+ const need=new Set<number>();
+ for(let offset=0;offset<8;offset++){
+  const period=last-offset;
+  if(direct.some(row=>row.period===period&&Object.values(row.rates).every(rate=>rate!==null))&&
+   merged?.epsHistory.some(row=>row.period===period&&row.quarter!==null))continue;
+  need.add(period);
+  if(fiscalQuarter(period)>1)need.add(period-1);
+ }
+ const periods=[...need];
+ for(let i=0;i<periods.length;i+=3){
+  const batches=await Promise.all(periods.slice(i,i+3).map(period=>archived(market,period)
+   .then(statements=>statements.filter(row=>row.symbol===symbol)).catch(()=>[])));
+  rows.push(...batches.flat());
+ }
+ return buildFinancialReport(rows);
 }

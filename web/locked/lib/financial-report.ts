@@ -7,12 +7,13 @@ export type FinancialStatement = {
 };
 const rateKeys=['gross','operating','net'] as const;
 export type RateKey=typeof rateKeys[number];
-type Rates=Record<RateKey,number|null>;
+export type Rates=Record<RateKey,number|null>;
 export type FinancialReport = {
  symbol:string; name:string; market:FinancialMarket; period:number; basis:FinancialBasis; source:string;
  rates:Rates; changes:Rates|null; comparison:'qoq'|'yoy'|null; comparisonPeriod:number|null; threeRatesUp:boolean|null;
  cumulativeEps:number|null; quarterEps:number|null; net:number|null; bps:number|null; roe:number|null; debtRatio:number|null;
- epsHistory:{period:number;quarter:number|null;cumulative:number|null}[];
+ epsHistory:{period:number;quarter:number|null;cumulative:number|null;cumulativeBasis?:'reported'|'summed'}[];
+ rateHistory?:{period:number;rates:Rates;changes:Rates|null}[];
 };
 
 export type FinancialScreenMetric=Pick<FinancialReport,'symbol'|'name'|'market'|'period'|'changes'|'comparison'|'threeRatesUp'|'rates'|'cumulativeEps'|'quarterEps'>;
@@ -42,24 +43,55 @@ function compare(current:FinancialStatement,previous?:FinancialStatement|null){
  if(!rateKeys.some(key=>a[key]!==null&&b[key]!==null))return null;
  return {gross:difference(a.gross,b.gross),operating:difference(a.operating,b.operating),net:difference(a.net,b.net)};
 }
+/** Keep each income statement intact when there are multiple sources for a fiscal period. */
+function byCoverage(rows:FinancialStatement[]){
+ const best=new Map<number,FinancialStatement>();
+ const coverage=(row:FinancialStatement)=>[row.revenue,row.gross,row.operating,row.net,row.eps].filter(n=>n!==null).length;
+ for(const row of rows){
+  const previous=best.get(row.period);
+  if(!previous||coverage(row)>coverage(previous))best.set(row.period,row);
+ }
+ return best;
+}
 export function buildFinancialReport(rows:FinancialStatement[]):FinancialReport|null{
  if(!rows.length)return null;
- const byPeriod=new Map(rows.map(row=>[row.period,row])),period=Math.max(...byPeriod.keys()),latest=byPeriod.get(period);
- if(!latest)return null;
- const quarter=(p:number)=>{const row=byPeriod.get(p);return row?makeQuarter(row,byPeriod.get(p-1)):null;};
- const currentQuarter=quarter(period),priorQuarter=quarter(period-1);
- const lastYear=byPeriod.get(period-4),qoq=currentQuarter&&compare(currentQuarter,priorQuarter);
- const yoy=compare(latest,lastYear);
- const complete=(change:Rates|null)=>!!change&&rateKeys.every(key=>change[key]!==null);
- const useQuarter=!!currentQuarter&&(complete(qoq)||!complete(yoy)&&!!qoq);
- const current=useQuarter?currentQuarter!:latest,changes=useQuarter?qoq:yoy;
- const epsHistory=Array.from({length:4},(_,index)=>{
-  const p=period-index,row=byPeriod.get(p);
-  return {period:p,quarter:quarter(p)?.eps??null,cumulative:row?.basis==='cumulative'?row.eps:null};
+ const whole=byCoverage(rows.filter(row=>row.basis==='cumulative'));
+ const quarters=byCoverage(rows.filter(row=>row.basis==='quarter'));
+ const period=Math.max(...whole.keys(),...quarters.keys());
+ const quarter=(p:number)=>{
+  const direct=quarters.get(p),reported=whole.get(p),derived=reported?makeQuarter(reported,whole.get(p-1)):null;
+  if(!direct)return derived;
+  if(!derived)return direct;
+  // Prefer the directly reported single quarter when coverage is equal.
+  return byCoverage([direct,derived]).get(p)!;
+ };
+ const cumulativeEps=(p:number)=>{
+  const reported=whole.get(p)?.eps;
+  if(reported!=null)return {eps:reported,basis:'reported' as const};
+  const count=fiscalQuarter(p);
+  const parts=Array.from({length:count},(_,i)=>quarter(p-i)?.eps??null);
+  if(parts.some(eps=>eps===null))return {eps:null,basis:undefined};
+  return {eps:parts.reduce<number>((sum,eps)=>sum+(eps??0),0),basis:'summed' as const};
+ };
+ const latestQuarter=quarter(period);
+ // A partial single quarter with no computable rates must not displace the published YTD metrics.
+ const useQuarter=latestQuarter&&Object.values(rates(latestQuarter)).some(value=>value!==null);
+ const current=(useQuarter?latestQuarter:whole.get(period)||latestQuarter)!;
+ const qoq=latestQuarter?compare(latestQuarter,quarter(period-1)):null;
+ const changes=useQuarter?qoq:compare(current,whole.get(period-4));
+ const hasQoq=!!qoq&&rateKeys.every(key=>qoq[key]!==null);
+ const epsHistory=Array.from({length:12},(_,index)=>{
+  const p=period-index,cumulative=cumulativeEps(p);
+  return {period:p,quarter:quarter(p)?.eps??null,cumulative:cumulative.eps,cumulativeBasis:cumulative.basis};
  }).filter(row=>row.quarter!==null||row.cumulative!==null);
- return {symbol:latest.symbol,name:latest.name,market:latest.market,period,basis:current.basis,source:latest.source,
+ const rateHistory=Array.from({length:8},(_,index)=>{
+  const p=period-index,row=quarter(p);
+  return row?{period:p,rates:rates(row),changes:compare(row,quarter(p-1))}:null;
+ }).filter(row=>row!==null&&Object.values(row.rates).some(value=>value!==null));
+ const latest=whole.get(period)||current;
+ return {symbol:latest.symbol,name:latest.name,market:latest.market,period,basis:current.basis,source:current.source,
   rates:rates(current),changes,comparison:changes?(useQuarter?'qoq':'yoy'):null,comparisonPeriod:changes?period-(useQuarter?1:4):null,
-  threeRatesUp:complete(changes)?rateKeys.every(key=>changes![key]!>0):null,
-  cumulativeEps:latest.basis==='cumulative'?latest.eps:null,quarterEps:currentQuarter?.eps??null,
-  net:current.net,bps:latest.bps,roe:current.roe,debtRatio:latest.debtRatio,epsHistory};
+  threeRatesUp:hasQoq?rateKeys.every(key=>qoq![key]!>0):null,
+  cumulativeEps:cumulativeEps(period).eps,quarterEps:latestQuarter?.eps??null,
+  net:current.net,bps:latest.bps,roe:current.roe,debtRatio:latest.debtRatio,epsHistory,rateHistory};
 }

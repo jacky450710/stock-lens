@@ -28,3 +28,12 @@ html[data-theme=dark] :is(.three-rates-badge,.stock-signal-tags .three-rates-bad
 .fund-financial-aux dd{margin:2px 0 0;font-weight:650}
 .fund-eps-table caption{text-align:left;font-size:.84rem;font-weight:650;padding:7px 0 4px}
 .fund-eps-table td,.fund-eps-table th{white-space:normal}
+
+.fund-eps-table small{display:block;font-size:.68rem;line-height:1.35}
+.fund-eps-table tr[data-latest=true]{background:color-mix(in srgb,#26b999 11%,transparent);font-weight:700}
+.fund-trend-table caption{color:var(--foreground)}
+.fund-eps-history{margin-top:10px}
+.fund-eps-history h3{font-size:.86rem;margin:0}
+.fund-eps-mode{display:inline-flex;gap:2px;padding:2px;border:1px solid var(--border);border-radius:8px}
+.fund-eps-mode button{font:inherit;font-size:.75rem;padding:4px 10px;color:var(--muted-foreground);background:transparent;border:0;border-radius:6px;cursor:pointer}
+.fund-eps-mode button[aria-pressed=true]{background:color-mix(in srgb,#26b999 22%,var(--card));color:var(--foreground);font-weight:700}

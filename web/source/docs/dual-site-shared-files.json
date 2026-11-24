@@ -277,6 +277,7 @@
     "lib/stock-data-diagnostics.ts",
     "lib/stock-detail-priority.ts",
     "lib/stock-display.ts",
+    "lib/stock-financial-history.ts",
     "lib/stock-flow-replay.ts",
     "lib/stock-news-cache.ts",
     "lib/stock-news.ts",
