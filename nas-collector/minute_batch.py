@@ -989,7 +989,7 @@ def premarket(cfg, base, api):
 
 
 
-def handoff_premarket(config_path):
+def handoff_cloud_sync(config_path, fundamentals=False):
     """Host-side handoff to the existing Cloud Sync source; never mounts SQLite or credentials elsewhere."""
     import hashlib
     import os
@@ -998,30 +998,260 @@ def handoff_premarket(config_path):
     base = config_path.parent
     cfg = json.loads(config_path.read_text())
     root = base/cfg['output_directory']
-    status = json.loads((root/'premarket_status.json').read_text())
-    payload = (root/'premarket_latest.json').read_bytes()
+    name = FUNDAMENTALS_FILE if fundamentals else 'premarket_latest.json'
+    path = root/name
+    if fundamentals and not path.is_file():
+        return
+    payload = path.read_bytes()
     doc = json.loads(payload)
-    if status.get('state') != 'READY_FOR_CLOUD_SYNC' or hashlib.sha256(payload).hexdigest() != status.get('sha256') or doc.get('generatedAt') != status.get('generatedAt') or doc.get('documentType') != 'premarket-summary':
-        raise ValueError('PREMARKET_HANDOFF_NOT_READY_KEEP_PREVIOUS')
+    if fundamentals:
+        if doc.get('documentType') != 'fundamentals-history' or not doc.get('count'):
+            raise ValueError('FUNDAMENTALS_HANDOFF_NOT_READY')
+    else:
+        status = json.loads((root/'premarket_status.json').read_text())
+        if status.get('state') != 'READY_FOR_CLOUD_SYNC' or hashlib.sha256(payload).hexdigest() != status.get('sha256') or doc.get('generatedAt') != status.get('generatedAt') or doc.get('documentType') != 'premarket-summary':
+            raise ValueError('PREMARKET_HANDOFF_NOT_READY_KEEP_PREVIOUS')
     sync = base/'r2-sync'
     if not sync.is_dir():
         raise ValueError('EXISTING_CLOUD_SYNC_DIRECTORY_REQUIRED')
+    destination = sync/name
+    if fundamentals and destination.is_file() and destination.read_bytes() == payload:
+        return
     staged = None
     try:
-        with tempfile.NamedTemporaryFile(dir=root, prefix='premarket-publish-', delete=False) as handle:
+        with tempfile.NamedTemporaryFile(dir=base, prefix='cloud-handoff-', delete=False) as handle:
             staged = pathlib.Path(handle.name)
             handle.write(payload)
             handle.flush()
             os.fsync(handle.fileno())
-        os.replace(staged, sync/'premarket_latest.json')
+        os.replace(staged, destination)
     finally:
         if staged is not None and staged.exists():
             staged.unlink()
     print(json.dumps({'state': 'CLOUD_SYNC_HANDOFF', 'generatedAt': doc['generatedAt'], 'remoteVerified': False}))
 
 
+MOPS_INCOME_URL = 'https://mopsov.twse.com.tw/mops/web/ajax_t163sb04'
+FUNDAMENTALS_FILE = 'fundamentals_latest.json'
+FUNDAMENTALS_MAX_BYTES = 18_000_000
+INCOME_FIELDS = {
+    'revenue': r'營業收入(?:合計|淨額)?|利息淨收益及利息以外淨收益(?:合計)?|收益合計|總收益',
+    'grossProfit': r'營業毛利(?:毛損)?(?:淨額)?|毛利(?:毛損)?',
+    'operatingIncome': r'營業利益(?:損失|淨額)?|營業淨利(?:淨損)?',
+    'netIncome': r'本期(?:稅後)?淨利(?:淨損)?|本期(?:稅後)?損益|稅後淨利(?:淨損)?',
+    'eps': r'基本每股盈餘(?:損失)?(?:元)?|每股盈餘(?:元)?',
+}
+
+
+def parse_mops_income(html):
+    from html.parser import HTMLParser
+    from unicodedata import normalize
+
+    class IncomeTables(HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.tables = []
+            self.stack = []
+
+        def handle_starttag(self, tag, attrs):
+            if tag == 'table':
+                self.stack.append({'rows': [], 'row': None, 'cell': None})
+            if not self.stack:
+                return
+            level = self.stack[-1]
+            if tag == 'tr':
+                level['row'] = []
+            elif tag in ('th', 'td') and level['row'] is not None:
+                level['cell'] = []
+
+        def handle_data(self, data):
+            if self.stack and self.stack[-1]['cell'] is not None:
+                self.stack[-1]['cell'].append(data)
+
+        def handle_endtag(self, tag):
+            if not self.stack:
+                return
+            level = self.stack[-1]
+            if tag in ('th', 'td') and level['cell'] is not None:
+                level['row'].append(''.join(level['cell']).strip())
+                level['cell'] = None
+            elif tag == 'tr' and level['row'] is not None:
+                level['rows'].append(level['row'])
+                level['row'] = None
+            elif tag == 'table':
+                self.tables.append(self.stack.pop()['rows'])
+
+    def number(value):
+        value = normalize('NFKC', value).replace(',', '').replace('−', '-').strip()
+        if value.startswith('(') and value.endswith(')'):
+            value = '-' + value[1:-1]
+        return float(value) if re.fullmatch(r'[+-]?\d+(?:\.\d+)?', value) else None
+
+    parser = IncomeTables()
+    parser.feed(html)
+    records = {}
+    conflicts = set()
+    for table in parser.tables:
+        columns = {}
+        for row in table:
+            labels = [re.sub(r'[\s()]', '', normalize('NFKC', value)) for value in row]
+            if '公司代號' in labels and any(re.fullmatch(INCOME_FIELDS['eps'], name) for name in labels):
+                columns = {'symbol': labels.index('公司代號')}
+                if '公司名稱' in labels:
+                    columns['name'] = labels.index('公司名稱')
+                for key, pattern in INCOME_FIELDS.items():
+                    for index, label in enumerate(labels):
+                        if re.fullmatch(pattern, label):
+                            columns[key] = index
+                            break
+                continue
+            if not columns or len(row) <= max(columns.values()):
+                continue
+            symbol = normalize('NFKC', row[columns['symbol']]).strip()
+            if not re.fullmatch(r'[1-9]\d{3}', symbol):
+                continue
+            record = {key: number(row[columns[key]]) if key in columns else None for key in INCOME_FIELDS}
+            if all(value is None for value in record.values()):
+                continue
+            record['name'] = row[columns['name']] if 'name' in columns else symbol
+            if symbol in records and records[symbol] != record:
+                conflicts.add(symbol)
+            else:
+                records[symbol] = record
+    return {symbol: row for symbol, row in records.items() if symbol not in conflicts}
+
+
+def _fundamentals_period(now):
+    return now.year * 4 + (now.month - 1) // 3 - 1
+
+
+def _fundamentals_table(db):
+    db.execute('CREATE TABLE IF NOT EXISTS financial_mops_reports (market TEXT NOT NULL, period INTEGER NOT NULL, collected_at TEXT NOT NULL, data TEXT NOT NULL, PRIMARY KEY (market, period))')
+
+
+def collect_fundamentals(db, now):
+    import urllib.request
+
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *args):
+            return None
+
+    opener = urllib.request.build_opener(NoRedirect())
+    _fundamentals_table(db)
+    latest = _fundamentals_period(now)
+    errors, fetched, retained = [], 0, 0
+    # An extra cumulative statement supplies the base for the oldest requested single quarter.
+    for period in range(latest, latest - 14, -1):
+        for market, code in (('TWSE', 'sii'), ('TPEx', 'otc')):
+            old = db.execute('SELECT collected_at,data FROM financial_mops_reports WHERE market=? AND period=?', (market, period)).fetchone()
+            if old and (period < latest - 1 or now - dt.datetime.fromisoformat(old[0]) < dt.timedelta(hours=24)):
+                retained += 1
+                continue
+            data = urllib.parse.urlencode(dict(encodeURIComponent=1, step=1, firstin=1, off=1, isQuery='Y',
+                                                TYPEK=code, year=period // 4 - 1911, season=f'{period % 4 + 1:02d}')).encode()
+            request = urllib.request.Request(MOPS_INCOME_URL, data=data, headers={
+                'Content-Type': 'application/x-www-form-urlencoded', 'Accept': 'text/html',
+                'Origin': 'https://mopsov.twse.com.tw', 'Referer': 'https://mopsov.twse.com.tw/mops/web/t163sb04',
+                'User-Agent': 'StockLensNAS/0.3 (financial filings collector)'})
+            try:
+                with opener.open(request, timeout=18) as response:
+                    body = response.read(4_000_001)
+                    if len(body) > 4_000_000:
+                        raise ValueError('MOPS_RESPONSE_TOO_LARGE')
+                    html = body.decode(response.headers.get_content_charset() or 'utf-8-sig')
+                rows = parse_mops_income(html)
+                if not rows:
+                    raise ValueError('MOPS_NO_FINANCIAL_ROWS')
+                if old:
+                    rows = {**json.loads(old[1]), **rows}
+                with db:
+                    db.execute('INSERT OR REPLACE INTO financial_mops_reports VALUES (?,?,?,?)',
+                               (market, period, now.isoformat(), json.dumps(rows, ensure_ascii=False)))
+                fetched += 1
+            except (OSError, ValueError, LookupError) as error:
+                errors.append({'market': market, 'period': period, 'error': str(error)})
+            finally:
+                time.sleep(0.75)
+    return {'fetched': fetched, 'retained': retained, 'errors': errors}
+
+
+def export_fundamentals(db, root, now, api):
+    _fundamentals_table(db)
+    cohorts = defaultdict(dict)
+    for market, period, data in db.execute(
+        'SELECT market,period,data FROM financial_mops_reports WHERE period BETWEEN ? AND ? ORDER BY period DESC',
+        (_fundamentals_period(now) - 13, _fundamentals_period(now))):
+        for symbol, row in json.loads(data).items():
+            cohorts[market, symbol][period] = row
+    if not cohorts:
+        return None
+
+    def subtract(current, previous):
+        return current - previous if current is not None and previous is not None else None
+
+    def margins(row):
+        revenue = row.get('revenue')
+        return [round(100 * row[field] / revenue, 8) if revenue and revenue > 0 and row.get(field) is not None else None
+                for field in ('grossProfit', 'operatingIncome', 'netIncome')]
+
+    rates = ('grossMargin', 'operatingMargin', 'netMargin')
+    stocks = []
+    for (market, symbol), periods in sorted(cohorts.items()):
+        latest = max(periods)
+        lower = latest - 11
+        if latest < _fundamentals_period(now) - 11:
+            continue
+        history = {}
+        for period, cumulative in periods.items():
+            if period < lower:
+                continue
+            q1 = period % 4 == 0
+            previous = periods.get(period - 1, {})
+            quarter = {field: cumulative.get(field) if q1 else subtract(cumulative.get(field), previous.get(field))
+                       for field in INCOME_FIELDS}
+            history[period] = {
+                'period': period, **dict(zip(rates, margins(quarter))), 'eps': quarter['eps'],
+                **dict(zip(('cumGrossMargin', 'cumOperatingMargin', 'cumNetMargin'), margins(cumulative))),
+                'cumEps': cumulative.get('eps'),
+                'netIncome': None if quarter['netIncome'] is None else quarter['netIncome'] * 1000,
+                'cumNetIncome': None if cumulative.get('netIncome') is None else cumulative['netIncome'] * 1000,
+            }
+        current = history[latest]
+        comparison = comparison_period = None
+        changes = [None] * 3
+        for mode, past, keys in (
+            ('qoq', latest - 1, rates),
+            ('yoy', latest - 4, ('cumGrossMargin', 'cumOperatingMargin', 'cumNetMargin')),
+        ):
+            previous = history.get(past, {})
+            values = [subtract(current.get(key), previous.get(key)) for key in keys]
+            if all(value is not None for value in values):
+                comparison, comparison_period, changes = mode, past, [round(value, 8) for value in values]
+                break
+        stocks.append({'symbol': symbol, 'name': periods[latest]['name'], 'market': market, 'period': latest,
+                       'threeRatesUp': all(value > 0 for value in changes) if comparison else None,
+                       'comparison': comparison, 'comparisonPeriod': comparison_period,
+                       'comparisonLabel': {'qoq': '較上季', 'yoy': '較去年同期'}.get(comparison),
+                       **dict(zip((key + 'Delta' for key in rates), changes)),
+                       'history': list(history.values())})
+    if not stocks:
+        return None
+    generation = 'fundamentals-' + api['digest'](api['encoded'](stocks))[:32]
+    path = root / FUNDAMENTALS_FILE
+    if path.exists():
+        previous = json.loads(path.read_bytes())
+        if previous.get('generationId') == generation:
+            return previous
+    doc = {'documentType': 'fundamentals-history', 'schemaVersion': 1, 'generationId': generation,
+           'generatedAt': now.isoformat(), 'count': len(stocks), 'stocks': stocks}
+    payload = api['encoded'](doc)
+    if len(payload) > FUNDAMENTALS_MAX_BYTES:
+        raise ValueError('FUNDAMENTALS_EXPORT_TOO_LARGE')
+    api['write'](path, payload)
+    return doc
+
 if __name__ == '__main__':
     import sys
-    if len(sys.argv) != 3 or sys.argv[1] != '--premarket-handoff':
-        raise SystemExit('Use --premarket-handoff /path/to/config.json')
-    handoff_premarket(sys.argv[2])
+    if len(sys.argv) != 3 or sys.argv[1] not in {'--premarket-handoff', '--fundamentals-handoff'}:
+        raise SystemExit('Use --premarket-handoff or --fundamentals-handoff /path/to/config.json')
+    handoff_cloud_sync(sys.argv[2], fundamentals=sys.argv[1] == '--fundamentals-handoff')

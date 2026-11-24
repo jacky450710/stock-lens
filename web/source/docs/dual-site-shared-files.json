@@ -202,6 +202,7 @@
     "lib/nas-analytics-disk.ts",
     "lib/nas-analytics.ts",
     "lib/nas-dashboard-source.ts",
+    "lib/nas-financial-reports.ts",
     "lib/nas-flow-fallback.ts",
     "lib/nas-fund-flow.ts",
     "lib/nas-institutional-reader.ts",

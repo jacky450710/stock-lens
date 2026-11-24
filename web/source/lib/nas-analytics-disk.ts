@@ -10,3 +10,34 @@ export async function readAnalyticsDisk(factory=globalThis.indexedDB):Promise<Di
 export async function writeAnalyticsDisk(record:DiskAnalytics,factory=globalThis.indexedDB){if(!factory||!validDiskAnalytics(record))return false;let db:IDBDatabase|undefined;try{db=await open(factory);const d=db;return await new Promise<boolean>(resolve=>{const tx=d.transaction(STORE,'readwrite');tx.objectStore(STORE).put(record,'latest');tx.oncomplete=()=>resolve(true);tx.onerror=()=>resolve(false);tx.onabort=()=>resolve(false);});}catch{return false;}finally{db?.close();}}
 /** Separate bounded public screening record; never touches the121-shard snapshot. */
 export async function screenDisk<T>(value?:T,key:'screen-latest'|'canonical-tech'|'financials-TWSE'|'financials-TPEx'='screen-latest'):Promise<T|null>{const factory=globalThis.indexedDB;if(!factory)return null;let db:IDBDatabase|undefined;try{db=await open(factory);const d=db;return await new Promise(resolve=>{const tx=d.transaction(STORE,value===undefined?'readonly':'readwrite'),q=value===undefined?tx.objectStore(STORE).get(key):tx.objectStore(STORE).put(value,key);let result:T|null=null;q.onsuccess=()=>{result=value===undefined?q.result??null:value;};tx.oncomplete=()=>resolve(result);tx.onerror=()=>resolve(null);tx.onabort=()=>resolve(null);});}catch{return null;}finally{db?.close();}}
+
+type FinancialDiskSnapshot={generationId:string|null;readAt:number};
+/** The pointer and one generation per market share the existing snapshots store. */
+export async function financialScreenDisk<T extends FinancialDiskSnapshot>(market:'TWSE'|'TPEx',value?:T):Promise<T|null>{
+ const factory=globalThis.indexedDB;
+ if(!factory)return null;
+ let db:IDBDatabase|undefined;
+ try{
+  db=await open(factory);
+  const connection=db;
+  return await new Promise(resolve=>{
+   const tx=connection.transaction(STORE,value?'readwrite':'readonly'),store=tx.objectStore(STORE),pointer='financials-'+market+'-generation';
+   let data:T|null=null;
+   const current=store.get(pointer);
+   current.onsuccess=()=>{
+    const old=typeof current.result==='string'?current.result:null;
+    if(value){
+     const key='financials-'+market+':'+(value.generationId??'fallback');
+     store.put(value,key);
+     store.put(key,pointer);
+     if(old&&old!==key)store.delete(old);
+    }else if(old){
+     const record=store.get(old);
+     record.onsuccess=()=>{data=record.result??null;};
+    }
+   };
+   tx.oncomplete=()=>resolve(data);
+   tx.onerror=tx.onabort=()=>resolve(null);
+  });
+ }catch{return null;}finally{db?.close();}
+}

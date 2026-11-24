@@ -1,3 +1,4 @@
+import {readNasStockFinancialReport} from './nas-financial-reports';
 import {parseOfficialCsv} from './official-market-fundamentals';
 import {createOfficialPublicReader} from './official-public-read';
 import {batchMemo} from './screen-market-source';
@@ -123,6 +124,8 @@ export function financialMarketReports(market:FinancialMarket){
  },rows=>Array.isArray(rows)&&rows.length>0);
 }
 export async function stockFinancialReport(symbol:string,market:FinancialMarket):Promise<FinancialReport|null>{
+ const published=await readNasStockFinancialReport(symbol,market);
+ if(published)return published;
  const name=stockIdentity(symbol)?.name??symbol;
  const [latest,finmind]=await Promise.all([
   openIncome(market).then(rows=>rows.filter(row=>row.symbol===symbol)).catch(()=>[]),

@@ -150,3 +150,17 @@ sh run.sh export
 期交所 MIS 的 `MarketType=1` 回傳夜盤開盤日 `CDate`。`CTime` 早於 06:00 時，實際成交日為開盤日加一日。交易日為開盤日之後的第一個台股交易日，依收集器保存的官方行事曆跳過已知休市日。輸出 `quoteAt` 為台北實際成交時間，`date`／`tradeDate` 為歸屬交易日。
 
 例如 `TXFL6-M` 的 `CDate=20261120`、`CTime=045959`，成交時間為 `2026-11-21 04:59:59`，歸屬 `2026-11-23`。月契約依代碼辨識，現貨和價差單會排除。`Status=TC` 或該夜盤已過 05:00 時標為收盤。MIS 的有效近月交易日與日報相同或更新時採用 MIS 報價。
+
+### 全市場季報與三率三升
+
+更新本目錄的 `minute_batch.py` 和 `install-minute-batch.py` 後，在既有收集器目錄執行：
+
+```sh
+python3 install-minute-batch.py .
+docker compose build collector
+sh run.sh fundamentals
+```
+
+首次執行以表單 POST 依市場與季別讀取 MOPS 綜合損益表。每次請求間隔 0.75 秒，保存最近 12 季與用於換算最早單季的比較基期。新表 `financial_mops_reports` 位於既有 SQLite，保留已完成的歷史與最近一次取得的報表。重跑會跳過已存的舊季，最近兩季每 24 小時可重新讀取。若個別季別回傳空表或暫不可用，已取得的資料仍會匯出，缺欄位保留空值。執行紀錄在 `data/collector.log`。
+
+`sh run.sh fundamentals` 會直接從 SQLite 匯出 `data/fundamentals_latest.json`。`sh run.sh export` 也會一併匯出季報。主機端 `run.sh` 將檔案原子交接到既有 Cloud Sync 目錄的 `r2-sync/fundamentals_latest.json`，由原同步工作上傳私人 R2 根目錄。財報使用自己的內容版本號，不需等待行情生成新版本。若要自動更新，可在原 DSM 排程機制安排 `sh run.sh fundamentals`，避免與其他使用同一資料庫的收集工作同時執行。

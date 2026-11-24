@@ -82,6 +82,7 @@
   "nas-analysis-shard.ts",
   "nas-analytics.ts",
   "nas-dashboard-source.ts",
+  "nas-financial-reports.ts",
   "nas-institutional-reader.ts",
   "nas-market-snapshot.ts",
   "nas-page-fetch.ts",

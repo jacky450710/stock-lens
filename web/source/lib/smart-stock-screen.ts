@@ -69,7 +69,7 @@ export function smartStockFacts(snapshot:TodaySnapshot|null,stocks:TodayStock[],
  if(numeric(m?.pe))truth.pe=m.pe>0&&m.pe<15;if(numeric(m?.pb))truth.pb=m.pb>0&&m.pb<1.5;if(numeric(m?.yield))truth.yield=m.yield>4;if(numeric(m?.yoy)){truth.yoy=m.yoy>20;truth.yoy50=m.yoy>50;}if(typeof m?.revenueGrowing==='boolean')truth.growing=m.revenueGrowing;if(typeof m?.revenueHigh12==='boolean')truth.revenueHigh=m.revenueHigh12;
  const financial=m?.financial;
  let financialTag='';
- if(financial?.comparison==='qoq'&&typeof financial.threeRatesUp==='boolean'){
+ if((financial?.comparison==='qoq'||financial?.comparison==='yoy')&&typeof financial.threeRatesUp==='boolean'){
   const changes=financial.changes;
   if(numeric(changes?.gross)&&numeric(changes.operating)&&numeric(changes.net)){
    truth.threeRatesUp=financial.threeRatesUp;

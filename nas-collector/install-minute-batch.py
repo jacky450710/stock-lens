@@ -124,6 +124,27 @@ def install(base):
     if old_daily_call in text:
         replace(old_daily_call, 'minute_batch.export_daily_technicals(store,meta,globals(),market_dates)')
 
+    if "sub.add_parser('fundamentals')" not in text:
+        replace("    sub.add_parser('premarket');", "    sub.add_parser('fundamentals');sub.add_parser('premarket');")
+        replace("        try:\n            if args.command=='backup':",
+                """        try:
+            if args.command=='fundamentals':
+                import minute_batch
+                now=dt.datetime.now(TZ)
+                result=minute_batch.collect_fundamentals(store.db,now)
+                report=minute_batch.export_fundamentals(store.db,path('output_directory'),now,globals())
+                print(json.dumps({**result,'generationId':report['generationId'] if report else None},ensure_ascii=False))
+                if report is None:raise Invalid('FUNDAMENTALS_NOT_AVAILABLE')
+                return
+            if args.command=='backup':""")
+        replace("            elif args.command=='export':",
+                """            elif args.command=='export':
+                import minute_batch
+                try:
+                    minute_batch.export_fundamentals(store.db,path('output_directory'),dt.datetime.now(TZ),globals())
+                except (ValueError,OSError,sqlite3.Error) as e:
+                    print(json.dumps({'fundamentalsExportError':str(e)},ensure_ascii=False),file=sys.stderr)""")
+
     docker_text = docker.read_text(encoding='utf-8')
     if 'COPY minute_batch.py /app/minute_batch.py' not in docker_text:
         needle = 'COPY main.py /app/main.py'
@@ -141,6 +162,18 @@ def install(base):
             '  docker compose run --rm --no-deps collector "$@" >> data/collector.log 2>&1\n'
             '  python3 minute_batch.py --premarket-handoff config.json >> data/collector.log 2>&1\n'
             '  exit 0\nfi\n' + command)
+
+    if '--fundamentals-handoff' not in run_text:
+        command = 'exec docker compose run --rm --no-deps collector "$@" >> data/collector.log 2>&1'
+        if run_text.count(command) != 1:
+            raise SystemExit('run.sh entry differs; no source was changed.')
+        run_text = run_text.replace(command,
+            'case "${1:-}" in\n'
+            '  fundamentals|export|run)\n'
+            '    docker compose run --rm --no-deps collector "$@" >> data/collector.log 2>&1\n'
+            '    for arg in "$@"; do [ "$arg" != --local-only-export ] || exit 0; done\n'
+            '    python3 minute_batch.py --fundamentals-handoff config.json >> data/collector.log 2>&1\n'
+            '    exit 0 ;;\nesac\n' + command)
 
     module_text = source.read_text(encoding='utf-8')
     ast.parse(text, filename=str(main))
@@ -165,7 +198,7 @@ def install(base):
             finally:
                 if staged.exists():
                     staged.unlink()
-    print('Minute and premarket integration ready. Rebuild the collector image to apply the TAIFEX MIS opening-date and monthly-contract mapping.')
+    print('Minute, premarket and fundamentals integration ready. Rebuild the collector image.')
 
 
 if __name__ == '__main__':
