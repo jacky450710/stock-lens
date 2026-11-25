@@ -14,3 +14,10 @@ This candidate does not deploy either site, run a NAS job, or migrate D1.
 2. After deployment and NAS republish, compare 0050 OHLCV, 2330 T86 shares, 15/60 K target vs per-stock session, and 3272/7782/8092 October revenue against the official sources. Recheck 6488 as an unchanged TPEx control.
 3. Verify 0050 quote-only does not deduct quota, and that expired minute data remains visible but cannot count as a current stock-screen result.
 4. Do not claim corrected production data until the version is live and a current-generation read passes.
+
+## 0050 and technical chart follow-up
+
+- Public production retest: primary, summary and quote returned 503; Yahoo day K ended on 2026-11-24 and the site's default published 15/60-minute reads did not have an ETF shard.
+- On the candidate, the official current-session quote and recent day K can use bounded, date- and symbol-validated TWSE monthly reports. Recent fallback replaces the entire short series, not one row in a differently scoped volume series. The chart shows the exact fallback range. Captured official reports yield 78 bars spanning 2026-08-03 to 2026-11-25; last close NT$90.30 and volume 464,126,099 shares. This does not certify earlier or adjusted history. NAS remains first for published data; a missing listed-ETF minute shard can use the existing validated provider read with a source/date label and existing restrictions.
+- The technical tab places volume analysis directly below the main K-line chart. KD has a fixed 0–100 scale, 20/80 guides, independently styled traces and recent crossover context. Analysis formulas and membership logic are unchanged.
+- Verified browser render at 390 and 1280 px using the real app components and captured/route-tested 0050 responses; checked day, week, 15-minute and 60-minute switching. Before declaring production fixed, repeat on deployed Source and on an authorized Locked account, including quota behavior.

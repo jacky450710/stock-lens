@@ -1,6 +1,6 @@
 import {officialPublicRead} from './official-public-read';
 import {validateLiveQuote} from './live-market';
-import {latestCompletedDate} from './data-integrity';
+import {latestCompletedDate,validDate} from './data-integrity';
 import {officialIntegerUnits} from './official-unit-integer';
 import {normalizeTradeDate,marketNumber} from './canonical-market';
 import type {Bar} from './analysis';
@@ -35,18 +35,57 @@ export async function officialPriceHistory(symbol:string,market:string){
 }
 
 /** Narrow, official closing-quote fallback for listed ETFs outside the NAS equity universe. */
+export function isListedEtfPriceSymbol(symbol:string,market:string){
+ return market==='上市'&&/^00[0-9]{2,4}$/.test(symbol);
+}
+async function readListedEtfMonth(symbol:string,requestedDate:string,through:string,read:typeof officialPublicRead,allowAlias=true){
+ const query='?date='+requestedDate.replaceAll('-','')+'&response=json&stockNo='+symbol;
+ const month=requestedDate.slice(0,7);
+ for(const path of allowAlias?['/rwd/zh/afterTrading/STOCK_DAY','/exchangeReport/STOCK_DAY']:['/rwd/zh/afterTrading/STOCK_DAY']){
+  const url='https://www.twse.com.tw'+path+query;
+  try{
+   const payload=await read(url,'json',allowAlias?3500:3000);
+   if(payload?.stat!=='OK'||String(payload.title||'').trim().split(/\s+/)[1]!==symbol||
+      payload.date!=null&&!String(payload.date).startsWith(month.replaceAll('-','')))continue;
+   const bars=parseOfficialPriceMonth(payload,month,'上市').filter(r=>r.date<=through).sort((a,b)=>a.date.localeCompare(b.date));
+   if(!bars.length||new Set(bars.map(row=>row.date)).size!==bars.length||
+      bars.some(row=>row.low<=0||!Number.isSafeInteger(row.volume)))continue;
+   return {url,bars};
+  }catch(error){
+   // A denied or rate-limited upstream does not qualify for an alternate path.
+   if(/^OFFICIAL_PUBLIC_HTTP_(401|403|429)$/.test((error as Error)?.message||''))return null;
+  }
+ }
+ return null;
+}
+function verifiedMonthlyPrevious(rows:OfficialPriceMonthBar[],i:number){
+ const previous=rows[i-1],row=rows[i];
+ return previous&&row.providerChange!=null&&Math.abs(row.close-previous.close-row.providerChange)<0.005?previous:null;
+}
 export async function listedEtfClosingQuote(symbol:string,name:string,through=latestCompletedDate(),read=officialPublicRead){
- if(!/^00[0-9]{2,3}[A-Z]?$/.test(symbol)||!/^\d{4}-\d{2}-\d{2}$/.test(through)||through>latestCompletedDate())return null;
- const url='https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY?date='+through.replaceAll('-','')+'&stockNo='+symbol+'&response=json';
- const payload=await read(url,'json',5500);
- if(payload?.stat!=='OK'||String(payload.title||'').trim().split(/\s+/)[1]!==symbol)return null;
- const bars=parseOfficialPriceMonth(payload,through.slice(0,7),'上市').filter(r=>r.date<=through).sort((a,b)=>a.date.localeCompare(b.date));
- if(new Set(bars.map(row=>row.date)).size!==bars.length)return null;
- const row=bars.at(-1),prior=bars.at(-2);
- if(!row||row.low<=0||!Number.isSafeInteger(row.volume))return null;
- const previous=prior&&row.providerChange!=null&&Math.abs(row.close-prior.close-row.providerChange)<0.005?prior:null;
+ if(!isListedEtfPriceSymbol(symbol,'上市')||!validDate(through)||through>latestCompletedDate())return null;
+ const month=await readListedEtfMonth(symbol,through,through,read);
+ if(!month)return null;
+ const last=month.bars.length-1,row=month.bars[last],previous=verifiedMonthlyPrevious(month.bars,last);
  return validateLiveQuote({id:symbol,name,market:'上市',price:row.close,open:row.open,high:row.high,low:row.low,volume:row.volume,
   turnoverValue:row.turnoverValue,tradeDate:row.date,time:row.date+'T13:30:00+08:00',fetchedAt:new Date().toISOString(),
-  source:'TWSE 官方月成交行情',sourceUrl:url,provider:'twse-stock-day',quoteType:'official-daily',canonical:true,
+  source:'TWSE 官方月成交行情',sourceUrl:month.url,provider:'twse-stock-day',quoteType:'official-daily',canonical:true,
   stale:row.date<through,previous:previous?.close??null,previousTradeDate:previous?.date??null});
+}
+/** Four contiguous official monthly reports, not a splice into the Yahoo volume series.
+ * The current report must have the target session before requesting three older months. */
+export async function listedEtfRecentHistory(symbol:string,through=latestCompletedDate(),read=officialPublicRead){
+ if(!isListedEtfPriceSymbol(symbol,'上市')||!validDate(through)||through>latestCompletedDate())return null;
+ const current=await readListedEtfMonth(symbol,through,through,read);
+ if(current?.bars.at(-1)?.date!==through)return null;
+ const date=new Date(through+'T00:00:00Z');
+ const months=Array.from({length:3},(_,i)=>new Date(Date.UTC(date.getUTCFullYear(),date.getUTCMonth()-i-1,1)).toISOString().slice(0,10)).reverse();
+ const prior=await Promise.all(months.map(day=>readListedEtfMonth(symbol,day,through,read,false)));
+ if(prior.some(month=>!month))return null;
+ const raw=[...prior.flatMap(month=>month?.bars||[]),...current.bars];
+ if(raw.length<60||new Set(raw.map(bar=>bar.date)).size!==raw.length)return null;
+ return raw.map((bar,i)=>{
+  const previous=verifiedMonthlyPrevious(raw,i);
+  return {...bar,symbol,market:'上市',previousClose:previous?.close??null,previousTradeDate:previous?.date??null};
+ });
 }

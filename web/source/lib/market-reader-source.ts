@@ -27,7 +27,7 @@ import {officialRevenuePage} from './official-revenue-page';
 import {tpexOfficialHistory} from './tpex-quote-history';
 import {tpexHeatmapQuote,referenceTpexQuote,tpexMonthlyQuote} from './tpex-shared-quote';
 import {officialInstitutionalPage,freshTwseInstitutionalRow} from './official-institutional-page';
-import {listedEtfClosingQuote} from './official-price-history';
+import {isListedEtfPriceSymbol,listedEtfClosingQuote,listedEtfRecentHistory} from './official-price-history';
 import {institutionalPeriods} from './institutional-periods';
 import {etfPriceObservation} from './etf-price-observation';
 import {officialEtfRead} from './official-etf-read';
@@ -151,7 +151,7 @@ export async function pagesStockResource(resource:MarketResource,symbol:string,o
  if(!['stock','summary','quote','history','secondary'].includes(resource))return publishedMarketResource(resource,symbol,options);
  const stock=catalog.stocks.find(s=>s.id===symbol);
  if(!stock||stock.market!=='上市'&&stock.market!=='上櫃')throw new MarketReaderError('MARKET_READER_SYMBOL_INVALID',400);
- const market=stock.market,force=options.get('refresh')==='1';
+ const market=stock.market,force=options.get('refresh')==='1',listedEtf=isListedEtfPriceSymbol(symbol,market),targetDate=latestCompletedDate();
  if(resource==='secondary'&&options.has('dataset'))return pagesStockSecondary(symbol,market,options.get('dataset')||'',force);
  const [saved,publication]=await Promise.all([
   resource==='quote'||resource==='summary'?null:safePublishedStock(symbol),
@@ -162,9 +162,8 @@ export async function pagesStockResource(resource:MarketResource,symbol:string,o
  const publishedRevenue=revenueHistory?.length?{revenueHistory}:{};
  const valuationSeed=resource==='stock'||resource==='summary'?retainedOfficialValuation(symbol,market):null;
  let quote=publication?.quote,base=saved?.data,updatedAt=saved?.updatedAt||null;
- if(!quote&&market==='上市'&&resource!=='history'&&/^00[0-9]{2,3}[A-Z]?$/.test(symbol))
-  quote=await listedEtfClosingQuote(symbol,stock.name).catch(()=>null);
  let bars:any[]=[],adjusted:any=null,revision:any=null;
+ let recentOfficialRange:{from:string;through:string;count:number}|null=null;
  function history(raw:any[],candidate:any,version:any){
   bars=trustedAnalysisHistory(raw,symbol,market);
   const window=adjustedWindow(bars,{adjusted:candidate,revision:version},symbol,market);
@@ -172,8 +171,36 @@ export async function pagesStockResource(resource:MarketResource,symbol:string,o
   revision=window?.revision||null;
  }
  if(base?.id===symbol&&base.market===market&&base.bars?.length)try{history(base.bars,base.adjustedBars,base.adjustmentVersion);}catch{base=null;bars=[];}
- const needsHistory=resource==='history'&&(force||!bars.length||bars.at(-1).date<latestCompletedDate());
- if(needsHistory||force&&resource!=='history'&&(!quote||quote.tradeDate<latestCompletedDate())){
+ const needsHistory=resource==='history'&&(force||!bars.length||bars.at(-1).date<targetDate);
+ if(listedEtf){
+  const readsHistory=resource==='stock'||resource==='secondary'||resource==='history';
+  const needsEtfBars=readsHistory&&(force||bars.length<60||bars.at(-1).date<targetDate);
+  const needsEtfQuote=resource!=='history'&&(!quote||quote.tradeDate<targetDate);
+  const [official,vendor]=await Promise.all([
+   needsEtfQuote?listedEtfClosingQuote(symbol,stock.name,targetDate).catch(()=>null):null,
+   needsEtfBars||needsEtfQuote?pagesYahooDailyHistory(symbol,market,force).catch(()=>null):null,
+  ]);
+  if(official&&(!quote||official.tradeDate>=quote.tradeDate))quote=official;
+  if(vendor){
+   const vendorDate=vendor.bars.at(-1)?.date;
+   if(needsEtfBars&&vendorDate&&vendor.bars.length>=bars.length&&vendorDate>=(bars.at(-1)?.date||'')){
+    try{history(vendor.bars,vendor.adjusted,vendor.adjustmentVersion);updatedAt=Date.parse(vendor.quote.fetchedAt)||updatedAt;}catch{}
+   }
+   // A quote and the history can originate from different providers. Do not splice their volume
+   // series, relabel a vendor quote as exchange data, or sell a retained chart as current.
+   if(resource!=='history'&&(!quote||vendor.quote.tradeDate>quote.tradeDate))
+    quote={...vendor.quote,source:'Yahoo Finance 日線（備援，可能延遲）',fallbackUsed:true,stale:vendor.quote.tradeDate<targetDate};
+  }
+  if(needsEtfBars&&bars.at(-1)?.date!==targetDate&&(resource==='history'||official?.tradeDate===targetDate)){
+   const officialBars=await listedEtfRecentHistory(symbol,targetDate).catch(()=>null);
+   const last=officialBars?.at(-1);
+   if(last&&(!official||last.close===official.price&&last.volume===official.volume)){
+    try{history(officialBars!,adjusted,revision);updatedAt=Date.now();
+     recentOfficialRange={from:bars[0].date,through:bars.at(-1).date,count:bars.length};
+    }catch{}
+   }
+  }
+ }else if(needsHistory||force&&resource!=='history'&&(!quote||quote.tradeDate<targetDate)){
   try{
    const detail=await pagesYahooDailyHistory(symbol,market,force);
    const vendorDate=detail.bars.at(-1)?.date;
@@ -188,7 +215,7 @@ export async function pagesStockResource(resource:MarketResource,symbol:string,o
   const latest=bars.at(-1)?.date;
   if(!latest)throw new MarketReaderError('MARKET_READER_HISTORY_NOT_PUBLISHED');
   const data={symbol,market,raw:bars,adjusted,adjustmentVersion:revision,latestDataDate:latest,adjustedLatestDataDate:adjusted?.at(-1)?.date||null,
-   adjustmentStatus:adjusted?'VALIDATED':'DATA_UNAVAILABLE',adjustmentCompleteness:adjusted?.length===bars.length?'complete':'partial',priceCalendar:base?.priceCalendar,gapBasis:base?.gapBasis};
+   adjustmentStatus:adjusted?'VALIDATED':'DATA_UNAVAILABLE',adjustmentCompleteness:adjusted?.length===bars.length?'complete':'partial',priceCalendar:base?.priceCalendar,gapBasis:base?.gapBasis,...(recentOfficialRange?{recentOfficialRange}:{})};
   assertReaderHistory(data,symbol);
   const historyRecordable=options.get('recordHistory')==='1'&&bars.length>=60&&initialPublishedQuoteMatches(publication?.quote,bars.at(-1),latest);
   return {data,effectiveDate:latest,snapshotUpdatedAt:updatedAt,historyRecordable};
@@ -207,7 +234,8 @@ export async function pagesStockResource(resource:MarketResource,symbol:string,o
  if(bars.length>=60&&(resource==='stock'||resource==='secondary')){
   const date=bars.at(-1).date;
   const data=withStockAnalysisData({...base,...publishedRevenue,valuation:base?.valuation||valuationSeed,id:symbol,name:stock.name,market,bars,adjustedBars:adjusted,adjustmentVersion:revision,
-   analysis:analyze(bars,symbol),dailyTechnical,quote,latestOfficialQuote:quote,summaryOnly:false,secondaryPending:false,needsRevalidation:false});
+   analysis:analyze(bars,symbol),dailyTechnical,quote,latestOfficialQuote:quote,summaryOnly:false,secondaryPending:false,needsRevalidation:false,
+   ...(listedEtf?{rawPriceStale:date<targetDate,source:bars.at(-1).source,priceDataDate:date,recentOfficialRange}:{})});
   return {data,effectiveDate:date,snapshotUpdatedAt:updatedAt};
  }
  if(!quote)throw new MarketReaderError('R2_STOCK_QUOTE_UNAVAILABLE');
@@ -240,7 +268,7 @@ export async function publishedMarketResource(resource:MarketResource,symbol:str
  }
  if(resource==='quote'){
   const identity=catalog.stocks.find(s=>s.id===symbol);
-  if(identity?.market==='上市'&&/^00[0-9]{2,3}[A-Z]?$/.test(symbol)){
+  if(identity&&isListedEtfPriceSymbol(symbol,identity.market)){
    const quote=await listedEtfClosingQuote(symbol,identity.name).catch(()=>null);
    if(quote)return {data:quote,effectiveDate:quote.tradeDate,snapshotUpdatedAt:Date.parse(quote.fetchedAt)};
   }
@@ -393,7 +421,7 @@ export async function marketReaderResponse(request:Request){try{
  const claim=claimReaderNonce(client,nonce,Number(time));
  if(claim!=='accepted')throw new MarketReaderError(claim==='replay'?'MARKET_READER_REPLAY_REJECTED':'MARKET_READER_RATE_LIMITED',claim==='replay'?403:429);
  if(url.searchParams.has('contract')&&(resource!=='stock'&&resource!=='secondary'||url.searchParams.get('contract')!==STOCK_ANALYSIS_CONTRACT))throw new MarketReaderError('MARKET_READER_REQUEST_INVALID',400);
- const listedEtf=resource==='stock'&&/^00[0-9]{2,3}[A-Z]?$/.test(symbol)&&catalog.stocks.find(s=>s.id===symbol)?.market==='上市';
+ const listedEtf=['stock','secondary','summary','quote','history'].includes(resource)&&isListedEtfPriceSymbol(symbol,catalog.stocks.find(s=>s.id===symbol)?.market||'');
  const result=listedEtf?await pagesStockResource(resource,symbol,url.searchParams):await publishedMarketResource(resource,symbol,url.searchParams);
  const diagnostic=nasReadDiagnostic(symbol);if(diagnostic&&result.data&&typeof result.data==='object')result.data={...result.data,providerStatus:{...result.data.providerStatus,institutional:{...result.data.providerStatus?.institutional,r2:diagnostic}}};
  // Old Locked clients would charge any non-null analysis. Only upgraded clients

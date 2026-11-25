@@ -1,5 +1,7 @@
 import {r2PublishedIntraday} from './r2-intraday-reader';
 import {yahooPublishedIntraday,yahooResonanceHour} from './yahoo-published-intraday';
+import {isListedEtfPriceSymbol} from './official-price-history';
+import {latestCompletedDate} from './data-integrity';
 import {intradayLiveEnabled} from './intraday-live-gate';
 // Read-only intraday: licensed Fugle when configured, validated Yahoo aggregation otherwise; no D1 writes.
 // @ts-expect-error Hosting supplies Workers runtime bindings.
@@ -40,11 +42,15 @@ export async function publishedIntraday(symbol:string,market:string,stored:any,i
  if(r2&&(!r2.stale||!force||publishedOnly))return r2;
  if(r2&&(!trusted||r2.dataDate>=trusted.dataDate))trusted=r2;
  const key=market+':'+symbol+':'+interval,hit=cached.get(key);if(!force&&hit&&fugleCacheFresh(hit))return hit;if(!force&&trusted&&fugleCacheFresh(trusted))return trusted;
- if(publishedOnly){if(hit||trusted)return {...(hit||trusted),stale:true};throw new MarketReaderError('R2_INTRADAY_NOT_PUBLISHED');}
+ // Listed ETFs may have no NAS minute shard; only their missing-shard chart uses the
+ // existing bounded fallback instead of blocking at the published-only checkpoint.
+ const missingListedEtf=publishedOnly&&!hit&&!trusted&&isListedEtfPriceSymbol(symbol,market);
+ if(publishedOnly&&!missingListedEtf){if(hit||trusted)return {...(hit||trusted),stale:true};throw new MarketReaderError('R2_INTRADAY_NOT_PUBLISHED');}
  if(!intradayLiveEnabled(env as any)||!(env as any).FUGLE_API_KEY){
   const vars=env as any;if(vars.MARKET_INTRADAY_LIVE_ENABLED!=='0'&&vars.MARKET_INTRADAY_YAHOO_FALLBACK!=='0')try{const updated=await yahooPublishedIntraday(symbol,market,interval,trusted,fetch,force);
    if(r2?.stale&&updated.dataDate<r2.targetTradeDate)return {...(updated.dataDate>=r2.dataDate?updated:r2),stale:true,targetTradeDate:r2.targetTradeDate,errorCode:'MINUTE_PUBLISHED_DATE_STALE'};
-   return updated;
+   const targetDate=latestCompletedDate();
+   return missingListedEtf?{...updated,stale:updated.stale||updated.dataDate<targetDate,targetTradeDate:targetDate}:updated;
   }catch(e){if(trusted)return {...trusted,stale:true,refreshFailed:true,autoRetry:false,errorCode:e instanceof MarketReaderError?e.code:'YAHOO_INTRADAY_UNAVAILABLE'};throw e;}
   if(trusted)return {...trusted,stale:true,needsRefresh:false,sourceStatus:'published_only',autoRetry:false};
   throw new MarketReaderError('FUGLE_LIVE_READ_DISABLED');
