@@ -4,7 +4,7 @@ const cache=new WeakMap<Bar[],{signature:string;views:Map<string,any>}>();
 export function chartView(bars:Bar[],symbol:string,timeframe:Timeframe,priceMode:'raw'|'adjusted',adjustmentVersion='raw'){
  // Date/count alone miss same-date OHLC corrections. This is cache identity,
  // not a publication checksum or evidence of market completeness.
- const signature=JSON.stringify(bars.map(b=>[b.date,b.open,b.high,b.low,b.close,b.volume,b.turnoverValue]));
+ const signature=JSON.stringify(bars.map(b=>[b.date,b.open,b.high,b.low,b.close,b.volume,b.turnoverValue,b.volumeBasisPending]));
  let entry=cache.get(bars);if(!entry||entry.signature!==signature){entry={signature,views:new Map()};cache.set(bars,entry);}
  const key=[symbol,timeframe,priceMode,adjustmentVersion].join(':');
  if(!entry.views.has(key)){

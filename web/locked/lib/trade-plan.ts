@@ -21,7 +21,7 @@ export function tradePlan(input:Bar[],id='',now=new Date()){
  const bars=input.filter(b=>b.date<today||(b.date===today&&minutes>=870));
  if(bars.length<65)return {available:false,reason:'至少需要 65 筆已收盤日線，才能建立進出場計畫。'};
  const n=bars.length-1,last=bars[n],prev=bars[n-1],first=bars[n-2],etf=/^00/.test(id),ma=(end:number,len:number)=>mean(bars.slice(end-len+1,end+1).map(b=>b.close));
- const ma5=ma(n,5),ma20=ma(n,20),ma20Past=ma(n-5,20),volMean=mean(bars.slice(n-20,n).map(b=>b.volume)),volume=volMean>0?last.volume/volMean:0;
+ const ma5=ma(n,5),ma20=ma(n,20),ma20Past=ma(n-5,20),volMean=mean(bars.slice(n-20,n).map(b=>b.volume)),volume=bars.slice(-21).some(b=>b.volumeBasisPending===true)?null:volMean>0?last.volume/volMean:0;
  const pivots=(low:boolean)=>bars.map((b,i)=>({price:low?b.low:b.high,index:i,date:b.date})).filter(p=>p.index>=Math.max(2,n-120)&&p.index<=n-2&&[-2,-1,1,2].every(o=>low?p.price<bars[p.index+o].low:p.price>bars[p.index+o].high));
  const highs=pivots(false),lows=pivots(true),twoH=highs.slice(-2),twoL=lows.slice(-2),enough=twoH.length===2&&twoL.length===2;
  const higher=enough&&twoH[1].price>twoH[0].price&&twoL[1].price>twoL[0].price,lower=enough&&twoH[1].price<twoH[0].price&&twoL[1].price<twoL[0].price;
@@ -42,7 +42,7 @@ export function tradePlan(input:Bar[],id='',now=new Date()){
  const historicalTargets=(entry:number)=>majorResistance(bars,entry)[0]||null;
  const recentPullback=prev.close<first.close||prev.low<first.low||last.low<=ma5;
  const kTriggered=red(last)&&recentPullback&&last.close>prev.high;
- const breakTriggered=red(last)&&last.close>priorHigh&&volume>=TRADE_RULES.volumeRatio;
+ const breakTriggered=red(last)&&last.close>priorHigh&&volume!==null&&volume>=TRADE_RULES.volumeRatio;
  const scenarios:TradeScenario[]=[{id:'pullback',title:'回檔轉強・K 線續攻',triggered:kTriggered,level:last.high,condition:`等待紅 K 收盤突破訊號高點，且月線上揚、價格站上 5／20 日線；已觸發時以最新收盤價作成交試算基準。`,reason:'順勢回檔後再轉強，避免在下降趨勢中僅憑紅 K 接刀。'},{id:'breakout',title:'帶量突破・前高續攻',triggered:breakTriggered,level:Math.max(priorHigh,last.high),condition:`等待紅 K 收盤突破近 20 日高點，成交量至少為前 20 日均量 1.5 倍，並符合多方均線條件。`,reason:'突破以收盤確認；成交量倍數及 20 日區間為程式化條件。'}].map(s=>{
   const entry=s.triggered?roundPrice(last.close,'up',etf):above(s.level,etf),stop=below(last.low,etf),targetPoint=historicalTargets(entry),target=targetPoint?roundPrice(targetPoint.price,'down',etf):null,calc=rewardRisk(entry,stop,target);
   const risk=calc.risk??0,riskPct=calc.riskPct??0,rr=calc.rr;
