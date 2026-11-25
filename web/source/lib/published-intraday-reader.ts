@@ -11,7 +11,9 @@ const cached=new Map<string,Fugle60mSnapshot>(),pending=new Map<string,Promise<F
 let cooldownUntil=0,cooldownCode='FUGLE_COOLDOWN';
 /** An existing Secret is not proof of provider entitlement. All gates default off. */
 export async function publishedIntraday(symbol:string,market:string,stored:any,interval:15|60=60,force=false,publishedOnly=false,resonance=false){
- const r2=await r2PublishedIntraday(symbol,market,interval,force).catch(()=>null);
+ const savedR2=await r2PublishedIntraday(symbol,market,interval,force).catch(()=>null);
+ const r2=savedR2&&savedR2.targetTradeDate&&savedR2.dataDate<savedR2.targetTradeDate?
+  {...savedR2,stale:true,errorCode:'MINUTE_PUBLISHED_DATE_STALE'}:savedR2;
  let trusted:any=null;
  if(stored)try{assertIntradayPublication(stored);if(stored.symbol===symbol&&stored.market===market&&(interval===15?stored.intervalMinutes===15:stored.intervalMinutes!==15))trusted=stored;}catch{}
  if(resonance&&interval===60){
@@ -35,11 +37,15 @@ export async function publishedIntraday(symbol:string,market:string,stored:any,i
    throw error;
   }
  }
- if(r2)return r2;
+ if(r2&&(!r2.stale||!force||publishedOnly))return r2;
+ if(r2&&(!trusted||r2.dataDate>=trusted.dataDate))trusted=r2;
  const key=market+':'+symbol+':'+interval,hit=cached.get(key);if(!force&&hit&&fugleCacheFresh(hit))return hit;if(!force&&trusted&&fugleCacheFresh(trusted))return trusted;
  if(publishedOnly){if(hit||trusted)return {...(hit||trusted),stale:true};throw new MarketReaderError('R2_INTRADAY_NOT_PUBLISHED');}
  if(!intradayLiveEnabled(env as any)||!(env as any).FUGLE_API_KEY){
-  const vars=env as any;if(vars.MARKET_INTRADAY_LIVE_ENABLED!=='0'&&vars.MARKET_INTRADAY_YAHOO_FALLBACK!=='0')try{return await yahooPublishedIntraday(symbol,market,interval,trusted,fetch,force);}catch(e){if(trusted)return {...trusted,stale:true,refreshFailed:true,autoRetry:false,errorCode:e instanceof MarketReaderError?e.code:'YAHOO_INTRADAY_UNAVAILABLE'};throw e;}
+  const vars=env as any;if(vars.MARKET_INTRADAY_LIVE_ENABLED!=='0'&&vars.MARKET_INTRADAY_YAHOO_FALLBACK!=='0')try{const updated=await yahooPublishedIntraday(symbol,market,interval,trusted,fetch,force);
+   if(r2?.stale&&updated.dataDate<r2.targetTradeDate)return {...(updated.dataDate>=r2.dataDate?updated:r2),stale:true,targetTradeDate:r2.targetTradeDate,errorCode:'MINUTE_PUBLISHED_DATE_STALE'};
+   return updated;
+  }catch(e){if(trusted)return {...trusted,stale:true,refreshFailed:true,autoRetry:false,errorCode:e instanceof MarketReaderError?e.code:'YAHOO_INTRADAY_UNAVAILABLE'};throw e;}
   if(trusted)return {...trusted,stale:true,needsRefresh:false,sourceStatus:'published_only',autoRetry:false};
   throw new MarketReaderError('FUGLE_LIVE_READ_DISABLED');
  }

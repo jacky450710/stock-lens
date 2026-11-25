@@ -1,7 +1,11 @@
+import {officialPublicRead} from './official-public-read';
+import {validateLiveQuote} from './live-market';
+import {latestCompletedDate} from './data-integrity';
 import {officialIntegerUnits} from './official-unit-integer';
 import {normalizeTradeDate,marketNumber} from './canonical-market';
 import type {Bar} from './analysis';
-export function parseOfficialPriceMonth(payload:any,month:string,market:string){
+type OfficialPriceMonthBar=Bar&{turnoverValue:number|null;providerChange:number|null;source:string};
+export function parseOfficialPriceMonth(payload:any,month:string,market:string):OfficialPriceMonthBar[]{
  const table=payload.tables?.find((t:any)=>t.fields?.includes('日期'))||payload;
  const fields:string[]=table.fields||[];const index=(names:string[])=>fields.findIndex(s=>names.includes(s));
  const date=index(['日期']),open=index(['開盤價','開盤']),high=index(['最高價','最高']),low=index(['最低價','最低']),close=index(['收盤價','收盤']);
@@ -28,4 +32,21 @@ export async function officialPriceHistory(symbol:string,market:string){
   return parseOfficialPriceMonth(await r.json(),date.slice(0,7),market);
  }));for(const r of result)if(r.status==='fulfilled')bars.push(...r.value);}
  return [...new Map(bars.map(b=>[b.date,b])).values()].sort((a,b)=>a.date.localeCompare(b.date));
+}
+
+/** Narrow, official closing-quote fallback for listed ETFs outside the NAS equity universe. */
+export async function listedEtfClosingQuote(symbol:string,name:string,through=latestCompletedDate(),read=officialPublicRead){
+ if(!/^00[0-9]{2,3}[A-Z]?$/.test(symbol)||!/^\d{4}-\d{2}-\d{2}$/.test(through)||through>latestCompletedDate())return null;
+ const url='https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY?date='+through.replaceAll('-','')+'&stockNo='+symbol+'&response=json';
+ const payload=await read(url,'json',5500);
+ if(payload?.stat!=='OK'||String(payload.title||'').trim().split(/\s+/)[1]!==symbol)return null;
+ const bars=parseOfficialPriceMonth(payload,through.slice(0,7),'上市').filter(r=>r.date<=through).sort((a,b)=>a.date.localeCompare(b.date));
+ if(new Set(bars.map(row=>row.date)).size!==bars.length)return null;
+ const row=bars.at(-1),prior=bars.at(-2);
+ if(!row||row.low<=0||!Number.isSafeInteger(row.volume))return null;
+ const previous=prior&&row.providerChange!=null&&Math.abs(row.close-prior.close-row.providerChange)<0.005?prior:null;
+ return validateLiveQuote({id:symbol,name,market:'上市',price:row.close,open:row.open,high:row.high,low:row.low,volume:row.volume,
+  turnoverValue:row.turnoverValue,tradeDate:row.date,time:row.date+'T13:30:00+08:00',fetchedAt:new Date().toISOString(),
+  source:'TWSE 官方月成交行情',sourceUrl:url,provider:'twse-stock-day',quoteType:'official-daily',canonical:true,
+  stale:row.date<through,previous:previous?.close??null,previousTradeDate:previous?.date??null});
 }

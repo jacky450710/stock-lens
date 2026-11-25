@@ -25,7 +25,8 @@ async function minuteIndex(fresh=false){
  let rootError:unknown;try{const root=await document('minutes_latest.json',fresh);if(root)return root;}catch(e){rootError=e;}
  try{const catalog=await document('nas-v036/latest.json',fresh);for(const ref of (catalog?.releases||[]).slice(0,3)){try{const manifest=await document(ref.path,fresh,{sha256:ref.sha256});if(manifest.generationId!==ref.generationId||manifest.quality?.dailyMarketPublishable!==true)continue;const file=manifest.files?.['minutes_latest.json'];if(!file)continue;const path=file.path.startsWith('nas-v036/')?file.path:'nas-v036/'+file.path,index=await document(path,fresh,file);return {...index,shards:(index.shards||[]).map((s:any)=>({...s,path:s.path.startsWith('nas-v036/')?s.path:'nas-v036/'+s.path}))};}catch{}}}catch(e){rootError=rootError||e;}if(rootError)throw rootError;return null;
 }
-function entries(index:any){return (index?.shards||[]).map((e:any)=>{const market=e.market==='TPEx'||e.market==='上櫃'?'TPEx':e.market==='TWSE'||e.market==='上市'?'TWSE':null,prefix=String(e.prefix||e.path?.match(/\/(\d{2})\.json$/)?.[1]||'');if(!market||!/^\d{2}$/.test(prefix))throw Error('R2_MINUTES_SHARD_MAPPING_INVALID');return {...e,market,prefix,path:e.path||`minutes/${market}/${prefix}.json`};});}
+type MinuteEntry={market:'TWSE'|'TPEx';prefix:string;path:string;sha256?:string;bytes?:number};
+function entries(index:any):MinuteEntry[]{return (index?.shards||[]).map((e:any)=>{const market=e.market==='TPEx'||e.market==='上櫃'?'TPEx':e.market==='TWSE'||e.market==='上市'?'TWSE':null,prefix=String(e.prefix||e.path?.match(/\/(\d{2})\.json$/)?.[1]||'');if(!market||!/^\d{2}$/.test(prefix))throw Error('R2_MINUTES_SHARD_MAPPING_INVALID');return {...e,market,prefix,path:e.path||`minutes/${market}/${prefix}.json`};});}
 function version(index:any){return String(index.generationId||index.generatedAt?.replace(/[^0-9]/g,'')||'');}
 async function shardDocument(entry:any,index:any,fresh=false){
  const root=`minutes/${entry.market}/${entry.prefix}.json`,paths=[...new Set([entry.path,...(String(entry.path).startsWith('generations/')?['nas-v036/'+entry.path]:[]),root])];let failure:unknown;
@@ -39,7 +40,7 @@ export async function r2PublishedIntraday(symbol:string,market:string,interval:1
   const stock=shard?.stocks?.find((s:any)=>String(s.symbol)===symbol&&(s.market===m||s.market===market||!s.market))||shard?.symbol===symbol&&shard;
   if(!stock)return null;
   const metadata=index||shard,generationId=metadata.generationId,generatedAt=metadata.generatedAt;
-  const meta={sourceStatus:'nas-r2',generationId,generatedAt,minutesVersion:`${version(metadata)}:${generatedAt||''}`,r2Path:path};
+  const meta={sourceStatus:'nas-r2',targetTradeDate:metadata.targetTradeDate,generationId,generatedAt,minutesVersion:`${version(metadata)}:${generatedAt||''}`,r2Path:path};
   if(interval===60){
    const hour=stock.sixty||stock.minutes60||stock.intervals?.['60']||(stock.intervalMinutes===60?stock:null);
    if(hour?.bars?.length)try{assertIntradayPublication(hour);if(hour.symbol===symbol&&hour.market===(m==='TPEx'?'上櫃':'上市')&&hour.bars.some((bar:any)=>!bar.provisional&&bar.completeness==='complete'))return {...hour,...meta};}catch{}
@@ -105,9 +106,10 @@ export async function r2MinuteScreen(fresh=false,cursor?:string,generation=''){
  if(index.hamburgerSummaryVersion===1&&Array.isArray(index.hamburgerSummary)){
   const records:ScreenMetric[]=index.hamburgerSummary.flatMap((row:any)=>{
    const symbol=String(row.symbol||''),market=row.market,f=row['15m'],h=row['60m'];if(!/^[1-9]\d{3,5}$/.test(symbol)||!['TWSE','TPEx'].includes(market))return [];
-   const complete=row.complete===true&&typeof row.hamburgerMatched==='boolean'&&typeof row.close==='number'&&Number.isFinite(row.close)&&row.close>0&&[f,h].every(v=>v&&['close','ma5','ma10','slope5','slope10'].every(k=>typeof v[k]==='number'&&Number.isFinite(v[k])))&&/^\d{4}-\d{2}-\d{2}$/.test(String(row.tradeDate));
+   const current=row.tradeDate===index.targetTradeDate;
+   const complete=current&&row.complete===true&&typeof row.hamburgerMatched==='boolean'&&typeof row.close==='number'&&Number.isFinite(row.close)&&row.close>0&&[f,h].every(v=>v&&['close','ma5','ma10','slope5','slope10'].every(k=>typeof v[k]==='number'&&Number.isFinite(v[k])))&&/^\d{4}-\d{2}-\d{2}$/.test(String(row.tradeDate));
    const describe=(v:any)=>`MA5 ${v.ma5.toFixed(2)} (${v.slope5.toFixed(2)}%) / MA10 ${v.ma10.toFixed(2)} (${v.slope10.toFixed(2)}%)`;
-   return [{symbol,market,burgerName:String(row.name||symbol),burger:complete?row.hamburgerMatched:undefined,burgerDate:row.tradeDate,burgerVersion:meta.minutesVersion,burgerState:complete?(row.hamburgerMatched?'match':'no-match'):'unavailable',burgerReason:complete?undefined:'MINUTE_HISTORY_INCOMPLETE',burgerValues:complete?`最新收盤 ${row.close.toFixed(2)} · 15分 ${describe(f)}；60分 ${describe(h)}`:undefined}];
+   return [{symbol,market,burgerName:String(row.name||symbol),burger:complete?row.hamburgerMatched:undefined,burgerDate:row.tradeDate,burgerVersion:meta.minutesVersion,burgerState:complete?(row.hamburgerMatched?'match':'no-match'):'unavailable',burgerReason:complete?undefined:!current?'MINUTE_PUBLISHED_DATE_STALE':'MINUTE_HISTORY_INCOMPLETE',burgerValues:complete?`最新收盤 ${row.close.toFixed(2)} · 15分 ${describe(f)}；60分 ${describe(h)}`:undefined}];
   });
   return {...meta,embeddedSummary:true,records,errors:[],loadedStocks:records.length,loadedShards:0,nextCursor:null};
  }
@@ -115,8 +117,8 @@ export async function r2MinuteScreen(fresh=false,cursor?:string,generation=''){
  const offset=Number(cursor),batch=list.slice(offset,offset+1),records:ScreenMetric[]=[],errors:any[]=[];let loadedStocks=0;
  const results=await Promise.allSettled(batch.map(async e=>{const {shard,path}=await shardDocument(e,index,fresh);if(!Array.isArray(shard.stocks))throw Error('R2_MINUTES_SHARD_SCHEMA_INVALID');return {path,rows:shard.stocks.map((stock:any)=>{const symbol=String(stock.symbol);if(!/^[1-9]\d{3,5}$/.test(symbol)||!symbol.startsWith(e.prefix)||stock.market&&stock.market!==e.market)return null;
  let value:ReturnType<typeof doubleBurger>|null=null;try{if(stock.indicators?.complete===true)value=doubleBurgerFrames({...stock.indicators['15'],date:stock.dataDate},{...stock.indicators['60'],date:stock.dataDate});else if(stock.indicators?.complete!==false){const fine=normalize(stock,e.market,symbol);if(fine)value=doubleBurger(fine);}}catch{}
- const state=value?.complete?(value.match?'match':'no-match'):'unavailable',describe=(n:any)=>`MA5 ${n.ma5.toFixed(2)} (${n.slope5.toFixed(2)}%) / MA10 ${n.ma10.toFixed(2)} (${n.slope10.toFixed(2)}%)`;
- return {symbol,market:e.market,burger:value?.complete?value.match:undefined,burgerDate:value?.date||stock.dataDate,burgerState:state,burgerReason:state==='unavailable'?'MINUTE_HISTORY_INCOMPLETE':undefined,burgerVersion:meta.minutesVersion,burgerValues:value?.complete?`最新收盤 ${value.fifteen!.close.toFixed(2)} · 15分 ${describe(value.fifteen)}；60分 ${describe(value.sixty)}`:undefined};}).filter(Boolean)};}));
+ const current=(value?.date||stock.dataDate)===index.targetTradeDate,complete=current&&value?.complete===true,state=complete?(value!.match?'match':'no-match'):'unavailable',describe=(n:any)=>`MA5 ${n.ma5.toFixed(2)} (${n.slope5.toFixed(2)}%) / MA10 ${n.ma10.toFixed(2)} (${n.slope10.toFixed(2)}%)`;
+ return {symbol,market:e.market,burger:complete?value!.match:undefined,burgerDate:value?.date||stock.dataDate,burgerState:state,burgerReason:state==='unavailable'?(!current?'MINUTE_PUBLISHED_DATE_STALE':'MINUTE_HISTORY_INCOMPLETE'):undefined,burgerVersion:meta.minutesVersion,burgerValues:complete?`最新收盤 ${value!.fifteen!.close.toFixed(2)} · 15分 ${describe(value!.fifteen)}；60分 ${describe(value!.sixty)}`:undefined};}).filter(Boolean)};}));
  for(let i=0;i<results.length;i++){const item=results[i];if(item.status==='fulfilled'){records.push(...item.value.rows);loadedStocks+=item.value.rows.length;}else errors.push({path:batch[i].path,errorCode:(item.reason as Error)?.message||'R2_MINUTE_SHARD_UNAVAILABLE'});}
  return {...meta,records,errors,loadedStocks,loadedShards:results.filter(r=>r.status==='fulfilled').length,cursor:offset,nextCursor:offset+batch.length<list.length?offset+batch.length:null};
 }

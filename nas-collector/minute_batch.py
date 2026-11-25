@@ -72,14 +72,18 @@ def collect(cfg, store, calendar, through, api, status_path):
         'SELECT symbol,MAX(timestamp) FROM minutes WHERE interval=15 AND timestamp<? GROUP BY symbol', (end,)))
     completed = {
         symbol for symbol in symbols
-        if previous.get('completed', {}).get(symbol) == dates[symbol]
-        or latest.get(symbol, 0) >= int(dt.datetime.fromisoformat(dates[symbol] + 'T13:15:00+08:00').timestamp())
+        if latest.get(symbol, 0) == int(dt.datetime.fromisoformat(dates[symbol] + 'T13:15:00+08:00').timestamp())
     }
     pending = set(symbols) - completed
     visited = pending.intersection(previous.get('visited', [])) if previous.get('targetTradeDate') == through else set()
     if visited == pending:
         visited.clear()
-    # Prefer configured names, then the oldest cached data. Rotate past failures during a pass.
+    # Reserve the beginning of each pass for the configured list and leading turn-over
+    # names from both markets. Rotate failures and preserve the existing budget/cooldown.
+    for suffix in MARKETS.values():
+        leaders = sorted((symbol for symbol in symbols if symbol.endswith(suffix)),
+                         key=lambda symbol: (-quotes[symbol][1], symbol))
+        priority.update(leaders[:20])
     queue = sorted(pending - visited, key=lambda symbol: (
         symbol not in priority, latest.get(symbol, 0), -quotes[symbol][1], symbol))
 
@@ -101,8 +105,12 @@ def collect(cfg, store, calendar, through, api, status_path):
             store.save_minutes(symbol, 15, rows, url, receipt['sha256'], checks)
             if rows[-1]['date'] != dates[symbol]:
                 raise api['Invalid']('NO_MINUTE_BARS_FOR_TARGET_SESSION')
-            completed.add(symbol)
             result['saved'].append(symbol)
+            expected_last = int(dt.datetime.fromisoformat(dates[symbol] + 'T13:15:00+08:00').timestamp())
+            if rows[-1]['timestamp'] == expected_last:
+                completed.add(symbol)
+            else:
+                result['failures'].append({'symbol': symbol, 'errorCode': 'MINUTE_TARGET_CLOSE_NOT_PUBLISHED'})
         except (api['Invalid'], ValueError, KeyError, OSError) as error:
             code = str(error)
             result['failures'].append({'symbol': symbol, 'errorCode': code})
@@ -1298,6 +1306,46 @@ def _revenue_month(now, offset):
     return f'{year}-{month+1:02d}'
 
 
+def parse_latest_official_revenue(payload, now):
+    """Verify the month and convert a complete official OpenAPI snapshot to TWD."""
+    if not isinstance(payload, list) or not 100 <= len(payload) <= 3000:
+        raise ValueError('OFFICIAL_REVENUE_ROW_COUNT')
+    fields = {'revenue': '營業收入-當月營收', 'mom': '營業收入-上月比較增減(%)',
+              'yoy': '營業收入-去年同月增減(%)', 'cumRevenue': '累計營業收入-當月累計營收',
+              'cumYoy': '累計營業收入-前期比較增減(%)'}
+    records, months = {}, set()
+    for row in payload:
+        if not isinstance(row, dict):
+            raise ValueError('OFFICIAL_REVENUE_ROW_INVALID')
+        symbol = str(row.get('公司代號', '')).strip()
+        if not re.fullmatch(r'[1-9]\d{3}', symbol):
+            continue
+        roc = str(row.get('資料年月', '')).strip()
+        if not re.fullmatch(r'\d{3}(0[1-9]|1[0-2])', roc) or symbol in records or any(key not in row for key in fields.values()):
+            raise ValueError('OFFICIAL_REVENUE_IDENTITY_INVALID')
+        months.add(f'{int(roc[:3])+1911}-{roc[3:]}')
+        values = {key: mops_number(str(row[label])) for key, label in fields.items()}
+        amount = values['revenue']
+        if amount is None or not math.isfinite(amount) or not amount.is_integer():
+            raise ValueError('OFFICIAL_REVENUE_AMOUNT_INVALID')
+        # The existing shard contract excludes negative revenue. Keep it unset,
+        # rather than publishing a negative row that the detail reader would reject.
+        if amount < 0:
+            continue
+        for key in ('revenue', 'cumRevenue'):
+            if values[key] is not None:
+                if not math.isfinite(values[key]) or not values[key].is_integer():
+                    raise ValueError('OFFICIAL_REVENUE_AMOUNT_INVALID')
+                values[key] = int(values[key]) * 1000
+        records[symbol] = {**values, 'name': str(row.get('公司名稱') or symbol)[:80]}
+    if len(months) != 1 or len(records) < 100:
+        raise ValueError('OFFICIAL_REVENUE_MONTH_UNVERIFIED')
+    month = next(iter(months))
+    if month not in {_revenue_month(now, 0), _revenue_month(now, 1)}:
+        raise ValueError('OFFICIAL_REVENUE_MONTH_UNVERIFIED')
+    return month, records
+
+
 def collect_monthly_revenue(db, now):
     import urllib.request
 
@@ -1329,7 +1377,31 @@ def collect_monthly_revenue(db, now):
                     errors.append({'market': market, 'month': month, 'origin': origin, 'error': str(error)})
                 finally:
                     time.sleep(0.75)
-    return {'fetched': fetched, 'errors': errors}
+    # The live exchange tables include issuer corrections that a cached MOPS
+    # file may not. Overlay them as a separate origin without deleting archives.
+    latest_official = []
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *args):
+            return None
+    opener = urllib.request.build_opener(NoRedirect())
+    for market, url in (
+        ('TWSE', 'https://openapi.twse.com.tw/v1/opendata/t187ap05_L'),
+        ('TPEx', 'https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap05_O'),
+    ):
+        try:
+            request = urllib.request.Request(url, headers={'User-Agent': 'StockLensNAS/0.3', 'Accept': 'application/json'})
+            with opener.open(request, timeout=15) as response:
+                body = response.read(2_000_001)
+            if len(body) > 2_000_000:
+                raise ValueError('OFFICIAL_REVENUE_TOO_LARGE')
+            month, rows = parse_latest_official_revenue(json.loads(body), now)
+            with db:
+                db.execute('INSERT OR REPLACE INTO financial_mops_revenue VALUES (?,?,?,?)',
+                           (market, month, 2, json.dumps(rows, ensure_ascii=False)))
+            latest_official.append({'market': market, 'month': month, 'count': len(rows)})
+        except (OSError, ValueError) as error:
+            errors.append({'market': market, 'origin': 2, 'error': str(error)})
+    return {'fetched': fetched, 'errors': errors, 'latestOfficial': latest_official}
 
 
 def write_fundamental_shards(db, root, now, api, stocks):
