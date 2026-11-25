@@ -45,7 +45,7 @@ export function resolveStockData(input:any,overrides:{history?:any;news?:any;quo
   return {rows:accepted.sort((a,b)=>a.date.localeCompare(b.date)),issues:rejected};
  });
  // Prefer the newest useful series, not a non-null but empty hydrated field.
- candidates.sort((a,b)=>Number(b.rows.length>=60)-Number(a.rows.length>=60)||(b.rows.at(-1)?.date||'').localeCompare(a.rows.at(-1)?.date||'')||b.rows.length-a.rows.length);
+ candidates.sort((a,b)=>(b.rows.at(-1)?.date||'').localeCompare(a.rows.at(-1)?.date||'')||b.rows.length-a.rows.length);
  issues.push(...(candidates[0]?.issues||[]));
  // A stale history override may have identical OHLC but lack newer official
  // gap proof. Carry only exact-row verified metadata; never replace any price.
@@ -69,16 +69,23 @@ export function resolveStockData(input:any,overrides:{history?:any;news?:any;quo
   const ratio=present&&!rejected&&validation.valid?(complete?1:Math.min(.75,Math.max(.05,targetRatio??validation.ratio))):0;
   return {value,present,status:complete?'complete':present?'partial':'missing',ratio,validation:{...validation,valid:validation.valid&&!rejected,complete,publicationFailed},dataDate:date,source:stored?.source||data.source||null,stale,issues:[...extra,...(validation.reason?[validation.reason]:[]),...(publicationFailed?['PUBLICATION_FAILED']:[])]};
  };
- const rawValidation=validateDataset('rawPrice',bars,context),historyValidation={...rawValidation,complete:rawValidation.valid&&bars.length>=60,ratio:Math.min(1,bars.length/60)};
- const history=quality('rawPrice',bars,bars.length>0,historyValidation,bars.at(-1)?.date||null,issues,historyValidation.ratio);
  let quote:any=null;
- // Published latest-day quotes and asynchronous summaries share one display
- // model. A stale summary must not hide a newer verified daily quote; neither
- // candidate is appended to historical bars or used to recompute indicators.
- for(const candidate of [data.latestOfficialQuote,overrides.quote])if(candidate?.id===id&&candidate.market===data.market)try{const validated=validateLiveQuote(candidate),q=withDailyChange(validated,validated.provider==='nas-r2'&&!validated.changeUnavailable?[]:bars);const published=q.provider==='nas-r2',previousPublished=quote?.provider==='nas-r2';
+ // Prefer the latest verified quote and give R2 priority on the same date.
+ for(const candidate of [data.latestOfficialQuote,overrides.quote])if(candidate?.id===id&&candidate.market===data.market)try{const q=validateLiveQuote(candidate);const published=q.provider==='nas-r2',previousPublished=quote?.provider==='nas-r2';
   const newerPublication=published&&previousPublished&&(Date.parse(q.fetchedAt||'')||0)>=(Date.parse(quote.fetchedAt||'')||0);
   if((published||q.tradeDate>(bars.at(-1)?.date||'')||q.canonical&&q.tradeDate===bars.at(-1)?.date)&&
    (!quote||q.tradeDate>quote.tradeDate||q.tradeDate===quote.tradeDate&&(published&&!previousPublished||newerPublication||!published&&!previousPublished)))quote=q;}catch{}
+ const historySourceDate=bars.at(-1)?.date||null;
+ // A verified closing snapshot can supply its own candle while history catches up.
+ if(quote?.provider==='nas-r2'&&quote.canonical===true&&quote.quoteType==='official-daily'&&
+  quote.hasTrade!==false&&quote.tradeDate>(historySourceDate||'')){
+  const closingBar={date:quote.tradeDate,open:quote.open,high:quote.high,low:quote.low,close:quote.price,volume:quote.volume};
+  if(ohlcv(closingBar))bars.push(priceIntegrity({...closingBar,symbol:id,market:data.market,source:quote.source,
+   provider:quote.provider,previousTradeDate:quote.previousTradeDate,previousClose:quote.previous},context));
+ }
+ if(quote)quote=withDailyChange(quote,quote.provider==='nas-r2'&&!quote.changeUnavailable?[]:bars);
+ const rawValidation=validateDataset('rawPrice',bars,context),historyValidation={...rawValidation,complete:rawValidation.valid&&bars.length>=60,ratio:Math.min(1,bars.length/60)};
+ const history=quality('rawPrice',bars,bars.length>0,historyValidation,bars.at(-1)?.date||null,issues,historyValidation.ratio);
  const daily=quote?{...quote,date:quote.tradeDate,close:quote.price}:withDailyChange(bars.at(-1)||null,bars);
  const quoteValidation=quote?{...rawValidation,valid:true,complete:!quote.changeUnavailable&&!quote.failed,ratio:quote.changeUnavailable?.5:1,reason:null}:rawValidation;
  const resolvedQuoteData=quality('rawPrice',daily,!!daily,quoteValidation,daily?.date||null,issues);
@@ -119,7 +126,7 @@ export function resolveStockData(input:any,overrides:{history?:any;news?:any;quo
  const resolvedTechnicalData=bars.length?analyze(bars,id):null;
  const resolvedDatasets={rawPrice:resolvedQuoteData,history,adjustedPrice:resolvedAdjustedData,institutional:resolvedInstitutionalData,revenue:resolvedRevenueData,valuation:resolvedValuationData,news:resolvedNewsData};
  for(const [key,resolved]of Object.entries(resolvedDatasets)){if(key==='history')continue;ds[key]={...ds[key],value:key==='rawPrice'?bars:resolved.value,validation:key==='rawPrice'?{...rawValidation,valid:history.validation.valid,publicationFailed:failed('rawPrice')}:resolved.validation,dataDate:resolved.dataDate};}
- return {...data,name:chineseStockName(id,data.name),priceCalendar:overrides.history?.priceCalendar||data.priceCalendar,...stockAnalysisData({...data,bars,quote,valuation,resolvedTechnicalData,datasets:ds}),per:resolvedPer,resolvedVersion:RESOLVED_VERSION,resolvedDatasets,resolvedQuoteData,resolvedAdjustedData,resolvedPriceSeries:history,resolvedInstitutionalData,resolvedRevenueData,resolvedValuationData,resolvedNewsData,resolvedEtfData,resolvedTechnicalData,resolvedSupportResistance:resolvedTechnicalData?{support:resolvedTechnicalData.support,resistance:resolvedTechnicalData.resistance}:null,datasets:ds,bars,adjustedBars,adjustmentVersion:adjustedValue?.revision,quote,daily,dailyPrice:daily,priceHistory:bars,adjustedPriceHistory:adjustedBars,valuation,revenueHistory:revenue,revenue,newsSnapshot:news,institutionalHistory:days,flowAnalysis:withFlowQuote(days.length&&institutionalValidation.valid?analyzeFlow(bars,[],resolvedInstitutionalData.source||'',new Date(),days,institutionalValue.calendarDates,daily):flow,daily,resolvedQuoteData.validation.valid&&!resolvedQuoteData.validation.publicationFailed)};
+ return {...data,name:chineseStockName(id,data.name),priceCalendar:overrides.history?.priceCalendar||data.priceCalendar,...stockAnalysisData({...data,bars,quote,valuation,resolvedTechnicalData,datasets:ds}),per:resolvedPer,resolvedVersion:RESOLVED_VERSION,resolvedDatasets,resolvedQuoteData,resolvedAdjustedData,resolvedPriceSeries:history,resolvedInstitutionalData,resolvedRevenueData,resolvedValuationData,resolvedNewsData,resolvedEtfData,resolvedTechnicalData,resolvedSupportResistance:resolvedTechnicalData?{support:resolvedTechnicalData.support,resistance:resolvedTechnicalData.resistance}:null,datasets:ds,bars,historySourceDate,adjustedBars,adjustmentVersion:adjustedValue?.revision,quote,daily,dailyPrice:daily,priceHistory:bars,adjustedPriceHistory:adjustedBars,valuation,revenueHistory:revenue,revenue,newsSnapshot:news,institutionalHistory:days,flowAnalysis:withFlowQuote(days.length&&institutionalValidation.valid?analyzeFlow(bars,[],resolvedInstitutionalData.source||'',new Date(),days,institutionalValue.calendarDates,daily):flow,daily,resolvedQuoteData.validation.valid&&!resolvedQuoteData.validation.publicationFailed)};
 }
 
 /** The price card and institutional view use the same validated quote. */
