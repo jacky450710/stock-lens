@@ -5,7 +5,15 @@ import {decisionOverview,cdpLevels} from '@/lib/decision-scoring';
 import {formatPrice,formatVolume} from '@/lib/price-format';
 export function F1Cdp({data,levelsOnly=false}:{data:any;levelsOnly?:boolean}){
  const bar=data?.bars?.at(-1),levels=cdpLevels(bar);
- return <section className="panel f1-cdp"><div className="panel-head"><h2>{levelsOnly?'CDP 五價位':'F1 闖 CDP'}</h2><span>{bar?.date||'等待行情'}</span></div>{levelsOnly&&levels?<><div className="rows">{Object.entries(levels).map(([label,value])=><div key={label}><span>{({AH:'上壓 AH',NH:'近壓 NH',CDP:'中軸 CDP',NL:'近撐 NL',AL:'下撐 AL'} as Record<string,string>)[label]}</span><b>{formatPrice(value,data?.id)}</b></div>)}</div></>:levelsOnly?<p className="pad">取得有效行情後顯示 CDP 觀察價位。</p>:<F1CdpChart data={data}/> }</section>;
+ const labels={AH:'上壓',NH:'近壓',CDP:'中軸',NL:'近撐',AL:'下撐'};
+ return <section className="panel f1-cdp"><div className="panel-head">
+  <h2>{levelsOnly?'CDP 五價位':'F1 闖 CDP'}</h2>
+  <span>{bar?.date?(levelsOnly?'基準日 ':'')+bar.date:'等待行情'}</span>
+ </div>{levelsOnly&&levels?<dl className="technical-cdp-levels">
+  {(Object.keys(labels) as (keyof typeof labels)[]).map(key=><div key={key} data-level={key}>
+   <dt>{labels[key]} <small>{key}</small></dt><dd>{formatPrice(levels[key],data?.id)}</dd>
+  </div>)}
+ </dl>:levelsOnly?<p className="pad">取得有效行情後顯示 CDP 觀察價位。</p>:<F1CdpChart data={data}/>}</section>;
 }
 export function SevenSteps({data}:{data:any}){
  const view=decisionOverview(data),steps=[...view.dimensions.map(d=>({label:d.label==='風險'?'風險檢查':d.label+'觀察',detail:d.reasons[0]||'待補有效資料'})),{label:'資料完整度',detail:`${view.dataCompleteness}%`},{label:'觀察條件',detail:view.scenarios[0]?.condition||'待補有效行情'}];

@@ -69,9 +69,35 @@ import {currentCanonicalBars,cachedCanonicalBars} from '@/lib/canonical-screen-h
 import {readMarketSession,writeMarketSession} from '@/lib/market-session';
 
 const fmt=(v:any,d=2)=>typeof v==='number'&&Number.isFinite(v)?v.toLocaleString('zh-TW',{maximumFractionDigits:d,minimumFractionDigits:d}):'—';
+const historyDate=(bars:any[]|null|undefined)=>bars?.at(-1)?.date||'';
+function preferredHistory(current:any[]|undefined,incoming:any[]){
+ const previous=historyDate(current),next=historyDate(incoming);
+ return next>previous||next===previous&&incoming.length>=(current?.length||0)?incoming:current;
+}
+type TechnicalTone='bullish'|'bearish'|'neutral'|'muted';
+type TechnicalStatus={label:string;tone:TechnicalTone};
+type KdPoint={k:number;d:number};
+const missingSignal:TechnicalStatus={label:'資料不足',tone:'muted'};
+function kdSignal(current:KdPoint|null,previous:KdPoint|null):TechnicalStatus{
+ if(!current)return missingSignal;
+ const {k,d}=current;
+ if(previous&&k>d&&previous.k<=previous.d)return {label:'黃金交叉',tone:'bullish'};
+ if(previous&&k<d&&previous.k>=previous.d)return {label:'死亡交叉',tone:'bearish'};
+ if(k>80)return {label:'高檔觀察',tone:'neutral'};
+ if(k<20)return {label:'低檔觀察',tone:'neutral'};
+ return momentumSignal(k-d);
+}
+function momentumSignal(value:number|null|undefined):TechnicalStatus{
+ if(value==null)return missingSignal;
+ if(value===0)return {label:'動能持平',tone:'neutral'};
+ return value>0?{label:'動能偏多',tone:'bullish'}:{label:'動能偏空',tone:'bearish'};
+}
+function TechnicalPill({status}:{status:TechnicalStatus}) {
+ return <span className="technical-pill" data-tone={status.tone}>{status.label}</span>;
+}
 function MemberBanner(){const mode=useCoreMode();return <div className="unlocked-banner"><span>{mode==='unlocked'?'Stock Lens Premium · Unlocked・免登入':mode==='pending'?'確認會員狀態…':mode==='unauthorized'?'Stock Lens Premium · Locked・請登入或開通會員':`Stock Lens Premium · Locked・${mode==='trial'?'免費試用':mode==='admin'?'管理員':'授權會員'}`}</span>{mode!=='unlocked'&&<a href="/account">{['trial','member','admin'].includes(mode)?'我的會員':'登入 / 註冊'}</a>}</div>}
 function Panel({title,tag,children,className=''}:any){return <section className={'panel '+className}><div className="panel-head"><h2>{title}</h2>{tag&&<span>{tag}</span>}</div>{children}</section>}
-function Lines({series,colors=['#b45309','#087f8c'],bars=false}:any){const valid=(v:any)=>typeof v==='number'&&Number.isFinite(v),vals=series.flat().filter(valid),lo=Math.min(0,...vals),hi=Math.max(0,...vals),y=(v:number)=>115-(v-lo)/(hi-lo||1)*100;return <svg className="mini-chart" viewBox="0 0 300 130" role="img" aria-label="指標歷史走勢">{[20,65,115].map(n=><line key={n} x1="0" x2="300" y1={n} y2={n} stroke="#e4eaf3"/>)}{series.map((s:any[],j:number)=>{if(bars)return s.map((v,i)=>valid(v)?<rect key={i} x={i*300/s.length} y={Math.min(y(v),y(0))} width={Math.max(1,300/s.length-1)} height={Math.max(1,Math.abs(y(v)-y(0)))} fill={v>=0?'#d6364b':'#168348'}/>:null);let d='',drawing=false;for(let i=0;i<s.length;i++){if(!valid(s[i])){drawing=false;continue;}d+=(drawing?' L':' M')+i*300/Math.max(1,s.length-1)+','+y(s[i]);drawing=true;}return <path key={j} d={d} fill="none" stroke={colors[j]} strokeWidth="1.8"/>})}</svg>}
+function Lines({series,colors=['#b45309','#087f8c'],bars=false}:any){const valid=(v:any)=>typeof v==='number'&&Number.isFinite(v),vals=series.flat().filter(valid),lo=Math.min(0,...vals),hi=Math.max(0,...vals),y=(v:number)=>115-(v-lo)/(hi-lo||1)*100;return <svg className="mini-chart" viewBox="0 0 300 130" role="img" aria-label="指標歷史走勢">{[20,65,115].map(n=><line key={n} x1="0" x2="300" y1={n} y2={n} stroke="var(--mm-border)"/>)}{series.map((s:any[],j:number)=>{if(bars)return s.map((v,i)=>valid(v)?<rect key={i} x={i*300/s.length} y={Math.min(y(v),y(0))} width={Math.max(1,300/s.length-1)} height={Math.max(1,Math.abs(y(v)-y(0)))} fill={v>=0?'var(--mm-coral)':'var(--mm-mint)'}/>:null);let d='',drawing=false;for(let i=0;i<s.length;i++){if(!valid(s[i])){drawing=false;continue;}d+=(drawing?' L':' M')+i*300/Math.max(1,s.length-1)+','+y(s[i]);drawing=true;}return <path key={j} d={d} fill="none" stroke={colors[j]} strokeWidth="1.8"/>})}</svg>}
 export function StockHome({memberNavigation=false}:{memberNavigation?:boolean}){
  return <AppErrorBoundary label="Stock Lens" navigation={<MarketDock showAccount={memberNavigation}/>}>
   <StockWorkspace memberNavigation={memberNavigation}/>
@@ -147,6 +173,9 @@ function StockWorkspace({memberNavigation}:{memberNavigation:boolean}){const [in
   async function loadDetails(datasets:string[]){
    for(const dataset of datasets){
     if(!active||secondaryLoaded.current.has(dataset))continue;
+    if(dataset==='institutional'&&nasAnalytics.stocks.some(stock=>stock.symbol===detailSymbol&&stock.days.length>=60)){
+     secondaryLoaded.current.add(dataset);continue;
+    }
     try{
      const result=await stockQuery(stockRequestKey(detailSymbol,'secondary-'+dataset,undefined,requestScope),
       '/api/stock?id='+detailSymbol+'&secondary=1&dataset='+dataset,{cache:'no-store'},60_000,
@@ -221,46 +250,55 @@ function StockWorkspace({memberNavigation}:{memberNavigation:boolean}){const [in
  const [timeframe,setTimeframe]=useState<Timeframe|'hour60'|'minute15'>('day'),[priceMode,setPriceMode]=useState<'raw'|'adjusted'>('raw'),[historyData,setHistoryData]=useState<any>(null),[historyBusy,setHistoryBusy]=useState(false),[historyError,setHistoryError]=useState('');
  const isIntraday=timeframe==='hour60'||timeframe==='minute15';
  const [ranges,setRanges]=useState<Record<Timeframe,number>>({day:1,week:1,month:2});
- const historyRequest=useRef<Promise<any>|null>(null),historyGeneration=useRef(0),historyAttempt=useRef('');
- useEffect(()=>{historyGeneration.current++;historyRequest.current=null;historyAttempt.current='';setHistoryData({symbol:selectedId,raw:currentCanonicalBars(selectedId,nasAnalytics.snapshot?.quotes.find(q=>q.symbol===selectedId)?.market||'TWSE'),adjusted:null,adjustmentStatus:'BUILDING'});setHistoryError('');setHistoryBusy(false);setTimeframe('day');setPriceMode('raw');setHoverIndex(null)},[selectedId]);
+ const historyRequest=useRef<AbortController|null>(null),historyGeneration=useRef(0),historyAttempts=useRef(new Set<string>());
+ const publishedRow=nasAnalytics.snapshot?.quotes.find(q=>q.symbol===selectedId);
+ const selectedMarket=publishedRow?.market||nasAnalytics.stocks.find(s=>s.symbol===selectedId)?.market||
+  (sourceData?.id===selectedId?(sourceData.market==='上櫃'?'TPEx':'TWSE'):null);
+ useEffect(()=>{historyGeneration.current++;historyRequest.current?.abort();historyRequest.current=null;historyAttempts.current.clear();setHistoryData({symbol:selectedId,raw:selectedMarket?currentCanonicalBars(selectedId,selectedMarket):[],adjusted:null,adjustmentStatus:'BUILDING'});setHistoryError('');setHistoryBusy(false);setTimeframe('day');setPriceMode('raw');setHoverIndex(null)},[selectedId]);
  useEffect(()=>{
-  if(!detailOpen||!selectedId)return;
-  const symbol=selectedId,market=nasAnalytics.snapshot?.quotes.find(q=>q.symbol===symbol)?.market||nasAnalytics.stocks.find(s=>s.symbol===symbol)?.market||(sourceData?.id===symbol&&sourceData.market==='上櫃'?'TPEx':'TWSE');
+  if(!detailOpen||!selectedId||!selectedMarket)return;
   let active=true;
-  void cachedCanonicalBars(symbol,market).then(raw=>{if(active&&raw.length)setHistoryData((old:any)=>old?.symbol===symbol&&(old.raw?.length||0)>raw.length?old:{...old,symbol,raw});});
+  void cachedCanonicalBars(selectedId,selectedMarket).then(raw=>{
+   if(active&&raw.length)setHistoryData((old:any)=>old?.symbol===selectedId
+    ?{...old,raw:preferredHistory(old.raw,raw)}:{symbol:selectedId,raw});
+  });
   return()=>{active=false;};
- },[detailOpen,selectedId,sourceData?.id===selectedId?sourceData.market:null,nasAnalytics.snapshot?.quotes.find(q=>q.symbol===selectedId)?.market]);
- useEffect(()=>{if(sourceData?.id!==selectedId||!sourceData?.bars?.length)return;setHistoryData((old:any)=>old?.symbol===selectedId&&(old.raw?.length||0)>=sourceData.bars.length?old:{symbol:selectedId,raw:sourceData.bars,adjusted:sourceData.adjustedBars,adjustmentVersion:sourceData.adjustmentVersion,adjustmentStatus:sourceData.adjustedBars?.length?'VALIDATED':'BUILDING'});},[sourceData?.id,sourceData?.bars,selectedId]);
- useEffect(()=>{if(!sourceData?.id)return;const raw=historyData?.symbol===sourceData.id?historyData.raw:sourceData.bars;if(raw?.length)rememberCanonicalMetric(sourceData.id,sourceData.market==='上櫃'?'TPEx':'TWSE',raw);},[sourceData?.id,sourceData?.bars,historyData]);
- async function ensureHistory(force=false){
+ },[detailOpen,selectedId,selectedMarket]);
+ useEffect(()=>{
+  if(!selectedId||!selectedMarket)return;
+  const raw=preferredHistory(sourceData?.id===selectedId?sourceData.bars:undefined,
+   historyData?.symbol===selectedId?historyData.raw||[]:[]);
+  if(raw?.length)rememberCanonicalMetric(selectedId,selectedMarket,raw);
+ },[sourceData?.id,sourceData?.bars,selectedId,selectedMarket,historyData]);
+ async function ensureHistory(force=false,record=technicalActive&&needsHistoryReceipt){
   if(!/^\d{4,6}$/.test(selectedId)||historyRequest.current)return;
   const symbol=selectedId,generation=historyGeneration.current;
-  const record=memberNavigation&&sourceData?.id===symbol&&!sourceData.analysisReceipt;
-  const market=nasAnalytics.snapshot?.quotes.find(q=>q.symbol===symbol)?.market||(sourceData?.id===symbol&&sourceData.market==='上櫃'?'TPEx':'TWSE');
   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15_000);
+  historyRequest.current=controller;
   setHistoryBusy(true);setHistoryError('');
-  const request=(async()=>{
-   const cached=force?[]:await cachedCanonicalBars(symbol,market);
+  try{
+   const cached=selectedMarket?await cachedCanonicalBars(symbol,selectedMarket):[];
    if(generation!==historyGeneration.current)return;
-   if(cached.length>1&&priceMode==='raw'&&!record){
-    setHistoryData((old:any)=>old?.symbol===symbol&&(old.raw?.length||0)>=cached.length?old:{symbol,raw:cached});
-    return;
-   }
-   const url='/api/stock?id='+symbol+'&history=1'+(force?'&refresh=1':'');
+   const stale=historySourceDate<historyTargetDate&&historyDate(cached)<historyTargetDate;
+   if(!force&&!stale&&cached.length>1&&priceMode==='raw'&&!record)return;
+   const url='/api/stock?id='+symbol+'&history=1'+(force||stale?'&refresh=1':'');
    const result=await readApiJson(await fetch(url,{method:record?'POST':'GET',cache:'no-store',signal:controller.signal}));
    if(result.symbol!==symbol||!Array.isArray(result.raw)||!result.raw.length)throw Error('STOCK_HISTORY_INVALID');
-   if(generation===historyGeneration.current&&result.analysisReceipt)setData((old:any)=>old?.id===symbol?{...old,analysisReceipt:result.analysisReceipt}:old);
-   if(generation===historyGeneration.current)setHistoryData((old:any)=>{
-    if(old?.symbol===symbol&&(old.raw?.at(-1)?.date||'')>result.raw.at(-1).date)return old;
-    return result;
+   if(generation!==historyGeneration.current)return;
+   if(result.analysisReceipt)setData((old:any)=>old?.id===symbol?{...old,analysisReceipt:result.analysisReceipt}:old);
+   setHistoryData((old:any)=>{
+    if(old?.symbol!==symbol)return result;
+    const keepAdjusted=historyDate(old.adjusted)>historyDate(result.adjusted);
+    return {...result,raw:preferredHistory(old.raw,result.raw),...(keepAdjusted?{
+     adjusted:old.adjusted,adjustmentVersion:old.adjustmentVersion,adjustmentStatus:old.adjustmentStatus,
+    }:{})};
    });
-  })().catch(e=>{
+  }catch(e:any){
    if(generation===historyGeneration.current)setHistoryError(e?.name==='AbortError'?'歷史 K 線讀取逾時':'歷史 K 線暫時無法取得');
-  }).finally(()=>{
+  }finally{
    clearTimeout(timer);
    if(generation===historyGeneration.current){historyRequest.current=null;setHistoryBusy(false);}
-  });
-  historyRequest.current=request;
+  }
  }
  const [intraday15,setIntraday15]=useState<any>(null);
  const [intraday,setIntraday]=useState<any>(null),[intradayBusy,setIntradayBusy]=useState(false),[intradayError,setIntradayError]=useState(''),[intradayRefresh,setIntradayRefresh]=useState(0);
@@ -302,18 +340,27 @@ function StockWorkspace({memberNavigation}:{memberNavigation:boolean}){const [in
  const view=useMemo(()=>{if(isIntraday){if(!activeIntraday?.bars?.length||activeIntraday.symbol!==selectedId||(activeIntraday.intervalMinutes===15)!==(timeframe==='minute15'))return null;return {bars:activeIntraday.bars,analysis:intradayTechnical(activeIntraday.bars,selectedId,timeframe==='minute15'?15:60)};}if(!resolved)return null;const overlay=liveSeries.provisional?{...resolved,bars:liveSeries.bars}:resolved;const history={raw:liveSeries.bars,adjusted:resolved.adjustedBars,adjustmentVersion:resolved.adjustmentVersion};return stockChartView(overlay,history,timeframe,priceMode)},[resolved,timeframe,priceMode,liveSeries,activeIntraday,selectedId]);
  const officialRange=[historyData?.symbol===selectedId?historyData.recentOfficialRange:null,resolved?.recentOfficialRange].find(range=>range&&range.count===resolved?.bars?.length&&range.from===resolved?.bars?.[0]?.date&&range.through===resolved?.bars?.at(-1)?.date&&resolved.bars.at(-1)?.source==='TWSE 官方月成交行情');
  const currentQuote=resolved?.quote,daily=resolved?.daily,technicalDate=isIntraday?activeIntraday?.bars?.at(-1)?.startTime?chartTimeLabel(activeIntraday.bars.at(-1).startTime):null:view?.analysis?.indicatorInputDate||view?.bars?.at(-1)?.date||null;
- const dateQuote=currentQuote||sourceData?.latestOfficialQuote,storedLast=resolved?.bars?.at(-1)||sourceData?.bars?.at(-1),previousDate=dateQuote?(dateQuote.previousTradeDate||null):(storedLast?.previousTradeDate||null),previousValue=dateQuote?dateQuote.previous:storedLast?.previousClose;
+ const dateQuote=currentQuote||(sourceData?.id===selectedId?sourceData.latestOfficialQuote:null);
+ const storedLast=resolved?.bars?.at(-1),previousDate=dateQuote?(dateQuote.previousTradeDate||null):(storedLast?.previousTradeDate||null),previousValue=dateQuote?dateQuote.previous:storedLast?.previousClose;
  const comparableVolume=!!(dateQuote?.canonical&&storedLast?.date===dateQuote.tradeDate&&Number.isSafeInteger(storedLast.volume)&&Number.isSafeInteger(dateQuote.volume));
  const hasVolumeMismatch=comparableVolume&&storedLast.volume!==dateQuote.volume;
+ const historyTargetDate=(dateQuote?.canonical?dateQuote.tradeDate:null)||publishedRow?.date||nasAnalytics.snapshot?.quoteDate||'';
+ const historySourceDate=resolved?.historySourceDate||'';
+ const historyStale=!!historyTargetDate&&historySourceDate<historyTargetDate;
+ const technicalActive=detailTab==='technical'&&!isIntraday;
+ const needsHistoryReceipt=memberNavigation&&!!detailSymbol&&!sourceData?.analysisReceipt;
+ const chartHistoryMissing=technicalActive&&(!view?.bars.length||
+  priceMode==='adjusted'&&historyDate(resolved?.adjustedBars)<historyTargetDate);
  useEffect(()=>{
-  if(!detailOpen||detailTab!=='technical'||isIntraday||!selectedId||busy||memberNavigation&&!detailSymbol)return;
-  const shouldRecord=memberNavigation&&!sourceData?.analysisReceipt&&!!view&&view.bars.length>=60;
-  if(view?.bars.length&&!shouldRecord)return;
-  const key=selectedId+':'+priceMode;
-  if(historyRequest.current||historyAttempt.current===key)return;
-  historyAttempt.current=key;
-  void ensureHistory();
- },[detailOpen,detailTab,isIntraday,selectedId,priceMode,view?.bars.length,historyBusy,busy,detailSymbol,memberNavigation,sourceData?.analysisReceipt]);
+  if(!detailOpen||!selectedId||busy||memberNavigation&&!detailSymbol)return;
+  const record=technicalActive&&needsHistoryReceipt&&(chartHistoryMissing||historyStale||(view?.bars.length||0)>=60);
+  if(!historyStale&&!chartHistoryMissing&&!record)return;
+  const key=JSON.stringify([selectedId,historyTargetDate,historyStale?'current':priceMode,record]);
+  if(historyRequest.current||historyAttempts.current.has(key))return;
+  historyAttempts.current.add(key);
+  void ensureHistory(false,record);
+ },[detailOpen,selectedId,busy,detailSymbol,memberNavigation,technicalActive,needsHistoryReceipt,
+  historyStale,historyTargetDate,chartHistoryMissing,priceMode,view?.bars.length,historyBusy]);
  const count=isIntraday?Math.min(50,view?.bars.length||0):visibleBarCount(view?.bars||[],CHART_RANGES[timeframe][ranges[timeframe]].months);
  const data=resolved?{...resolved,...view,bars:view?.bars||[],analysis:view?.analysis}:null;
  const changeMode=(tf:Timeframe|'hour60'|'minute15',pm:'raw'|'adjusted')=>{setTimeframe(tf);setPriceMode(tf==='hour60'||tf==='minute15'?'raw':pm);setHoverIndex(null)};
@@ -354,14 +401,22 @@ function StockWorkspace({memberNavigation}:{memberNavigation:boolean}){const [in
   }
  }
 
- const metric=sourceData?.id===selectedId?sourceData.dailyTechnical:null;
- const dailyMetrics=metric?[['MA5',metric.ma5],['MA10',metric.ma10],['MA20',metric.ma20],['KD・K',metric.kdK],['KD・D',metric.kdD],['MACD・DIF',metric.dif],['MACD・DEM',metric.dem],['MACD・OSC',metric.osc],['RSI6',metric.rsi6],['RSI12',metric.rsi12]].filter(([,value])=>typeof value==='number'&&Number.isFinite(value)):[];
- const a=data?.analysis,last=data?.bars.at(-1),n=data?.bars.length-1,selected=hoverIndex===null?(data?.bars.length||1)-1:Math.max(0,Math.min((data?.bars.length||1)-1,hoverIndex)),k=a?.kd[n],bull=a?.up;
+ const a=data?.analysis,n=(data?.bars.length||0)-1,selected=hoverIndex===null?n:Math.max(0,Math.min(n,hoverIndex)),k=a?.kd[n],bull=a?.up;
+ const kdStatus=kdSignal(k,a?.kd[n-1]),macdStatus=momentumSignal(a?.hist[n]);
+ const technicalStatuses: [string,TechnicalStatus][]=[
+  ['趨勢方向',bull==null?missingSignal:bull?{label:'短線偏多',tone:'bullish'}:{label:'短線偏弱',tone:'bearish'}],
+  ['均線結構',a?.aligned==null?missingSignal:a.aligned?{label:'多頭排列',tone:'bullish'}:{label:'未完整多排',tone:'neutral'}],
+  ['KD 指標',kdStatus],
+  ['MACD',macdStatus],
+  ['量能狀況',a?.vr==null?missingSignal:a.vr>1.5?{label:'量能放大',tone:'bullish'}:a.vr<.7?{label:'量能收斂',tone:'neutral'}:{label:'接近均量',tone:'neutral'}],
+ ];
+ const technicalProvisional=isIntraday?view?.bars.at(-1)?.provisional:priceMode==='raw'&&liveSeries.provisional;
+ const technicalTag=technicalProvisional?'盤中暫估 · '+technicalDate:modeLabel+' · '+technicalDate;
  return <main className={"premium-preview premium-main premium-production"+(detailOpen?" stock-detail-compact":"")}><header><a className="brand" href="/"><span className="brand-icon"><Activity size={22}/></span><b>股析<span>STOCK LENS</span><small className="by-jacky">By Jacky</small></b></a><div className="premium-header-actions"><InstallApp/><PremiumThemeToggle/></div><div className="top-right">台灣市場 <span className="divider">/</span> 個股研究工作台</div></header><div className="unlocked-banner"><span>Stock Lens Premium</span>{memberNavigation?<MemberBanner/>:<span>獨立預覽 · 免登入</span>}</div>{!detailOpen&&(activeView==='today'||activeView==='waterfall')?<div className="market-tab-search"><StockSearch compact busy={busy} onSearch={openStock}/></div>:(activeView!=='dashboard'&&activeView!=='ranking'||detailOpen)&&<><div className="toolbar"><div><div className="eyebrow">MARKET INTELLIGENCE</div><h1>Stock Lens<span> Premium</span></h1></div><StockSearch busy={busy} onSearch={openStock}/></div><div className="context"><span>日線分析 <i>・</i> 上市／上櫃</span><div className="quick">快速查詢 {['2383','2330','2317','0050'].map(id=><button key={id} disabled={busy} onClick={()=>openStock(id)}>{id}</button>)}</div></div></>}<MarketHub memberNavigation={memberNavigation} onRefreshStock={data?()=>load(data.id,true):undefined} data={sourceData} activeTab={activeView} detailOpen={detailOpen} onTabChange={tab=>{setDetailPriority('');if(memberNavigation&&tab==='account'){location.assign('/account');return}setDetailOpen(false);setActiveView(tab);writeMarketSession('active-tab',tab);const u=new URL(location.href);u.searchParams.set('tab',tab);u.searchParams.delete('stock');u.searchParams.delete('from');history.replaceState({tab},'',u)}} onAnalyze={openStock}/>
  {detailOpen&&<>
  {<div id="stock-analysis-start" className="context stock-detail-safe-top" style={{scrollMarginTop:16}}><button onClick={returnToMarket}>← 返回{activeView==='ranking'?'籌碼排行榜':activeView==='watch'?'自選':activeView==='dashboard'?'今日':activeView==='today'?'熱力圖':'原頁面'}</button>{stockPool.symbols.includes(selectedId)&&<div className="stock-pool-nav" aria-label="股池快速切換"><button aria-label="股池上一檔" disabled={stockPool.symbols.indexOf(selectedId)<=0} onClick={()=>openStock(stockPool.symbols[stockPool.symbols.indexOf(selectedId)-1])}>‹</button><span>{stockPool.symbols.indexOf(selectedId)+1} / {stockPool.symbols.length}</span><button aria-label="股池下一檔" disabled={stockPool.symbols.indexOf(selectedId)>=stockPool.symbols.length-1} onClick={()=>openStock(stockPool.symbols[stockPool.symbols.indexOf(selectedId)+1])}>›</button></div>}<b>{chineseStockName(data?.id||selectedId,data?.name)} 個股分析</b></div>}
- {hasVisibleQuote&&<div className="stock-data-tools"><span>{dateQuote?.tradeDate||storedLast?.date}{dateQuote?.tradeDate&&dateQuote.tradeDate!==storedLast?.date?storedLast?.date?' · 歷史至 '+storedLast.date:'':''}</span><button disabled={refreshingStock||busy} onClick={()=>load(selectedId,true)}>{refreshingStock?'讀取中…':'↻ 重新讀取'}</button></div>}
- {sourceData?.bars?.length>0&&<details className="stock-data-status"><summary>資料狀態</summary><dl><div><dt>行情連線狀態</dt><dd>{(dateQuote?.onlineSource||sourceData?.onlineSource)?.networkSucceeded?'線上新取得':(dateQuote?.onlineSource||sourceData?.onlineSource)?.mode||'歷史快取'}</dd><dt>最後成功取得</dt><dd>{(dateQuote?.onlineSource||sourceData?.onlineSource)?.lastSuccessAt||dateQuote?.fetchedAt||'尚未確認'}</dd><dt>來源查詢結果</dt><dd>{(dateQuote?.onlineSource||sourceData?.onlineSource)?.errorCode||'—'}</dd><dt>最新報價日期</dt><dd>{dateQuote?.tradeDate||storedLast?.date}</dd></div><div><dt>已驗證前收日期</dt><dd>{previousDate||'未驗證'}{previousDate&&previousValue!=null?' · '+previousValue:''}</dd></div><div><dt>歷史 K 線最後日期</dt><dd>{storedLast?.date}</dd></div><div><dt>技術指標計算日期（原始日 K）</dt><dd>{sourceData.technicalDataDate||sourceData.datasets?.technical?.dataDate||storedLast?.date}</dd></div><div><dt>法人資料日期</dt><dd>{resolved?.institutionalLastDate||'資料不足'}</dd></div><div><dt>已驗證財報期間</dt><dd>{resolved?.financialReportPeriod||'資料不足'}</dd></div></dl><p>還原 K 至 {resolved?.adjustedBars?.at(-1)?.date||'尚無可信資料'}；60 分 K 使用自己的資料日期。</p>{sourceData.historyReadThrough?.verified&&<p>日 K 依各筆標示來源讀回，原歷史儲存仍至 {sourceData.historyReadThrough.storedThrough||storedLast?.date||'尚無歷史紀錄'}。</p>}{sourceData.remoteMarket?.historyGap&&<p>歷史尚未銜接，保留原歷史日期的技術分析。</p>}{resolved?.missingDatasets?.length>0&&<ul>{resolved.missingDatasets.map((item:any,index:number)=><li key={item.dataset+':'+index}>{item.dataset}：{item.reason}</li>)}</ul>}</details>}
+ {hasVisibleQuote&&<div className="stock-data-tools"><span>行情 {dateQuote?.tradeDate||storedLast?.date}{storedLast?.date?' · 歷史至 '+storedLast.date:''}</span><button disabled={refreshingStock||busy} onClick={()=>load(selectedId,true)}>{refreshingStock?'讀取中…':'↻ 重新讀取'}</button></div>}
+ {sourceData?.bars?.length>0&&<details className="stock-data-status"><summary>資料狀態</summary><dl><div><dt>行情連線狀態</dt><dd>{(dateQuote?.onlineSource||sourceData?.onlineSource)?.networkSucceeded?'線上新取得':(dateQuote?.onlineSource||sourceData?.onlineSource)?.mode||'歷史快取'}</dd><dt>最後成功取得</dt><dd>{(dateQuote?.onlineSource||sourceData?.onlineSource)?.lastSuccessAt||dateQuote?.fetchedAt||'尚未確認'}</dd><dt>來源查詢結果</dt><dd>{(dateQuote?.onlineSource||sourceData?.onlineSource)?.errorCode||'—'}</dd><dt>最新報價日期</dt><dd>{dateQuote?.tradeDate||storedLast?.date}</dd></div><div><dt>已驗證前收日期</dt><dd>{previousDate||'未驗證'}{previousDate&&previousValue!=null?' · '+previousValue:''}</dd></div><div><dt>歷史 K 線最後日期</dt><dd>{storedLast?.date}</dd></div><div><dt>技術指標計算日期（原始日 K）</dt><dd>{resolved?.resolvedTechnicalData?.indicatorInputDate||storedLast?.date}</dd></div><div><dt>法人資料日期</dt><dd>{resolved?.institutionalLastDate||'資料不足'}</dd></div><div><dt>已驗證財報期間</dt><dd>{resolved?.financialReportPeriod||'資料不足'}</dd></div></dl><p>還原 K 至 {resolved?.adjustedBars?.at(-1)?.date||'尚無可信資料'}；60 分 K 使用自己的資料日期。</p>{sourceData.historyReadThrough?.verified&&<p>日 K 依各筆標示來源讀回，原歷史儲存仍至 {sourceData.historyReadThrough.storedThrough||storedLast?.date||'尚無歷史紀錄'}。</p>}{historyStale&&storedLast?.date!==historySourceDate&&<p>最新一根採用 R2 正式收盤資料，歷史來源至 {historySourceDate||'尚無歷史紀錄'}。</p>}{resolved?.missingDatasets?.length>0&&<ul>{resolved.missingDatasets.map((item:any,index:number)=><li key={item.dataset+':'+index}>{item.dataset}：{item.reason}</li>)}</ul>}</details>}
  {refreshMessage&&<p className="stock-data-status" role="status">{refreshMessage}</p>}
  {memberNavigation&&sourceData?.id===selectedId&&sourceData.analysisReceipt&&
  <p className="stock-data-status" role="status">分析紀錄已同步 · {sourceData.analysisReceipt.tradeDate}{sourceData.analysisReceipt.remaining!=null?' · 剩餘 '+sourceData.analysisReceipt.remaining+' 次':''}</p>}
@@ -376,18 +431,40 @@ function StockWorkspace({memberNavigation}:{memberNavigation:boolean}){const [in
  <div className="stock-tab-panel" role="tabpanel" id="stock-panel-chips" aria-labelledby="stock-tab-chips" hidden={detailTab!=="chips"}>{(visitedTabs.has('chips')||detailTab==='chips')&&<StockChips data={resolved} institutionalDate={sourceData?.institutionalDate}/>}</div>
  <div className="stock-tab-panel" role="tabpanel" id="stock-panel-technical" aria-labelledby="stock-tab-technical" hidden={detailTab!=="technical"}>{(visitedTabs.has('technical')||detailTab==='technical')&&<>
  <Panel title="📊 價格與成交量" tag={(isIntraday?view?.bars.at(-1)?.provisional:liveSeries.provisional)?modeLabel+" · 盤中暫估":modeLabel}><div className="chart-tools" style={isIntraday?{padding:'6px 14px 2px'}:undefined}><div className="range" aria-label="K 線週期">{([["minute15","15 分"],["hour60","60 分"],["day","日 K"],["week","週 K"],["month","月 K"]] as const).map(([tf,label])=><button key={tf} aria-pressed={timeframe===tf} className={timeframe===tf?"selected":""} onClick={()=>changeMode(tf,priceMode)}>{label}</button>)}</div><div className="range" aria-label="價格模式" style={isIntraday?{display:'none'}:undefined}>{([["raw","一般"],["adjusted","還原"]] as const).map(([pm,label])=><button key={pm} disabled={isIntraday} aria-pressed={priceMode===pm} className={priceMode===pm?"selected":""} onClick={()=>changeMode(timeframe,pm)}>{label}</button>)}</div></div>{isIntraday&&<IntradayChartStatus interval={timeframe==='minute15'?15:60} snapshot={activeIntraday} busy={intradayBusy} error={intradayError} onRetry={()=>setIntradayRefresh(n=>n+1)}/>}{!isIntraday&&priceMode==='raw'&&officialRange&&<p className="stock-official-chart-range">證交所備援：{officialRange.from}～{officialRange.through} · {officialRange.count} 根日 K。更早資料未由此來源提供。</p>}{!isIntraday&&hasVolumeMismatch&&<p role="status">日線成交量（{storedLast.source||'歷史來源'}）與同日官方行情不同。量比沿用同一歷史序列，不混算。</p>}{!isIntraday&&!view&&resolved?.market==='上櫃'&&<OtcQuoteReadout data={resolved}/>}{!isIntraday&&historyBusy&&<p role="status">{priceMode==='adjusted'?'正在取得還原價格資料…':'正在取得歷史價格資料…'}</p>}{!isIntraday&&!historyBusy&&(historyError||(priceMode==='adjusted'&&historyData?.adjustmentStatus==='REQUEST_FAILED'))&&<p role="alert">{historyError||'還原價格資料暫時無法取得'} <button onClick={()=>ensureHistory(true)}>重試</button></p>}{!isIntraday&&!historyBusy&&!historyError&&priceMode==='adjusted'&&!adjustedState.available&&<p role="status">還原資料暫不可用 · {adjustedState.reason}（原始 {adjustedState.trace.rawCount} 根／候選 {adjustedState.trace.sourceCount} 根／通過 {adjustedState.trace.acceptedCount} 根）</p>}{!isIntraday&&priceMode==='adjusted'&&resolved?.adjustedBars?.length>0&&<p role="status" className="stock-adjusted-period">還原有效期間 {resolved.adjustedBars[0].date}～{resolved.adjustedBars.at(-1).date} · {resolved.adjustedBars.length} 根{resolved.resolvedAdjustedData?.validation?.complete?'':' · 部分歷史'}</p>}<div className="chart-tools" style={isIntraday?{padding:'4px 14px'}:undefined}><div className="legend chart-ma-values">{[['MA5','m5','var(--mm-amber)'],['MA10','m10','var(--mm-blue)'],['MA20','m20','var(--mm-mint)'],['MA60','m60','var(--candle-ma60)']].map(([label,key,color])=><span key={key} style={{color}}>{label} <b>{formatPrice(a?.[key]?.[selected],data?.id)}</b></span>)}<small className="chart-selected-date">{data?.bars[selected]?.date?chartTimeLabel(data.bars[selected].date):''}</small></div><div className="range">{!isIntraday&&CHART_RANGES[timeframe].map((range,i)=><button aria-pressed={ranges[timeframe]===i} className={ranges[timeframe]===i?'selected':''} onClick={()=>{setRanges(r=>({...r,[timeframe]:i}));setHoverIndex(null);if(timeframe!=='day')void ensureHistory()}} key={range.label}>{range.label}</button>)}</div></div>{view?<CandleChart key={timeframe+':'+priceMode} data={data} count={count} hoverIndex={hoverIndex} onHover={setHoverIndex} compactLatestTime={isIntraday}/>:<div className="empty-chart"><BarChart3 size={40}/><p>{isIntraday?`目前無可驗證的 ${timeframe==='minute15'?15:60} 分鐘分時資料`:priceMode==='adjusted'?'還原資料暫不可用':'成功取得行情後顯示 K 線與均線'}</p></div>}</Panel>
- {view&&<Panel title="成交量分析" tag={"近 60 "+unit}><div className="indicator-values"><span>量比 <b>{fmt(a?.vr)} 倍</b></span></div>{data?.bars?.length>0&&<Lines series={[data.bars.slice(-60).map((v:any)=>v.volume/1000)]} bars/>}<div className="signal">{a&&a.vr!=null?(a.vr>1.5?'相對前 20 根均量放大':a.vr<.7?'量能收斂':'量能接近近期平均'):'等待資料'}</div></Panel>}
- {!isIntraday&&dailyMetrics.length>0&&<Panel title="R2 日線指標" tag={metric.date}>
-  <div className="rows">{dailyMetrics.map(([label,value])=><div key={label}><span>{label}</span><b>{fmt(value)}</b></div>)}</div>
+ {view&&<Panel title="成交量分析" tag={"近 60 "+unit}>
+  <div className="indicator-values"><span>量比 <b>{fmt(a?.vr)} 倍</b></span></div>
+  {data?.bars?.length>0&&<Lines series={[data.bars.slice(-60).map((v:any)=>v.volume/1000)]} bars/>}
+  <div className="signal">{a?.vr!=null?(a.vr>1.5?'相對前 20 根均量放大':a.vr<.7?'量能收斂':'量能接近近期平均'):'等待資料'}</div>
  </Panel>}
  {view&&<>
- <Panel title="🔎 技術分析總覽" tag={(isIntraday?view?.bars.at(-1)?.provisional:liveSeries.provisional)?"盤中暫估 · "+(isIntraday?chartTimeLabel(view.bars.at(-1).date):technicalDate):modeLabel+" · "+(technicalDate||(dailyMetrics.length?'日線指標見 R2 卡片':'尚無資料'))}><div className="rows">{[['趨勢方向',a&&a.up!==null?(bull?'短線偏多':'短線偏弱'):'—'],['均線結構',a&&a.aligned!==null?(a.aligned?'多頭排列':'未完整多排'):'—'],['KD 指標',k?(k.k>80?'高檔觀察':k.k>k.d?'動能偏多':'動能偏弱'):'—'],['MACD',a&&a.hist[n]!=null?(a.hist[n]>0?'動能偏多':'動能偏弱'):'—'],['量能狀況',a&&a.vr!=null?(a.vr>1.5?'量能放大':'未明顯放量'):'—']].map(([l,v])=><div key={l}><span>{l}</span><b>{v}</b></div>)}</div><div className="score"><span>多方條件符合</span><b>{a?.score??'—'}<small> / 5</small></b></div><div className="footnote">MA20、均線、KD、MACD、量價各 1 分；非勝率</div></Panel>
+ <Panel title="🔎 技術分析總覽" tag={technicalTag} className="technical-overview">
+  <dl className="technical-summary">{technicalStatuses.map(([label,status])=><div key={label}>
+   <dt>{label}</dt><dd><TechnicalPill status={status}/></dd>
+  </div>)}</dl>
+  {a?.score!=null&&<div className="technical-score">
+   <div><span>多方條件符合</span><strong>{a.score} / 5</strong></div>
+   <progress aria-label="多方條件符合" value={a.score} max={5}/>
+  </div>}
+ </Panel>
  <Panel title="價格觀察" tag={(isIntraday?view?.bars.at(-1)?.provisional:liveSeries.provisional)?"盤中暫估 · "+(isIntraday?chartTimeLabel(view.bars.at(-1).date):technicalDate):"近 20 "+unit}><div className="rows"><div><span>支撐參考</span><b className="green">{chartPrice(a?.support,data?.id)}</b></div><div><span>壓力參考</span><b className="red">{chartPrice(a?.resistance,data?.id)}</b></div><div><span>MA20 位置</span><b>{chartPrice(a?.m20[n],data?.id)}</b></div></div><p className="pad">{a&&a.up!==null?(bull?'觀察回測 MA20時能否守穩；突破壓力需搭配量能確認。':'觀察支撐是否守穩；重返 MA20前保守看待反彈。'):'取得行情後產生觀察重點。'}</p></Panel>
- <div className="stock-momentum-grid"><Panel title="KD 指標" tag={(isIntraday?view?.bars.at(-1)?.provisional:liveSeries.provisional)?'盤中暫估 · '+(isIntraday?chartTimeLabel(view.bars.at(-1).date):technicalDate):'9, 3, 3'}><KDIndicator points={a?.kd??[]} dates={data.bars.slice(-60).map((bar:any)=>bar.date)} modeLabel={modeLabel}/></Panel><Panel title="MACD 指標" tag={(isIntraday?view?.bars.at(-1)?.provisional:liveSeries.provisional)?'盤中暫估 · '+(isIntraday?chartTimeLabel(view.bars.at(-1).date):technicalDate):'12, 26, 9'}><div className="indicator-values"><span>DIF <b>{fmt(a?.dif[n])}</b></span><span>DEA <b>{fmt(a?.dea[n])}</b></span></div>{a&&<Lines series={[a.hist.slice(-60)]} bars/>}<div className="signal">{a&&a.hist[n]!=null?(a.hist[n]>0?'柱狀體為正，短期動能偏多':'柱狀體為負，短期動能偏弱'):'等待資料'}</div></Panel></div>
- <F1Cdp data={resolved} levelsOnly/>
+ <div className="technical-indicators">
+  <Panel title="KD 指標" tag="9, 3, 3" className="technical-indicator">
+   <KDIndicator points={a?.kd??[]} dates={data.bars.slice(-60).map((bar:any)=>bar.date)} modeLabel={modeLabel} provisional={technicalProvisional}/>
+  </Panel>
+  <Panel title="MACD 指標" tag="12, 26, 9" className="technical-indicator">
+   <div className="technical-indicator-status"><TechnicalPill status={macdStatus}/></div>
+   <dl className="technical-values">
+    {([['DIF',a?.dif[n]],['DEM',a?.dea[n]],['OSC',a?.hist[n]]] as const).map(([label,value])=>
+     <div key={label}><dt>{label}</dt><dd data-tone={value>0?'bullish':value<0?'bearish':'muted'}>{fmt(value)}</dd></div>)}
+   </dl>
+   {a?.hist[n]!=null&&<Lines series={[a.hist.slice(-60)]} bars/>}
+  </Panel>
+ </div>
+
  <details className="stock-secondary"><summary>均線扣抵與型態明細</summary> <DeductionPanel data={a?.deductions}/><PatternPanel data={view?data:null}/></details>
  <Panel title="✨ 近期訊號" tag={modeLabel}><RecentSignals analysis={a} bars={data.bars}/></Panel>
  </>}
+ {storedLast&&<F1Cdp data={resolved} levelsOnly/>}
  </>}</div>
  <div className="stock-tab-panel" role="tabpanel" id="stock-panel-decision" aria-labelledby="stock-tab-decision" hidden={detailTab!=="decision"}>{(visitedTabs.has('decision')||detailTab==='decision')&&<><IntegratedObservation data={resolved} fifteen={intraday15} sixty={intraday}/><PremiumAssessmentDetails data={resolved} assessment={assessment} comparison={peerPe}/><details className="stock-secondary"><summary>七步詳細評估</summary><SevenSteps data={resolved}/></details><Panel className="premium-f1" title="F1 闖 CDP｜60 分智慧共振" tag="雙週期觀察"><MidnightF1 data={resolved} intraday={intraday} onIntraday={setIntraday} requestScope={requestScope} active={detailTab==='decision'}/></Panel><div id="premium-decision-analysis">{sourceData&&<DecisionOverview data={resolved} variant="detail"/>}</div><details className="stock-secondary"><summary>條件式計畫與風報試算</summary>
  {view&&<TradePlanPanel key={a?.tradePlan?.cacheKey} plan={a?.tradePlan}/>}

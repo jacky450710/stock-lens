@@ -2,7 +2,7 @@ import {chartTimeLabel} from '@/lib/intraday-candles';
 import './kd-indicator.css';
 
 type Point = {k: number; d: number};
-type Props = {points: readonly (Point | null | undefined)[]; dates: readonly string[]; modeLabel: string};
+type Props = {points: readonly (Point | null | undefined)[]; dates: readonly string[]; modeLabel: string; provisional?: boolean};
 const scale = [100, 80, 50, 20, 0] as const;
 const valid = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 100;
 const valueLabel = (v: number) => v.toFixed(2);
@@ -19,7 +19,7 @@ function trace(points: Props['points'], key: keyof Point) {
  }).join(' ');
 }
 
-export function KDIndicator({points, dates, modeLabel}: Props) {
+export function KDIndicator({points, dates, modeLabel, provisional}: Props) {
  const window = points.slice(-60);
  const recentDates = dates.slice(-window.length);
  const latest = window.at(-1), previous = window.at(-2);
@@ -40,7 +40,7 @@ export function KDIndicator({points, dates, modeLabel}: Props) {
     <span className="stock-kd-k"><i aria-hidden="true"/>K <b>{hasLatest ? valueLabel(latest.k) : '—'}</b></span>
     <span className="stock-kd-d"><i aria-hidden="true"/>D <b>{hasLatest ? valueLabel(latest.d) : '—'}</b></span>
    </div>
-   <span className="stock-kd-window">{modeLabel}{window.length ? ` · 近 ${window.length} 根` : ''}</span>
+   <span className="stock-kd-window">{modeLabel}{provisional ? ' · 盤中暫估' : ''}{window.length ? ` · 近 ${window.length} 根` : ''}</span>
   </div>
   {kTrace || dTrace ? <figure className="stock-kd-figure">
    <div className="stock-kd-chart" role="img" aria-label="KD 走勢，固定 0 至 100，20 和 80 為參考線">

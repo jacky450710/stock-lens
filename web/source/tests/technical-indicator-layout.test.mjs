@@ -47,7 +47,7 @@ test('成交量分析 is rendered once, directly after the main K-line panel and
  const tab = source.split('id="stock-panel-technical"')[1].split('id="stock-panel-decision"')[0];
  assert.equal((tab.match(/title="成交量分析"/g)||[]).length,1);
  assert.match(tab, /<\/Panel>\s*\{view&&<Panel title="成交量分析"/);
- const titles = ['價格與成交量','成交量分析','R2 日線指標','技術分析總覽','KD 指標','MACD 指標'];
+ const titles = ['價格與成交量','成交量分析','技術分析總覽','KD 指標','MACD 指標'];
  const order = titles.map(title=>tab.indexOf(title));
  assert.ok(order.every((position,i)=>position>=0&&(i===0||position>order[i-1])),order.join(','));
 });

@@ -48,9 +48,7 @@ html[data-theme=dark] .stock-kd {
 .stock-kd-state { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; margin: 0; color: var(--kd-label); font-size: 13px; }
 .stock-kd-state strong { padding: 3px 8px; border: 1px solid var(--kd-grid); border-radius: 12px; }
 .stock-kd-empty { margin: 0; }
-.stock-momentum-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-bottom: 20px; }
 @media(max-width: 760px) {
- .stock-momentum-grid { grid-template-columns: minmax(0, 1fr); }
  .stock-kd { padding-inline: 12px; }
 }
 .stock-official-chart-range { padding-inline: 14px; color: var(--mm-secondary, var(--muted-foreground)); }
