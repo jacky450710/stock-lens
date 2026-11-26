@@ -59,9 +59,12 @@ export function checkPlan(paths, all = false) {
   return plan;
 }
 
-export function isolatedEnvironment(head) {
+export function isolatedEnvironment(head, kind) {
   const keys = ['PATH','HOME','TMPDIR','LANG','LC_ALL','TERM','SYSTEMROOT','npm_config_cache','NPM_CONFIG_CACHE','npm_config_offline'];
-  return {...Object.fromEntries(keys.filter(key => process.env[key]).map(key => [key, process.env[key]])),
+  // Dependency setup can use the host package proxy. Test processes remain credential-free.
+  if (kind==='build') keys.push('HTTP_PROXY','HTTPS_PROXY','NO_PROXY','http_proxy','https_proxy','no_proxy','NODE_EXTRA_CA_CERTS');
+  const inherited = Object.fromEntries(keys.filter(key => process.env[key]).map(key => [key, process.env[key]]));
+  return {...inherited, npm_config_fetch_retries:'1', npm_config_fetch_timeout:'20000',
     CI:'1', CF_PAGES_COMMIT_SHA:head, GITHUB_SHA:head, WRANGLER_SEND_METRICS:'false', PYTHONDONTWRITEBYTECODE:'1'};
 }
 

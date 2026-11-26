@@ -104,7 +104,7 @@ function writeReport(directory,report) {
     `- 獨立審查 ${evidence(report.review)}`, `- 發布授權 ${evidence(report.authorization)}`,
     '', '## 修改清單', '', ...report.paths.map(path=>`- \`${path}\``),
     '', '## 檢查證據', '',
-    ...report.checks.map(check=>`- ${check.status} · ${check.id}${check.required===false?'（選用）':''} · \`${check.command}\` · ${check.finishedAt || '未執行'} · ${check.proof ? `\`${check.proof.file}\` · SHA-256 \`${check.proof.sha256}\`` : check.detail}`),
+    ...report.checks.map(check=>`- ${check.status} · ${check.id}${check.required===false?'（選用）':''} · \`${check.command}\` · ${check.finishedAt || '未執行'}${check.exitCode===undefined?'':` · exit ${check.exitCode}`} · ${check.proof ? `\`${check.proof.file}\` · SHA-256 \`${check.proof.sha256}\`` : check.detail}`),
     '', '隔離測試標為 FIXTURE ONLY。正式行情、會員與部署的實測另列。', '',
     '## 實測與適用範圍', '',
     ...Object.entries(report.live).map(([id,check])=>`- ${LIVE_CHECKS[id]}（${check.required?'必要':'本次不要求'}）· ${check.status}${check.reference?` · ${check.environment} · ${check.at} · ${check.observed} · ${check.reference}`:''}`),
@@ -113,7 +113,7 @@ function writeReport(directory,report) {
     '', '## 尚未解決與部署風險', '',
     ...report.risks.map(value=>`- ${value}`),
     ...(report.status==='PASS'?[]:['- 尚缺的必要證據與未解決項目以上述檢查狀態為準。禁止發布。']),
-    '', '本機驗收器不會寫入正式分支或部署。', '',
+    '', '正式部署 NOT VERIFIED。此驗收流程不寫入正式分支或部署。', '',
   ].join('\n');
   json(join(directory,'report.json'),report);
   writeFileSync(join(directory,'report.md'),text,{mode:0o600});
@@ -208,7 +208,7 @@ async function run(options) {
         report.checks.push({id:entry.id,required:entry.required!==false,status:'NOT VERIFIED',command:entry.command,
           detail:dependenciesMissing?'相依套件未安裝，測試未執行。':'此版本沒有對應的測試檔。'});
       } else {
-        report.checks.push(await commandCheck(entry,snapshot,directory,isolatedEnvironment(head)));
+        report.checks.push(await commandCheck(entry,snapshot,directory,isolatedEnvironment(head,entry.kind)));
       }
     }
   } catch (error) {
