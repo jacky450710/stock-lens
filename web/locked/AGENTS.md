@@ -19,3 +19,7 @@ Owner authorized publishing these applications to private GitHub `jacky450710/st
 ## Owner-authorized Pages direct R2 transport (2026-11-16)
 
 The latest Owner instruction supersedes the legacy Source-only transport rule for Cloudflare Pages: Locked Pages uses `LOCKED_V2_READER_TRANSPORT=r2-binding` and the private `STOCK_LENS_R2` binding. Mirror only the readonly data engine; retain Locked identity, Worker, Gateway HMAC, session, stock/date entitlement and charge/idempotency boundaries. No R2 credentials go to browsers or Git. The existing Sites signed transport remains the default outside Pages; do not modify existing Sites deployments.
+
+## Candidate review gate
+
+Follow the root [Code Review Rules](../../AGENTS.md) for every change. They govern whether a candidate may move to a protected branch or trigger a production deployment. Existing hosting, build and access contracts above still apply.
