@@ -1,0 +1,15 @@
+#!/bin/sh
+# Stock Lens protected branches
+set -eu
+input=$(mktemp)
+trap 'rm -f "$input"' EXIT HUP INT TERM
+cat >"$input"
+if ! awk '$3 == "refs/heads/deploy/pages" || $3 == "refs/heads/main" { required=1 } END { exit !required }' "$input"; then
+  exit 0
+fi
+common=$(git rev-parse --path-format=absolute --git-common-dir)
+test -f "$common/stock-lens-review/hook-runtime/gate.mjs" || {
+  echo 'Stock Lens · 缺少正式分支發布閘門。' >&2
+  exit 1
+}
+node "$common/stock-lens-review/hook-runtime/gate.mjs" pre-push <"$input"
