@@ -461,12 +461,27 @@ def daily_export_bar(row, date, source):
     return None
 
 
+def published_previous_close(quote, bars, previous_sessions):
+    """Publish only a dated, same-symbol official reference close."""
+    date = quote['date']
+    prior_date = previous_sessions.get(date)
+    prior = next((bar for bar in reversed(bars) if bar[0] == prior_date and bar[6] == 0), None)
+    if prior is None:
+        return {}
+    # An exchange reference following a corporate action can differ from the previous close.
+    change = quote.get('change')
+    if change is not None and abs(float(quote['close']) - prior[4] - float(change)) > 0.005:
+        return {}
+    return {'previousTradeDate': prior_date, 'previousClose': prior[4]}
+
+
 def export_daily_prices(store, root, meta, api, market_dates, masters, technical):
     recover_etf_reports(store, market_dates, api)
     paths, groups, etfs = {}, defaultdict(dict), []
     metrics = {(r['market'], r['symbol']): r for r in technical['records']}
     for market, dates in market_dates.items():
         known = set(dates)
+        previous_sessions = dict(zip(dates[1:], dates))
         grouped, closing_rows = defaultdict(list), {}
         for table in ('quotes', 'etf_quotes'):
             official = 'r.publishable=1' if table == 'quotes' else '1=1'
@@ -496,7 +511,7 @@ def export_daily_prices(store, root, meta, api, market_dates, masters, technical
                 bars[:] = [bar for bar in bars if bar[0] <= quote['date']]
             item = {'bars': bars}
             if quote and not ETF_SYMBOL.fullmatch(symbol):
-                item['quote'] = quote
+                item['quote'] = {**quote, **published_previous_close(quote, bars, previous_sessions)}
                 metric = metrics.get((market, symbol))
                 if metric and metric['date'] == item['quote']['date']:
                     item['technical'] = metric
@@ -518,7 +533,8 @@ def export_daily_prices(store, root, meta, api, market_dates, masters, technical
                     if len(bars) > n and len({bar[6] for bar in bars[-n-1:]}) > 1:
                         indicator[f'volumeAverage{n}'] = indicator[f'volumeRatio{n}'] = None
             same_day = next((x for x in reversed(etf_rows[symbol]) if x[0] == row['date']), None)
-            etfs.append({**row, 'market': market, 'technical': indicator,
+            etfs.append({**row, **published_previous_close(row, bars, previous_sessions),
+                         'market': market, 'technical': indicator,
                          'institutional': dict(zip(('date','foreign','trust','dealer','total'), same_day))
                          if same_day else None})
     for (market, prefix), stocks in sorted(groups.items()):

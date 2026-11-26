@@ -173,7 +173,7 @@ sh run.sh fundamentals
 
 ## 17:30 收盤發布加收 ETF 與日 K 分片
 
-更新本目錄的 `install-minute-batch.py` 和 `minute_batch.py`，沿用原 NAS 的來源目錄執行安裝及建置。既有 17:30 DSM 發布工作可沿用，請以出版驗證回報的交易日確認該次更新。
+更新本目錄的 `install-minute-batch.py` 和 `minute_batch.py`，沿用原 NAS 的來源目錄執行安裝及建置。既有 17:30 DSM 發布工作可沿用，請以發布驗證回報的交易日確認該次更新。
 
 ```sh
 python3 install-minute-batch.py .
@@ -182,7 +182,7 @@ docker compose build collector
 
 收盤匯出重用 SQLite 已入庫的普通股日 K，以及原採集工作留存、以 SHA-256 核對的 TWSE／TPEx 收盤和法人原始回應。符合 ETF 代號的有效資料進入獨立的 `etf_quotes`、`etf_institutions`，原普通股資料、覆蓋率及智能選股名冊沿用原口徑。缺少 ETF 法人列時保留缺值。若需要 ETF 歷史回補，先確認原收盤工作已收到 ETF 報表，再依原斷點與 429 節流執行 `sh run.sh quotes-backfill --etfs popular`（各市場成交值前 50）或 `sh run.sh quotes-backfill --etfs all`。Yahoo 回補只填缺日，正式收盤列優先。
 
-`sh run.sh export` 會在 `data/` 產生 `etfs_latest.json` 與 `daily/{TWSE|TPEx}/{prefix}.json`。ETF 使用 `00.json`。檔案含匯出世代、目標交易日、最多 60 個交易日的原始 OHLCV，以及每根 K 棒的成交量來源。分片大小依代號群組股數而異。網站較長的區間會使用現有的 Yahoo 一年日 K 備援補早期資料。
+`sh run.sh export` 會在 `data/` 產生 `etfs_latest.json` 與 `daily/{TWSE|TPEx}/{prefix}.json`。ETF 使用 `00.json`。檔案含匯出世代、目標交易日、最多 60 個交易日的原始 OHLCV，以及每根 K 棒的成交量來源。若前一交易日有已驗證的官方收盤且與交易所公布的漲跌口徑一致，摘要也會附上前收價格及日期。分片大小依代號群組股數而異。網站較長的區間會使用現有的 Yahoo 一年日 K 備援補早期資料。
 
 沿用既有 Cloud Sync 發布流程，將這些檔案隨同正式世代交接至 `r2-sync/nas-v036/generations/{generationId}/`。原發布者會根據 `transfer.tsv` 複製 ETF 摘要與 `daily/`，並校驗遠端檔案大小與雜湊後才切換 `nas-v036/latest.json`。若使用既有手動交接，也應複製世代目錄內的摘要與分片，依原流程驗證後再切換指標檔。NAS 資料驗收以新世代實際出現在 R2 為準。
 

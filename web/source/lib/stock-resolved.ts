@@ -16,6 +16,24 @@ export const RESOLVED_VERSION='resolved-stock-v1';
 const finite=(v:unknown):v is number=>typeof v==='number'&&Number.isFinite(v);
 const list=(v:any)=>Array.isArray(v)?v:[];
 const ohlcv=(r:any)=>!!r&&validDate(r.date)&&r.date<=latestCompletedDate()&&[r.open,r.high,r.low,r.close,r.volume].every(finite)&&r.low>0&&r.open>0&&r.close>0&&r.high>=Math.max(r.open,r.close)&&r.low<=Math.min(r.open,r.close)&&r.volume>=0;
+/** Supplement only a dated previous close for this exact R2 quote.
+ * Leave the selected source and its OHLCV intact. */
+export function withNasPreviousClose(quote:any,reference:any){
+ const date=quote?.tradeDate||quote?.date, close=quote?.price??quote?.close;
+ if(!quote||reference?.provider!=='nas-r2'||reference.canonical!==true||date!==reference.tradeDate||
+    !validDate(reference.previousTradeDate)||reference.previousTradeDate>=date||
+    !finite(close)||Math.abs(close-reference.price)>1e-6||!finite(reference.previous)||reference.previous<=0||
+    (quote.id||quote.symbol)&&(quote.id||quote.symbol)!==reference.id||
+    quote.market&&quote.market!==reference.market||
+    validDate(quote.previousTradeDate)&&quote.previousTradeDate<date&&finite(quote.previous??quote.previousClose))return quote;
+ const percent=quote.changePercent??quote.changePct;
+ if(finite(quote.change)&&Math.abs(quote.change-reference.change)>.011||
+    finite(percent)&&Math.abs(percent-reference.changePercent)>.011)return quote;
+ return {...quote,previous:reference.previous,previousClose:reference.previous,
+  previousTradeDate:reference.previousTradeDate,change:quote.change??reference.change,
+  changePercent:percent??reference.changePercent,changePct:percent??reference.changePercent,changeUnavailable:false};
+}
+
 export type ResolvedDataset={value:any;present:boolean;status:'complete'|'partial'|'missing';ratio:number;validation:Validation;dataDate:string|null;source:string|null;stale:boolean;issues:string[]};
 
 /** One immutable presentation model for the page, completeness, and scoring.
@@ -71,10 +89,13 @@ export function resolveStockData(input:any,overrides:{history?:any;news?:any;quo
  };
  let quote:any=null;
  // Prefer the latest verified quote and give R2 priority on the same date.
+ const references:any[]=[];
  for(const candidate of [data.latestOfficialQuote,overrides.quote])if(candidate?.id===id&&candidate.market===data.market)try{const q=validateLiveQuote(candidate);const published=q.provider==='nas-r2',previousPublished=quote?.provider==='nas-r2';
+  if(published&&q.previousTradeDate)references.push(q);
   const newerPublication=published&&previousPublished&&(Date.parse(q.fetchedAt||'')||0)>=(Date.parse(quote.fetchedAt||'')||0);
   if((published||q.tradeDate>(bars.at(-1)?.date||'')||q.canonical&&q.tradeDate===bars.at(-1)?.date)&&
    (!quote||q.tradeDate>quote.tradeDate||q.tradeDate===quote.tradeDate&&(published&&!previousPublished||newerPublication||!published&&!previousPublished)))quote=q;}catch{}
+ for(const reference of references)quote=withNasPreviousClose(quote,reference);
  const historySourceDate=bars.at(-1)?.date||null;
  // A verified closing snapshot can supply its own candle while history catches up.
  if(quote?.provider==='nas-r2'&&quote.canonical===true&&quote.quoteType==='official-daily'&&

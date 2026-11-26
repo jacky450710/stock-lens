@@ -44,9 +44,11 @@ let pendingRelease:ReturnType<typeof fetchRelease>|undefined;
 async function dailyRelease(refresh=false){
  if(!refresh&&releaseCache&&Date.now()-releaseCache.at<30_000)return releaseCache.value;
  pendingRelease??=fetchRelease().finally(()=>{pendingRelease=undefined;});
- const result=await pendingRelease;
- releaseCache={at:Date.now(),value:result};
- return result;
+ const result=await pendingRelease, retained=releaseCache?.value;
+ const latest=retained&&(!result||retained.targetTradeDate>result.targetTradeDate||
+  retained.targetTradeDate===result.targetTradeDate&&retained.generationId>result.generationId)?retained:result;
+ releaseCache={at:Date.now(),value:latest};
+ return latest;
 }
 const documents=new Map<string,Promise<any>>();
 async function readDocument(release:Release,name:string){
@@ -98,7 +100,7 @@ export async function readNasDailyPublication(symbol:string,market:Market,refres
  if(!stock&&!row)return null;
  const quote=row&&validDate(row.date)&&row.date<=release.targetTradeDate?nasStockQuote({
   ...row,symbol,market,open:numeric(row.open),high:numeric(row.high),low:numeric(row.low),close:numeric(row.close),
-  shares:numeric(row.shares),change:numeric(row.change),pct:numeric(row.changePercent),
+  shares:numeric(row.shares),previousClose:numeric(row.previousClose),change:numeric(row.change),pct:numeric(row.changePercent),
  },release.generatedAt):null;
  const bars=(includeBars&&Array.isArray(stock?.bars)?stock.bars:[]).flatMap((tuple:any)=>{
   if(!Array.isArray(tuple)||tuple.length!==7)return [];
