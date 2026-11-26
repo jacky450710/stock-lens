@@ -66,7 +66,9 @@ export function assertRelease(report, {head, base, target, hashes}) {
     || !Number.isInteger(report.round) || report.round < 1 || report.round > MAX_ROUNDS)
     throw Error('驗收資料與推送版本、基準或目標分支不一致。');
   if (!report.checks.length || report.checks.some(check =>
-    !['PASS', 'FIXTURE ONLY'].includes(check.status) || !check.proof || hashes[check.id] !== check.proof.sha256)) {
+    check.status !== 'NOT VERIFIED' || check.required !== false
+      ? !['PASS', 'FIXTURE ONLY'].includes(check.status) || !check.proof || hashes[check.id] !== check.proof.sha256
+      : false)) {
     throw Error('必要本機檢查失敗、未驗證或缺少原始證據。');
   }
   if (Object.keys(LIVE_CHECKS).some(id => report.live[id]?.required && report.live[id].status !== 'PASS')

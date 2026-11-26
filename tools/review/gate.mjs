@@ -88,7 +88,7 @@ function statusOf(report) {
   if (report.checks.some(check=>check.status==='FAIL') ||
     Object.values(report.live).some(check=>check.status==='FAIL') || report.review.status==='FAIL' ||
     report.findings.some(item=>['P0','P1'].includes(item.severity)&&item.state==='OPEN')) return 'FAIL';
-  return report.checks.some(check=>check.status==='NOT VERIFIED') ||
+  return report.checks.some(check=>check.status==='NOT VERIFIED'&&check.required!==false) ||
     Object.values(report.live).some(check=>check.required&&check.status!=='PASS') ||
     report.review.status!=='PASS' || report.authorization.status!=='PASS' ? 'NOT VERIFIED' : 'PASS';
 }
@@ -104,7 +104,7 @@ function writeReport(directory,report) {
     `- 獨立審查 ${evidence(report.review)}`, `- 發布授權 ${evidence(report.authorization)}`,
     '', '## 修改清單', '', ...report.paths.map(path=>`- \`${path}\``),
     '', '## 檢查證據', '',
-    ...report.checks.map(check=>`- ${check.status} · ${check.id} · \`${check.command}\` · ${check.finishedAt || '未執行'} · ${check.proof ? `\`${check.proof.file}\` · SHA-256 \`${check.proof.sha256}\`` : check.detail}`),
+    ...report.checks.map(check=>`- ${check.status} · ${check.id}${check.required===false?'（選用）':''} · \`${check.command}\` · ${check.finishedAt || '未執行'} · ${check.proof ? `\`${check.proof.file}\` · SHA-256 \`${check.proof.sha256}\`` : check.detail}`),
     '', '隔離測試標為 FIXTURE ONLY。正式行情、會員與部署的實測另列。', '',
     '## 實測與適用範圍', '',
     ...Object.entries(report.live).map(([id,check])=>`- ${LIVE_CHECKS[id]}（${check.required?'必要':'本次不要求'}）· ${check.status}${check.reference?` · ${check.environment} · ${check.at} · ${check.observed} · ${check.reference}`:''}`),
@@ -200,16 +200,20 @@ async function run(options) {
     for (const entry of plan) {
       const cwd = join(snapshot,entry.cwd);
       if (entry.optionalPaths) entry.optionalPaths=entry.optionalPaths.filter(path=>existsSync(join(cwd,path)));
-      if ((entry.optionalPaths&&!entry.optionalPaths.length) ||
-        (entry.optionalPythonTests&&!readdirSync(cwd).some(name=>/^test_.*\.py$/.test(name)))) {
-        report.checks.push({id:entry.id,status:'NOT VERIFIED',command:entry.command,detail:'此版本沒有對應的測試檔。'});
+      const dependenciesMissing = entry.kind==='fixture'&&
+        /^web\//.test(entry.cwd)&&!existsSync(join(cwd,'node_modules','.package-lock.json'));
+      const testsMissing = entry.optionalPaths&&!entry.optionalPaths.length ||
+        entry.optionalPythonTests&&!readdirSync(cwd).some(name=>/^test_.*\.py$/.test(name));
+      if (dependenciesMissing||testsMissing) {
+        report.checks.push({id:entry.id,required:entry.required!==false,status:'NOT VERIFIED',command:entry.command,
+          detail:dependenciesMissing?'相依套件未安裝，測試未執行。':'此版本沒有對應的測試檔。'});
       } else {
         report.checks.push(await commandCheck(entry,snapshot,directory,isolatedEnvironment(head)));
       }
     }
   } catch (error) {
     for (const entry of plan.filter(item=>!report.checks.some(check=>check.id===item.id)))
-      report.checks.push({id:entry.id,command:entry.command,status:'NOT VERIFIED',detail:error.message});
+      report.checks.push({id:entry.id,required:entry.required!==false,command:entry.command,status:'NOT VERIFIED',detail:error.message});
   } finally { rmSync(snapshot,{recursive:true,force:true}); }
   report.autoFindings=findingsFor(report.checks,credentials);
   report.findings=report.autoFindings;
@@ -238,8 +242,12 @@ function verify(update) {
   // Compare to the exact remote ref named by pre-push. Never allow a stale base.
   if (report.base!==update.base || report.target!==update.target) throw Error('正式分支有變動或目標不同，需以最新基準重新驗收。');
   const paths = changedPaths(update.base,update.head);
-  const requiredIds = ['credential-diff','diff-check','dual-site-parity',...checkPlan(paths,report.all).map(item=>item.id)];
-  if (requiredIds.some(id=>!report.checks.some(check=>check.id===id))) throw Error('驗收報告缺少必要檢查。');
+  const plan = [{id:'credential-diff'},{id:'diff-check'},{id:'dual-site-parity'},...checkPlan(paths,report.all)];
+  for (const entry of plan) {
+    const check = report.checks.find(item=>item.id===entry.id);
+    if (!check) throw Error('驗收報告缺少必要檢查。');
+    check.required = entry.required!==false;
+  }
   const required = requiredLiveChecks(paths);
   for (const id of Object.keys(LIVE_CHECKS)) report.live[id].required = required[id];
   Object.assign(report,approvals(report));

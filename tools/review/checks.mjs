@@ -49,11 +49,12 @@ export function checkPlan(paths, all = false) {
     const extraSecurity = paths.filter(path => path.startsWith('cloudflare-pages/security-fixtures/') && path.endsWith('.test.mjs'));
     plan.push(suite('security-locked', 'web/locked', ['--test', ...unique([...security, ...extraSecurity]).map(path => '../../' + path)]));
   }
-  if (all || paths.some(path => /^nas-collector\/.*\.py$/.test(path))) {
+  const nasChanged = paths.some(path => /^nas-collector\/.*\.py$/.test(path));
+  if (all || nasChanged) {
     plan.push({id:'nas-syntax', cwd:'nas-collector', command:'python3',
       args:['-c', "import ast,pathlib; [ast.parse(p.read_text(),filename=str(p)) for p in pathlib.Path('.').glob('*.py')]"], kind:'static'});
     plan.push({id:'nas-regression', cwd:'nas-collector', command:'python3',
-      args:['-m','unittest','discover','-p','test_*.py'], kind:'fixture', optionalPythonTests:true});
+      args:['-m','unittest','discover','-p','test_*.py'], kind:'fixture', optionalPythonTests:true, required:nasChanged});
   }
   return plan;
 }
@@ -88,7 +89,7 @@ export async function commandCheck(check, snapshot, logs, env) {
     });
   });
   const bytes = readFileSync(file);
-  return {id:check.id, command, startedAt, finishedAt:new Date().toISOString(), exitCode, kind:check.kind,
+  return {id:check.id, required:check.required!==false, command, startedAt, finishedAt:new Date().toISOString(), exitCode, kind:check.kind,
     status:exitCode !== 0 ? 'FAIL' : check.kind === 'fixture' ? 'FIXTURE ONLY' : 'PASS',
     proof:{file, sha256:digest(bytes)}};
 }
