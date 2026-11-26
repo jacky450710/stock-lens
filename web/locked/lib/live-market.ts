@@ -1,3 +1,4 @@
+import {isStockSymbol} from './catalog';
 import {verifiedMisReference} from './provider-reference';
 import {verifiedOfficialChange} from './official-change-reference';
 import {validDate,sourcePriority,latestCompletedDate} from './data-integrity';
@@ -5,7 +6,7 @@ export const LIVE_VERSION='live-integrity-v1';
 export const taipeiDate=(now=new Date())=>new Date(now.getTime()+8*3600000).toISOString().slice(0,10);
 export function quotePollDelay(now=new Date()){const local=new Date(now.getTime()+8*3600000),minutes=local.getUTCHours()*60+local.getUTCMinutes();return ![0,6].includes(local.getUTCDay())&&minutes>=540&&minutes<=810?10000:30000;}
 export function validateLiveQuote(input:any,previous:any=null,now=new Date()){
- const q={...input};if(!/^\d{4,6}$/.test(q.id)||!['上市','上櫃'].includes(q.market))throw Error('LIVE_IDENTITY_INVALID');
+ const q={...input};if(!isStockSymbol(q.id)||!['上市','上櫃'].includes(q.market))throw Error('LIVE_IDENTITY_INVALID');
  const stamp=Date.parse(q.time),date=taipeiDate(new Date(stamp));if(!Number.isFinite(stamp)||stamp>now.getTime()+60000||!validDate(q.tradeDate)||q.tradeDate!==date||date>taipeiDate(now))throw Error('LIVE_DATE_INVALID');
  const indicative=q.provider==='mis-personal'&&q.market==='上櫃'&&q.quoteType==='indicative-reference'&&q.canonical===false&&q.hasTrade===false&&['bid','ask','previous-reference','provider-pz-reference'].includes(q.priceBasis);
  const published=q.canonical===true&&q.provider==='nas-r2'&&q.quoteType==='official-daily';

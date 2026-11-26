@@ -81,7 +81,7 @@ export function resolveStockData(input:any,overrides:{history?:any;news?:any;quo
   quote.hasTrade!==false&&quote.tradeDate>(historySourceDate||'')){
   const closingBar={date:quote.tradeDate,open:quote.open,high:quote.high,low:quote.low,close:quote.price,volume:quote.volume};
   if(ohlcv(closingBar))bars.push(priceIntegrity({...closingBar,symbol:id,market:data.market,source:quote.source,
-   provider:quote.provider,previousTradeDate:quote.previousTradeDate,previousClose:quote.previous,
+   provider:quote.provider,volumeBasis:'official',previousTradeDate:quote.previousTradeDate,previousClose:quote.previous,
    // The closing price is verified. Its volume is not comparable with a different or unknown historical feed.
    volumeBasisPending:bars.length>0&&bars.some(b=>b.provider!==quote.provider||b.source!==quote.source)},context));
  }

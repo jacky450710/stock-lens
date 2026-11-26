@@ -1,3 +1,5 @@
+import {isEtfSymbol} from './catalog';
+import {registerNasEtfs} from './nas-daily-prices';
 import {nasSourceFreshness} from './nas-source-freshness';
 import {readNasMarketSnapshot} from './nas-market-snapshot';
 import {nasReadDiagnostic} from './nas-read-context';
@@ -33,6 +35,7 @@ export async function productMarketResponse(request:Request){try{
  if(resource==='status'&&url.searchParams.get('audit')==='freshness')return jsonUtf8(await nasSourceFreshness(),{headers:{'Cache-Control':'private, no-store'}});
  const symbol=url.searchParams.get('id')||url.searchParams.get('symbol')||'';
  if(!['stock','quote','summary','secondary','history'].includes(resource)&&/^[1-9]\d{3}$/.test(symbol)&&!catalog.stocks.some(s=>s.id===symbol))await ensurePersonalStockIdentity(symbol);
+ if(isEtfSymbol(symbol)&&!catalog.stocks.some(s=>s.id===symbol))await registerNasEtfs();
  if((symbolResource(resource)||resource==='etf'&&symbol)&&!catalog.stocks.some(s=>s.id===symbol))throw new MarketReaderError('MARKET_READER_SYMBOL_INVALID',400);
  if(url.pathname==='/api/institutional'&&url.searchParams.has('market')&&url.searchParams.get('market')!==(catalog.stocks.find(s=>s.id===symbol)?.market==='上櫃'?'TPEx':'TWSE'))throw new MarketReaderError('MARKET_READER_MARKET_INVALID',400);
  if(url.searchParams.has('capability')){if(request.method!=='GET'||url.pathname!=='/api/quote'||symbol!=='6173'||url.searchParams.get('capability')!=='fugle-otc')throw new MarketReaderError('MARKET_READER_REQUEST_INVALID',400);return jsonUtf8(await probeFugleOtc(),{headers:{'Cache-Control':'private, no-store'}});}

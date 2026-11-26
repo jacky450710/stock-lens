@@ -94,7 +94,7 @@ BEGIN
    IF NOT FOUND THEN RAISE EXCEPTION 'RATE_LIMITED'; END IF;
   END IF;
   IF p_op='finish' THEN
-   IF (p->>'stockId')!~'^[0-9]{4,6}$' OR (p->>'tradeDate')!~'^[0-9]{4}-[0-9]{2}-[0-9]{2}$' THEN RAISE EXCEPTION 'INVALID_ANALYSIS_ARGUMENT'; END IF;
+   IF (p->>'stockId')!~'^([0-9]{4,6}|00[0-9]{2,4}[A-Z])$' OR (p->>'tradeDate')!~'^[0-9]{4}-[0-9]{2}-[0-9]{2}$' THEN RAISE EXCEPTION 'INVALID_ANALYSIS_ARGUMENT'; END IF;
    PERFORM locked_v2.record_analysis(mid,p->>'stockId',p->>'tradeDate',left(coalesce(p->>'companyName',''),100),now_ms);
   END IF;
   RETURN locked_v2.member_view(mid);

@@ -1,3 +1,4 @@
+import {isStockSymbol} from './catalog';
 import {INTEGRITY_VERSION,latestCompletedDate,numberOrNull,priceIntegrity,validDate} from './data-integrity';
 export const PUBLICATION_VERSION='publication-v1';
 export type DatasetKind='rawPrice'|'adjustedPrice'|'institutional'|'valuation'|'revenue'|'news';
@@ -32,7 +33,7 @@ export function validateDataset(kind:DatasetKind,value:any,context:{symbol?:stri
   }
   if(kind==='institutional'){
    const rows=Array.isArray(value)?value:value.days||value.canonicalDays||value.rows;if(!rows?.length)throw Error('INSTITUTIONAL_HISTORY_EMPTY');const seen=new Set();let complete=0;
-   for(const r of rows){const symbol=r.symbol||r.id||context.symbol;if(symbol&&(!/^\d{4,6}$/.test(symbol)||context.symbol&&symbol!==context.symbol))throw Error('INSTITUTIONAL_SYMBOL_MISMATCH');const date=r.date||r.tradeDate,key=(r.symbol||r.id||context.symbol||'')+':'+date;if(!dateOK(date)||seen.has(key))throw Error('INSTITUTIONAL_DATE_INVALID');seen.add(key);
+   for(const r of rows){const symbol=r.symbol||r.id||context.symbol;if(symbol&&(!isStockSymbol(symbol)||context.symbol&&symbol!==context.symbol))throw Error('INSTITUTIONAL_SYMBOL_MISMATCH');const date=r.date||r.tradeDate,key=(r.symbol||r.id||context.symbol||'')+':'+date;if(!dateOK(date)||seen.has(key))throw Error('INSTITUTIONAL_DATE_INVALID');seen.add(key);
     const values=[r.foreign,r.trust??r.investmentTrust,r.dealer,r.total??r.totalInstitutional];if(values.some(n=>n!==null&&n!==undefined&&!Number.isFinite(n)))throw Error('INSTITUTIONAL_VALUE_INVALID');
     if(values.every(Number.isFinite)){if(Math.abs(values[0]+values[1]+values[2]-values[3])>1e-6)throw Error('INSTITUTIONAL_TOTAL_MISMATCH');complete++;}
    }

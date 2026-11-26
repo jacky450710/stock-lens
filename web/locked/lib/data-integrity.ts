@@ -1,3 +1,4 @@
+import {isStockSymbol} from './catalog';
 import {verifiedMisReference} from './provider-reference';
 import {verifiedOfficialChange} from './official-change-reference';
 /** Shared, provider-independent validation. No invalid generation becomes a D1 snapshot. */
@@ -16,7 +17,7 @@ export function latestCompletedDate(now=new Date()){
 export const sourcePriority=(source:unknown)=>/^(TWSE|TPEx|MOPS|證交所|櫃買)/i.test(String(source||''))?2:1;
 export function priceIntegrity(input:any,expected:{symbol?:string;market?:string;tradeDate?:string;previousTradeDate?:string;now?:Date}={}){
   const symbol=String(input.symbol||input.id||''),market=String(input.market||''),tradeDate=String(input.tradeDate||input.date||'');
-  if(!/^\d{4,6}$/.test(symbol)||expected.symbol&&symbol!==expected.symbol)throw Error('PRICE_SYMBOL_MISMATCH');
+  if(!isStockSymbol(symbol)||expected.symbol&&symbol!==expected.symbol)throw Error('PRICE_SYMBOL_MISMATCH');
   if(!['上市','上櫃','TWSE','TPEx'].includes(market)||expected.market&&market!==expected.market)throw Error('PRICE_MARKET_MISMATCH');
   if(!validDate(tradeDate)||tradeDate>latestCompletedDate(expected.now)||expected.tradeDate&&tradeDate!==expected.tradeDate)throw Error('PRICE_DATE_MISMATCH');
   const [open,high,low,close,volume]=['open','high','low','close','volume'].map(k=>numberOrNull(input[k]));

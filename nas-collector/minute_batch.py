@@ -344,6 +344,200 @@ def read_daily_yahoo(connection, url, raw_dir, api):
     return body, receipt
 
 
+ETF_SYMBOL = re.compile(r'00\d{2,4}[A-Z]?')
+
+
+def ensure_etf_tables(db):
+    for table in ('etf_quotes', 'etf_institutions'):
+        db.execute(f'''CREATE TABLE IF NOT EXISTS {table} (
+            market TEXT, date TEXT, symbol TEXT, data TEXT NOT NULL,
+            source TEXT NOT NULL, raw_hash TEXT NOT NULL, PRIMARY KEY (market,date,symbol))''')
+
+
+def retained_market_report(store, source, raw_hash, api):
+    if not source or not re.fullmatch(r'[a-f0-9]{64}', raw_hash or ''):
+        return None
+    path = store.raw_dir/(raw_hash+'.body')
+    if not path.is_file():
+        return None
+    body = path.read_bytes()
+    return api['official_json'](body, {}) if api['digest'](body) == raw_hash else None
+
+
+def store_etf_report(store, kind, market, date, raw, source, raw_hash, api):
+    """Replay the existing official report with an ETF-only master, separately from common stock."""
+    import sys
+    if kind == 'quotes':
+        table = next((t for t in raw.get('tables', []) if '證券代號' in t.get('fields', [])
+                      and '收盤價' in t.get('fields', [])), {}) if market == 'TWSE' else None
+        symbols = (str(row[table['fields'].index('證券代號')]).strip() for row in table.get('data', [])
+                   if len(row) == len(table['fields'])) if table is not None else (
+            str(row.get('SecuritiesCompanyCode', row.get('Code', ''))).strip() for row in raw)
+    else:
+        table = raw if market == 'TWSE' else next(iter(raw.get('tables', [])), {})
+        field = '證券代號' if market == 'TWSE' else '代號'
+        if field not in table.get('fields', []):
+            return
+        column = table['fields'].index(field)
+        symbols = (str(row[column]).strip() for row in table.get('data', []) if len(row) > column)
+    selected = {symbol: {} for symbol in symbols if ETF_SYMBOL.fullmatch(symbol)}
+    if not selected:
+        return
+    try:
+        if kind == 'quotes':
+            parser = api['twse_quotes'] if market == 'TWSE' else api['tpex_quotes']
+            rows, _ = parser(raw, selected, date, allow_etfs=True)
+        else:
+            rows = api['institutional'](raw, market, date, selected)
+    except (api['Invalid'], ValueError, TypeError, KeyError) as error:
+        print(json.dumps({'etfReport': kind, 'market': market, 'date': date, 'error': str(error)}),
+              file=sys.stderr)
+        return
+    ensure_etf_tables(store.db)
+    with store.db:
+        store.db.executemany(
+            f'''INSERT INTO etf_{kind} (market,date,symbol,data,source,raw_hash) VALUES (?,?,?,?,?,?)
+            ON CONFLICT(market,date,symbol) DO UPDATE SET
+            data=excluded.data,source=excluded.source,raw_hash=excluded.raw_hash
+            WHERE etf_{kind}.raw_hash<>excluded.raw_hash''',
+            [(market, date, row['symbol'], api['encoded'](row).decode(), source, raw_hash) for row in rows])
+
+
+def recover_etf_reports(store, sessions, api):
+    """Use archived official bytes once per report. This never opens a network connection."""
+    ensure_etf_tables(store.db)
+    store.db.execute('''CREATE TABLE IF NOT EXISTS etf_report_replay (
+        market TEXT, date TEXT, kind TEXT, raw_hash TEXT, PRIMARY KEY (market,date,kind))''')
+    for market, dates in sessions.items():
+        for date in dates:
+            quotes = store.db.execute('''SELECT q.source,q.raw_hash FROM quotes q JOIN quote_reports r
+                ON q.market=r.market AND q.date=r.date WHERE q.market=? AND q.date=? AND r.publishable=1
+                AND q.source NOT GLOB 'YAHOO_DAILY_BACKFILL:*' GROUP BY q.source,q.raw_hash
+                ORDER BY COUNT(*) DESC,q.raw_hash LIMIT 1''', (market, date)).fetchone()
+            institutions = store.db.execute('SELECT source,raw_hash FROM reports WHERE market=? AND date=?',
+                                            (market, date)).fetchone()
+            for kind, record in (('quotes', quotes), ('institutions', institutions)):
+                if not record or store.db.execute('''SELECT 1 FROM etf_report_replay
+                    WHERE market=? AND date=? AND kind=? AND raw_hash=?''',
+                    (market, date, kind, record[1])).fetchone():
+                    continue
+                raw = retained_market_report(store, *record, api)
+                if raw is None:
+                    continue
+                store_etf_report(store, kind, market, date, raw, *record, api)
+                with store.db:
+                    store.db.execute('INSERT OR REPLACE INTO etf_report_replay VALUES (?,?,?,?)',
+                                     (market, date, kind, record[1]))
+
+
+def etf_backfill_universe(db, markets, mode):
+    selected = {m: {} for m in MARKETS}
+    if mode is None:
+        return selected
+    ensure_etf_tables(db)
+    for market, dates in markets.items():
+        latest = db.execute('SELECT MAX(date) FROM etf_quotes WHERE market=? AND date<=? '
+                            "AND source NOT GLOB 'YAHOO_DAILY_BACKFILL:*'", (market, dates[-1])).fetchone()[0]
+        ranked = []
+        for (data,) in db.execute('SELECT data FROM etf_quotes WHERE market=? AND date=? AND '
+                                  "source NOT GLOB 'YAHOO_DAILY_BACKFILL:*'", (market, latest)):
+            row = json.loads(data)
+            ranked.append((float(row.get('turnover') or 0), row['symbol'], row['name']))
+        selected[market] = {symbol: {'name': name} for _, symbol, name in
+                            sorted(ranked, reverse=True)[:50 if mode == 'popular' else None]}
+    return selected
+
+
+def daily_export_bar(row, date, source):
+    try:
+        op, hi, lo, cl = (float(row[name]) for name in ('open', 'high', 'low', 'close'))
+        volume = int(row['shares'])
+        if not all(math.isfinite(v) for v in (op, hi, lo, cl)):
+            return None
+        if 0 < lo <= min(op, cl) <= max(op, cl) <= hi and volume > 0:
+            return [date, op, hi, lo, cl, volume, int(source.startswith(DAILY_BACKFILL_SOURCE))]
+    except (ValueError, TypeError, KeyError, OverflowError):
+        pass
+    return None
+
+
+def export_daily_prices(store, root, meta, api, market_dates, masters, technical):
+    recover_etf_reports(store, market_dates, api)
+    paths, groups, etfs = {}, defaultdict(dict), []
+    metrics = {(r['market'], r['symbol']): r for r in technical['records']}
+    for market, dates in market_dates.items():
+        known = set(dates)
+        grouped, closing_rows = defaultdict(list), {}
+        for table in ('quotes', 'etf_quotes'):
+            official = 'r.publishable=1' if table == 'quotes' else '1=1'
+            query = f'''SELECT q.symbol,q.date,q.data,q.source FROM {table} q
+                LEFT JOIN quote_reports r ON q.market=r.market AND q.date=r.date
+                WHERE q.market=? AND q.date BETWEEN ? AND ?
+                AND ({official} OR q.source GLOB 'YAHOO_DAILY_BACKFILL:*') ORDER BY q.date'''
+            for symbol, date, data, source in store.db.execute(query, (market, dates[0], dates[-1])):
+                if date not in known or (table == 'quotes' and symbol not in masters[market]):
+                    continue
+                row = json.loads(data)
+                bar = daily_export_bar(row, date, source)
+                if bar:
+                    grouped[symbol].append(bar)
+                if not source.startswith(DAILY_BACKFILL_SOURCE) and row.get('close') is not None:
+                    closing_rows[symbol] = {key: row.get(key) for key in
+                        ('date','name','open','high','low','close','shares','change','changePercent')}
+        etf_rows = defaultdict(list)
+        for symbol, date, data in store.db.execute('''SELECT symbol,date,data FROM etf_institutions
+                WHERE market=? AND date BETWEEN ? AND ? ORDER BY date''', (market, dates[0], dates[-1])):
+            if date in known:
+                row = json.loads(data)
+                etf_rows[symbol].append([date, *(row[k] for k in ('foreign','trust','dealer','total'))])
+        for symbol, bars in grouped.items():
+            quote = closing_rows.get(symbol)
+            if quote:
+                bars[:] = [bar for bar in bars if bar[0] <= quote['date']]
+            item = {'bars': bars}
+            if quote and not ETF_SYMBOL.fullmatch(symbol):
+                item['quote'] = quote
+                metric = metrics.get((market, symbol))
+                if metric and metric['date'] == item['quote']['date']:
+                    item['technical'] = metric
+            if etf_rows.get(symbol):
+                item['institutional'] = etf_rows[symbol]
+            groups[market, symbol[:2]][symbol] = item
+        for symbol, data in store.db.execute('''SELECT e.symbol,e.data FROM etf_quotes e JOIN (
+                SELECT symbol,MAX(date) date FROM etf_quotes WHERE market=? AND date<=?
+                AND source NOT GLOB 'YAHOO_DAILY_BACKFILL:*' AND json_extract(data,'$.close') IS NOT NULL GROUP BY symbol
+                ) latest ON e.symbol=latest.symbol AND e.date=latest.date WHERE e.market=?''',
+                (market, dates[-1], market)):
+            row = json.loads(data)
+            bars = grouped.get(symbol, [])
+            indicator = daily_indicators(symbol, market, [
+                dict(zip(('date','open','high','low','close','shares'), bar)) for bar in bars
+            ]) if bars else None
+            if indicator:
+                for n in (5,20):
+                    if len(bars) > n and len({bar[6] for bar in bars[-n-1:]}) > 1:
+                        indicator[f'volumeAverage{n}'] = indicator[f'volumeRatio{n}'] = None
+            same_day = next((x for x in reversed(etf_rows[symbol]) if x[0] == row['date']), None)
+            etfs.append({**row, 'market': market, 'technical': indicator,
+                         'institutional': dict(zip(('date','foreign','trust','dealer','total'), same_day))
+                         if same_day else None})
+    for (market, prefix), stocks in sorted(groups.items()):
+        name = f'daily/{market}/{prefix}.json'
+        doc = {'documentType': 'daily-price-shard', 'generationId': meta['generationId'],
+               'targetTradeDate': meta['targetTradeDate'], 'market': market, 'prefix': prefix,
+               'unit': 'shares', 'stocks': stocks}
+        target = root/'generations'/meta['generationId']/name
+        body = api['encoded'](doc)
+        if len(body) > SHARD_BYTES:
+            raise api['Invalid']('DAILY_SHARD_SIZE_LIMIT')
+        api['write'](target, body)
+        api['write'](root/name, body)
+        paths[name] = target
+    return ({'documentType': 'etf-daily-summary', 'generationId': meta['generationId'],
+             'targetTradeDate': meta['targetTradeDate'], 'generatedAt': meta['generatedAt'],
+             'count': len(etfs), 'stocks': etfs}, paths)
+
+
 def backfill_daily_quotes(store, calendar, through, masters, output, args, api):
     """Resume a fixed market window, with one transaction per stock and no official updates."""
     invalid = api['Invalid']
@@ -356,6 +550,11 @@ def backfill_daily_quotes(store, calendar, through, masters, output, args, api):
     if not 1 <= args.max_symbols <= 5000:
         raise invalid('QUOTES_BACKFILL_MAX_SYMBOLS_1_5000')
     markets = {market: calendar.sessions(target, 60, market) for market in MARKETS}
+    mode = getattr(args, 'etfs', None)
+    if mode:
+        recover_etf_reports(store, markets, api)
+    etfs = etf_backfill_universe(store.db, markets, mode)
+    masters = {market: {**etfs[market], **masters[market]} for market in MARKETS}
     same_window = previous.get('datesByMarket') == markets
     attempted = dict(previous.get('attempted', {})) if same_window and not args.retry_incomplete else {}
     attempted = {key: value for key, value in attempted.items() if value != 'SOURCE_ERROR'}
@@ -363,13 +562,15 @@ def backfill_daily_quotes(store, calendar, through, masters, output, args, api):
     resume_at = previous.get('retryAfterEpoch', 0)
     existing = defaultdict(set)
     for market, dates in markets.items():
-        for symbol, date, data in store.db.execute(
-                'SELECT symbol,date,data FROM quotes WHERE market=? AND date BETWEEN ? AND ?',
-                (market, dates[0], dates[-1])):
-            row = json.loads(data)
-            if date in dates and row.get('close') is not None and row.get('verification') != 'NO_TRADE':
-                existing[market, symbol].add(date)
-    universe = [(m, s) for m in MARKETS for s in sorted(masters[m])]
+        for table in ('quotes', 'etf_quotes') if mode else ('quotes',):
+            for symbol, date, data in store.db.execute(
+                    f'SELECT symbol,date,data FROM {table} WHERE market=? AND date BETWEEN ? AND ?',
+                    (market, dates[0], dates[-1])):
+                row = json.loads(data)
+                if date in dates and row.get('close') is not None and row.get('verification') != 'NO_TRADE':
+                    existing[market, symbol].add(date)
+    universe = [(m, s) for m in MARKETS for s in sorted(etfs[m])] + [
+        (m, s) for m in MARKETS for s in sorted(masters[m].keys()-etfs[m].keys())]
     saved = 0
 
     def checkpoint(state, retry_after=0):
@@ -425,10 +626,11 @@ def backfill_daily_quotes(store, calendar, through, masters, output, args, api):
                 if getattr(error, 'errno', None) == errno.EADDRNOTAVAIL:
                     time.sleep(15)
             else:
+                table = 'etf_quotes' if ETF_SYMBOL.fullmatch(symbol) else 'quotes'
                 with store.db:
                     for date, row in rows.items():
                         inserted = store.db.execute(
-                            'INSERT INTO quotes (market,date,symbol,data,source,raw_hash) VALUES (?,?,?,?,?,?) '
+                            f'INSERT INTO {table} (market,date,symbol,data,source,raw_hash) VALUES (?,?,?,?,?,?) '
                             'ON CONFLICT(market,date,symbol) DO NOTHING',
                             (market, date, symbol, api['encoded'](row).decode(),
                              DAILY_BACKFILL_SOURCE+url, receipt['sha256'])).rowcount

@@ -206,6 +206,7 @@
     "lib/nas-flow-fallback.ts",
     "lib/nas-fund-flow.ts",
     "lib/nas-institutional-reader.ts",
+    "lib/nas-daily-prices.ts",
     "lib/nas-market-snapshot.ts",
     "lib/nas-page-fetch.ts",
     "lib/nas-read-context.ts",

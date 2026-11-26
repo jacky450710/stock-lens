@@ -150,6 +150,27 @@ def install(base):
                 "                result=minute_batch.collect_fundamentals(store.db,now)\n"
                 "                result['monthlyRevenue']=minute_batch.collect_monthly_revenue(store.db,now)")
 
+    if 'minute_batch.export_daily_prices(' not in text:
+        replace("def tpex_quotes(raw, master, expected, allow_empty_open=True):",
+                "def tpex_quotes(raw, master, expected, allow_empty_open=True, allow_etfs=False):")
+        replace(r"not re.fullmatch(r'[1-9]\d{3}',symbol) else 'NOT_IN_VERIFIED_TPEX_MASTER'",
+                r"not re.fullmatch(r'00\d{2,4}[A-Z]?' if allow_etfs else r'[1-9]\d{3}',symbol) else 'NOT_IN_VERIFIED_TPEX_MASTER'")
+        replace("def twse_quotes(raw,master,expected):", "def twse_quotes(raw,master,expected,allow_etfs=False):")
+        replace("return tpex_quotes(converted,master,expected,allow_empty_open=False)",
+                "return tpex_quotes(converted,master,expected,allow_empty_open=False,allow_etfs=allow_etfs)")
+        replace("    minute_index,minute_paths=minute_batch.export_minutes(store,root,meta,globals())",
+                "    etfs,daily_paths=minute_batch.export_daily_prices(store,root,meta,globals(),market_dates,masters,outputs['market_latest.json']['dailyTechnicals'])\n"
+                "    outputs['etfs_latest.json']=etfs;paths.update(daily_paths)\n"
+                "    minute_index,minute_paths=minute_batch.export_minutes(store,root,meta,globals())")
+        replace("'institutional_latest.json','minutes_latest.json'}:continue",
+                "'institutional_latest.json','minutes_latest.json','etfs_latest.json'}:continue")
+        replace("len(names)>364", "len(names)>550", count=4)
+        replace(r"r'(?:institutional|minutes)/(TWSE|TPEx)/[1-9]\d\.json|minutes_latest\.json'",
+                r"r'(?:institutional|minutes)/(TWSE|TPEx)/[1-9]\d\.json|daily/(TWSE|TPEx)/(?:00|[1-9]\d)\.json|(?:minutes_latest|etfs_latest)\.json'", count=4)
+        replace("    p.add_argument('--retry-incomplete', action='store_true')",
+                "    p.add_argument('--retry-incomplete', action='store_true')\n"
+                "    p.add_argument('--etfs', choices=['popular','all'])")
+
     docker_text = docker.read_text(encoding='utf-8')
     if 'COPY minute_batch.py /app/minute_batch.py' not in docker_text:
         needle = 'COPY main.py /app/main.py'

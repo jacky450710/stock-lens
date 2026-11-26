@@ -1,3 +1,4 @@
+import {isStockSymbol} from './catalog';
 import {readRetainedStockUniverse} from './personal-stock-universe';
 import {parseYahooFundamentals} from './yahoo-fundamentals';
 import {yahooAdjustedHistory} from './yahoo-adjusted-history';
@@ -79,7 +80,7 @@ export async function personalMisUniverse(){owner();if(universeTask)return unive
 export async function discoverPersonalOtcIdentity(symbol:string){owner();if(!/^[1-9]\d{3}$/.test(symbol))throw Error('PERSONAL_OTC_IDENTITY_INVALID');if(stockIdentity(symbol)?.market==='上櫃')return stockIdentity(symbol);const {registerStockIdentity}=await import('./stock-universe');const url=new URL('https://mis.twse.com.tw/stock/api/getStockInfo.jsp');url.search=new URLSearchParams({ex_ch:'otc_'+symbol+'.tw',json:'1',delay:'0'}).toString();return request('MIS',url,'identity:'+symbol,21600000,raw=>{const payload=object(raw),rows=payload.msgArray;if(payload.rtcode!=='0000'||!Array.isArray(rows)||rows.length!==1)throw Error('MIS_IDENTITY_NOT_FOUND');const r=object(rows[0]);if(r.c!==symbol||r.ex!=='otc'||typeof r.n!=='string'||!r.n.trim())throw Error('MIS_IDENTITY_NOT_FOUND');const result={id:symbol,name:r.n.trim(),fullName:r.n.trim(),market:'上櫃',identitySource:'TWSE MIS OTC channel'};registerStockIdentity(result);return result;});}
 
 export async function pagesYahooDailyHistory(symbol:string,market:'上市'|'上櫃',refresh=false){
- if(!/^\d{4,6}$/.test(symbol)||stockIdentity(symbol)?.market!==market)throw Error('YAHOO_CHART_IDENTITY_INVALID');
+ if(!isStockSymbol(symbol)||stockIdentity(symbol)?.market!==market)throw Error('YAHOO_CHART_IDENTITY_INVALID');
  const ticker=symbol+(market==='上櫃'?'.TWO':'.TW'),url=new URL('https://query1.finance.yahoo.com/v8/finance/chart/'+ticker);
  url.search=new URLSearchParams({interval:'1d',range:'1y',includeAdjustedClose:'true',events:'div,splits'}).toString();
  return request('Yahoo',url,'pages-yahoo:'+ticker+':'+latestCompletedDate(),1_800_000,

@@ -13,7 +13,13 @@ export async function screenDisk<T>(value?:T,key:'screen-latest'|'canonical-tech
 
 type FinancialDiskSnapshot={generationId:string|null;readAt:number};
 /** The pointer and one generation per market share the existing snapshots store. */
-export async function financialScreenDisk<T extends FinancialDiskSnapshot>(market:'TWSE'|'TPEx'|`stock:${string}`,value?:T):Promise<T|null>{
+export function financialScreenDisk<T extends FinancialDiskSnapshot>(market:'TWSE'|'TPEx'|`stock:${string}`,value?:T){
+ return generationDisk<T>('financials-'+market,value);
+}
+export function dailyHistoryDisk<T extends FinancialDiskSnapshot>(market:string,symbol:string,value?:T){
+ return generationDisk<T>('daily-'+market+':'+symbol,value);
+}
+async function generationDisk<T extends FinancialDiskSnapshot>(scope:string,value?:T):Promise<T|null>{
  const factory=globalThis.indexedDB;
  if(!factory)return null;
  let db:IDBDatabase|undefined;
@@ -21,13 +27,13 @@ export async function financialScreenDisk<T extends FinancialDiskSnapshot>(marke
   db=await open(factory);
   const connection=db;
   return await new Promise(resolve=>{
-   const tx=connection.transaction(STORE,value?'readwrite':'readonly'),store=tx.objectStore(STORE),pointer='financials-'+market+'-generation';
+   const tx=connection.transaction(STORE,value?'readwrite':'readonly'),store=tx.objectStore(STORE),pointer=scope+'-generation';
    let data:T|null=null;
    const current=store.get(pointer);
    current.onsuccess=()=>{
     const old=typeof current.result==='string'?current.result:null;
     if(value){
-     const key='financials-'+market+':'+(value.generationId??'fallback');
+     const key=scope+':'+(value.generationId??'fallback');
      store.put(value,key);
      store.put(key,pointer);
      if(old&&old!==key)store.delete(old);

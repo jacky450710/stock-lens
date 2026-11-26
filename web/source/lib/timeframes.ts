@@ -36,8 +36,9 @@ export function aggregateBars(bars: Bar[], timeframe: Timeframe): Bar[] {
     high: Math.max(...group.map((bar) => bar.high)),
     low: Math.min(...group.map((bar) => bar.low)),
     close: group.at(-1)!.close,
+    volumeBasis: group[0].volumeBasis,
     volume: group.reduce((sum, bar) => sum + bar.volume, 0),
-    ...(group.some(bar=>bar.volumeBasisPending===true)?{volumeBasisPending:true}:{}),
+    ...(group.some(bar=>bar.volumeBasisPending===true||bar.volumeBasis!==group[0].volumeBasis)?{volumeBasisPending:true}:{}),
     turnoverValue: group.every(b=>typeof b.turnoverValue==="number")?group.reduce((sum,b)=>sum+b.turnoverValue!,0):null,
   }));
 }

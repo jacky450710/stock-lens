@@ -19,7 +19,7 @@ const intraday={chart:{error:null,result:[{
 }]}};
 let entry;
 async function product(){
- return entry ||= build({entryPoints:[resolve('lib/source-product-reader.ts')],bundle:true,platform:'node',format:'esm',write:false,preserveSymlinks:true,
+ return entry ||= build({entryPoints:[resolve('lib/locked-r2-reader.ts')],bundle:true,platform:'node',format:'esm',write:false,preserveSymlinks:true,
   tsconfigRaw:{compilerOptions:{baseUrl:'.',paths:{'@/*':['./*']}}},
   plugins:[{name:'listed-etf-transport',setup(b){
    b.onResolve({filter:/^(cloudflare:workers|\.\/(nas-market-snapshot|personal-otc-market|r2-intraday-reader))$/},a=>({path:a.path,namespace:'fixture'}));
@@ -32,15 +32,21 @@ async function product(){
     './r2-intraday-reader':'export const r2PublishedIntraday=async()=>null; export const r2MinuteScreen=()=>null;',
    })[a.path]}));
   }}]}).then(v=>import('data:text/javascript;base64,'+Buffer.from(v.outputFiles[0].text).toString('base64')))
-  .then(v=>v.productMarketResponse);
+  .then(v=>v.readDirectR2);
 }
 const base='https://local.stock-lens.test';
 async function get(path,status=200){
- const response=await (await product())(new Request(base+path));
- const value=await response.json();assert.equal(response.status,status,JSON.stringify(value).slice(0,250));return value;
+ const url=new URL(path,base),options=Object.fromEntries(url.searchParams);
+ const symbol=options.id;delete options.id;
+ const resource=({'/api/intraday':'intraday','/api/quote':'quote','/api/stock-summary':'summary'})[url.pathname]
+  ||(options.history==='1'?'history':options.secondary==='1'?'secondary':'stock');
+ let value,actualStatus=200;
+ try{value=(await (await product())(resource,symbol,options)).data;}
+ catch(error){actualStatus=error.status;value={errorCode:error.code};}
+ assert.equal(actualStatus,status,JSON.stringify(value).slice(0,250));return value;
 }
 
-test('public 0050 detail, summary, quote and day chart work with no NAS and TWSE using legacy report',async t=>{
+test('Locked direct-reader 0050 detail, summary, quote and day chart work with no NAS and TWSE using legacy report',async t=>{
  t.mock.timers.enable({apis:['Date'],now:new Date(date+'T16:00:00+08:00')});
  const captured=[];
  t.mock.method(globalThis,'fetch',async input=>{
