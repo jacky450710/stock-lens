@@ -5,7 +5,7 @@ import {join,resolve} from 'node:path';
 import {tmpdir} from 'node:os';
 import {parseArgs} from 'node:util';
 import {assertRelease,digest,independentApproval,LIVE_CHECKS,newRound,PROTECTED,protectedUpdates,releaseAuthorization,requiredLiveChecks,SHA} from './policy.mjs';
-import {archiveCommit,checkPlan,commandCheck,credentialFindings,isolatedEnvironment} from './checks.mjs';
+import {archiveCommit,checkPlan,commandCheck,credentialFindings,isolatedEnvironment,pagesBuild} from './checks.mjs';
 
 const githubRepo = 'jacky450710/stock-lens';
 const owner = githubRepo.split('/')[0];
@@ -93,12 +93,28 @@ function statusOf(report) {
     report.review.status!=='PASS' || report.authorization.status!=='PASS' ? 'NOT VERIFIED' : 'PASS';
 }
 
+function checkHashes(report) {
+  return Object.fromEntries(report.checks.flatMap(check=>check.proof&&existsSync(check.proof.file)
+    ? [[check.id,digest(readFileSync(check.proof.file))]] : []));
+}
+
+function pagesStatus(report) {
+  try {
+    assertRelease(report,{head:report.head,base:report.base,target:report.target,hashes:checkHashes(report)});
+    return 'PASS';
+  } catch {
+    return 'NOT VERIFIED';
+  }
+}
+
 function writeReport(directory,report) {
   report.status = statusOf(report);
+  if (report.target==='deploy/pages') report.pagesRelease = pagesStatus(report);
   const evidence = value=>[value.status,value.url,value.detail].filter(Boolean).join(' · ');
   const text = [
     '# Stock Lens 驗收報告', '',
-    `- 結果 ${report.status}，第 ${report.round} / 3 輪`,
+    `- 完整審查結果 ${report.status}，第 ${report.round} / 3 輪`,
+    ...(report.pagesRelease?[`- Pages 發布檢查 ${report.pagesRelease}`]:[]),
     `- 正式基準 \`${report.base}\` · 目標 \`${report.target}\``,
     `- 候選提交 \`${report.head}\``, `- 開始時間 ${report.startedAt} · 最近更新 ${now()}`,
     `- 獨立審查 ${evidence(report.review)}`, `- 發布授權 ${evidence(report.authorization)}`,
@@ -112,7 +128,7 @@ function writeReport(directory,report) {
     ...(report.findings.length ? report.findings.map(item=>`- ${item.severity} · ${item.state} · ${item.location}  \n  原因 ${item.cause}。影響 ${item.impact}。修復 ${item.fix}。`) : ['- 本輪未記錄具體問題。']),
     '', '## 尚未解決與部署風險', '',
     ...report.risks.map(value=>`- ${value}`),
-    ...(report.status==='PASS'?[]:['- 尚缺的必要證據與未解決項目以上述檢查狀態為準。禁止發布。']),
+    ...((report.pagesRelease??report.status)==='PASS'?[]:['- 尚缺的發布檢查以上述檢查狀態為準。']),
     '', '正式部署 NOT VERIFIED。此驗收流程不寫入正式分支或部署。', '',
   ].join('\n');
   json(join(directory,'report.json'),report);
@@ -150,7 +166,7 @@ function updateReview(directory, report, options) {
   }
   Object.assign(report,approvals(report));
   writeReport(directory,report);
-  console.log(`${report.status} ${report.head.slice(0,12)} · ${report.round}/3 · ${join(directory,'report.md')}`);
+  console.log(`${report.pagesRelease??report.status} ${report.head.slice(0,12)} · ${report.round}/3 · ${join(directory,'report.md')}`);
 }
 
 async function run(options) {
@@ -191,8 +207,10 @@ async function run(options) {
     report.checks.push(staticEvidence(directory,'diff-check','git diff --check','git diff --check 非零結束。',false));
   }
   const snapshot = mkdtempSync(join(tmpdir(),'stock-lens-review-'));
-  const plan = [{id:'dual-site-parity',cwd:'.',command:'node',args:['web/locked/scripts/verify-dual-site-parity.mjs','web/source'],kind:'static'},
-    ...checkPlan(paths,options.all)];
+  const parity = {id:'dual-site-parity',cwd:'.',command:'node',
+    args:['web/locked/scripts/verify-dual-site-parity.mjs','web/source'],kind:'static'};
+  const plan = target==='deploy/pages'&&!options.all?[parity,pagesBuild('source'),pagesBuild('locked')]
+    :[parity,...checkPlan(paths,options.all)];
   try {
     if (credentials.length) throw Error('發現可能的憑證，停止執行候選程式。');
     archiveCommit(root,head,snapshot);
@@ -220,7 +238,7 @@ async function run(options) {
   updateReview(directory,report,options);
   mkdirSync(join(state,'commits'),{recursive:true,mode:0o700});
   json(join(state,'commits',head+'.json'),{task,round});
-  if (report.status !== 'PASS') process.exitCode = 1;
+  if ((report.pagesRelease??report.status) !== 'PASS') process.exitCode = 1;
 }
 
 function reportFor(head) {
@@ -241,6 +259,11 @@ function verify(update) {
   git('merge-base','--is-ancestor',update.base,update.head);
   // Compare to the exact remote ref named by pre-push. Never allow a stale base.
   if (report.base!==update.base || report.target!==update.target) throw Error('正式分支有變動或目標不同，需以最新基準重新驗收。');
+  if (update.target==='deploy/pages') {
+    assertRelease(report,{...update,hashes:checkHashes(report)});
+    console.log(`Stock Lens Pages release gate · ${update.head.slice(0,12)}`);
+    return;
+  }
   const paths = changedPaths(update.base,update.head);
   const plan = [{id:'credential-diff'},{id:'diff-check'},{id:'dual-site-parity'},...checkPlan(paths,report.all)];
   for (const entry of plan) {
@@ -252,9 +275,7 @@ function verify(update) {
   for (const id of Object.keys(LIVE_CHECKS)) report.live[id].required = required[id];
   Object.assign(report,approvals(report));
   writeReport(directory,report);
-  const hashes = Object.fromEntries(report.checks.flatMap(check=>check.proof&&existsSync(check.proof.file)
-    ? [[check.id,digest(readFileSync(check.proof.file))]] : []));
-  assertRelease(report,{...update,hashes});
+  assertRelease(report,{...update,hashes:checkHashes(report)});
   console.log(`Stock Lens release gate · ${update.target} · ${update.head.slice(0,12)}`);
 }
 

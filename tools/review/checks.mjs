@@ -29,6 +29,9 @@ export function credentialFindings(diff, addedPaths) {
 
 const suite = (id, cwd, args) => ({id, cwd, command: 'node', args, kind: 'fixture'});
 const unique = items => [...new Set(items)];
+export const pagesBuild = site => ({id: `build-${site}`, cwd: `web/${site}`, command: 'node',
+  args: ['../../cloudflare-pages/build.mjs'], kind: 'build'});
+
 export function checkPlan(paths, all = false) {
   const plan = [suite('release-gate-regression', '.', ['--test', 'tools/review/gate.test.mjs'])];
   const webPaths = paths.filter(path => /^(web\/|cloudflare-pages\/|supabase\/|\.github\/workflows\/)/.test(path) && !/\.md$/.test(path));
@@ -39,8 +42,7 @@ export function checkPlan(paths, all = false) {
       const existing = ['fund-flow-complete-replay.test.mjs', 'mixed-close-volume.test.mjs',
         'listed-etf-routes.test.mjs', 'technical-indicator-layout.test.mjs'];
       if (site === 'source') existing.push('daily-change.test.mjs', 'shared-institutional-decision.test.mjs', 'official-read-audit-regressions.test.mjs');
-      plan.push({id: `build-${site}`, cwd: `web/${site}`, command: 'node',
-        args: ['../../cloudflare-pages/build.mjs'], kind: 'build'});
+      plan.push(pagesBuild(site));
       plan.push({...suite(`regression-${site}`, `web/${site}`, ['--test']), optionalPaths: unique([...existing.map(name => `tests/${name}`), ...extra])});
     }
     plan.push(suite('security-unlocked', 'web/source', ['../../cloudflare-pages/test-runtime.mjs']));

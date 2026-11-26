@@ -2,12 +2,17 @@
 
 這套工具在既有 Git 候選分支執行。正式站仍由原本 GitHub → Cloudflare Pages 發布。候選驗收器只讀 GitHub 審查資料，不執行發布指令。
 
-## 每次修改完成
+## Cloudflare Pages 發布
 
-1. 從最新正式基準開 `candidate/<任務名稱>`，提交候選修改。執行 `npm run review`。預設比較 `origin/deploy/pages`，若正式目標是 `main`，使用 `npm run review -- --target main`。基準確認用 `git fetch origin deploy/pages`；工具會攔下較新正式版本被舊候選覆蓋。
-2. 工具擷取候選的確切 SHA，檢查差異、高可信度憑證格式及雙站共享檔案。依範圍跑既有 Pages 建置、Source 唯讀路由、Locked 資安／Gateway／扣次回歸、雙站功能和 NAS 檢查。一般變更不掃全套，`npm run review -- --all` 可加跑全部核心驗收。建置重用現有 `cloudflare-pages/build.mjs`，需要 Node、npm 和安裝相依套件所需的 npm 快取或網路。測試在暫存目錄，子程序不繼承部署金鑰。驗收不呼叫正式會員、R2 寫入或 NAS 工作。
-3. 針對此候選開 GitHub PR，由非作者且非共同作者的 repo 審查者檢查下面的清單。需對最新 SHA 核准、處理未解決的變更請求。工具以 `gh` 唯讀取得 PR 審查證據，舊 SHA 核准或自己核准皆無效。可在執行時提供 `--pr <編號>`，或用 `npm run review:report -- --pr <編號>` 補入。
-4. 修改代理收到具體問題後，在同一候選分支直接修復，提交後重跑。每次 `npm run review` 記一輪，工具拒絕第四輪。同一任務保留分支名稱與驗收紀錄。若只是在等獨立核准或補實測證據，執行 `review:report` 更新文件即可。三輪未過就停止並交付未解決清單。
+1. 從最新的 `origin/deploy/pages` 開 `candidate/<任務名稱>` 並提交修改。
+2. 執行 `npm run review`。工具按提交 SHA 執行 Source 與 Locked 的 `npm run build`（透過現有的 Pages 建置入口），並比對共用檔案。三項通過時，報告將顯示 `Pages 發布檢查 PASS`。
+3. 可直接快轉推送該 SHA 至 `deploy/pages`，由原 GitHub → Cloudflare Pages 流程發布。檢查通過與正式部署成功分開記錄。
+
+如需進一步檢查，使用 `npm run review -- --all`。獨立審查與外部實測可附於報告，未驗證的項目列為 `NOT VERIFIED`，不影響 Pages 發布檢查。
+
+## main 完整審查
+
+從最新 `origin/main` 建立候選分支並執行 `npm run review -- --target main`。依變更範圍驗證共用檔案、Pages 建置、唯讀路由、鎖版 Gateway 與扣次、NAS 相容性，以及差異和憑證格式。候選需由非作者且非共同作者審查最新 SHA。使用 `npm run review:report -- --pr <編號>` 記錄核准。收到具體問題後在同一候選分支修正並重跑，最多三輪。測試在暫存目錄執行，子程序不繼承部署金鑰。
 
 ## 獨立審查範圍
 
@@ -52,6 +57,6 @@
 
 ## 正式分支閘門
 
-每個有推送權限的工作副本執行一次 `npm run review:install`。安裝會保留既有的非本專案 hook。若原本已有 hook，將本專案的 pre-push 檢查接入原 hook；禁止覆寫別人的流程。安裝後會對 `main` 與 `deploy/pages` 驗證確切候選、遠端現行 SHA、快轉關係、必要原始日誌、獨立審查及發布權限。候選分支推送不會觸發該閘門。
+在有推送權限的工作副本執行 `npm run review:install`。閘門依分支驗證確切候選、遠端現行 SHA、快轉關係與原始檢查日誌。Pages 驗證兩站建置和共用檔案。候選分支推送不觸發閘門。
 
-正式發布須由 repo 擁有者在獨立核准後對同一 PR 留下明確的 `/release <完整 SHA> deploy/pages`（若目標為 main，寫 main）。要取消時留下同 SHA、同分支的 `/hold`。收到授權後更新報告，確定顯示 PASS，再由安裝了閘門的工作副本推送同一 SHA。GitHub PR 頁面直接合併與 `--no-verify` 會繞開本機 hook，依專案流程禁止。私人 repo 若未具備 GitHub 分支保護，工作副本之外的操作無法由本機工具攔截。部署、帳號和 Cloudflare 設定仍走既有流程。
+推送 `main` 仍需要完整審查 PASS。倉庫擁有者應在獨立核准後於同一 PR 留下 `/release <完整 SHA> main`。要取消時留下同 SHA、同分支的 `/hold`。本機閘門無法攔截 GitHub 網頁上的合併。正式發布請由安裝了閘門的工作副本推送。

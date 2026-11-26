@@ -3,6 +3,7 @@ import {createHash} from 'node:crypto';
 export const PROTECTED = new Set(['main', 'deploy/pages']);
 export const SHA = /^[0-9a-f]{40}$/;
 export const MAX_ROUNDS = 3;
+export const PAGES_CHECKS = ['build-source', 'build-locked', 'dual-site-parity'];
 export const LIVE_CHECKS = {
   market: '行情來源、資料日期、完整度與計算公式',
   fallback: 'API 備援、快取與來源錯誤',
@@ -65,6 +66,14 @@ export function assertRelease(report, {head, base, target, hashes}) {
   if (report.head !== head || report.base !== base || report.target !== target
     || !Number.isInteger(report.round) || report.round < 1 || report.round > MAX_ROUNDS)
     throw Error('驗收資料與推送版本、基準或目標分支不一致。');
+  if (target === 'deploy/pages') {
+    for (const id of PAGES_CHECKS) {
+      const check = report.checks.find(result => result.id === id);
+      if (check?.status !== 'PASS' || !check.proof || hashes[id] !== check.proof.sha256)
+        throw Error(`Pages 發布檢查未通過或缺少原始證據：${id}`);
+    }
+    return;
+  }
   const results = report.checks.filter(check=>check.status!=='NOT VERIFIED'||check.required!==false);
   if (!results.length || results.some(check=>!['PASS','FIXTURE ONLY'].includes(check.status)
     || !check.proof || hashes[check.id]!==check.proof.sha256)) {

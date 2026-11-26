@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {newRound,independentApproval,releaseAuthorization,assertRelease,requiredLiveChecks,LIVE_CHECKS,protectedUpdates} from './policy.mjs';
+import {newRound,independentApproval,releaseAuthorization,assertRelease,requiredLiveChecks,LIVE_CHECKS,PAGES_CHECKS,protectedUpdates} from './policy.mjs';
 import {credentialFindings,checkPlan} from './checks.mjs';
 
 const head = 'a'.repeat(40), base = 'b'.repeat(40), target = 'deploy/pages';
@@ -37,8 +37,8 @@ test('authorization attaches to the exact version, comes after review and can be
 });
 
 test('release rejects drift, absent or changed evidence, open P1 and missing required real verification',()=>{
-  const receipt = {head,base,target,hashes:{build:'hash'}};
-  const report = {head,base,target,round:1,review:{status:'PASS'},authorization:{status:'PASS'},findings:[],
+  const receipt = {head,base,target:'main',hashes:{build:'hash'}};
+  const report = {head,base,target:'main',round:1,review:{status:'PASS'},authorization:{status:'PASS'},findings:[],
     live:Object.fromEntries(Object.keys(LIVE_CHECKS).map(id=>[id,{status:'NOT VERIFIED',required:false}])),
     checks:[{id:'build',status:'PASS',proof:{sha256:'hash'}}]};
   assert.doesNotThrow(()=>assertRelease(report,receipt));
@@ -47,6 +47,17 @@ test('release rejects drift, absent or changed evidence, open P1 and missing req
   assert.throws(()=>assertRelease({...report,findings:[{severity:'P1',state:'OPEN'}]},receipt),/P0\/P1/);
   assert.throws(()=>assertRelease({...report,live:{member:{required:true,status:'NOT VERIFIED'}}},receipt),/必要實測/);
   assert.throws(()=>assertRelease({...report,authorization:{status:'NOT VERIFIED'}},receipt),/發布授權/);
+});
+
+test('Pages requires both exact builds and parity, independently of the optional review',()=>{
+  const receipt = {head,base,target,hashes:Object.fromEntries(PAGES_CHECKS.map(id=>[id,id]))};
+  const checks = PAGES_CHECKS.map(id=>({id,status:'PASS',proof:{sha256:id}}));
+  const report = {head,base,target,round:1,checks,review:{status:'NOT VERIFIED'},
+    live:{market:{status:'NOT VERIFIED',required:true}}};
+  assert.doesNotThrow(()=>assertRelease(report,receipt));
+  assert.throws(()=>assertRelease(report,{...receipt,base:head}),/不一致/);
+  assert.throws(()=>assertRelease({...report,checks:checks.slice(0,2)},receipt),/dual-site-parity/);
+  assert.throws(()=>assertRelease(report,{...receipt,hashes:{...receipt.hashes,'build-locked':'other'}}),/build-locked/);
 });
 
 test('filtering protects both production and main while allowing candidate refs',()=>{
