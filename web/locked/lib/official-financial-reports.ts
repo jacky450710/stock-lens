@@ -124,7 +124,7 @@ export function financialMarketReports(market:FinancialMarket){
  },rows=>Array.isArray(rows)&&rows.length>0);
 }
 export async function stockFinancialReport(symbol:string,market:FinancialMarket):Promise<FinancialReport|null>{
- const published=await readNasStockFinancialReport(symbol,market);
+ const published=await readNasStockFinancialReport(symbol,market).catch(()=>null);
  if(published)return published;
  const name=stockIdentity(symbol)?.name??symbol;
  const [latest,finmind]=await Promise.all([

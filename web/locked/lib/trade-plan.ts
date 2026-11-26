@@ -1,3 +1,4 @@
+import {recentVolume} from './volume-comparison';
 import {majorResistance} from './market-structure';
 import {detectPatterns} from './patterns';
 import type {Bar} from './analysis';
@@ -21,7 +22,8 @@ export function tradePlan(input:Bar[],id='',now=new Date()){
  const bars=input.filter(b=>b.date<today||(b.date===today&&minutes>=870));
  if(bars.length<65)return {available:false,reason:'至少需要 65 筆已收盤日線，才能建立進出場計畫。'};
  const n=bars.length-1,last=bars[n],prev=bars[n-1],first=bars[n-2],etf=/^00/.test(id),ma=(end:number,len:number)=>mean(bars.slice(end-len+1,end+1).map(b=>b.close));
- const ma5=ma(n,5),ma20=ma(n,20),ma20Past=ma(n-5,20),volMean=mean(bars.slice(n-20,n).map(b=>b.volume)),volume=bars.slice(-21).some(b=>b.volumeBasisPending===true)?null:volMean>0?last.volume/volMean:0;
+ const ma5=ma(n,5),ma20=ma(n,20),ma20Past=ma(n-5,20);
+ const {ratio:volume}=recentVolume(last,bars.slice(n-20,n));
  const pivots=(low:boolean)=>bars.map((b,i)=>({price:low?b.low:b.high,index:i,date:b.date})).filter(p=>p.index>=Math.max(2,n-120)&&p.index<=n-2&&[-2,-1,1,2].every(o=>low?p.price<bars[p.index+o].low:p.price>bars[p.index+o].high));
  const highs=pivots(false),lows=pivots(true),twoH=highs.slice(-2),twoL=lows.slice(-2),enough=twoH.length===2&&twoL.length===2;
  const higher=enough&&twoH[1].price>twoH[0].price&&twoL[1].price>twoL[0].price,lower=enough&&twoH[1].price<twoH[0].price&&twoL[1].price<twoL[0].price;

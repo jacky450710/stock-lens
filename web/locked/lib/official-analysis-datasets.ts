@@ -52,7 +52,7 @@ export async function pagesStockValuation(symbol:string,market:'上市'|'上櫃'
  const seed=retainedOfficialValuation(symbol,market),valuation:any={};
  for(const key of ['pe','pb','yield']){
   valuation[key]=[official?.[key],cached?.value?.[key],seed?.[key]]
-   .filter(metric=>Number.isFinite(metric?.value)&&metric.dataDate)
+   .filter(metric=>(Number.isFinite(metric?.value)||key==='pe'&&metric?.notApplicable)&&metric.dataDate)
    .sort((a,b)=>b.dataDate.localeCompare(a.dataDate))[0]||{value:null};
  }
  if(!['pe','pb','yield'].some(key=>Number.isFinite(valuation[key].value)))return onlineValuation(symbol,market,true);
@@ -61,7 +61,7 @@ export async function pagesStockValuation(symbol:string,market:'上市'|'上櫃'
  return valuation;
 }
 export async function onlineValuation(symbol:string,market:string,shared=false){
- try{const value=await officialValuation(symbol,market);if(value.pe?.value>0)return value;try{const vendor=await yahooValuation(symbol,market);return {...value,...vendor,pb:value.pb?.value!=null?value.pb:vendor.pb,yield:value.yield?.value!=null?value.yield:vendor.yield};}catch{return value;}}catch(officialError){
+ try{const value=await officialValuation(symbol,market);if(value.pe?.value>0||value.pe?.notApplicable)return value;try{const vendor=await yahooValuation(symbol,market);return {...value,...vendor,pb:value.pb?.value!=null?value.pb:vendor.pb,yield:value.yield?.value!=null?value.yield:vendor.yield};}catch{return value;}}catch(officialError){
   if(!shared&&personalFinmindAllowed())try{return normalizeFinmindPer(await personalFinmindRows('TaiwanStockPER',symbol,latestCompletedDate()),symbol);}catch{/* Independent read-only valuation evidence is still usable. */}
   try{return await yahooValuation(symbol,market);}catch{/* Keep the latest valid retained official metrics if public vendors fail. */}
   const db=marketReaderEnvironment().DB as {prepare(sql:string):{bind(...values:string[]):{first():Promise<{trade_date:string;payload:string}|null>}}}|undefined;

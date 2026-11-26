@@ -476,7 +476,7 @@ function StockWorkspace({memberNavigation}:{memberNavigation:boolean}){const [in
  {view&&<Panel title="成交量分析" tag={"近 60 "+unit}>
   <div className="indicator-values"><span>量比 <b>{a?.vr!=null?fmt(a.vr)+' 倍':'—'}</b></span></div>
   {data?.bars?.length>0&&<Lines series={[data.bars.slice(-60).map((v:any)=>v.volumeBasisPending?null:v.volume/1000)]} bars/>}
-  <div className="signal">{a?.vr!=null?(a.vr>1.5?'相對前 20 根均量放大':a.vr<.7?'量能收斂':'量能接近近期平均'):a?.volumeBasisPending?'最新收盤量與歷史來源不同，量比暫不比較。':'等待資料'}</div>
+  <div className="signal">{a?.vr!=null?(a.vr>1.5?`相對近期 ${a.volumeSamples} 根有效均量放大`:a.vr<.7?'量能收斂':'量能接近近期平均'):a?.volumeBasisPending?'最新收盤量與歷史來源不同，量比暫不比較。':'等待資料'}</div>
  </Panel>}
  {view&&<>
  <Panel title="🔎 技術分析總覽" tag={technicalTag} className="technical-overview">

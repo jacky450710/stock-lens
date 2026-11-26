@@ -37,7 +37,20 @@ export function hydrateValuation(value:any,tradeDate:string){
 }
 export function officialValuationMetrics(row:any,source:string){
  const date=disclosureDate(row.Date||row.date||row['日期']||row['資料日期']);if(!date)return null;
- return hydrateValuation({pe:{value:row.PEratio??row.PriceEarningRatio??row.PER??row['本益比'],source,dataDate:date},pb:{value:row.PBratio??row.PriceBookRatio??row.PBR??row['股價淨值比'],source,dataDate:date},yield:{value:row.DividendYield??row.YieldRatio??row.dividend_yield??row['殖利率(%)']??row['殖利率'],source,dataDate:date}},date);
+ const metric=(keys:string[])=>{
+  const key=keys.find(k=>row[k]!=null&&String(row[k]).trim()!=='')??keys.find(k=>Object.hasOwn(row,k));
+  const raw=key?row[key]:undefined;
+  const reportedEmpty=key!==undefined && (raw===null || /^(?:\s*|[-—－]+|N\/A)$/i.test(String(raw).trim()));
+  return {field:{value:raw,source,dataDate:date},reportedEmpty};
+ };
+ const pe=metric(['PEratio','PriceEarningRatio','PER','本益比']);
+ const pb=metric(['PBratio','PriceBookRatio','PBR','股價淨值比']);
+ const dividend=metric(['DividendYield','YieldRatio','dividend_yield','殖利率(%)','殖利率']);
+ const value=hydrateValuation({pe:pe.field,pb:pb.field,yield:dividend.field},date);
+ if(!value)return null;
+ if(pe.reportedEmpty||numberOrNull(pe.field.value)===0)value.pe.notApplicable=true;
+ if(dividend.reportedEmpty)value.yield.value=0;
+ return value;
 }
 export function normalizedCompanyProfile(row:any,symbol:string,market:string,source:string){
  const business=String(row.mainBusiness||row.business||row['主要經營業務']||row['主要營業項目']||row.BusinessScope||'').trim();

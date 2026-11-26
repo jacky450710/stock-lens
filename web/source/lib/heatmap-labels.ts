@@ -15,13 +15,13 @@ function width(ctx: Measure, text: string, size: number, weight = 700) {
  if (cache.size >= 12000) cache.clear(); cache.set(key, result); return result;
 }
 export function fitHeatmapLabel(ctx: Measure, tile: {width: number; height: number}, stock: {name: string; symbol: string; turnoverValue: number; turnoverEstimated?:boolean;hasTrade?:boolean;limitLabel?:string; changePercent: number|null}, amount: (v: number) => string): TileText {
- const pad = tile.width >= 65 && tile.height >= 40 ? 5 : 2;
+ const pad = tile.width >= 65 && tile.height >= 40 ? 5 : 1;
  const w = tile.width - pad * 2, h = tile.height - pad * 2;
- if (w < 5 || h < 10) return {mode: 'hidden', labels: []};
+ if (w < 5 || h < 9) return {mode: 'hidden', labels: []};
  const name = tileCompanyLabel(stock.name, stock.symbol), cap = tile.width >= 110 && tile.height >= 100 ? 22 : tile.width >= 65 && tile.height >= 48 ? 16 : 12;
  const label = (text: string, size: number, y: number, weight = 700): TileLabel => ({text, size, weight, x: pad, y, width: width(ctx, text, size, weight), height: size * 1.2});
  let horizontal = 0;
- for (let size = cap; size >= 9; size--) if (width(ctx, name, size) <= w && size * 1.2 <= h) {horizontal = size; break;}
+ for (let size = cap; size >= 9; size--) if (width(ctx, name, size) <= w && size <= h && (size * 1.2 <= h || size === 9)) {horizontal = size; break;}
  // Han glyphs remain upright; each Latin/number run stays horizontal and intact.
  const runs = name.match(/\p{Script=Han}|[^\p{Script=Han}]+/gu) || [];
  let vertical = 0;
@@ -41,6 +41,17 @@ export function fitHeatmapLabel(ctx: Measure, tile: {width: number; height: numb
   if (labels.length > 1) append(stock.changePercent===null?'前收未驗證':(stock.hasTrade===false?'參 ':'')+(stock.changePercent > 0 ? '+' : '') + stock.changePercent.toFixed(2) + '%');
   return {mode: name === stock.symbol ? 'symbol' : 'horizontal', labels};
  }
+ const glyphs=Array.from(name);
+ for (const length of [3,2]) {
+  if (glyphs.length<length) continue;
+  const short=glyphs.slice(0,length), text=short.join('');
+  for (let size=11;size>=9;size--) {
+   if (size<=h && width(ctx,text,size)<=w) return {mode:'horizontal',labels:[label(text,size,pad)]};
+   if (short.every(ch=>width(ctx,ch,size)<=w) && size*1.2*length<=h)
+    return {mode:'vertical',labels:short.map((ch,i)=>label(ch,size,pad+i*size*1.2))};
+  }
+ }
  for (let size = Math.min(12, cap); size >= 9; size--) if (width(ctx, stock.symbol, size) <= w && size * 1.2 <= h) return {mode: 'symbol', labels: [label(stock.symbol, size, pad)]};
+ if (glyphs[0] && width(ctx,glyphs[0],9)<=w) return {mode:'horizontal',labels:[label(glyphs[0],9,pad)]};
  return {mode: 'hidden', labels: []};
 }

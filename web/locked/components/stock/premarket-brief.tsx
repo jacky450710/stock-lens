@@ -23,24 +23,25 @@ function refreshPremarketCard(manual=false){
   }).finally(()=>{refreshTask=null;});
  return refreshTask;
 }
-export function PremarketBrief({report,onChange}:{report:any;onChange:(value:any)=>void}){
+export function PremarketBrief({report,onChange,onReading}:{report:any;onChange:(value:any)=>void;onReading?:(busy:boolean)=>void}){
  const [open,setOpen]=useState(false),[busy,setBusy]=useState(false),[message,setMessage]=useState('');
  const view=useMemo(()=>buildPremarketReport(report||{}),[report]);
  useEffect(()=>{if(!open)return;const old=document.body.style.overflow;document.body.style.overflow='hidden';const escape=(e:KeyboardEvent)=>{if(e.key==='Escape')setOpen(false);};document.addEventListener('keydown',escape);return()=>{document.body.style.overflow=old;document.removeEventListener('keydown',escape);};},[open]);
  useEffect(()=>{
   let active=true;
-  void refreshPremarketCard().then(value=>{if(active&&value)onChange(value);}).catch(()=>{});
+  onReading?.(true);
+  void refreshPremarketCard().then(value=>{if(active&&value)onChange(value);}).catch(()=>{}).finally(()=>{if(active)onReading?.(false);});
   return()=>{active=false;};
- },[onChange]);
+ },[onChange,onReading]);
  async function refresh(){
   if(busy)return;
-  setBusy(true);setMessage('');
+  setBusy(true);onReading?.(true);setMessage('');
   try{
    const report=await refreshPremarketCard(true);
    onChange(report);
    setMessage(report.refreshErrors?.length?'部分來源暫不可得，沿用有日期的既有資料。':'已取得最新可用報價。');
   }catch{setMessage('刷新未完成，保留目前資料，可稍後再試。');}
-  finally{setBusy(false);}
+  finally{setBusy(false);onReading?.(false);}
  }
  const refreshButton=<button type="button" className="pm-refresh" onClick={e=>{e.stopPropagation();void refresh();}} disabled={busy}><RefreshCw size={14} className={busy?'spin':''}/>{busy?'更新中':'重新整理'}</button>;
  return <><section className="td-notes td-premarket pm-preview" role="button" tabIndex={0} aria-label="開啟市場重點與開盤展望" onClick={()=>setOpen(true)} onKeyDown={e=>{if(e.target===e.currentTarget&&(e.key==='Enter'||e.key===' ')){e.preventDefault();setOpen(true);}}}>

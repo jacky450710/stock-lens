@@ -105,7 +105,7 @@ export function intradayTechnical(bars:HourBar[],symbol:string,interval:15|60=60
  const shortStructure=[ma5,ma10,ma20].every(Number.isFinite)
   ?ma5!>ma10!&&ma10!>ma20!?'bullish':ma5!<ma10!&&ma10!<ma20!?'bearish':'neutral'
   :null;
- return {...a,shortStructure,kd:a.kd.map((v,i)=>i<8?null:v),dif:a.dif.map((v,i)=>i<33?null:v),dea:a.dea.map((v,i)=>i<33?null:v),hist:a.hist.map((v,i)=>i<33?null:v),score:bars.length>=60?a.score:null,aligned:bars.length>=60?a.aligned:null,up:bars.length>=20?a.up:null,vr:bars.length>=21?a.vr:null,support:bars.length>=20?a.support:null,resistance:bars.length>=20?a.resistance:null,timeframe:interval===15?'minute15':'hour60',modeLabel:interval+' 分 K',priceDate:bars.at(-1)!.startTime,indicatorInputDate:bars.at(-1)!.startTime,provisional:bars.at(-1)!.provisional,deductions:null,tradePlan:null,formations:null};
+ return {...a,shortStructure,kd:a.kd.map((v,i)=>i<8?null:v),dif:a.dif.map((v,i)=>i<33?null:v),dea:a.dea.map((v,i)=>i<33?null:v),hist:a.hist.map((v,i)=>i<33?null:v),score:bars.length>=60?a.score:null,aligned:bars.length>=60?a.aligned:null,up:bars.length>=20?a.up:null,support:bars.length>=20?a.support:null,resistance:bars.length>=20?a.resistance:null,timeframe:interval===15?'minute15':'hour60',modeLabel:interval+' 分 K',priceDate:bars.at(-1)!.startTime,indicatorInputDate:bars.at(-1)!.startTime,provisional:bars.at(-1)!.provisional,deductions:null,tradePlan:null,formations:null};
 }
 export function chartTimeLabel(value:string){return value.includes('T')?new Date(value).toLocaleString('zh-TW',{timeZone:INTRADAY_ZONE,month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}):value;}
 

@@ -35,7 +35,7 @@ export function nasStockQuote(row:any,fetchedAt?:string|null){
  const dated=validDate(row.previousTradeDate)&&row.previousTradeDate<row.date;
  try{return validateLiveQuote({
   id:String(row.symbol),name:row.name,market:row.market==='TPEx'?'上櫃':'上市',
-  price:row.close,open:row.open??null,high:row.high??null,low:row.low??null,volume:row.shares??null,
+  price:row.close,open:row.open??null,high:row.high??null,low:row.low??null,volume:row.shares??(row.volumeUnit==='shares'?row.volume:null)??null,
   tradeDate:row.date,time:row.date+'T13:30:00+08:00',fetchedAt,source:'NAS R2 / '+row.market,
   provider:'nas-r2',quoteType:'official-daily',canonical:true,
   previous:dated?row.previousClose??row.previous??null:null,previousTradeDate:dated?row.previousTradeDate:null,

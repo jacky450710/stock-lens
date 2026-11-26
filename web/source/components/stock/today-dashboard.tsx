@@ -1,7 +1,7 @@
 'use client';
 import {PremarketBrief} from './premarket-brief';
 import {useCallback,useEffect,useMemo,useState} from 'react';
-import {ArrowRight,RefreshCw,Volume2} from 'lucide-react';
+import {ArrowRight} from 'lucide-react';
 import {InstitutionalSignals} from './institutional-signals';
 import {StockSearch} from './stock-search';
 import {TodaySectorDrawer} from './today-sector-drawer';
@@ -28,14 +28,18 @@ export function TodayDashboard({onAnalyze,onRanking,marketSnapshot}:{onAnalyze:(
  const marketSeed=useMemo(()=>dashboardMarketSeed(marketSnapshot),[marketSnapshot]);
  const [r2Market,setR2Market]=useState<{snapshot:TodaySnapshot;index:IndexReading|null}|null>(null);
  const [marketChecked,setMarketChecked]=useState(false);
+ const [marketAvailable,setMarketAvailable]=useState(false);
+ const [summaryState,setSummaryState]=useState<'loading'|'ready'|'partial'>('loading');
  useEffect(()=>{
   const controller=new AbortController();
   const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(8500)]);
   void fetch('/api/today-dashboard?screen=market'+(summaryRefresh?'&refresh=1':''),{cache:'no-store',signal}).then(async response=>{
-   if(!response.ok)return;
+   if(!response.ok)throw Error('MARKET_UNAVAILABLE');
    const value=await response.json();
-   if(!controller.signal.aborted&&value.snapshot?.quotes?.length)setR2Market(previous=>previous&&previous.snapshot.date>value.snapshot.date?previous:value);
-  }).catch(()=>{}).finally(()=>{if(!controller.signal.aborted)setMarketChecked(true);});
+   if(!value.snapshot?.quotes?.length)throw Error('MARKET_EMPTY');
+   if(!controller.signal.aborted)setMarketAvailable(true);
+   if(!controller.signal.aborted)setR2Market(previous=>previous&&previous.snapshot.date>value.snapshot.date?previous:value);
+  }).catch(()=>{if(!controller.signal.aborted)setMarketAvailable(false);}).finally(()=>{if(!controller.signal.aborted)setMarketChecked(true);});
   return ()=>controller.abort();
  },[summaryRefresh]);
  const useRetained=!!cached&&!(snapshot?.serverCalculated&&stocks.length>0)&&(loading||!!failure)&&!stocks.length;
@@ -58,29 +62,40 @@ export function TodayDashboard({onAnalyze,onRanking,marketSnapshot}:{onAnalyze:(
  useEffect(()=>{if(loading||failure||loaded!==total||!snapshot||!baseline?.covered||snapshot.settlementVerified!==true)return;const members=new Set(aggregateDashboardSectors(snapshot,stocks).flatMap(s=>s.members.map(m=>m.symbol)));void retainDashboard(localStorage,snapshot,stocks,members).catch(()=>{});},[loading,failure,loaded,total,snapshot,stocks,baseline]);
 
 
- useEffect(()=>{if(!marketChecked||!/^\d{4}-\d{2}-\d{2}$/.test(indexDate))return;const controller=new AbortController();void fetch('/api/today-market-summary?'+new URLSearchParams({date:indexDate,refresh:'1'}),{cache:'no-store',signal:controller.signal}).then(async r=>{if(!r.ok)throw Error('MARKET_SUMMARY_UNAVAILABLE');const value=await r.json() as TodayMarketSummary;if(!controller.signal.aborted&&(value.index||value.foreign))setMarketSummary(previous=>({...value,index:value.index||previous?.index||null,foreign:value.foreign||previous?.foreign||null}));}).catch(()=>{});return()=>controller.abort();},[indexDate,summaryRefresh,marketChecked]);
+ useEffect(()=>{if(!marketChecked||!/^\d{4}-\d{2}-\d{2}$/.test(indexDate))return;const controller=new AbortController();setSummaryState('loading');void fetch('/api/today-market-summary?'+new URLSearchParams({date:indexDate,refresh:'1'}),{cache:'no-store',signal:AbortSignal.any([controller.signal,AbortSignal.timeout(12000)])}).then(async r=>{if(!r.ok)throw Error('MARKET_SUMMARY_UNAVAILABLE');const value=await r.json() as TodayMarketSummary;if(controller.signal.aborted)return;setSummaryState(value.index&&value.foreign?'ready':'partial');if(value.index||value.foreign)setMarketSummary(previous=>({...value,index:value.index||previous?.index||null,foreign:value.foreign||previous?.foreign||null}));}).catch(()=>{if(!controller.signal.aborted)setSummaryState('partial');});return()=>controller.abort();},[indexDate,summaryRefresh,marketChecked]);
  const [premarket,setPremarket]=useState<any|null>(null);
+ const [premarketReading,setPremarketReading]=useState(true),[snapshotReading,setSnapshotReading]=useState(true);
  const updatePremarket=useCallback((value:any)=>setPremarket((old:any)=>
   !old||Date.parse(value.generatedAt)>=Date.parse(old.generatedAt)?value:old),[]);
- useEffect(()=>{const controller=new AbortController();void fetch('/api/today-dashboard?screen=premarket'+(summaryRefresh?'&refresh=1':''),{cache:'no-store',signal:controller.signal}).then(async response=>{if(response.ok){const value=await response.json();if(!controller.signal.aborted&&value.report)updatePremarket(value.report);}}).catch(()=>{});return()=>controller.abort();},[summaryRefresh,updatePremarket]);
+ useEffect(()=>{const controller=new AbortController();setSnapshotReading(true);void fetch('/api/today-dashboard?screen=premarket'+(summaryRefresh?'&refresh=1':''),{cache:'no-store',signal:AbortSignal.any([controller.signal,AbortSignal.timeout(12000)])}).then(async response=>{if(response.ok){const value=await response.json();if(!controller.signal.aborted&&value.report)updatePremarket(value.report);}}).catch(()=>{}).finally(()=>{if(!controller.signal.aborted)setSnapshotReading(false);});return()=>controller.abort();},[summaryRefresh,updatePremarket]);
  const officialForeign=marketSummary?.foreign?.date===enriched?.date?marketSummary?.foreign||null:null,displayForeign=officialForeign?.amount??latestForeign?.amount??null;
- function reload(){setMarketChecked(false);setSummaryRefresh(n=>n+1);void refreshNasAnalytics(true);}
+ function reload(){setMarketChecked(false);setSummaryRefresh(n=>n+1);void refreshNasAnalytics(Boolean(failure||analytics.warnings||loaded<total));}
+ const syncing=premarketReading||snapshotReading||loading||!marketChecked||Boolean(indexDate&&summaryState==='loading');
+ const synced=!syncing&&marketAvailable&&summaryState==='ready'&&!failure&&!analytics.warnings&&total>0&&loaded===total;
+ const syncLabel=syncing?(total?`同步中 · ${loaded}/${total} 分片`:'正在同步今日資料'):synced?'今日資料已同步':'部分資料待更新';
  function openSector(name:string){setDrawer(name);}
  function sectorSearch(query:string){const q=query.trim().toLowerCase();if(!q)return false;const match=enriched?.sectors.find(s=>s.name.toLowerCase().includes(q));if(!match)return false;openSector(match.name);return true;}
  return <div className="today-dashboard">
-  <div className="td-heading"><div className="td-date-line">{marketDate&&<span>{enriched.date===marketDate?'資料日':'行情日'} <b>{marketDate}</b></span>}{enriched.date&&enriched.date!==marketDate&&<span>法人日 <b>{enriched.date}</b></span>}</div><button className="td-icon-button" onClick={reload} aria-label="重新讀取今日資料"><RefreshCw size={16} className={loading?'spin':''}/></button></div>
+  <div className="td-heading"><div className="td-date-line">{marketDate&&<span>{enriched.date===marketDate?'資料日':'行情日'} <b>{marketDate}</b></span>}{enriched.date&&enriched.date!==marketDate&&<span>法人日 <b>{enriched.date}</b></span>}</div></div>
   <StockSearch compact busy={false} onSearch={onAnalyze} onSectorSearch={sectorSearch} placeholder="個股、ETF 代號 / 板塊名稱"/>
   <div className="td-progress" role="status">{source.generatedAt?`${source===marketSeed?'行情':'R2'} 更新 ${new Date(source.generatedAt).toLocaleString('zh-TW',{timeZone:'Asia/Taipei',hour12:false})}`:marketDate?'行情資料日 '+marketDate:loading?'正在讀取行情':'尚未取得行情'}</div>
   <>
    <section className="td-card td-market-card">
-    <div className="td-card-heading"><h2>今日市場 <small>{marketDate.slice(5).replace('-','/')}</small></h2><Volume2 size={19} className="td-muted-icon"/></div>
+    <div className="td-card-heading"><h2>今日市場 <small>{marketDate.slice(5).replace('-','/')}</small></h2><button type="button" className="td-sync-ring" data-state={syncing?'busy':synced?'done':'partial'} disabled={syncing}
+      onClick={reload} aria-label={syncLabel+(syncing?'':'，重新整理')} title={syncLabel}>
+      <svg viewBox="0 0 32 32" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
+       <circle cx="16" cy="16" r="12" opacity=".2"/>
+       <circle className="td-sync-arc" cx="16" cy="16" r="12" pathLength="100" strokeDasharray={synced?undefined:`${syncing&&total?Math.max(12,Math.min(94,100*loaded/total)):30} 100`}/>
+       {synced?<path d="m11 16 3.3 3.4L21 12"/>:!syncing&&<path d="M16 11v5m0 4v.2"/>}
+      </svg>
+     </button></div>
     <div className="td-market-layout">
      <div className="td-market-primary"><strong className={'td-headline '+((indexReading?.changePercent||0)>=0?'td-up':'td-down')}>{indexReading?signed(indexReading.changePercent):'指數資料待更新'}</strong><small>大盤{indexReading?` · ${indexReading.date.slice(5).replace('-','/')}`:''}</small>{indexReading&&<div className="td-index-points"><b>{indexReading.close.toLocaleString('zh-TW',{minimumFractionDigits:2,maximumFractionDigits:2})}</b>{typeof indexReading.changePoints==='number'&&<span className={indexReading.changePoints>=0?'td-up':'td-down'}>（{indexReading.changePoints>0?'+':''}{indexReading.changePoints.toFixed(2)}）</span>}</div>}<p className="td-foreign-value">{officialForeign?'外資（上市官方）':'全市場外資估算'} <b className={(displayForeign||0)>=0?'td-up':'td-down'}>{money(displayForeign)}</b></p>
       <svg className="td-foreign-spark" viewBox="0 0 200 56" role="img" aria-label="近十日外資淨額估算"><line x1="0" x2="200" y1="28" y2="28" stroke="currentColor" opacity=".15"/>{history.map((h,i)=>h.amount===null?<text key={h.date} x={i*20+4} y="32" fill="currentColor" fontSize="8">—</text>:<rect key={h.date} x={i*20+3} y={h.amount>=0?28-Math.abs(h.amount)/maxForeign*24:28} width="12" height={Math.max(1,Math.abs(h.amount)/maxForeign*24)} rx="1" fill={h.amount>=0?'#eb754c':'#248c74'}/>)}</svg><div className="td-timeline-labels"><span>近 10 日</span><span>今日</span></div>
      </div>
      <div className="td-market-secondary"><div className="td-sentiment"><div><b>今日情緒</b><strong>{fear===null?'續讀中':fear} <span>{fear===null?'依來源更新':fear<35?'樂觀':fear>=75?'恐慌':fear>65?'偏恐慌':'觀望'}</span></strong></div><div className="td-sentiment-track">{fear!==null&&<i style={{left:`${fear}%`}}/>}</div><div className="td-timeline-labels"><span>樂觀</span><span>恐慌</span></div></div><p className="td-breadth">約 <b>{breadth.known?(breadth.up/breadth.known*10).toFixed(1):'計算中'} 成</b>股票上漲<br/><span>上漲 {breadth.up.toLocaleString()} · 下跌 {breadth.down.toLocaleString()} 家</span></p></div>
     </div>
-    <PremarketBrief report={premarket} onChange={updatePremarket}/>
+    <PremarketBrief report={premarket} onChange={updatePremarket} onReading={setPremarketReading}/>
     <div className="td-notes"><h3>盤後重點 <small>數據摘要</small></h3>{notes.length?notes.slice(0,3).map((note,i)=><p key={i}><span>{note.tag}</span><b>{note.text.split(/([+−-]\d[\d,]*(?:\.\d+)?億)/g).map((part,j)=><span key={j} className={/^[+]/.test(part)?'td-up':/^[−-]\d/.test(part)?'td-down':undefined}>{part}</span>)}</b></p>):<p className="td-note">已保留最近盤後紀錄；板塊摘要將隨來源完成核對後更新。</p>}</div>
     <details className="td-method"><summary>資料覆蓋與計算口徑</summary><p>行情日期 {source?dashboardPriceDates(source):''}；法人基準 {enriched?.date}。{baseline?.complete?'個股覆蓋完整。':'部分個股仍待補齊，不將缺漏填零。'}大盤為 {indexReading?.source||'TAIEX 來源讀取中'}。情緒＝70% 下跌家數佔比＋30% 大盤漲跌動能（−2.5% 對應動能恐慌 100）；指數不可用時僅計漲跌家數。{officialForeign?`外資採 ${officialForeign.source} ${officialForeign.scope}，與下方上市＋上櫃個股估算長條圖口徑不同。`:'全市場外資為個股真實淨股數 × 最新收盤價估算，不是官方買賣成交金額。'}當日外資涵蓋 {latestForeign?.count||0} / {source!.masterCount} 檔。缺日不填零。</p><p>{(['TWSE','TPEx'] as const).map(m=>`${m==='TWSE'?'上市':'上櫃'} ${[...new Set(source!.quotes.filter(q=>q.market===m).map(q=>q.date))].join('、')}`).join(' ｜ ')}</p></details>
    </section>

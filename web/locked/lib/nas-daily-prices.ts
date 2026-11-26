@@ -100,7 +100,7 @@ export async function readNasDailyPublication(symbol:string,market:Market,refres
  if(!stock&&!row)return null;
  const quote=row&&validDate(row.date)&&row.date<=release.targetTradeDate?nasStockQuote({
   ...row,symbol,market,open:numeric(row.open),high:numeric(row.high),low:numeric(row.low),close:numeric(row.close),
-  shares:numeric(row.shares),previousClose:numeric(row.previousClose),change:numeric(row.change),pct:numeric(row.changePercent),
+  shares:numeric(row.shares??(shard?.unit==='shares'?row.volume:null)),previousClose:numeric(row.previousClose),change:numeric(row.change),pct:numeric(row.changePercent),
  },release.generatedAt):null;
  const bars=(includeBars&&Array.isArray(stock?.bars)?stock.bars:[]).flatMap((tuple:any)=>{
   if(!Array.isArray(tuple)||tuple.length!==7)return [];

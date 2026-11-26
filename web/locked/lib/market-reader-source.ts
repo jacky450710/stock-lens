@@ -130,7 +130,7 @@ async function pagesStockSecondary(symbol:string,market:'上市'|'上櫃',reques
   fields={institutionalHistory:value.days,institutionalDataDate:last,institutionalCalendar:value.calendarDates,officialInstitutionalReconciledDate:'officialReconciledDate' in value?value.officialReconciledDate:null,datasets:{institutional:dataset(value,value.source,last)}};
  }else if(requested==='financials'){
   const code=market==='上櫃'?'TPEx':'TWSE';
-  const published=await readNasFinancialStock(symbol,code,refresh);
+  const published=await readNasFinancialStock(symbol,code,refresh).catch(()=>null);
   const financialReport=published?.financialReport??await stockFinancialReport(symbol,code).catch(()=>null);
   fields={...published,financialReport};
  }else{

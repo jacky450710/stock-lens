@@ -5,6 +5,7 @@ import {adjustedWindow} from './adjusted-window';
 import {revenueWindow} from './revenue-window';
 import {stockAnalysisData} from './stock-analysis-data';
 import {verifiedEps,epsComparableToPe} from './fundamental-normalization';
+import {recentVolume} from './volume-comparison';
 import {analyze} from './analysis';
 import {numberOrNull,priceIntegrity,validDate,latestCompletedDate} from './data-integrity';
 import {validateDataset,type Validation,type DatasetKind} from './dataset-validation';
@@ -104,7 +105,7 @@ export function resolveStockData(input:any,overrides:{history?:any;news?:any;quo
   if(ohlcv(closingBar))bars.push(priceIntegrity({...closingBar,symbol:id,market:data.market,source:quote.source,
    provider:quote.provider,volumeBasis:'official',previousTradeDate:quote.previousTradeDate,previousClose:quote.previous,
    // The closing price is verified. Its volume is not comparable with a different or unknown historical feed.
-   volumeBasisPending:bars.length>0&&bars.some(b=>b.provider!==quote.provider||b.source!==quote.source)},context));
+   volumeBasisPending:recentVolume({...closingBar,provider:quote.provider,source:quote.source,volumeBasis:'official'},bars).basisPending},context));
  }
  if(quote)quote=withDailyChange(quote,quote.provider==='nas-r2'&&!quote.changeUnavailable?[]:bars);
  const rawValidation=validateDataset('rawPrice',bars,context),historyValidation={...rawValidation,complete:rawValidation.valid&&bars.length>=60,ratio:Math.min(1,bars.length/60)};
@@ -138,7 +139,9 @@ export function resolveStockData(input:any,overrides:{history?:any;news?:any;quo
  const revenueValue={...ds.revenue?.value,rows:revenue};
  const resolvedRevenueData=quality('revenue',revenueValue,revenue.length>0,validateDataset('revenue',revenueValue,context),revenue.at(-1)?.month||null);
  const legacy=data.per,valuation:any={};
- for(const [key,oldKey]of [['pe','PER'],['pb','PBR'],['yield','dividend_yield']]){const metric=data.valuation?.[key]?.value!=null?data.valuation[key]:ds.valuation?.value?.[key]?.value!=null?ds.valuation.value[key]:null,n=numberOrNull(metric?.value??legacy?.[oldKey]);valuation[key]=n!==null&&n>=0&& (key==='yield'?n<=100:n>0)?{...metric,value:n,source:metric?.source||ds.valuation?.source||null,dataDate:metric?.dataDate||data.valuationDate||legacy?.date||null}:{...metric,value:null};}
+ for(const [key,oldKey]of [['pe','PER'],['pb','PBR'],['yield','dividend_yield']]){const metric=[data.valuation?.[key],ds.valuation?.value?.[key]]
+  .find(m=>m?.value!=null||m?.notApplicable);
+  const n=numberOrNull(metric?metric.value:legacy?.[oldKey]);valuation[key]=n!==null&&n>=0&& (key==='yield'?n<=100:n>0)?{...metric,value:n,source:metric?.source||ds.valuation?.source||null,dataDate:metric?.dataDate||data.valuationDate||legacy?.date||null}:{...metric,value:null};}
  const epsMetric=verifiedEps(data.valuation)||verifiedEps(ds.valuation?.value);if(epsMetric){valuation.epsMetric=epsMetric;if(epsComparableToPe(valuation,epsMetric))valuation.eps=epsMetric.value;if(epsComparableToPe(valuation,epsMetric)&&epsMetric.value<=0)valuation.pe={...valuation.pe,value:null,notApplicable:true};}
  // Legacy scalar EPS has no reporting period and cannot become TTM evidence.
  const resolvedPer={...data.per};delete resolvedPer.EPS;if(valuation.eps!==undefined)resolvedPer.EPS=valuation.eps;else delete valuation.pe.eps;
