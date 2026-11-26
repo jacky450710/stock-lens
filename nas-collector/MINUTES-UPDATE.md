@@ -165,6 +165,10 @@ sh run.sh fundamentals
 
 `sh run.sh fundamentals` 會直接從 SQLite 匯出季報，`sh run.sh export` 也會一併匯出。主機端 `run.sh` 將檔案交接到既有 `r2-sync/` 目錄，由原同步工作上傳私人 R2。財報使用自己的內容版本號，不需等待行情生成新版本。若要自動更新，可在原 DSM 排程機制安排 `sh run.sh fundamentals`，避免與其他使用同一資料庫的收集工作同時執行。
 
+`fundamentals` 也會讀取兩個交易所的公司基本資料批次表，將最近一次有效快照留在 SQLite 的 `financial_company_profiles`。上市取 TWSE `t187ap03_L`，上櫃取 TPEx `mopsfin_t187ap03_O`。同一市場 24 小時內續用已保存批次，來源暫時失敗時保留快照。分片新增公司全名、官方產業代碼、實收資本額（元）與發行普通股數（股）。網站以最近有效收盤價乘股數算市值。
+
+安裝更新後首次執行 `sh run.sh fundamentals` 會重讀尚未含稅前淨利欄位的既有季報。依年度累計營收及稅前淨利算累計比率，單季先將兩項金額分別扣除前季累計再計算，保留來源沒有的比率為空值。稅前淨利率及公司資料均隨既有分片交接至 R2。僅執行 `export` 時使用 SQLite 已保存資料。
+
 ### 近 15 個月營收與基本面分片
 
 `sh run.sh fundamentals` 同時抓取 MOPS 上市／上櫃的國內（`_0`）及國外（`_1`）Big5 月報，依市場、月份、來源記錄於 SQLite。完成的來源可續用，缺報會在下次執行補抓。

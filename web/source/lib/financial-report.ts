@@ -13,7 +13,7 @@ export type FinancialReport = {
  rates:Rates; changes:Rates|null; comparison:'qoq'|'yoy'|null; comparisonPeriod:number|null; threeRatesUp:boolean|null;
  cumulativeEps:number|null; quarterEps:number|null; net:number|null; bps:number|null; roe:number|null; debtRatio:number|null;
  epsHistory:{period:number;quarter:number|null;cumulative:number|null;cumulativeBasis?:'reported'|'summed'}[];
- rateHistory?:{period:number;rates:Rates;changes:Rates|null}[];
+ rateHistory?:{period:number;rates:Rates;changes:Rates|null;cumulativeRates?:Rates|null;pretax?:number|null;cumulativePretax?:number|null}[];
 };
 
 export type FinancialScreenMetric=Pick<FinancialReport,'symbol'|'name'|'market'|'period'|'changes'|'comparison'|'threeRatesUp'|'rates'|'cumulativeEps'|'quarterEps'>;
@@ -84,10 +84,18 @@ export function buildFinancialReport(rows:FinancialStatement[]):FinancialReport|
   const p=period-index,cumulative=cumulativeEps(p);
   return {period:p,quarter:quarter(p)?.eps??null,cumulative:cumulative.eps,cumulativeBasis:cumulative.basis};
  }).filter(row=>row.quarter!==null||row.cumulative!==null);
- const rateHistory=Array.from({length:8},(_,index)=>{
-  const p=period-index,row=quarter(p);
-  return row?{period:p,rates:rates(row),changes:compare(row,quarter(p-1))}:null;
- }).filter(row=>row!==null&&Object.values(row.rates).some(value=>value!==null));
+ const rateHistory=Array.from({length:12},(_,index)=>{
+  const p=period-index,row=quarter(p),reported=whole.get(p);
+  const parts=Array.from({length:fiscalQuarter(p)},(_,i)=>quarter(p-i));
+  let cumulativeRates=reported?rates(reported):null;
+  if(!cumulativeRates&&row&&parts.every(part=>part?.source===row.source)){
+   const total=(key:'revenue'|RateKey)=>parts.every(part=>part?.[key]!=null)
+    ?parts.reduce((sum,part)=>sum+part![key]!,0):null;
+   cumulativeRates=rates({...row,revenue:total('revenue'),gross:total('gross'),operating:total('operating'),net:total('net')});
+  }
+  const single=row?rates(row):{gross:null,operating:null,net:null};
+  return {period:p,rates:single,cumulativeRates,changes:row?compare(row,quarter(p-1)):null};
+ }).filter(row=>[row.rates,row.cumulativeRates].some(values=>values&&Object.values(values).some(value=>value!==null)));
  const latest=whole.get(period)||current;
  return {symbol:latest.symbol,name:latest.name,market:latest.market,period,basis:current.basis,source:current.source,
   rates:rates(current),changes,comparison:changes?(useQuarter?'qoq':'yoy'):null,comparisonPeriod:changes?period-(useQuarter?1:4):null,

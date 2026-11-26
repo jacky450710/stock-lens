@@ -15,7 +15,6 @@
     "components/stock/candle-chart.tsx",
     "components/stock/cdp-hour-summary.tsx",
     "components/stock/chart-error-boundary.tsx",
-    "components/stock/data-update-status.tsx",
     "components/stock/decision-overview.tsx",
     "components/stock/decision-state.tsx",
     "components/stock/deduction-panel.tsx",

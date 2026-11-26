@@ -2,15 +2,37 @@
 import './fundamentals-panel.css';
 import {useMemo,type ReactNode} from 'react';
 import {fundamentalsView} from '../../lib/fundamentals-view';
+import {decodeStockName} from '@/lib/stock-display';
+import {OFFICIAL_INDUSTRIES} from '@/lib/industry-classification';
+import type {PublishedCompanyProfile} from '@/lib/nas-financial-reports';
 import {revenueDisplayRows} from './revenue-trends';
 const n=(v:unknown,d=2)=>typeof v==='number'&&Number.isFinite(v)?v.toLocaleString('zh-TW',{maximumFractionDigits:d}):null;
 const money=(v:number)=>v>=1e8?`${n(v/1e8)} 億`:v>=1e4?`${n(v/1e4)} 萬`:`${n(v)} 元`;
 const change=(v:number|null)=>v===null?'未提供同期比較':`${v>0?'+':''}${n(v,1)}%`;
-export function FundamentalsPanel({data,comparison,financials}:{data:any;comparison:any;financials?:ReactNode}){
+export function FundamentalsPanel({data,comparison,publishedCompany,financials}:{data:any;comparison:any;publishedCompany?:PublishedCompanyProfile|null;financials?:ReactNode}){
  const model=useMemo(()=>fundamentalsView(data,comparison),[data,comparison]),{industry,valuation,earnings,peer,history,position,profile}=model;
  const revenueData=useMemo(()=>model.latestRevenue?{...data,revenue:[...(data?.revenue||[]),model.latestRevenue],revenueHistory:[...(data?.revenueHistory||[]),model.latestRevenue]}:data,[data,model.latestRevenue]),rows=useMemo(()=>revenueDisplayRows(revenueData),[revenueData]),latest=rows.at(-1),businessSource=profile?.businessEvidence?.sourceUrl||profile?.sourceUrl||industry.source?.split(' | ')[0],officialUrl='https://mopsov.twse.com.tw/mops/web/t05st03?co_id='+encodeURIComponent(data?.id||''),validPeers=peer?.sampleCount>0&&n(peer?.median)!==null;
+ const company=profile||data?.company;
+ const capital=publishedCompany?.paidInCapital??company?.paidInCapital;
+ const shares=publishedCompany?.issueShares??company?.issueShares;
+ const close=data?.quote&&data.quote.quoteType!=='official-daily'
+  ?data?.bars?.at(-1)?.close:data?.daily?.close;
+ const marketCap=Number.isFinite(close)&&close>0&&Number.isFinite(shares)&&shares>0?close*shares:null;
+ const officialCode=publishedCompany?.industryCode?.padStart(2,'0');
+ const officialIndustry=(officialCode&&OFFICIAL_INDUSTRIES[officialCode])||industry.classification.officialSector||industry.sector;
+ const classification=[...new Set([officialIndustry,industry.subSector].filter(Boolean))].join(' / ');
+ const scaled=(value:unknown,unit:number,digits:number,suffix='')=>typeof value==='number'&&Number.isFinite(value)&&value>0
+  ?(value/unit).toLocaleString('zh-TW',{minimumFractionDigits:digits,maximumFractionDigits:digits})+suffix:'—';
+ const companyFacts=[
+  ['公司名稱',decodeStockName(publishedCompany?.fullName||company?.fullName||company?.name)||'—'],
+  ['產業分類',classification||'—'],
+  ['實收資本額',scaled(capital,1e8,2,' 億')],
+  ['市值（億）',scaled(marketCap,1e8,2)],
+  ['股本（千元）',scaled(capital,1e3,0)],
+  ['發行股數（千股）',scaled(shares,1e3,0)],
+ ];
  return <div className="fundamentals-dashboard">
-  <section className="fund-card fund-company"><div className="fund-heading"><h2>公司業務與產業</h2><span>{data?.name} {data?.id}</span></div><div className="fund-tags"><span className="fund-market">{data?.market}</span>{industry.sector&&<b>{industry.classification.officialSector||industry.sector}</b>}{industry.subSector&&industry.subSector!==industry.sector&&<span>{industry.subSector}</span>}{[...new Set([...industry.secondary,...industry.tags])].slice(0,5).map((tag:string)=><span key={tag}>{tag}</span>)}</div>{industry.business?<p className="fund-business">{industry.business}</p>:<p className="fund-company-link"><a href={officialUrl} target="_blank" rel="noreferrer">查看 {data?.name||data?.id} 的官方營業項目與公司公告 ↗</a></p>}<div className="fund-source-line">{businessSource&&/^https:\/\//.test(businessSource)?<a href={businessSource} target="_blank" rel="noreferrer">官方公司資料 ↗</a>:<a href={officialUrl} target="_blank" rel="noreferrer">公開資訊觀測站 ↗</a>}<span>{profile?.businessEvidence?.fetchedAt?`營業項目擷取 ${profile.businessEvidence.fetchedAt.slice(0,10)}`:profile?.dataDate?`公司資料 ${profile.dataDate}`:industry.date?`分類覆核 ${industry.date}`:''}</span></div></section>
+  <section className="fund-card fund-company"><div className="fund-heading"><h2>公司業務與產業</h2><span>{data?.name} {data?.id}</span></div><div className="fund-tags"><span className="fund-market">{data?.market}</span>{industry.sector&&<b>{industry.classification.officialSector||industry.sector}</b>}{industry.subSector&&industry.subSector!==industry.sector&&<span>{industry.subSector}</span>}{[...new Set([...industry.secondary,...industry.tags])].slice(0,5).map((tag:string)=><span key={tag}>{tag}</span>)}</div>{industry.business?<p className="fund-business">{industry.business}</p>:<p className="fund-company-link"><a href={officialUrl} target="_blank" rel="noreferrer">查看 {data?.name||data?.id} 的官方營業項目與公司公告 ↗</a></p>}<dl className="fund-company-facts">{companyFacts.map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl><div className="fund-source-line">{businessSource&&/^https:\/\//.test(businessSource)?<a href={businessSource} target="_blank" rel="noreferrer">官方公司資料 ↗</a>:<a href={officialUrl} target="_blank" rel="noreferrer">公開資訊觀測站 ↗</a>}<span>{profile?.businessEvidence?.fetchedAt?`營業項目擷取 ${profile.businessEvidence.fetchedAt.slice(0,10)}`:(publishedCompany?.dataDate||profile?.dataDate)?`公司資料 ${publishedCompany?.dataDate||profile.dataDate}`:industry.date?`分類覆核 ${industry.date}`:''}</span></div></section>
   <section className="fund-kpis" aria-label="核心估值與營收">
    <article className={'fund-kpi '+(earnings.kind==='loss'?'fund-loss':'')}><h3>本益比 <small>PE</small></h3><strong>{earnings.kind==='positive'?`${n(valuation.pe.value)} 倍`:earnings.label}</strong><time>{valuation.pe?.dataDate||data?.valuationDate||'暫無已確認的公告比率'}</time><span>{earnings.kind==='loss'||earnings.kind==='zero'?'參考 PB 與營運趨勢':earnings.kind==='positive'?'近四季獲利對照':'參考 PB 與公司財報'}</span></article>
    <article className="fund-kpi"><h3>股價淨值比 <small>PB</small></h3><strong>{n(valuation.pb?.value)!==null?`${n(valuation.pb.value)} 倍`:'PB 未公布'}</strong><time>{valuation.pb?.dataDate||data?.valuationDate||'公司財報公告為準'}</time><span>資產淨值對照</span></article>

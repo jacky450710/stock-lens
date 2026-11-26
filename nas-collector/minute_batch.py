@@ -1269,6 +1269,7 @@ INCOME_FIELDS = {
     'revenue': r'營業收入(?:合計|淨額)?|利息淨收益及利息以外淨收益(?:合計)?|收益合計|總收益',
     'grossProfit': r'營業毛利(?:毛損)?(?:淨額)?|毛利(?:毛損)?',
     'operatingIncome': r'營業利益(?:損失|淨額)?|營業淨利(?:淨損)?',
+    'pretaxIncome': r'(?:繼續營業(?:單位)?)?稅前(?:淨利(?:淨損)?|損益)',
     'netIncome': r'本期(?:稅後)?淨利(?:淨損)?|本期(?:稅後)?損益|稅後淨利(?:淨損)?',
     'eps': r'基本每股盈餘(?:損失)?(?:元)?|每股盈餘(?:元)?',
 }
@@ -1384,7 +1385,9 @@ def collect_fundamentals(db, now):
     for period in range(latest, latest - 14, -1):
         for market, code in (('TWSE', 'sii'), ('TPEx', 'otc')):
             old = db.execute('SELECT collected_at,data FROM financial_mops_reports WHERE market=? AND period=?', (market, period)).fetchone()
-            if old and (period < latest - 1 or now - dt.datetime.fromisoformat(old[0]) < dt.timedelta(hours=24)):
+            old_rows = json.loads(old[1]) if old else {}
+            has_pretax_field = any('pretaxIncome' in row for row in old_rows.values())
+            if old and has_pretax_field and (period < latest - 1 or now - dt.datetime.fromisoformat(old[0]) < dt.timedelta(hours=24)):
                 retained += 1
                 continue
             data = urllib.parse.urlencode(dict(encodeURIComponent=1, step=1, firstin=1, off=1, isQuery='Y',
@@ -1402,8 +1405,7 @@ def collect_fundamentals(db, now):
                 rows = parse_mops_income(html)
                 if not rows:
                     raise ValueError('MOPS_NO_FINANCIAL_ROWS')
-                if old:
-                    rows = {**json.loads(old[1]), **rows}
+                rows = {**old_rows, **rows}
                 with db:
                     db.execute('INSERT OR REPLACE INTO financial_mops_reports VALUES (?,?,?,?)',
                                (market, period, now.isoformat(), json.dumps(rows, ensure_ascii=False)))
@@ -1427,10 +1429,12 @@ def export_fundamentals(db, root, now, api):
     def subtract(current, previous):
         return current - previous if current is not None and previous is not None else None
 
+    def margin(row, field):
+        revenue, amount = row.get('revenue'), row.get(field)
+        return round(100 * amount / revenue, 5) if revenue and revenue > 0 and amount is not None else None
+
     def margins(row):
-        revenue = row.get('revenue')
-        return [round(100 * row[field] / revenue, 5) if revenue and revenue > 0 and row.get(field) is not None else None
-                for field in ('grossProfit', 'operatingIncome', 'netIncome')]
+        return [margin(row, field) for field in ('grossProfit', 'operatingIncome', 'netIncome')]
 
     rates = ('grossMargin', 'operatingMargin', 'netMargin')
     stocks = []
@@ -1451,6 +1455,8 @@ def export_fundamentals(db, root, now, api):
                 'period': period, **dict(zip(rates, margins(quarter))), 'eps': quarter['eps'],
                 **dict(zip(('cumGrossMargin', 'cumOperatingMargin', 'cumNetMargin'), margins(cumulative))),
                 'cumEps': cumulative.get('eps'),
+                'pretaxMargin': margin(quarter, 'pretaxIncome'),
+                'cumPretaxMargin': margin(cumulative, 'pretaxIncome'),
                 'netIncome': None if quarter['netIncome'] is None else quarter['netIncome'] * 1000,
                 'cumNetIncome': None if cumulative.get('netIncome') is None else cumulative['netIncome'] * 1000,
             }
@@ -1622,6 +1628,68 @@ def collect_monthly_revenue(db, now):
     return {'fetched': fetched, 'errors': errors, 'latestOfficial': latest_official}
 
 
+COMPANY_PROFILE_URLS = {
+    'TWSE': 'https://openapi.twse.com.tw/v1/opendata/t187ap03_L',
+    'TPEx': 'https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap03_O',
+}
+
+
+def parse_company_profiles(payload):
+    from html import unescape
+
+    if not isinstance(payload, list):
+        raise ValueError('OFFICIAL_PROFILE_SCHEMA')
+
+    def read(row, *keys):
+        return next((unescape(str(row[key])).strip() for key in keys if row.get(key) not in (None, '')), '')
+
+    def positive_integer(text):
+        value = nfkc(text).replace(',', '').strip()
+        return int(value) if value.isdecimal() and int(value) > 0 else None
+
+    records = {}
+    for raw in payload:
+        if not isinstance(raw, dict):
+            continue
+        row = {re.sub(r'[\s()]', '', nfkc(key)): value for key, value in raw.items()}
+        symbol = read(row, '公司代號', 'SecuritiesCompanyCode', 'Code')
+        full_name = read(row, '公司名稱', 'CompanyName')
+        if not re.fullmatch(r'[1-9]\d{3}', symbol) or not full_name:
+            continue
+        if symbol in records:
+            raise ValueError('OFFICIAL_PROFILE_DUPLICATE')
+        capital = positive_integer(read(row, '實收資本額', 'Paidin.Capital.NTDollars'))
+        shares = positive_integer(read(row, '已發行普通股數或TDR原股發行股數', '已發行普通股數', '發行股數', 'IssueShares'))
+        records[symbol] = [full_name, read(row, '產業別', 'IndustryCode', 'SecuritiesIndustryCode'),
+                           capital, shares, read(row, '出表日期', 'Date'), read(row, '公司簡稱', 'CompanyAbbreviation')]
+    if not records:
+        raise ValueError('OFFICIAL_PROFILE_EMPTY')
+    return records
+
+
+def collect_company_profiles(db, now):
+    import urllib.request
+
+    db.execute('CREATE TABLE IF NOT EXISTS financial_company_profiles (market TEXT PRIMARY KEY, collected_at TEXT NOT NULL, data TEXT NOT NULL)')
+    result = {'fetched': 0, 'retained': 0, 'errors': []}
+    for market, url in COMPANY_PROFILE_URLS.items():
+        previous = db.execute('SELECT collected_at,data FROM financial_company_profiles WHERE market=?', (market,)).fetchone()
+        if previous and now - dt.datetime.fromisoformat(previous[0]) < dt.timedelta(hours=24):
+            result['retained'] += 1
+            continue
+        request = urllib.request.Request(url, headers={'Accept': 'application/json', 'User-Agent': 'StockLensNAS/0.3'})
+        try:
+            with urllib.request.urlopen(request, timeout=18) as response:
+                rows = parse_company_profiles(json.loads(response.read(8_000_000)))
+            with db:
+                db.execute('INSERT OR REPLACE INTO financial_company_profiles VALUES (?,?,?)',
+                           (market, now.isoformat(), json.dumps(rows, ensure_ascii=False)))
+            result['fetched'] += 1
+        except (OSError, ValueError) as error:
+            result['errors'].append({'market': market, 'error': str(error)})
+    return result
+
+
 def write_fundamental_shards(db, root, now, api, stocks):
     revenues = defaultdict(dict)
     exists = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='financial_mops_revenue'").fetchone()
@@ -1630,15 +1698,20 @@ def write_fundamental_shards(db, root, now, api, stocks):
                                               (_revenue_month(now, 14), _revenue_month(now, 0))):
             for symbol, row in json.loads(raw).items():
                 revenues[market, symbol][month] = row
+    companies = {}
+    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='financial_company_profiles'").fetchone():
+        for market, raw in db.execute('SELECT market,data FROM financial_company_profiles'):
+            companies.update({(market, symbol): row for symbol, row in json.loads(raw).items()})
     entries = {(row['market'], row['symbol']): row for row in stocks}
     summaries, shards = [], defaultdict(list)
-    for market, symbol in sorted(entries.keys() | revenues.keys()):
+    for market, symbol in sorted(entries.keys() | revenues.keys() | companies.keys()):
+        company = companies.get((market, symbol))
         quarterly = entries.get((market, symbol), {})
         monthly = revenues.get((market, symbol), {})
         months = sorted(monthly, reverse=True)
         latest_month = months[0] if months else None
         last = monthly.get(latest_month, {})
-        name = quarterly.get('name') or last.get('name') or symbol
+        name = quarterly.get('name') or last.get('name') or (company[5] if company else '') or symbol
         streak = high = growing = None
         if latest_month:
             y, m = map(int, latest_month.split('-'))
@@ -1667,9 +1740,9 @@ def write_fundamental_shards(db, root, now, api, stocks):
         summaries.append([market, symbol, name, financial, revenue])
         history = [[row['period'], *(row[key] for key in fields),
                     row['cumGrossMargin'], row['cumOperatingMargin'], row['cumNetMargin'],
-                    row['eps'], row['cumEps'], row['netIncome'], row['cumNetIncome']] for row in trend]
+                    row['eps'], row['cumEps'], row['netIncome'], row['cumNetIncome'], row['pretaxMargin'], row['cumPretaxMargin']] for row in trend]
         monthly_rows = [[month, *(monthly[month][key] for key in REVENUE_FIELDS)] for month in months]
-        shards[market, symbol[:2]].append([symbol, name, financial, history, monthly_rows])
+        shards[market, symbol[:2]].append([symbol, name, financial, history, monthly_rows, company])
 
     if not summaries:
         return None

@@ -1,12 +1,13 @@
 import {createNasObjectReader,nasR2Configured} from './nas-institutional-reader';
 import {marketReaderEnvironment} from './site-mode';
+import {disclosureDate} from './fundamental-normalization';
 import type {FinancialMarket,FinancialReport,Rates} from './financial-report';
 
 const number=(value:unknown)=>typeof value==='number'&&Number.isFinite(value)?value:null;
 const fields=['gross','operating','net'] as const;
 type HistoryRow={period:number;eps:number|null;cumEps:number|null;netIncome:number|null;cumNetIncome:number|null;
  grossMargin:number|null;operatingMargin:number|null;netMargin:number|null;
- cumGrossMargin:number|null;cumOperatingMargin:number|null;cumNetMargin:number|null};
+ cumGrossMargin:number|null;cumOperatingMargin:number|null;cumNetMargin:number|null;pretaxMargin?:number|null;cumPretaxMargin?:number|null};
 
 const rates=(row:HistoryRow,cumulative=false):Rates=>cumulative
  ?{gross:number(row.cumGrossMargin),operating:number(row.cumOperatingMargin),net:number(row.cumNetMargin)}
@@ -44,10 +45,11 @@ export function parseNasFinancialReports(doc:any){
    quarterEps:number(current.eps),cumulativeEps:number(current.cumEps),
    net:basis==='quarter'?number(current.netIncome):number(current.cumNetIncome),bps:null,roe:null,debtRatio:null,
    epsHistory:history.map(row=>({period:row.period,quarter:number(row.eps),cumulative:number(row.cumEps),cumulativeBasis:'reported'})),
-   rateHistory:history.filter(row=>row.period>period-8).map(row=>{
+   rateHistory:history.map(row=>{
     const before=history.find(prior=>prior.period===row.period-1),now=rates(row);
-    return {period:row.period,rates:now,changes:before?changes(now,rates(before)):null};
-   }).filter(row=>fields.some(field=>row.rates[field]!==null)),
+    return {period:row.period,rates:now,cumulativeRates:rates(row,true),pretax:number(row.pretaxMargin),
+     cumulativePretax:number(row.cumPretaxMargin),changes:before?changes(now,rates(before)):null};
+   }),
   });
  }
  if(!reports.size)throw Error('R2_FUNDAMENTALS_EMPTY');
@@ -113,14 +115,24 @@ export function parseNasFinancialSummary(doc:any){
  return {generationId:doc.generationId as string,generatedAt:doc.generatedAt as string,records};
 }
 
+export type PublishedCompanyProfile={fullName:string;industryCode:string;paidInCapital:number|null;issueShares:number|null;dataDate:string|null};
+
+function companyProfile(value:unknown):PublishedCompanyProfile|null{
+ if(!Array.isArray(value)||typeof value[0]!=='string'||!value[0].trim())return null;
+ const [fullName,industry,capital,shares,asOf]=value;
+ const positiveInteger=(n:unknown)=>typeof n==='number'&&Number.isSafeInteger(n)&&n>0?n:null;
+ return {fullName,industryCode:typeof industry==='string'?industry:'',paidInCapital:positiveInteger(capital),
+  issueShares:positiveInteger(shares),dataDate:typeof asOf==='string'?disclosureDate(asOf):null};
+}
+
 export function parseNasFinancialShard(doc:any,market:FinancialMarket,prefix:string){
  if(!publicationIdentity(doc,'fundamentals-shard')||doc.market!==market||doc.prefix!==prefix||doc.records.length>100)
   throw Error('R2_FUNDAMENTALS_SHARD_INVALID');
- const stocks=new Map<string,{financialReport:FinancialReport|null;revenueHistory:PublishedRevenue[]}>();
+ const stocks=new Map<string,{financialReport:FinancialReport|null;revenueHistory:PublishedRevenue[];companyProfile:PublishedCompanyProfile|null}>();
  const reports=[];
  for(const row of doc.records){
   if(!Array.isArray(row))continue;
-  const [symbol,name,financial,history,revenue]=row;
+  const [symbol,name,financial,history,revenue,company]=row;
   if(!/^[1-9]\d{3}$/.test(symbol)||!symbol.startsWith(prefix)||!Array.isArray(financial)||!Array.isArray(revenue)||!Array.isArray(history)||
    revenue.length>15||history.length>12)continue;
   const revenueHistory:PublishedRevenue[]=revenue.flatMap((v:unknown)=>{
@@ -130,12 +142,12 @@ export function parseNasFinancialShard(doc:any,market:FinancialMarket,prefix:str
    return [{month,revenue:amount,mom:number(mom),yoy:number(yoy),cumRevenue:number(cumulative),cumYoy:number(cumYoy),
     symbol,market:market==='TWSE'?'上市':'上櫃',source,verified:true}];
   }).sort((a:PublishedRevenue,b:PublishedRevenue)=>a.month.localeCompare(b.month));
-  stocks.set(symbol,{financialReport:null,revenueHistory});
+  stocks.set(symbol,{financialReport:null,revenueHistory,companyProfile:companyProfile(company)});
   const [period,comparison,comparisonPeriod,threeRatesUp,grossMarginDelta,operatingMarginDelta,netMarginDelta]=financial;
   if(Number.isSafeInteger(period)&&history.length)reports.push({symbol,name,market,period,comparison,comparisonPeriod,threeRatesUp,grossMarginDelta,
    operatingMarginDelta,netMarginDelta,history:history.filter(Array.isArray).map(([period,grossMargin,operatingMargin,netMargin,cumGrossMargin,
-    cumOperatingMargin,cumNetMargin,eps,cumEps,netIncome,cumNetIncome]:any[])=>({period,grossMargin,operatingMargin,netMargin,
-    cumGrossMargin,cumOperatingMargin,cumNetMargin,eps,cumEps,netIncome,cumNetIncome}))});
+    cumOperatingMargin,cumNetMargin,eps,cumEps,netIncome,cumNetIncome,pretaxMargin,cumPretaxMargin]:any[])=>({period,grossMargin,operatingMargin,netMargin,
+    cumGrossMargin,cumOperatingMargin,cumNetMargin,eps,cumEps,netIncome,cumNetIncome,pretaxMargin,cumPretaxMargin}))});
  }
  if(reports.length){
   const result=parseNasFinancialReports({...doc,documentType:'fundamentals-history',schemaVersion:1,stocks:reports,count:reports.length});

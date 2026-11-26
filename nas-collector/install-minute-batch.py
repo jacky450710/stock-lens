@@ -150,6 +150,11 @@ def install(base):
                 "                result=minute_batch.collect_fundamentals(store.db,now)\n"
                 "                result['monthlyRevenue']=minute_batch.collect_monthly_revenue(store.db,now)")
 
+    if 'minute_batch.collect_company_profiles(' not in text:
+        replace("                result['monthlyRevenue']=minute_batch.collect_monthly_revenue(store.db,now)",
+                "                result['monthlyRevenue']=minute_batch.collect_monthly_revenue(store.db,now)\n"
+                "                result['companyProfiles']=minute_batch.collect_company_profiles(store.db,now)")
+
     if 'minute_batch.export_daily_prices(' not in text:
         replace("def tpex_quotes(raw, master, expected, allow_empty_open=True):",
                 "def tpex_quotes(raw, master, expected, allow_empty_open=True, allow_etfs=False):")

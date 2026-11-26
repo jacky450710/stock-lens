@@ -1,7 +1,7 @@
 'use client';
 import {isStockSymbol} from '@/lib/catalog';
 import {dailyHistoryDisk,financialScreenDisk} from '@/lib/nas-analytics-disk';
-import type {PublishedRevenue} from '@/lib/nas-financial-reports';
+import type {PublishedCompanyProfile,PublishedRevenue} from '@/lib/nas-financial-reports';
 import {loadRevenueHistory} from '@/lib/revenue-history-client';
 import {readApiJson} from '@/lib/client-api-error';
 import {requestIntraday} from '@/lib/intraday-client-cache';
@@ -14,7 +14,6 @@ import {OtcQuoteReadout} from './otc-fallback-panels';
 import {IntegratedObservation} from './integrated-observation';
 import {applyInstitutionalContinuation} from '@/lib/institutional-refresh-state';
 import {intradayErrorMessage} from '@/lib/intraday-source-policy';
-import {DataUpdateStatus} from './data-update-status';
 
 import {premiumAssessment} from '@/lib/premium-assessment';
 import {PremiumThemeToggle} from '../../preview/premium-theme';
@@ -131,20 +130,22 @@ function StockWorkspace({memberNavigation}:{memberNavigation:boolean}){const [in
  const enrich=detailTab==='overview'||detailTab==='fundamentals'||detailTab==='decision';
  const enrichChips=enrich||detailTab==='chips';
  const detailSymbol=detailOpen&&sourceData?.id===selectedId?selectedId:'';
- const [financialData,setFinancialData]=useState<{symbol:string;report:FinancialReport|null;publishedRevenue:boolean}|null>(null);
+ const [financialData,setFinancialData]=useState<{symbol:string;report:FinancialReport|null;publishedRevenue:boolean;companyProfile:PublishedCompanyProfile|null}|null>(null);
  const financialReport=financialData&&financialData.symbol===detailSymbol?financialData.report:null;
+ const publishedCompany=financialData?.symbol===detailSymbol?financialData.companyProfile:null;
  const financialMarket=detailSymbol?sourceData.market:'';
  useEffect(()=>{
   if(!detailSymbol||refreshingStock||!['上市','上櫃'].includes(financialMarket))return;
   let active=true;
   const scope=`stock:${financialMarket}:${detailSymbol}` as const;
   const query=new URLSearchParams({id:detailSymbol,secondary:'1',dataset:'financials'});
-  type PublishedStock={generationId:string;readAt:number;financialReport:FinancialReport|null;revenueHistory:PublishedRevenue[]};
-  const apply=(value:{financialReport?:FinancialReport|null;revenueHistory?:PublishedRevenue[]})=>{
+  type PublishedStock={generationId:string;readAt:number;financialReport:FinancialReport|null;revenueHistory:PublishedRevenue[];companyProfile?:PublishedCompanyProfile|null};
+  const apply=(value:{financialReport?:FinancialReport|null;revenueHistory?:PublishedRevenue[];companyProfile?:PublishedCompanyProfile|null})=>{
    if(!active)return;
    const rows=Array.isArray(value.revenueHistory)?value.revenueHistory:[];
    setFinancialData(previous=>({symbol:detailSymbol,report:value.financialReport||
-    (previous?.symbol===detailSymbol?previous.report:null),publishedRevenue:rows.length>0||
+    (previous?.symbol===detailSymbol?previous.report:null),
+    companyProfile:value.companyProfile??(previous?.symbol===detailSymbol?previous.companyProfile:null),publishedRevenue:rows.length>0||
     (!!(previous?.symbol===detailSymbol&&previous.publishedRevenue))}));
    if(rows.length){
     const anchor=rows.at(-1)!.month;
@@ -161,7 +162,7 @@ function StockWorkspace({memberNavigation}:{memberNavigation:boolean}){const [in
      {cache:'no-store'},15*60_000,data=>data.id===detailSymbol&&data.secondaryDataset==='financials');
     apply(value);
     if(value.generationId)void financialScreenDisk(scope,{generationId:value.generationId,readAt:Date.now(),
-     financialReport:value.financialReport,revenueHistory:value.revenueHistory});
+     financialReport:value.financialReport,revenueHistory:value.revenueHistory,companyProfile:value.companyProfile});
    }catch{apply({});}
   })();
   return()=>{active=false;};
@@ -440,9 +441,14 @@ function StockWorkspace({memberNavigation}:{memberNavigation:boolean}){const [in
 
  const a=data?.analysis,n=(data?.bars.length||0)-1,selected=hoverIndex===null?n:Math.max(0,Math.min(n,hoverIndex)),k=a?.kd[n],bull=a?.up;
  const kdStatus=kdSignal(k,a?.kd[n-1]),macdStatus=momentumSignal(a?.hist[n]);
+ const shortStructure=isIntraday&&a&&'shortStructure' in a?a.shortStructure:null;
+ const maStatus:TechnicalStatus=shortStructure==='bullish'?{label:'短均多排',tone:'bullish'}
+  :shortStructure==='bearish'?{label:'短均空排',tone:'bearish'}
+  :shortStructure==='neutral'?{label:'均線糾結／整理',tone:'neutral'}
+  :a?.aligned==null?missingSignal:a.aligned?{label:'多頭排列',tone:'bullish'}:{label:'未完整多排',tone:'neutral'};
  const technicalStatuses: [string,TechnicalStatus][]=[
   ['趨勢方向',bull==null?missingSignal:bull?{label:'短線偏多',tone:'bullish'}:{label:'短線偏弱',tone:'bearish'}],
-  ['均線結構',a?.aligned==null?missingSignal:a.aligned?{label:'多頭排列',tone:'bullish'}:{label:'未完整多排',tone:'neutral'}],
+  ['均線結構',maStatus],
   ['KD 指標',kdStatus],
   ['MACD',macdStatus],
   ['量能狀況',a?.vr==null?missingSignal:a.vr>1.5?{label:'量能放大',tone:'bullish'}:a.vr<.7?{label:'量能收斂',tone:'neutral'}:{label:'接近均量',tone:'neutral'}],
@@ -453,7 +459,6 @@ function StockWorkspace({memberNavigation}:{memberNavigation:boolean}){const [in
  {detailOpen&&<>
  {<div id="stock-analysis-start" className="context stock-detail-safe-top" style={{scrollMarginTop:16}}><button onClick={returnToMarket}>← 返回{activeView==='ranking'?'籌碼排行榜':activeView==='watch'?'自選':activeView==='dashboard'?'今日':activeView==='today'?'熱力圖':'原頁面'}</button>{stockPool.symbols.includes(selectedId)&&<div className="stock-pool-nav" aria-label="股池快速切換"><button aria-label="股池上一檔" disabled={stockPool.symbols.indexOf(selectedId)<=0} onClick={()=>openStock(stockPool.symbols[stockPool.symbols.indexOf(selectedId)-1])}>‹</button><span>{stockPool.symbols.indexOf(selectedId)+1} / {stockPool.symbols.length}</span><button aria-label="股池下一檔" disabled={stockPool.symbols.indexOf(selectedId)>=stockPool.symbols.length-1} onClick={()=>openStock(stockPool.symbols[stockPool.symbols.indexOf(selectedId)+1])}>›</button></div>}<b>{chineseStockName(data?.id||selectedId,data?.name)} 個股分析</b></div>}
  {hasVisibleQuote&&<div className="stock-data-tools"><span>行情 {dateQuote?.tradeDate||storedLast?.date}{storedLast?.date?' · 歷史至 '+storedLast.date:''}</span><button disabled={refreshingStock||busy} onClick={()=>load(selectedId,true)}>{refreshingStock?'讀取中…':'↻ 重新讀取'}</button></div>}
- {sourceData?.bars?.length>0&&<details className="stock-data-status"><summary>資料狀態</summary><dl><div><dt>行情連線狀態</dt><dd>{(dateQuote?.onlineSource||sourceData?.onlineSource)?.networkSucceeded?'線上新取得':(dateQuote?.onlineSource||sourceData?.onlineSource)?.mode||'歷史快取'}</dd><dt>最後成功取得</dt><dd>{(dateQuote?.onlineSource||sourceData?.onlineSource)?.lastSuccessAt||dateQuote?.fetchedAt||'尚未確認'}</dd><dt>來源查詢結果</dt><dd>{(dateQuote?.onlineSource||sourceData?.onlineSource)?.errorCode||'—'}</dd><dt>最新報價日期</dt><dd>{dateQuote?.tradeDate||storedLast?.date}</dd></div><div><dt>已驗證前收日期</dt><dd>{previousDate||'未驗證'}{previousDate&&previousValue!=null?' · '+previousValue:''}</dd></div><div><dt>歷史 K 線最後日期</dt><dd>{storedLast?.date}</dd></div><div><dt>技術指標計算日期（原始日 K）</dt><dd>{resolved?.resolvedTechnicalData?.indicatorInputDate||storedLast?.date}</dd></div><div><dt>法人資料日期</dt><dd>{resolved?.institutionalLastDate||'資料不足'}</dd></div><div><dt>已驗證財報期間</dt><dd>{resolved?.financialReportPeriod||'資料不足'}</dd></div></dl><p>還原 K 至 {resolved?.adjustedBars?.at(-1)?.date||'尚無可信資料'}；60 分 K 使用自己的資料日期。</p>{sourceData.historyReadThrough?.verified&&<p>日 K 依各筆標示來源讀回，原歷史儲存仍至 {sourceData.historyReadThrough.storedThrough||storedLast?.date||'尚無歷史紀錄'}。</p>}{historyStale&&storedLast?.date!==historySourceDate&&<p>最新一根採用 R2 正式收盤資料，歷史來源至 {historySourceDate||'尚無歷史紀錄'}。</p>}{resolved?.missingDatasets?.length>0&&<ul>{resolved.missingDatasets.map((item:any,index:number)=><li key={item.dataset+':'+index}>{item.dataset}：{item.reason}</li>)}</ul>}</details>}
  {refreshMessage&&<p className="stock-data-status" role="status">{refreshMessage}</p>}
  {memberNavigation&&sourceData?.id===selectedId&&sourceData.analysisReceipt&&
  <p className="stock-data-status" role="status">分析紀錄已同步 · {sourceData.analysisReceipt.tradeDate}{sourceData.analysisReceipt.remaining!=null?' · 剩餘 '+sourceData.analysisReceipt.remaining+' 次':''}</p>}
@@ -463,7 +468,7 @@ function StockWorkspace({memberNavigation}:{memberNavigation:boolean}){const [in
  {busy&&!hasVisibleQuote&&<div className="loading" role="status"><RefreshCw className="spin"/><b>正在載入行情…</b><p>最近有效籌碼與報價先顯示，其他資料背景載入。</p></div>}
  {<><PremiumHero data={resolved} financialReport={financialReport} id={selectedId} onWatch={()=>window.dispatchEvent(new CustomEvent('stock-lens-watch-toggle',{detail:{id:selectedId}}))}/>
  <div id="stock-tabs-anchor"/><StockDetailTabs value={detailTab} onChange={switchDetailTab}/>
- <DataUpdateStatus stock={sourceData?.providerStatus&&historyData?.adjusted?.length?{...sourceData,providerStatus:{...sourceData.providerStatus,adjustedPrice:{source:historyData.adjusted[0].source,records:historyData.adjusted.length,through:historyData.adjusted.at(-1).date}}}:sourceData}/><div className="stock-tab-panel" role="tabpanel" id="stock-panel-overview" aria-labelledby="stock-tab-overview" hidden={detailTab!=="overview"}>{(visitedTabs.has('overview')||detailTab==='overview')&&<><PremiumSevenSteps data={resolved} assessment={assessment} comparison={peerPe} onDecision={openDecisionSection}/>
+ <div className="stock-tab-panel" role="tabpanel" id="stock-panel-overview" aria-labelledby="stock-tab-overview" hidden={detailTab!=="overview"}>{(visitedTabs.has('overview')||detailTab==='overview')&&<><PremiumSevenSteps data={resolved} assessment={assessment} comparison={peerPe} onDecision={openDecisionSection}/>
  <PremiumOverviewSignals data={resolved} assessment={assessment} comparison={peerPe} onDecision={()=>openDecisionSection()}/></>}</div>
  <div className="stock-tab-panel" role="tabpanel" id="stock-panel-chips" aria-labelledby="stock-tab-chips" hidden={detailTab!=="chips"}>{(visitedTabs.has('chips')||detailTab==='chips')&&<StockChips data={resolved} institutionalDate={sourceData?.institutionalDate}/>}</div>
  <div className="stock-tab-panel" role="tabpanel" id="stock-panel-technical" aria-labelledby="stock-tab-technical" hidden={detailTab!=="technical"}>{(visitedTabs.has('technical')||detailTab==='technical')&&<>
@@ -507,7 +512,7 @@ function StockWorkspace({memberNavigation}:{memberNavigation:boolean}){const [in
  {view&&<TradePlanPanel key={a?.tradePlan?.cacheKey} plan={a?.tradePlan}/>}
  </details><AnalysisShare data={view?data:null}/></>}</div>
  <div className="stock-tab-panel" role="tabpanel" id="stock-panel-fundamentals" aria-labelledby="stock-tab-fundamentals" hidden={detailTab!=="fundamentals"}>{(visitedTabs.has('fundamentals')||detailTab==='fundamentals')&&<>
- <FundamentalsPanel data={resolved} comparison={peerPe} financials={<FinancialReportPanel report={financialReport} loading={!!detailSymbol&&financialData?.symbol!==detailSymbol}/>}/>
+ <FundamentalsPanel data={resolved} comparison={peerPe} publishedCompany={publishedCompany} financials={<FinancialReportPanel report={financialReport} loading={!!detailSymbol&&financialData?.symbol!==detailSymbol}/>}/>
  <StockNewsPanel key={detailSymbol} symbol={detailSymbol} active={detailTab==='fundamentals'} data={resolved?.newsSnapshot}/></>}</div></>}
  </>}
  <footer className="stock-disclaimer">研究參考，不構成投資建議。</footer></main>

@@ -131,7 +131,8 @@ async function pagesStockSecondary(symbol:string,market:'上市'|'上櫃',reques
  }else if(requested==='financials'){
   const code=market==='上櫃'?'TPEx':'TWSE';
   const published=await readNasFinancialStock(symbol,code,refresh);
-  fields=published??{financialReport:await stockFinancialReport(symbol,code)};
+  const financialReport=published?.financialReport??await stockFinancialReport(symbol,code).catch(()=>null);
+  fields={...published,financialReport};
  }else{
   fields=await readStockEtfEvidence(symbol,market,date);
  }
