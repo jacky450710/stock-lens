@@ -1,6 +1,6 @@
 'use client';
 import {PremarketBrief} from './premarket-brief';
-import {useCallback,useEffect,useMemo,useState} from 'react';
+import {useCallback,useEffect,useMemo,useState,type ReactNode} from 'react';
 import {ArrowRight} from 'lucide-react';
 import {InstitutionalSignals} from './institutional-signals';
 import {StockSearch} from './stock-search';
@@ -18,7 +18,7 @@ import {aggregateDashboardSectors} from '@/lib/today-sector-aggregation';
 const money=(n:number|null)=>n===null?'續讀中':`${n>0?'+':''}${(n/1e8).toFixed(2)}億`;
 const EMPTY:TodaySnapshot={generationId:'pending',date:'',generatedAt:'',quotes:[],sectors:[],calendar:[],masterCount:0,shardCount:0};
 const signed=(n:number|null)=>n===null?'續讀中':`${n>0?'+':''}${n.toFixed(2)}%`;
-export function TodayDashboard({onAnalyze,onRanking,marketSnapshot}:{onAnalyze:(symbol:string)=>void;onRanking:()=>void;marketSnapshot?:unknown}){
+export function TodayDashboard({onAnalyze,onRanking,marketSnapshot,sourceNotice}:{sourceNotice?:ReactNode;onAnalyze:(symbol:string)=>void;onRanking:()=>void;marketSnapshot?:unknown}){
  const [cached,setCached]=useState<{snapshot:TodaySnapshot;stocks:TodayStock[]}|null>(null);
  const analytics=useNasAnalytics(),{snapshot,stocks,loading,loaded,total,error:failure}=analytics;
  const [period,setPeriod]=useState<1|5>(1),[replay,setReplay]=useState(false),[sector,setSector]=useState(''),[drawer,setDrawer]=useState('');
@@ -65,8 +65,8 @@ export function TodayDashboard({onAnalyze,onRanking,marketSnapshot}:{onAnalyze:(
   !old||Date.parse(value.generatedAt)>=Date.parse(old.generatedAt)?value:old),[]);
  useEffect(()=>{const controller=new AbortController();void fetch('/api/today-dashboard?screen=premarket'+(summaryRefresh?'&refresh=1':''),{cache:'no-store',signal:AbortSignal.any([controller.signal,AbortSignal.timeout(12000)])}).then(async response=>{if(response.ok){const value=await response.json();if(!controller.signal.aborted&&value.report)updatePremarket(value.report);}}).catch(()=>{});return()=>controller.abort();},[summaryRefresh,updatePremarket]);
  const officialForeign=marketSummary?.foreign?.date===enriched?.date?marketSummary?.foreign||null:null,displayForeign=officialForeign?.amount??latestForeign?.amount??null;
- function reload(){setMarketChecked(false);setSummaryRefresh(n=>n+1);void refreshNasAnalytics(Boolean(failure||analytics.warnings||loaded<total));}
- const synced=coreMarketReady(analytics);
+ function reload(){setMarketChecked(false);setSummaryRefresh(n=>n+1);void refreshNasAnalytics(Boolean(!synced&&(failure||loaded<total)));}
+ const synced=coreMarketReady(analytics,r2Market?.snapshot);
  const syncing=!synced&&(loading||!marketChecked);
  const syncLabel=syncing?(total?`同步中 · ${loaded}/${total} 分片`:'正在同步今日資料'):synced?'今日資料已同步':'部分資料待更新';
  const [lastSynced,setLastSynced]=useState<Date|null>(null);
@@ -78,6 +78,7 @@ export function TodayDashboard({onAnalyze,onRanking,marketSnapshot}:{onAnalyze:(
  function openSector(name:string){setDrawer(name);}
  function sectorSearch(query:string){const q=query.trim().toLowerCase();if(!q)return false;const match=enriched?.sectors.find(s=>s.name.toLowerCase().includes(q));if(!match)return false;openSector(match.name);return true;}
  return <div className="today-dashboard">
+  {!synced&&sourceNotice}
   <div className="td-heading"><div className="td-date-line">{marketDate&&<span>{enriched.date===marketDate?'資料日':'行情日'} <b>{marketDate}</b></span>}{enriched.date&&enriched.date!==marketDate&&<span>法人日 <b>{enriched.date}</b></span>}</div></div>
   <StockSearch compact busy={false} onSearch={onAnalyze} onSectorSearch={sectorSearch} placeholder="個股、ETF 代號 / 板塊名稱"/>
   <div className="td-progress" role="status">{source.generatedAt?`${source===marketSeed?'行情':'R2'} 更新 ${new Date(source.generatedAt).toLocaleString('zh-TW',{timeZone:'Asia/Taipei',hour12:false})}`:marketDate?'行情資料日 '+marketDate:loading?'正在讀取行情':'尚未取得行情'}</div>

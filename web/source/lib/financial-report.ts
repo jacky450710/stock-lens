@@ -1,3 +1,5 @@
+export const threeRatesStrategyName='🔥 三級火箭';
+export const threeRatesStrategyDescription='三率三升 · 毛利／營益／淨利率同升';
 export type FinancialMarket = 'TWSE' | 'TPEx';
 export type FinancialBasis = 'quarter' | 'cumulative';
 export type FinancialStatement = {

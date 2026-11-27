@@ -3,7 +3,7 @@ import './market-compact.css';
 import {PriceLimitBadge} from './price-limit-badge';
 import {formatPrice} from '@/lib/price-format';
 import {InstitutionalScreener} from './institutional-screener';
-import {coreMarketReady,useNasAnalytics,refreshNasAnalytics,getNasAnalyticsState} from '@/lib/nas-analytics-client';
+import {useNasAnalytics,refreshNasAnalytics,getNasAnalyticsState} from '@/lib/nas-analytics-client';
 import {flowStatusLine} from '@/lib/flow-presentation';
 import {requestNativeMarketUpdate,nativeUpdateMessage,NATIVE_UPDATE_STATUS,NATIVE_PUBLICATION_CHANGED} from '@/lib/native-market-refresh-client';
 import {TodayDashboard} from './today-dashboard';
@@ -289,6 +289,10 @@ export function MarketHub({
     localStorage.setItem("stock-lens-watch", JSON.stringify(next));
   }
   useEffect(()=>{const handler=(event:Event)=>{if((event as CustomEvent).detail?.id===data?.id)toggle()};window.addEventListener('stock-lens-watch-toggle',handler);return()=>window.removeEventListener('stock-lens-watch-toggle',handler)},[data?.id,watch]);
+  const sourceNotice=error?(<div className="hub-empty">
+            <p>部分資料暫未取得，保留可信資料。</p><details><summary>資料詳情</summary>{error}</details>
+            <span>可按「強制重新整理」重試</span>
+          </div>):null;
   return (
     <>
       <section id="market-hub" className={'market-hub'+(tab==='dashboard'?' td-home-hub':'')+(['today','waterfall','ranking'].includes(tab)?' compact-market-hub':'')} hidden={detailOpen}>
@@ -317,13 +321,8 @@ export function MarketHub({
           </div>
         )}
         {tab==='ranking'&&<div className="ranking-info-line"><span>法人 {analytics.anomalies?.tradeDate||analytics.snapshot?.date||'讀取中'} · 行情 {analytics.snapshot?.quoteDate||analytics.snapshot?.date||'讀取中'}</span><button aria-label="重新讀取籌碼資料" title="重新讀取 R2" disabled={analytics.loading} onClick={()=>void refreshNasAnalytics(true)}><RefreshCw size={16}/></button></div>}
-        {error && !(tab==="dashboard"&&coreMarketReady(analytics)) && !["today","waterfall","ranking"].includes(tab) && (
-          <div className="hub-empty">
-            <p>部分資料暫未取得，保留可信資料。</p><details><summary>資料詳情</summary>{error}</details>
-            <span>可按「強制重新整理」重試</span>
-          </div>
-        )}
-        {tab === "dashboard" && !detailOpen && <TodayDashboard marketSnapshot={heatmap} onAnalyze={onAnalyze} onRanking={()=>{setRankingIntent('anomaly');onTabChange('ranking');document.getElementById('market-hub')?.scrollIntoView({block:'start'});}}/>}
+        {!["dashboard","today","waterfall","ranking"].includes(tab)&&sourceNotice}
+        {tab === "dashboard" && !detailOpen && <TodayDashboard sourceNotice={sourceNotice} marketSnapshot={heatmap} onAnalyze={onAnalyze} onRanking={()=>{setRankingIntent('anomaly');onTabChange('ranking');document.getElementById('market-hub')?.scrollIntoView({block:'start'});}}/>}
         {tab === "today" && !heatmap && (
           <div className="hub-empty">
             <Activity className="spin" />

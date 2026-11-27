@@ -49,8 +49,9 @@ export function refreshNasAnalytics(force=false):Promise<void>{
  if(state.snapshot&&state.stocks.length&&state.loaded===state.total)await writeAnalyticsDisk({revision:NAS_DISK_REVISION,generationId:state.snapshot.generationId,savedAt:Date.now(),snapshot:state.snapshot,stocks:state.stocks,anomalies:state.anomalies,loaded:state.loaded,total:state.total,warnings:state.warnings});
  })().catch(error=>{emit({...state,loading:false,checkingVersion:false,error:error instanceof Error&&/^[A-Z][A-Z0-9_]+$/.test(error.message)?error.message:'NAS_READ_RETRY_PENDING'});}).finally(()=>{pending=undefined;});return pending;
 }
-export function coreMarketReady(data:AnalyticsState){
+export function coreMarketReady(data:AnalyticsState,market?:TodaySnapshot|null){
  return data.total>0&&data.loaded===data.total&&!!data.snapshot?.generationId&&
-  data.snapshot.quotes.some(q=>q.close!=null&&q.close>0)&&data.stocks.some(stock=>stock.days.length>0);
+  (data.snapshot.quotes.some(q=>q.close!=null&&q.close>0)||!!market?.quotes.some(q=>q.close!=null&&q.close>0))&&
+  data.stocks.some(stock=>stock.days.length>0);
 }
 export function useNasAnalytics(){const value=useSyncExternalStore(notify=>{listeners.add(notify);return()=>{listeners.delete(notify);};},getNasAnalyticsState,()=>initial);useEffect(()=>{void refreshNasAnalytics();const timer=setInterval(()=>{if(!document.hidden)void refreshNasAnalytics();},60000);return()=>clearInterval(timer);},[]);return value;}

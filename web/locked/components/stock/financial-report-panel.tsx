@@ -1,5 +1,5 @@
 import {useState} from 'react';
-import {financialComparisonLabel,financialPeriodLabel,fiscalQuarter,fiscalYear,type FinancialReport,type RateKey} from '@/lib/financial-report';
+import {threeRatesStrategyName,threeRatesStrategyDescription,financialComparisonLabel,financialPeriodLabel,fiscalQuarter,fiscalYear,type FinancialReport,type RateKey} from '@/lib/financial-report';
 
 const rateCards:[RateKey,string][]=[['gross','毛利率'],['operating','營業利益率'],['net','稅後淨利率']];
 const format=(n:number,decimals=2)=>n.toLocaleString('zh-TW',{maximumFractionDigits:decimals});
@@ -25,7 +25,7 @@ export function FinancialReportPanel({report,loading}:{report:FinancialReport|nu
  ];
  return <section className="fund-card fund-financial">
   <div className="fund-heading"><h2>財報獲利與 EPS</h2><div className="fund-financial-labels">
-   <span>{period} · {basis}</span>{report.threeRatesUp&&<strong className="three-rates-badge">🔥 三率三升</strong>}
+   <span>{period} · {basis}</span>{report.threeRatesUp&&<strong className="three-rates-badge" title={threeRatesStrategyDescription}>{threeRatesStrategyName}</strong>}
   </div></div>
   {finite(report.comparisonPeriod)&&<p className="fund-financial-comparison">{financialComparisonLabel(report)}（{financialPeriodLabel(report.comparisonPeriod)} · {basis}）</p>}
   <div className="fund-kpis">
