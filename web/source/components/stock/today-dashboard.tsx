@@ -73,6 +73,13 @@ export function TodayDashboard({onAnalyze,onRanking,marketSnapshot}:{onAnalyze:(
  const syncing=premarketReading||snapshotReading||loading||!marketChecked||Boolean(indexDate&&summaryState==='loading');
  const synced=!syncing&&marketAvailable&&summaryState==='ready'&&!failure&&!analytics.warnings&&total>0&&loaded===total;
  const syncLabel=syncing?(total?`同步中 · ${loaded}/${total} 分片`:'正在同步今日資料'):synced?'今日資料已同步':'部分資料待更新';
+ const [lastSynced,setLastSynced]=useState<Date|null>(null);
+ useEffect(()=>{if(synced)setLastSynced(new Date());},[synced]);
+ const settled=[marketChecked,marketChecked&&summaryState!=='loading',!premarketReading,!snapshotReading,!loading].filter(Boolean).length;
+ const progress=total>0?Math.floor(100*(Math.min(loaded,total)+settled)/(total+5)):null;
+ const progressText=syncing?(progress===null?'讀取中':progress+'%'):synced?'LIVE':'待同步';
+ const syncTime=lastSynced?.toLocaleTimeString('zh-TW',{timeZone:'Asia/Taipei',hour12:false});
+ const syncHint=[syncLabel,syncTime&&`上次同步 ${syncTime}（台北）`,!syncing&&'點擊重新整理'].filter(Boolean).join(' · ');
  function openSector(name:string){setDrawer(name);}
  function sectorSearch(query:string){const q=query.trim().toLowerCase();if(!q)return false;const match=enriched?.sectors.find(s=>s.name.toLowerCase().includes(q));if(!match)return false;openSector(match.name);return true;}
  return <div className="today-dashboard">
@@ -81,14 +88,14 @@ export function TodayDashboard({onAnalyze,onRanking,marketSnapshot}:{onAnalyze:(
   <div className="td-progress" role="status">{source.generatedAt?`${source===marketSeed?'行情':'R2'} 更新 ${new Date(source.generatedAt).toLocaleString('zh-TW',{timeZone:'Asia/Taipei',hour12:false})}`:marketDate?'行情資料日 '+marketDate:loading?'正在讀取行情':'尚未取得行情'}</div>
   <>
    <section className="td-card td-market-card">
-    <div className="td-card-heading"><h2>今日市場 <small>{marketDate.slice(5).replace('-','/')}</small></h2><button type="button" className="td-sync-ring" data-state={syncing?'busy':synced?'done':'partial'} disabled={syncing}
-      onClick={reload} aria-label={syncLabel+(syncing?'':'，重新整理')} title={syncLabel}>
-      <svg viewBox="0 0 32 32" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
-       <circle cx="16" cy="16" r="12" opacity=".2"/>
-       <circle className="td-sync-arc" cx="16" cy="16" r="12" pathLength="100" strokeDasharray={synced?undefined:`${syncing&&total?Math.max(12,Math.min(94,100*loaded/total)):30} 100`}/>
-       {synced?<path d="m11 16 3.3 3.4L21 12"/>:!syncing&&<path d="M16 11v5m0 4v.2"/>}
-      </svg>
-     </button></div>
+    <div className="td-card-heading"><h2>今日市場 <small>{marketDate.slice(5).replace('-','/')}</small></h2><span className="td-sync-control">
+      <button type="button" className="td-sync-pill" data-state={syncing?'busy':synced?'done':'partial'}
+       aria-disabled={syncing} onClick={()=>{if(!syncing)reload();}} aria-label={[syncHint,syncing&&progressText].filter(Boolean).join(' · ')}>
+       <span className="td-sync-mark" aria-hidden="true">{syncing?<><i/><i/><i/></>:<i/>}</span>
+       {progressText}
+      </button>
+      <span className="td-sync-tip" aria-hidden="true">{syncHint}</span>
+     </span></div>
     <div className="td-market-layout">
      <div className="td-market-primary"><strong className={'td-headline '+((indexReading?.changePercent||0)>=0?'td-up':'td-down')}>{indexReading?signed(indexReading.changePercent):'指數資料待更新'}</strong><small>大盤{indexReading?` · ${indexReading.date.slice(5).replace('-','/')}`:''}</small>{indexReading&&<div className="td-index-points"><b>{indexReading.close.toLocaleString('zh-TW',{minimumFractionDigits:2,maximumFractionDigits:2})}</b>{typeof indexReading.changePoints==='number'&&<span className={indexReading.changePoints>=0?'td-up':'td-down'}>（{indexReading.changePoints>0?'+':''}{indexReading.changePoints.toFixed(2)}）</span>}</div>}<p className="td-foreign-value">{officialForeign?'外資（上市官方）':'全市場外資估算'} <b className={(displayForeign||0)>=0?'td-up':'td-down'}>{money(displayForeign)}</b></p>
       <svg className="td-foreign-spark" viewBox="0 0 200 56" role="img" aria-label="近十日外資淨額估算"><line x1="0" x2="200" y1="28" y2="28" stroke="currentColor" opacity=".15"/>{history.map((h,i)=>h.amount===null?<text key={h.date} x={i*20+4} y="32" fill="currentColor" fontSize="8">—</text>:<rect key={h.date} x={i*20+3} y={h.amount>=0?28-Math.abs(h.amount)/maxForeign*24:28} width="12" height={Math.max(1,Math.abs(h.amount)/maxForeign*24)} rx="1" fill={h.amount>=0?'#eb754c':'#248c74'}/>)}</svg><div className="td-timeline-labels"><span>近 10 日</span><span>今日</span></div>

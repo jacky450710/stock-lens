@@ -13,3 +13,13 @@ html[data-premium-preview][data-theme] .compact-market-hub{background:var(--mm-m
 .app-error-recovery h2{margin:0;font-size:1.05rem}
 .app-error-recovery p{margin:7px 0 12px;color:var(--muted-foreground);font-size:.88rem}
 .app-error-recovery button{padding:8px 14px;border:1px solid var(--border);border-radius:8px;background:var(--card);color:var(--foreground);font-weight:650;cursor:pointer}
+
+/* The map and its hit targets use the same measured viewport at every stock count. */
+.heatmap-v26 .heatmap-canvas{aspect-ratio:1.65;max-height:min(52svh,520px)}
+.heatmap-v26 .heatmap-canvas>canvas{position:absolute;inset:0}
+.heatmap-v26 .heatmap-canvas[data-expanded=true]{aspect-ratio:1.15;max-height:76svh}
+@media(max-width:760px){
+ .heatmap-v26 .heatmap-canvas{aspect-ratio:1 / 1.04;max-height:min(50svh,420px)}
+ .heatmap-v26 .heatmap-canvas[data-expanded=true]{aspect-ratio:1 / 1.45;max-height:72svh}
+}
+.heatmap-v26 .heatmap-canvas[data-empty=true]{height:80px;aspect-ratio:auto}

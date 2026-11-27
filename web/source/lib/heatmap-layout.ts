@@ -22,7 +22,12 @@ export function heatmapLayout(all:HeatmapStock[],width:number,height:number,mobi
  const marketTotal=unique.reduce((a,s)=>a+s.turnoverValue,0);
  // No turnover cutoff, implicit TopN or minimum-size rejection. Every selected
  // record has proportional area. One Canvas keeps dense/all-market views cheap.
- const rects=squareTreemap([...groups].map(([name,stocks])=>({item:{name,stocks,total:totals.get(name)!},weight:totals.get(name)!})),0,0,width,height).map(g=>({...g,header:g.height*.12,tiles:squareTreemap(g.item.stocks.map(s=>({item:s,weight:s.turnoverValue})),g.x,g.y+g.height*.12,g.width,g.height*.88)}));
+ const rects=squareTreemap([...groups].map(([name,stocks])=>({item:{name,stocks,total:totals.get(name)!},weight:totals.get(name)!})),0,0,width,height).map(g=>{
+  // Reserve the same fraction in every group so tile area stays proportional to turnover.
+  const header=g.height*.10;
+  const tiles=squareTreemap(g.item.stocks.map(s=>({item:s,weight:s.turnoverValue})),g.x,g.y+header,g.width,g.height-header);
+  return {...g,header,tiles};
+ });
  return {groups:rects,marketTotal,sectorTotals:Object.fromEntries(totals),includedCount:unique.length,visibleCount:unique.length};
 }
 export function tileTier(width:number,height:number,name:string){const fitsName=width>=Math.max(80,[...name].length*14+16);return fitsName&&height>=116?'large':fitsName&&height>=78?'medium':'small'}
