@@ -66,14 +66,18 @@ const spot:Metric[][]=[
  [['外資買賣超','foreign','億',1e8,true],['投信買賣超','trust','億',1e8,true],['自營商買賣超','dealer','億',1e8,true],['三大法人合計','total','億',1e8,true]],
  [['融資變動','financingChange','億',1e8,true],['融券變動','shortChange','張',1,true],['融資維持率','maintenance','%']]];
 const positions:Metric[][]=[
- [['外資台指淨未平倉','foreignTx','口',1,true],['外資台指淨未平倉變動','foreignTxChange','口',1,true],['Put/Call Ratio（成交量）','putCall','%']],
+ [['外資台指淨未平倉','foreignTx','口',1,true],['外資台指淨未平倉變動','foreignTxChange','口',1,true],['Put/Call Ratio','putCallOpenInterest','%']],
  [['小台散戶淨未平倉','mini','口',1,true],['小台淨未平倉變動','miniChange','口',1,true],['小台多空比','miniRatio','%',1,true]],
  [['微台散戶淨未平倉','micro','口',1,true],['微台淨未平倉變動','microChange','口',1,true],['微台多空比','microRatio','%',1,true]]];
-function ChipCard({title,groups,report}:{title:string;groups:Metric[][];report?:ChipsReport}){
- return <section className="ix-card ix-chips"><header><h3>{title}</h3><small>{report?.targetTradeDate}</small></header>
+function ChipCard({title,groups,report,futures=false}:{title:string;groups:Metric[][];report?:ChipsReport;futures?:boolean}){
+ const date=futures&&report?.futuresTradeDate!==undefined
+  ? report.futuresTradeDate??report.putCallTradeDate
+  : report?.targetTradeDate;
+ return <section className="ix-card ix-chips"><header><h3>{title}</h3><small>{date}</small></header>
  {groups.map(group=><dl key={group[0][1]}>{group.map(([label,key,unit,scale=1,directional])=>{
   const n=report?.values[key],v=n==null?null:n/scale,digits=unit==='張'||unit==='口'?0:2;
-  return <div key={key}><dt>{label}</dt><dd className={directional?tone(v):''}>{v===null?'—':(directional?signed(v,digits):number(v,digits))+' '+unit}</dd></div>;
+  const ratioDate=key==='putCallOpenInterest'&&report?.putCallTradeDate;
+  return <div key={key}><dt>{label}{ratioDate&&ratioDate!==date&&<small> {ratioDate}</small>}</dt><dd className={directional?tone(v):''}>{v===null?'—':(directional?signed(v,digits):number(v,digits))+' '+unit}</dd></div>;
  })}</dl>)}</section>;
 }
 const frames=[['15m','15 分'],['60m','60 分'],['day','日 K'],['week','週 K'],['month','月 K']] as const;
@@ -135,7 +139,7 @@ export function IndexMarket({snapshot,official,refresh}:{snapshot:TodaySnapshot;
    <IndexTrend bars={listed.bars} previous={listed.prev}/><div className="ix-breadth"><span>↗ 上漲 {number(listed.up,0)} 家</span><span>↘ 下跌 {number(listed.down,0)} 家</span></div>
    <div className="ix-track">{total>0&&<i style={{width:100*listed.up!/total+'%'}}/>}</div></button>
    <button className="ix-otc" onClick={()=>open('TPEx')}><b>櫃買指</b><div><strong>{number(counter.close)}</strong><Change q={counter}/></div><IndexTrend bars={counter.bars} previous={counter.prev} mini/><span>›</span></button>
-  </div><div className="ix-chip-grid"><ChipCard title="大盤籌碼" groups={spot} report={chips}/><ChipCard title="台指期籌碼" groups={positions} report={chips}/></div>
+  </div><div className="ix-chip-grid"><ChipCard title="大盤籌碼" groups={spot} report={chips}/><ChipCard title="台指期籌碼" groups={positions} report={chips} futures/></div>
   {detail&&<IndexDetail key={detail} market={detail} q={detail==='TWSE'?listed:counter} onClose={close} refresh={refresh} chips={chips}/>}
  </section>;
 }

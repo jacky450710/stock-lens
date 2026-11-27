@@ -104,7 +104,7 @@ def install(base):
                 "SELECT data FROM quotes WHERE market=? AND date=? AND symbol=? AND (source IS NULL OR source NOT GLOB \\'YAHOO_DAILY_BACKFILL:*\\')")
 
     # Allow the read-only official TAIFEX quote query used by the premarket fallback.
-    if 'def read(self,url,*,json_body=None):' not in text:
+    if 'def read(self,url,*,json_body=None' not in text:
         replace('    def read(self,url):', '    def read(self,url,*,json_body=None):')
         replace("        started=time.monotonic();request=urllib.request.Request(url,headers={'Accept':'application/json,text/html','User-Agent':'StockLensNAS/0.3 personal research'})",
                 """        headers={'Accept':'application/json,text/html','User-Agent':'StockLensNAS/0.3 personal research'}
@@ -119,6 +119,23 @@ def install(base):
     mis_headers = "            headers.update({'Content-Type':'application/json','Origin':'https://mis.taifex.com.tw','Referer':'https://mis.taifex.com.tw/futures/'})"
     if quote_header in text:
         replace(quote_header, mis_headers)
+
+    form_signature = '    def read(self,url,*,json_body=None,form_body=None):'
+    if form_signature not in text:
+        replace('    def read(self,url,*,json_body=None):', form_signature)
+        replace(
+            "        started=time.monotonic()\n"
+            "        request=urllib.request.Request(url,data=encoded(json_body) if json_body is not None else None,headers=headers)",
+            """        data=encoded(json_body) if json_body is not None else None
+        if form_body is not None:
+            endpoints=('futContractsDateDown','futDataDown','pcRatioDown')
+            if data is not None or url not in tuple('https://www.taifex.com.tw/cht/3/'+name for name in endpoints):
+                raise Invalid('HTTP_QUERY_POST_NOT_ALLOWED')
+            data=urllib.parse.urlencode(form_body).encode('ascii')
+            headers.update({'Accept':'text/csv,application/octet-stream',
+                            'Content-Type':'application/x-www-form-urlencoded'})
+        started=time.monotonic()
+        request=urllib.request.Request(url,data=data,headers=headers)""")
 
     old_daily_call = 'minute_batch.export_daily_technicals(store,meta,globals())'
     if old_daily_call in text:
@@ -248,7 +265,7 @@ def install(base):
             finally:
                 if staged.exists():
                     staged.unlink()
-    print('Minute, premarket and fundamentals integration ready. Rebuild the collector image.')
+    print('Minute, premarket, fundamentals and TAIFEX market chips integration ready. Rebuild the collector image.')
 
 
 if __name__ == '__main__':

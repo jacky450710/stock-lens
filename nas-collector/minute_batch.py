@@ -1,5 +1,7 @@
 """Incremental 15-minute collection and publication for the v0.3.6 collector."""
+import csv
 import datetime as dt
+import io
 import json
 import math
 import pathlib
@@ -1834,62 +1836,100 @@ def margin_chip_values(doc, date):
     return result
 
 
-def chip_rows(raw, date):
-    for record in raw if isinstance(raw, list) else []:
-        row = {re.sub(r'[^a-z0-9\u3400-\u9fff]', '', nfkc(k).lower()): v for k, v in record.items()}
-        if chip_date(chip_field(row, 'date', 'tradingdate', 'transactiondate', '日期', '交易日期')) == date:
-            yield row
+TAIFEX_CSV_BASE = 'https://www.taifex.com.tw/cht/3/'
+TAIFEX_PRODUCTS = {'臺股期貨': 'TX', '小型臺指期貨': 'MTX', '微型臺指期貨': 'TMF'}
+TAIFEX_INVESTORS = ('自營商', '投信', '外資及陸資')
+TAIFEX_RETAIL = {'MTX': 'mini', 'TMF': 'micro'}
 
 
-def chip_field(row, *keys):
-    return next((row[k] for k in keys if row.get(k) not in (None, '', '-')), None)
+def taifex_csv(raw):
+    return [
+        {nfkc(key).strip().lstrip('\ufeff'): nfkc(value or '').strip()
+         for key, value in row.items() if key}
+        for row in csv.DictReader(io.StringIO(raw.decode('cp950'), newline=''))
+    ]
 
 
-def futures_chip_values(institutions, daily, options, date):
-    nets, interests, result = defaultdict(dict), defaultdict(dict), {}
-    products = {'臺股期貨':'TX', '臺指期貨':'TX', '小型臺指期貨':'MTX', '微型臺指期貨':'TMF',
-                'TAIEX Futures':'TX', 'Mini-TAIEX Futures':'MTX', 'Micro TAIEX Futures':'TMF',
-                'TX':'TX', 'MTX':'MTX', 'TMF':'TMF'}
-    for row in chip_rows(institutions, date):
-        product = products.get(str(chip_field(row, '商品名稱', '契約名稱', '契約', '商品', 'commodityname', 'productname', 'contractname', 'contract', 'commodity', 'nameofcommodity')).strip().replace('台','臺'))
-        who = str(chip_field(row, '身份別', '身分別', 'institutionalinvestors', 'institutionalinvestor', 'institution', 'identity', 'marketparticipant', 'investorcategory', 'typeofinstitutionalinvestors', 'investor', 'item')).lower().strip()
-        net = chip_number(chip_field(row, '多空未平倉口數淨額', '多空未平倉口數淨額口', '多空未平倉餘額口數', '多空未平倉餘額口數淨額', 'openinterestlongshortnetvolume', 'netoivolume', 'netopeninterestcontracts',
-                                     'netopeninterestvolume', 'longshortopeninterestvolume', 'openinterestbalancenetvolume', 'netopeninterest'))
-        if net is None:
-            long = chip_number(chip_field(row, '多方未平倉口數', '多方未平倉餘額口數', 'longopeninterestvolume', 'openinterestlongvolume', 'longopeninterestcontracts', 'longopeninterest'))
-            short = chip_number(chip_field(row, '空方未平倉口數', '空方未平倉餘額口數', 'shortopeninterestvolume', 'openinterestshortvolume', 'shortopeninterestcontracts', 'shortopeninterest'))
-            net = long-short if long is not None and short is not None else None
-        if product and net is not None:
-            group = next((key for key, names in [('foreign', ('外資','foreign','fini')), ('trust', ('投信','investment trust')), ('dealer', ('自營商','dealer'))] if who.startswith(names)), None)
-            if group:
-                nets[product][group] = net
-    if 'foreign' in nets['TX']:
-        result['foreignTx'] = nets['TX']['foreign']
-    for row in chip_rows(daily, date):
-        product = chip_field(row, 'contract', '契約')
-        month = str(chip_field(row, 'contractmonthweek', 'contractmonth', '到期月份週別'))
-        session = str(chip_field(row, 'tradingsession', '交易時段')).lower()
-        oi = chip_number(chip_field(row, 'openinterest', 'openinterestvolume', '未沖銷契約數', '未平倉量'))
-        if product in ('MTX', 'TMF') and re.fullmatch(r'\d{6}(?:W\d+)?', month) and session in ('一般','一般交易時段','一般交易','regular','regular trading session'):
-            interests[product][month] = oi
-    for product, key in [('MTX','mini'), ('TMF','micro')]:
-        if len(nets[product]) == 3:
-            result[key] = -sum(nets[product].values())
-            oi = interests[product].values()
-            if oi and all(value is not None for value in oi) and sum(oi) > 0:
-                result[key+'Ratio'] = 100*result[key]/sum(oi)
-    for row in chip_rows(options, date):
-        # TAIFEX publishes volume and OI ratios. Use only the explicitly named volume ratio.
-        ratio = chip_field(row, '買賣權成交量比率', '賣權買權成交量比率', '買賣權成交量比率百分比', 'putcallvolumeratio', 'putcallratiovolume', 'putcallratiooftradingvolume')
-        value = chip_number(str(ratio).rstrip('%'))
-        if value is None:
-            put = chip_number(chip_field(row,'賣權成交量','putvolume','tradingvolumeofputoptions'))
-            call = chip_number(chip_field(row,'買權成交量','callvolume','tradingvolumeofcalloptions'))
-            if put is not None and call and call > 0:
-                value = 100*put/call
-        if value is not None:
-            result['putCall'] = value
-    return result
+def taifex_positions(rows, valid_dates):
+    nets = defaultdict(dict)
+    for row in rows:
+        date = chip_date(row.get('日期'))
+        product = TAIFEX_PRODUCTS.get(row.get('商品名稱'))
+        who = row.get('身份別') or row.get('身分別')
+        net = chip_number(row.get('多空未平倉口數淨額'))
+        if date in valid_dates and product and who in TAIFEX_INVESTORS and net is not None:
+            nets[date][product, who] = net
+
+    positions = {}
+    for date, by_investor in nets.items():
+        values = {}
+        if ('TX', '外資及陸資') in by_investor:
+            values['foreignTx'] = by_investor['TX', '外資及陸資']
+        for product, key in TAIFEX_RETAIL.items():
+            if all((product, who) in by_investor for who in TAIFEX_INVESTORS):
+                values[key] = -sum(by_investor[product, who] for who in TAIFEX_INVESTORS)
+        if values:
+            positions[date] = values
+    return positions
+
+
+def taifex_market_oi(rows, date, product):
+    contracts = {}
+    for row in rows:
+        month = row.get('到期月份(週別)', '')
+        if (chip_date(row.get('交易日期')) != date or row.get('契約') != product
+                or row.get('交易時段') != '一般' or not month or '/' in month
+                or chip_number(row.get('結算價')) is None):
+            continue
+        oi = chip_number(row.get('未沖銷契約數'))
+        if oi is None or oi < 0 or (month in contracts and contracts[month] != oi):
+            return None
+        contracts[month] = oi
+    return sum(contracts.values()) or None
+
+
+def taifex_put_call(rows, valid_dates):
+    ratios = {}
+    for row in rows:
+        date = chip_date(row.get('日期'))
+        value = chip_number(row.get('買賣權未平倉量比率%', '').rstrip('%'))
+        if date in valid_dates and value is not None:
+            ratios[date] = value
+    date = max(ratios, default=None)
+    return date, ratios.get(date)
+
+
+def taifex_futures(target, read_csv, pool):
+    end = dt.date.fromisoformat(target)
+    dates = [(end - dt.timedelta(days=offset)).isoformat() for offset in range(10, -1, -1)]
+    period = {'queryStartDate': dates[0].replace('-', '/'), 'queryEndDate': target.replace('-', '/')}
+    institutions = pool.submit(read_csv, 'futContractsDateDown', {**period, 'commodityId': ''})
+    options = pool.submit(read_csv, 'pcRatioDown', period)
+    positions = taifex_positions(institutions.result(), set(dates))
+    latest, previous = (sorted(positions, reverse=True) + [None, None])[:2]
+    values = dict(positions.get(latest, {}))
+    prior = positions.get(previous, {})
+    for key in values.keys() & prior.keys():
+        values[key + 'Change'] = values[key] - prior[key]
+
+    if latest:
+        day = latest.replace('-', '/')
+        tasks = {
+            product: pool.submit(read_csv, 'futDataDown', {
+                'down_type': '1', 'queryStartDate': day, 'queryEndDate': day, 'commodity_id': product,
+            })
+            for product, key in TAIFEX_RETAIL.items() if key in values
+        }
+        for product, task in tasks.items():
+            market_oi = taifex_market_oi(task.result(), latest, product)
+            if market_oi:
+                key = TAIFEX_RETAIL[product]
+                values[key + 'Ratio'] = values[key] / market_oi * 100
+
+    put_call_date, put_call = taifex_put_call(options.result(), set(dates))
+    if put_call is not None:
+        values['putCallOpenInterest'] = put_call
+    return latest, put_call_date, values
 
 
 def chip_history_urls(market, date):
@@ -1948,17 +1988,14 @@ def export_market_chips(store, root, meta, dates, api, market_dates=None):
     from concurrent.futures import ThreadPoolExecutor
     target, prior = dates[-1], dates[-2]
     compact = target.replace('-', '')
-    taifex = 'https://openapi.taifex.com.tw/v1/'
     urls = {'spot':'https://www.twse.com.tw/fund/BFI82U?response=json&type=day&dayDate='+compact,
             'margin':'https://www.twse.com.tw/rwd/zh/marginTrading/MI_MARGN?response=json&selectType=MS&date='+compact,
-            'institutions':taifex+'MarketDataOfMajorInstitutionalTradersDetailsOfFuturesContractsByTheDate',
-            'daily':taifex+'DailyMarketReportFut', 'options':taifex+'PutCallRatio',
             'tpexSpot':'https://www.tpex.org.tw/openapi/v1/tpex_3insti_summary',
             'tpexMargin':'https://www.tpex.org.tw/openapi/v1/tpex_mainboard_margin_balance',
             'tpexIndex':'https://www.tpex.org.tw/openapi/v1/tpex_daily_trading_index',
             'taiexIndex':'https://www.twse.com.tw/rwd/zh/afterTrading/FMTQIK?response=json&date='+compact}
     http = api['HTTP'](store.raw_dir, timeout=7)
-    http.allowed = set(http.allowed) | {'openapi.taifex.com.tw'}
+    http.allowed = set(http.allowed) | {'www.taifex.com.tw'}
     def read(pair):
         key, url = pair
         try:
@@ -1967,18 +2004,26 @@ def export_market_chips(store, root, meta, dates, api, market_dates=None):
         except (OSError, ValueError, api['Invalid']) as error:
             print('Market chips:', key, type(error).__name__)
             return key, None
+    def read_csv(endpoint, params):
+        try:
+            raw, _ = http.read(TAIFEX_CSV_BASE + endpoint, form_body=params)
+            return taifex_csv(raw)
+        except (OSError, ValueError, csv.Error, api['Invalid']) as error:
+            print('Market chips:', endpoint, type(error).__name__)
+            return []
+
     with ThreadPoolExecutor(max_workers=3) as pool:
+        futures_date, put_call_date, futures = taifex_futures(target, read_csv, pool)
         docs = dict(pool.map(read, urls.items()))
     history_path = root/'market_chips_history.json'
     history = json.loads(history_path.read_bytes()) if history_path.exists() else {}
-    values = history.setdefault(target, {})
+    # Retain cash reports for re-exports. Older entries can contain the retired TAIFEX fields.
+    values = {key: value for key, value in history.get(target, {}).items()
+              if key in ('foreign', 'trust', 'dealer', 'total', 'financingBalance', 'financingChange',
+                         'shortBalance', 'shortChange', 'maintenance')}
     values.update(spot_chip_values(docs['spot'] or {}, target))
     values.update(margin_chip_values(docs['margin'] or {}, target))
-    values.update(futures_chip_values(docs['institutions'], docs['daily'], docs['options'], target))
-    previous = history.get(prior, {})
-    for key in ('foreignTx','mini','micro'):
-        if values.get(key) is not None and previous.get(key) is not None:
-            values[key+'Change'] = values[key]-previous[key]
+    history[target] = values
     indices = {}
     for market, name in [('TWSE','taiexIndex'), ('TPEx','tpexIndex')]:
         report = docs[name]
@@ -2017,7 +2062,9 @@ def export_market_chips(store, root, meta, dates, api, market_dates=None):
     series = collect_chip_history(store.db,sessions,
                                   {'TWSE':values if sessions['TWSE'][-1]==target else {},'TPEx':otc_spot},read)
     api['write'](history_path, api['encoded']({d:history[d] for d in sorted(history)[-30:]}))
-    return {**meta, 'documentType':'market-chips', 'values':values, 'previousDate':prior, 'previousTurnover':turnover, 'indices':indices, 'historyByMarket':series}
+    return {**meta, 'documentType':'market-chips', 'values':{**values, **futures},
+            'futuresTradeDate':futures_date, 'putCallTradeDate':put_call_date,
+            'previousDate':prior, 'previousTurnover':turnover, 'indices':indices, 'historyByMarket':series}
 
 
 if __name__ == '__main__':
