@@ -1269,7 +1269,11 @@ def handoff_cloud_sync(config_path, fundamentals=False, chips=False):
     print(json.dumps({'state': 'CLOUD_SYNC_HANDOFF', 'generatedAt': doc['generatedAt'], 'remoteVerified': False}))
 
 
-MOPS_INCOME_URL = 'https://mopsov.twse.com.tw/mops/web/ajax_t163sb04'
+MOPS_STATEMENT_BASE = 'https://mopsov.twse.com.tw/mops/web/'
+CASH_FLOW_FIELDS = {
+    'operating': r'營業活動之淨現金流入流出',
+    'investing': r'投資活動之淨現金流入流出',
+}
 INCOME_FIELDS = {
     'revenue': r'營業收入(?:合計|淨額)?|利息淨收益及利息以外淨收益(?:合計)?|收益合計|總收益',
     'grossProfit': r'營業毛利(?:毛損)?(?:淨額)?|毛利(?:毛損)?',
@@ -1334,18 +1338,18 @@ def mops_number(value):
     return float(value) if re.fullmatch(r'[+-]?\d+(?:\.\d+)?', value) else None
 
 
-def parse_mops_income(html):
+def parse_mops_statement(html, fields, required):
     records = {}
     conflicts = set()
     for table in mops_tables(html):
         columns = {}
         for row in table:
             labels = [re.sub(r'[\s()]', '', nfkc(value)) for value in row]
-            if '公司代號' in labels and any(re.fullmatch(INCOME_FIELDS['eps'], name) for name in labels):
+            if '公司代號' in labels and all(any(re.fullmatch(fields[key], label) for label in labels) for key in required):
                 columns = {'symbol': labels.index('公司代號')}
                 if '公司名稱' in labels:
                     columns['name'] = labels.index('公司名稱')
-                for key, pattern in INCOME_FIELDS.items():
+                for key, pattern in fields.items():
                     for index, label in enumerate(labels):
                         if re.fullmatch(pattern, label):
                             columns[key] = index
@@ -1356,7 +1360,7 @@ def parse_mops_income(html):
             symbol = nfkc(row[columns['symbol']]).strip()
             if not re.fullmatch(r'[1-9]\d{3}', symbol):
                 continue
-            record = {key: mops_number(row[columns[key]]) if key in columns else None for key in INCOME_FIELDS}
+            record = {key: mops_number(row[columns[key]]) if key in columns else None for key in fields}
             if all(value is None for value in record.values()):
                 continue
             record['name'] = row[columns['name']] if 'name' in columns else symbol
@@ -1367,6 +1371,16 @@ def parse_mops_income(html):
     return {symbol: row for symbol, row in records.items() if symbol not in conflicts}
 
 
+def parse_mops_income(html):
+    return parse_mops_statement(html, INCOME_FIELDS, ('eps',))
+
+
+def parse_mops_cash_flow(html):
+    rows = parse_mops_statement(html, CASH_FLOW_FIELDS, CASH_FLOW_FIELDS)
+    return {symbol: row for symbol, row in rows.items()
+            if all(row[key] is not None for key in CASH_FLOW_FIELDS)}
+
+
 def _fundamentals_period(now):
     return now.year * 4 + (now.month - 1) // 3 - 1
 
@@ -1375,14 +1389,37 @@ def _fundamentals_table(db):
     db.execute('CREATE TABLE IF NOT EXISTS financial_mops_reports (market TEXT NOT NULL, period INTEGER NOT NULL, collected_at TEXT NOT NULL, data TEXT NOT NULL, PRIMARY KEY (market, period))')
 
 
-def collect_fundamentals(db, now):
+def mops_statement_opener():
     import urllib.request
 
     class NoRedirect(urllib.request.HTTPRedirectHandler):
         def redirect_request(self, *args):
             return None
 
-    opener = urllib.request.build_opener(NoRedirect())
+    return urllib.request.build_opener(NoRedirect())
+
+
+def read_mops_statement(opener, report, market_code, period):
+    import urllib.request
+
+    data = urllib.parse.urlencode(dict(encodeURIComponent=1, step=1, firstin=1, off=1, isQuery='Y',
+                                      TYPEK=market_code, year=period // 4 - 1911, season=f'{period % 4 + 1:02d}')).encode()
+    request = urllib.request.Request(MOPS_STATEMENT_BASE + 'ajax_' + report, data=data, headers={
+        'Content-Type': 'application/x-www-form-urlencoded', 'Accept': 'text/html',
+        'Origin': 'https://mopsov.twse.com.tw', 'Referer': MOPS_STATEMENT_BASE + report,
+        'User-Agent': 'StockLensNAS/0.3 (financial filings collector)'})
+    try:
+        with opener.open(request, timeout=18) as response:
+            body = response.read(4_000_001)
+            if len(body) > 4_000_000:
+                raise ValueError('MOPS_RESPONSE_TOO_LARGE')
+            return body.decode(response.headers.get_content_charset() or 'utf-8-sig')
+    finally:
+        time.sleep(0.75)
+
+
+def collect_fundamentals(db, now):
+    opener = mops_statement_opener()
     _fundamentals_table(db)
     latest = _fundamentals_period(now)
     errors, fetched, retained = [], 0, 0
@@ -1395,19 +1432,8 @@ def collect_fundamentals(db, now):
             if old and has_pretax_field and (period < latest - 1 or now - dt.datetime.fromisoformat(old[0]) < dt.timedelta(hours=24)):
                 retained += 1
                 continue
-            data = urllib.parse.urlencode(dict(encodeURIComponent=1, step=1, firstin=1, off=1, isQuery='Y',
-                                                TYPEK=code, year=period // 4 - 1911, season=f'{period % 4 + 1:02d}')).encode()
-            request = urllib.request.Request(MOPS_INCOME_URL, data=data, headers={
-                'Content-Type': 'application/x-www-form-urlencoded', 'Accept': 'text/html',
-                'Origin': 'https://mopsov.twse.com.tw', 'Referer': 'https://mopsov.twse.com.tw/mops/web/t163sb04',
-                'User-Agent': 'StockLensNAS/0.3 (financial filings collector)'})
             try:
-                with opener.open(request, timeout=18) as response:
-                    body = response.read(4_000_001)
-                    if len(body) > 4_000_000:
-                        raise ValueError('MOPS_RESPONSE_TOO_LARGE')
-                    html = body.decode(response.headers.get_content_charset() or 'utf-8-sig')
-                rows = parse_mops_income(html)
+                rows = parse_mops_income(read_mops_statement(opener, 't163sb04', code, period))
                 if not rows:
                     raise ValueError('MOPS_NO_FINANCIAL_ROWS')
                 rows = {**old_rows, **rows}
@@ -1417,9 +1443,82 @@ def collect_fundamentals(db, now):
                 fetched += 1
             except (OSError, ValueError, LookupError) as error:
                 errors.append({'market': market, 'period': period, 'error': str(error)})
-            finally:
-                time.sleep(0.75)
     return {'fetched': fetched, 'retained': retained, 'errors': errors}
+
+
+def cash_flow_annual_periods(now):
+    return tuple(year * 4 + 3 for year in range(now.year - 3, now.year))
+
+
+def collect_cash_flows(db, now):
+    db.execute('CREATE TABLE IF NOT EXISTS financial_mops_cash_flow (market TEXT NOT NULL, period INTEGER NOT NULL, collected_at TEXT NOT NULL, data TEXT NOT NULL, PRIMARY KEY (market, period))')
+    opener = mops_statement_opener()
+    result = {'fetched': 0, 'retained': 0, 'errors': []}
+
+    def collect(market, code, period, refresh=False):
+        old = db.execute('SELECT collected_at,data FROM financial_mops_cash_flow WHERE market=? AND period=?',
+                         (market, period)).fetchone()
+        if old and (not refresh or now - dt.datetime.fromisoformat(old[0]) < dt.timedelta(hours=24)):
+            result['retained'] += 1
+            return True
+        try:
+            rows = parse_mops_cash_flow(read_mops_statement(opener, 't163sb20', code, period))
+            if not rows:
+                raise ValueError('MOPS_NO_CASH_FLOW_ROWS')
+            if old:
+                rows = {**json.loads(old[1]), **rows}
+            with db:
+                db.execute('INSERT OR REPLACE INTO financial_mops_cash_flow VALUES (?,?,?,?)',
+                           (market, period, now.isoformat(), json.dumps(rows, ensure_ascii=False)))
+            result['fetched'] += 1
+            return True
+        except (OSError, ValueError, LookupError) as error:
+            result['errors'].append({'market': market, 'period': period, 'error': str(error)})
+            return bool(old)
+
+    annual = cash_flow_annual_periods(now)
+    for market, code in (('TWSE', 'sii'), ('TPEx', 'otc')):
+        for period in reversed(annual):
+            collect(market, code, period, refresh=period == annual[-1] and now.month <= 4)
+        for period in range(_fundamentals_period(now), now.year * 4 - 1, -1):
+            if collect(market, code, period, refresh=True):
+                collect(market, code, period - 4)
+                break
+    return result
+
+
+def cash_fountain_match(totals, shares):
+    first, second, latest = totals
+    if latest <= 0 or latest <= max(first, second):
+        return False
+    # With a shared denominator, compare raw thousand-dollar totals to avoid rounding at the thresholds.
+    growth = latest - first
+    if first < second and (1000 * growth >= shares or (first > 0 and 100 * growth >= 30 * first)):
+        return True
+    twice_average = first + second
+    if twice_average <= 0:
+        return 1000 * latest >= shares
+    return 100 * (2 * latest - twice_average) >= 30 * twice_average
+
+
+def cash_flow_summary(periods, annual, latest, shares):
+    points = {period: periods[period] for period in annual if period in periods}
+    ttm = next((period for period in range(latest, annual[-1], -1)
+                if period in periods and period - 4 in periods and annual[-1] in points), None)
+    if ttm is not None:
+        points[ttm] = {key: points[annual[-1]][key] + periods[ttm][key] - periods[ttm - 4][key]
+                       for key in CASH_FLOW_FIELDS}
+    if not points:
+        return None
+
+    totals = {period: sum(point[key] for key in CASH_FLOW_FIELDS) for period, point in points.items()}
+    history = [[period, round(totals[period] * 1000 / shares, 6) if shares else None,
+                point['operating'], point['investing']] for period, point in sorted(points.items())]
+    comparison = (*annual[-2:], ttm) if ttm is not None else annual
+    if not shares or not all(period in totals for period in comparison):
+        return [None, None, history]
+    trend = [totals[period] for period in comparison]
+    return [cash_fountain_match(trend, shares), round((trend[-1] - trend[0]) * 1000 / shares, 6), history]
 
 
 def export_fundamentals(db, root, now, api):
@@ -1707,16 +1806,27 @@ def write_fundamental_shards(db, root, now, api, stocks):
     if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='financial_company_profiles'").fetchone():
         for market, raw in db.execute('SELECT market,data FROM financial_company_profiles'):
             companies.update({(market, symbol): row for symbol, row in json.loads(raw).items()})
+    cash_flows = defaultdict(dict)
+    annual = cash_flow_annual_periods(now)
+    latest = _fundamentals_period(now)
+    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='financial_mops_cash_flow'").fetchone():
+        for market, period, raw in db.execute('SELECT market,period,data FROM financial_mops_cash_flow WHERE period BETWEEN ? AND ?',
+                                              (annual[0], latest)):
+            for symbol, row in json.loads(raw).items():
+                cash_flows[market, symbol][period] = row
     entries = {(row['market'], row['symbol']): row for row in stocks}
     summaries, shards = [], defaultdict(list)
-    for market, symbol in sorted(entries.keys() | revenues.keys() | companies.keys()):
+    for market, symbol in sorted(entries.keys() | revenues.keys() | companies.keys() | cash_flows.keys()):
         company = companies.get((market, symbol))
         quarterly = entries.get((market, symbol), {})
         monthly = revenues.get((market, symbol), {})
         months = sorted(monthly, reverse=True)
         latest_month = months[0] if months else None
         last = monthly.get(latest_month, {})
-        name = quarterly.get('name') or last.get('name') or (company[5] if company else '') or symbol
+        cash_periods = cash_flows.get((market, symbol), {})
+        cash = cash_flow_summary(cash_periods, annual, latest, company[3] if company else None)
+        cash_name = cash_periods[max(cash_periods)].get('name') if cash_periods else None
+        name = quarterly.get('name') or last.get('name') or (company[5] if company else '') or cash_name or symbol
         streak = high = growing = None
         if latest_month:
             y, m = map(int, latest_month.split('-'))
@@ -1742,12 +1852,12 @@ def write_fundamental_shards(db, root, now, api, stocks):
                      quarterly.get('threeRatesUp'), *(quarterly.get(key + 'Delta') for key in fields),
                      *selected_rates, current.get('eps'), current.get('cumEps')]
         revenue = [latest_month, last.get('revenue'), last.get('mom'), last.get('yoy'), streak, growing, high]
-        summaries.append([market, symbol, name, financial, revenue])
+        summaries.append([market, symbol, name, financial, revenue, cash])
         history = [[row['period'], *(row[key] for key in fields),
                     row['cumGrossMargin'], row['cumOperatingMargin'], row['cumNetMargin'],
                     row['eps'], row['cumEps'], row['netIncome'], row['cumNetIncome'], row['pretaxMargin'], row['cumPretaxMargin']] for row in trend]
         monthly_rows = [[month, *(monthly[month][key] for key in REVENUE_FIELDS)] for month in months]
-        shards[market, symbol[:2]].append([symbol, name, financial, history, monthly_rows, company])
+        shards[market, symbol[:2]].append([symbol, name, financial, history, monthly_rows, company, cash])
 
     if not summaries:
         return None

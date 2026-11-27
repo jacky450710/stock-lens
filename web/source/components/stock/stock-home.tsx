@@ -5,8 +5,8 @@ import type {PublishedCompanyProfile,PublishedRevenue} from '@/lib/nas-financial
 import {loadRevenueHistory} from '@/lib/revenue-history-client';
 import {readApiJson} from '@/lib/client-api-error';
 import {requestIntraday} from '@/lib/intraday-client-cache';
-import type {FinancialReport} from '@/lib/financial-report';
-import {FinancialReportPanel} from './financial-report-panel';
+import type {CashFlowSummary,FinancialReport} from '@/lib/financial-report';
+import {CashFlowPanel,FinancialReportPanel} from './financial-report-panel';
 import {FundamentalsPanel} from './fundamentals-panel';
 import './stock-detail-compact.css';
 import {isReadableStockResponse} from '@/lib/stock-client-cache';
@@ -130,8 +130,9 @@ function StockWorkspace({memberNavigation}:{memberNavigation:boolean}){const [in
  const enrich=detailTab==='overview'||detailTab==='fundamentals'||detailTab==='decision';
  const enrichChips=enrich||detailTab==='chips';
  const detailSymbol=detailOpen&&sourceData?.id===selectedId?selectedId:'';
- const [financialData,setFinancialData]=useState<{symbol:string;report:FinancialReport|null;publishedRevenue:boolean;companyProfile:PublishedCompanyProfile|null}|null>(null);
+ const [financialData,setFinancialData]=useState<{symbol:string;report:FinancialReport|null;publishedRevenue:boolean;companyProfile:PublishedCompanyProfile|null;cashFlow:CashFlowSummary|null}|null>(null);
  const financialReport=financialData&&financialData.symbol===detailSymbol?financialData.report:null;
+ const cashFlow=financialData?.symbol===detailSymbol?financialData.cashFlow:null;
  const publishedCompany=financialData?.symbol===detailSymbol?financialData.companyProfile:null;
  const financialMarket=detailSymbol?sourceData.market:'';
  useEffect(()=>{
@@ -139,12 +140,13 @@ function StockWorkspace({memberNavigation}:{memberNavigation:boolean}){const [in
   let active=true;
   const scope=`stock:${financialMarket}:${detailSymbol}` as const;
   const query=new URLSearchParams({id:detailSymbol,secondary:'1',dataset:'financials'});
-  type PublishedStock={generationId:string;readAt:number;financialReport:FinancialReport|null;revenueHistory:PublishedRevenue[];companyProfile?:PublishedCompanyProfile|null};
-  const apply=(value:{financialReport?:FinancialReport|null;revenueHistory?:PublishedRevenue[];companyProfile?:PublishedCompanyProfile|null})=>{
+  type PublishedStock={generationId:string;readAt:number;financialReport:FinancialReport|null;revenueHistory:PublishedRevenue[];companyProfile?:PublishedCompanyProfile|null;cashFlow?:CashFlowSummary|null};
+  const apply=(value:{financialReport?:FinancialReport|null;revenueHistory?:PublishedRevenue[];companyProfile?:PublishedCompanyProfile|null;cashFlow?:CashFlowSummary|null})=>{
    if(!active)return;
    const rows=Array.isArray(value.revenueHistory)?value.revenueHistory:[];
    setFinancialData(previous=>({symbol:detailSymbol,report:value.financialReport||
     (previous?.symbol===detailSymbol?previous.report:null),
+    cashFlow:value.cashFlow===undefined?(previous?.symbol===detailSymbol?previous.cashFlow:null):value.cashFlow,
     companyProfile:value.companyProfile??(previous?.symbol===detailSymbol?previous.companyProfile:null),publishedRevenue:rows.length>0||
     (!!(previous?.symbol===detailSymbol&&previous.publishedRevenue))}));
    if(rows.length){
@@ -162,7 +164,7 @@ function StockWorkspace({memberNavigation}:{memberNavigation:boolean}){const [in
      {cache:'no-store'},15*60_000,data=>data.id===detailSymbol&&data.secondaryDataset==='financials');
     apply(value);
     if(value.generationId)void financialScreenDisk(scope,{generationId:value.generationId,readAt:Date.now(),
-     financialReport:value.financialReport,revenueHistory:value.revenueHistory,companyProfile:value.companyProfile});
+     financialReport:value.financialReport,revenueHistory:value.revenueHistory,companyProfile:value.companyProfile,cashFlow:value.cashFlow});
    }catch{apply({});}
   })();
   return()=>{active=false;};
@@ -467,7 +469,7 @@ function StockWorkspace({memberNavigation}:{memberNavigation:boolean}){const [in
 
  {error&&!hasVisibleQuote&&<div className="error" role="alert"><Info size={20}/><div><b>目前無法完成分析</b><p>{error}</p></div><button onClick={()=>load(selectedId,true)}>強制重新取得</button></div>}
  {busy&&!hasVisibleQuote&&<div className="loading" role="status"><RefreshCw className="spin"/><b>正在載入行情…</b><p>最近有效籌碼與報價先顯示，其他資料背景載入。</p></div>}
- {<><PremiumHero data={resolved} financialReport={financialReport} id={selectedId} onWatch={()=>window.dispatchEvent(new CustomEvent('stock-lens-watch-toggle',{detail:{id:selectedId}}))}/>
+ {<><PremiumHero data={resolved} financialReport={financialReport} cashFlow={cashFlow} id={selectedId} onWatch={()=>window.dispatchEvent(new CustomEvent('stock-lens-watch-toggle',{detail:{id:selectedId}}))}/>
  <div id="stock-tabs-anchor"/><StockDetailTabs value={detailTab} onChange={switchDetailTab}/>
  <div className="stock-tab-panel" role="tabpanel" id="stock-panel-overview" aria-labelledby="stock-tab-overview" hidden={detailTab!=="overview"}>{(visitedTabs.has('overview')||detailTab==='overview')&&<><PremiumSevenSteps data={resolved} assessment={assessment} comparison={peerPe} onDecision={openDecisionSection}/>
  <PremiumOverviewSignals data={resolved} assessment={assessment} comparison={peerPe} onDecision={()=>openDecisionSection()}/></>}</div>
@@ -513,7 +515,7 @@ function StockWorkspace({memberNavigation}:{memberNavigation:boolean}){const [in
  {view&&<TradePlanPanel key={a?.tradePlan?.cacheKey} plan={a?.tradePlan}/>}
  </details><AnalysisShare data={view?data:null}/></>}</div>
  <div className="stock-tab-panel" role="tabpanel" id="stock-panel-fundamentals" aria-labelledby="stock-tab-fundamentals" hidden={detailTab!=="fundamentals"}>{(visitedTabs.has('fundamentals')||detailTab==='fundamentals')&&<>
- <FundamentalsPanel data={resolved} comparison={peerPe} publishedCompany={publishedCompany} financials={<FinancialReportPanel report={financialReport} loading={!!detailSymbol&&financialData?.symbol!==detailSymbol}/>}/>
+ <FundamentalsPanel data={resolved} comparison={peerPe} publishedCompany={publishedCompany} financials={<><FinancialReportPanel report={financialReport} loading={!!detailSymbol&&financialData?.symbol!==detailSymbol}/><CashFlowPanel cashFlow={cashFlow}/></>}/>
  <StockNewsPanel key={detailSymbol} symbol={detailSymbol} active={detailTab==='fundamentals'} data={resolved?.newsSnapshot}/></>}</div></>}
  </>}
  <footer className="stock-disclaimer">研究參考，不構成投資建議。</footer></main>

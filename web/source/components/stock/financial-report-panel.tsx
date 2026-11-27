@@ -1,5 +1,5 @@
 import {useState} from 'react';
-import {threeRatesStrategyName,threeRatesStrategyDescription,financialComparisonLabel,financialPeriodLabel,fiscalQuarter,fiscalYear,type FinancialReport,type RateKey} from '@/lib/financial-report';
+import {cashFlowPeriodLabel,cashFountainName,cashFountainDescription,type CashFlowSummary,threeRatesStrategyName,threeRatesStrategyDescription,financialComparisonLabel,financialPeriodLabel,fiscalQuarter,fiscalYear,type FinancialReport,type RateKey} from '@/lib/financial-report';
 
 const rateCards:[RateKey,string][]=[['gross','毛利率'],['operating','營業利益率'],['net','稅後淨利率']];
 const format=(n:number,decimals=2)=>n.toLocaleString('zh-TW',{maximumFractionDigits:decimals});
@@ -66,5 +66,26 @@ export function FinancialReportPanel({report,loading}:{report:FinancialReport|nu
    </div>
   </div>
   <div className="fund-source-line"><a href={report.source} target="_blank" rel="noreferrer">財報來源 ↗</a></div>
+ </section>;
+}
+
+export function CashFlowPanel({cashFlow}:{cashFlow:CashFlowSummary|null}){
+ if(!cashFlow?.history.length)return null;
+ const rows=[...cashFlow.history].reverse();
+ return <section className="fund-card fund-financial">
+  <div className="fund-heading">
+   <h2>每股自由現金流（元）</h2>
+   {cashFlow.cashFountain&&<strong className="cash-fountain-badge" title={cashFountainDescription}>{cashFountainName}</strong>}
+  </div>
+  <div className="fund-profit-scroll" tabIndex={0} role="region" aria-label="年度與近四季現金流">
+   <table className="fund-profit-table">
+    <thead><tr><th scope="col">年度／期別</th><th scope="col">每股自由現金流<br/>（元）</th>
+     <th scope="col">營業現金流<br/>（億）</th><th scope="col">投資現金流<br/>（億）</th></tr></thead>
+    <tbody>{rows.map((row,index)=><tr key={row.period} data-latest={index===0}>
+     <th scope="row">{cashFlowPeriodLabel(row.period)}</th>
+     {[row.perShare,row.operatingThousands/100_000,row.investingThousands/100_000].map((n,i)=><td key={i} className={tone(n)}>{value(n)}</td>)}
+    </tr>)}</tbody>
+   </table>
+  </div>
  </section>;
 }

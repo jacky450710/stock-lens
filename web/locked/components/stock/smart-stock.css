@@ -11,3 +11,9 @@
 .smart-filter-groups .signature-strategies small{grid-column:1/-1;margin:0;color:var(--mm-secondary);font-size:11px;font-weight:450;line-height:1.45}
 .smart-filter-groups .signature-strategies label:has(input:checked){border-color:#c19752;background:color-mix(in srgb,var(--mm-raised) 78%,#b78532);box-shadow:inset 3px 0 #c19752}
 .smart-screen p.market-benchmark-status{color:var(--mm-text);font-variant-numeric:tabular-nums}
+
+.cash-fountain-badge,.stock-signal-tags .cash-fountain-badge,.smart-match-tags .cash-fountain-badge{
+ display:inline-flex;align-items:center;padding:3px 8px;border-radius:999px;font-size:.76rem;font-weight:750;
+ background:var(--cash-badge-bg,#f4edcb);border:1px solid var(--cash-badge-border,#b69c57);color:var(--cash-badge-color,#654b16);
+}
+:is(html[data-theme=dark], [data-theme=night]) .cash-fountain-badge{--cash-badge-bg:#3c3320;--cash-badge-border:#9d8050;--cash-badge-color:#f4d995}

@@ -1,7 +1,7 @@
 import {createNasObjectReader,nasR2Configured} from './nas-institutional-reader';
 import {marketReaderEnvironment} from './site-mode';
 import {disclosureDate} from './fundamental-normalization';
-import type {FinancialMarket,FinancialReport,Rates} from './financial-report';
+import type {CashFlowSummary,FinancialMarket,FinancialReport,Rates} from './financial-report';
 
 const number=(value:unknown)=>typeof value==='number'&&Number.isFinite(value)?value:null;
 const fields=['gross','operating','net'] as const;
@@ -85,11 +85,29 @@ export async function readNasStockFinancialReport(symbol:string,market:Financial
 const source='MOPS 歷史月營收公告';
 export type PublishedRevenue={month:string;revenue:number;mom:number|null;yoy:number|null;cumRevenue:number|null;cumYoy:number|null;symbol:string;market:string;source:string;verified:true};
 type RevenueMetrics={revenueMonth?:string;revenue?:number|null;mom?:number|null;yoy?:number|null;revenueGrowthMonths?:number|null;revenueGrowing?:boolean;revenueHigh12?:boolean};
-export type PublishedFinancialMetric=Omit<import('./financial-report').FinancialScreenMetric,'period'>&{period:number|null}&RevenueMetrics;
+export type PublishedFinancialMetric=Omit<import('./financial-report').FinancialScreenMetric,'period'>&{period:number|null;cashFlow?:CashFlowSummary}&RevenueMetrics;
 
 function publicationIdentity(doc:any,type:string){
  return doc?.documentType===type&&doc.schemaVersion===2&&/^fundamentals-[\da-f]{32}$/.test(doc.generationId)&&
   Number.isFinite(Date.parse(doc.generatedAt))&&Array.isArray(doc.records);
+}
+
+function parseCashFlow(value:unknown):CashFlowSummary|null{
+ if(!Array.isArray(value))return null;
+ const [signal,delta,rows]=value;
+ if(!Array.isArray(rows)||rows.length>4)return null;
+ const history:CashFlowSummary['history']=[];
+ for(const row of rows){
+  if(!Array.isArray(row))continue;
+  const [period,perShare,operating,investing]=row;
+  const operatingThousands=number(operating),investingThousands=number(investing);
+  if(!Number.isSafeInteger(period)||operatingThousands===null||investingThousands===null)continue;
+  history.push({period,perShare:number(perShare),operatingThousands,investingThousands});
+ }
+ if(!history.length)return null;
+ history.sort((a,b)=>a.period-b.period);
+ const comparable=history.length>=3&&history.slice(-3).every(row=>row.perShare!==null)&&number(delta)!==null;
+ return {cashFountain:comparable&&typeof signal==='boolean'?signal:null,changePerShare:comparable?number(delta):null,history};
 }
 
 function screeningRecord(market:FinancialMarket,symbol:string,name:string,fields:any[],revenue:any[]):PublishedFinancialMetric{
@@ -107,9 +125,10 @@ export function parseNasFinancialSummary(doc:any){
  const records:PublishedFinancialMetric[]=[];
  for(const row of doc.records){
   if(!Array.isArray(row))continue;
-  const [market,symbol,name,financial,revenue]=row;
+  const [market,symbol,name,financial,revenue,cash]=row;
   if(!['TWSE','TPEx'].includes(market)||!/^[1-9]\d{3}$/.test(symbol)||!Array.isArray(financial)||!Array.isArray(revenue))continue;
-  records.push(screeningRecord(market,symbol,typeof name==='string'?name:symbol,financial,revenue));
+  const record=screeningRecord(market,symbol,typeof name==='string'?name:symbol,financial,revenue),cashFlow=parseCashFlow(cash);
+  records.push(cashFlow?{...record,cashFlow}:record);
  }
  if(!records.length)throw Error('R2_FUNDAMENTALS_SUMMARY_EMPTY');
  return {generationId:doc.generationId as string,generatedAt:doc.generatedAt as string,records};
@@ -128,11 +147,11 @@ function companyProfile(value:unknown):PublishedCompanyProfile|null{
 export function parseNasFinancialShard(doc:any,market:FinancialMarket,prefix:string){
  if(!publicationIdentity(doc,'fundamentals-shard')||doc.market!==market||doc.prefix!==prefix||doc.records.length>100)
   throw Error('R2_FUNDAMENTALS_SHARD_INVALID');
- const stocks=new Map<string,{financialReport:FinancialReport|null;revenueHistory:PublishedRevenue[];companyProfile:PublishedCompanyProfile|null}>();
+ const stocks=new Map<string,{financialReport:FinancialReport|null;revenueHistory:PublishedRevenue[];companyProfile:PublishedCompanyProfile|null;cashFlow:CashFlowSummary|null}>();
  const reports=[];
  for(const row of doc.records){
   if(!Array.isArray(row))continue;
-  const [symbol,name,financial,history,revenue,company]=row;
+  const [symbol,name,financial,history,revenue,company,cash]=row;
   if(!/^[1-9]\d{3}$/.test(symbol)||!symbol.startsWith(prefix)||!Array.isArray(financial)||!Array.isArray(revenue)||!Array.isArray(history)||
    revenue.length>15||history.length>12)continue;
   const revenueHistory:PublishedRevenue[]=revenue.flatMap((v:unknown)=>{
@@ -142,7 +161,7 @@ export function parseNasFinancialShard(doc:any,market:FinancialMarket,prefix:str
    return [{month,revenue:amount,mom:number(mom),yoy:number(yoy),cumRevenue:number(cumulative),cumYoy:number(cumYoy),
     symbol,market:market==='TWSE'?'上市':'上櫃',source,verified:true}];
   }).sort((a:PublishedRevenue,b:PublishedRevenue)=>a.month.localeCompare(b.month));
-  stocks.set(symbol,{financialReport:null,revenueHistory,companyProfile:companyProfile(company)});
+  stocks.set(symbol,{financialReport:null,revenueHistory,companyProfile:companyProfile(company),cashFlow:parseCashFlow(cash)});
   const [period,comparison,comparisonPeriod,threeRatesUp,grossMarginDelta,operatingMarginDelta,netMarginDelta]=financial;
   if(Number.isSafeInteger(period)&&history.length)reports.push({symbol,name,market,period,comparison,comparisonPeriod,threeRatesUp,grossMarginDelta,
    operatingMarginDelta,netMarginDelta,history:history.filter(Array.isArray).map(([period,grossMargin,operatingMargin,netMargin,cumGrossMargin,

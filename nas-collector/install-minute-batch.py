@@ -172,6 +172,11 @@ def install(base):
                 "                result['monthlyRevenue']=minute_batch.collect_monthly_revenue(store.db,now)\n"
                 "                result['companyProfiles']=minute_batch.collect_company_profiles(store.db,now)")
 
+    if 'minute_batch.collect_cash_flows(' not in text:
+        replace("                result['companyProfiles']=minute_batch.collect_company_profiles(store.db,now)",
+                "                result['companyProfiles']=minute_batch.collect_company_profiles(store.db,now)\n"
+                "                result['cashFlows']=minute_batch.collect_cash_flows(store.db,now)")
+
     if 'minute_batch.export_daily_prices(' not in text:
         replace("def tpex_quotes(raw, master, expected, allow_empty_open=True):",
                 "def tpex_quotes(raw, master, expected, allow_empty_open=True, allow_etfs=False):")
@@ -265,7 +270,7 @@ def install(base):
             finally:
                 if staged.exists():
                     staged.unlink()
-    print('Minute, premarket, fundamentals and TAIFEX market chips integration ready. Rebuild the collector image.')
+    print('Minute, premarket, fundamentals, cash flows and TAIFEX market chips integration ready. Rebuild the collector image.')
 
 
 if __name__ == '__main__':

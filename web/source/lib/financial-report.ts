@@ -1,5 +1,10 @@
 export const threeRatesStrategyName='🔥 三級火箭';
 export const threeRatesStrategyDescription='三率三升 · 毛利／營益／淨利率同升';
+export const cashFountainName='💰 現金噴泉';
+export const cashFountainDescription='每股自由現金流連年或大幅成長';
+export type CashFlowPeriod={period:number;perShare:number|null;operatingThousands:number;investingThousands:number};
+export type CashFlowSummary={cashFountain:boolean|null;changePerShare:number|null;history:CashFlowPeriod[]};
+
 export type FinancialMarket = 'TWSE' | 'TPEx';
 export type FinancialBasis = 'quarter' | 'cumulative';
 export type FinancialStatement = {
@@ -24,6 +29,9 @@ export const fiscalPeriod=(year:number,quarter:number)=>year*4+quarter-1;
 export const fiscalYear=(period:number)=>Math.floor(period/4);
 export const fiscalQuarter=(period:number)=>period%4+1;
 export const financialPeriodLabel=(period:number)=>fiscalYear(period)+' Q'+fiscalQuarter(period);
+export function cashFlowPeriodLabel(period:number){
+ return fiscalQuarter(period)===4?String(fiscalYear(period)):financialPeriodLabel(period)+' TTM';
+}
 export const financialComparisonLabel=(report:Pick<FinancialReport,'comparison'>)=>report.comparison==='qoq'?'較上季':report.comparison==='yoy'?'較去年同期':'';
 
 const difference=(a:number|null,b:number|null)=>a!==null&&b!==null?a-b:null;

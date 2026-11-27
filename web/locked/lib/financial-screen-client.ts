@@ -11,7 +11,7 @@ const ttl=15*60_000;
 function isFinancialRecord(row:unknown,market:FinancialMarket):row is PublishedFinancialMetric{
  if(!row||typeof row!=='object')return false;
  const value=row as Partial<PublishedFinancialMetric>;
- return value.market===market&&typeof value.symbol==='string'&&/^[1-9]\d{3}$/.test(value.symbol)&&(Number.isInteger(value.period)||!!value.revenueMonth);
+ return value.market===market&&typeof value.symbol==='string'&&/^[1-9]\d{3}$/.test(value.symbol)&&(Number.isInteger(value.period)||!!value.revenueMonth||Array.isArray(value.cashFlow?.history)&&value.cashFlow.history.length>0);
 }
 export const currentFinancialScreen=(market:FinancialMarket)=>retained.get(market);
 export async function cachedFinancialScreen(market:FinancialMarket){
