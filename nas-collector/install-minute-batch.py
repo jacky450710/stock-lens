@@ -184,6 +184,10 @@ def install(base):
                 "'minutes_latest.json','etfs_latest.json','market_chips_latest.json'}:continue")
         replace('(?:minutes_latest|etfs_latest)', '(?:minutes_latest|etfs_latest|market_chips_latest)', count=4)
 
+    old_chips = 'minute_batch.export_market_chips(store,root,meta,dates,globals())'
+    if old_chips in text:
+        replace(old_chips, 'minute_batch.export_market_chips(store,root,meta,dates,globals(),market_dates)')
+
     docker_text = docker.read_text(encoding='utf-8')
     if 'COPY minute_batch.py /app/minute_batch.py' not in docker_text:
         needle = 'COPY main.py /app/main.py'

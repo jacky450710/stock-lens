@@ -1,8 +1,10 @@
 'use client';
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {CandleChart} from './candle-chart';
+import type {ChartViewport} from '@/lib/chart-viewport';
+import {ChipHistoryPanel,IndexIndicators} from './index-history-panels';
 import {IndexTrend} from './index-trend';
-import {indexNames,indexSymbols,indexScreen,type ChipsReport,type IndexInterval,type IndexTape} from '@/lib/index-tape';
+import {indexNames,indexSymbols,indexScreen,type ChipsReport,type ChipDay,type IndexInterval,type IndexTape} from '@/lib/index-tape';
 import {marketBreadth,type MarketName,type TodaySnapshot} from '@/lib/today-dashboard-model';
 import {stockPriceLimit} from '@/lib/stock-price-limit';
 import type {IndexReading} from '@/lib/today-market-summary';
@@ -76,28 +78,36 @@ function ChipCard({title,groups,report}:{title:string;groups:Metric[][];report?:
 }
 const frames=[['15m','15 分'],['60m','60 分'],['day','日 K'],['week','週 K'],['month','月 K']] as const;
 type Frame=typeof frames[number][0];
-function IndexDetail({market,q,onClose,refresh}:{market:MarketName;q:Quote;onClose:()=>void;refresh:number}){
+const tabs={trend:'走勢',candles:'K 線',institutions:'法人',margin:'資券'} as const;
+function IndexDetail({market,q,onClose,refresh,chips}:{market:MarketName;q:Quote;onClose:()=>void;refresh:number;chips?:ChipsReport}){
  const dialog=useRef<HTMLDialogElement>(null);
- const [tab,setTab]=useState<'trend'|'candles'>('trend'),[frame,setFrame]=useState<Frame>('day'),[hover,setHover]=useState<number|null>(null);
+ const [tab,setTab]=useState<keyof typeof tabs>('trend'),[frame,setFrame]=useState<Frame>('day'),[hover,setHover]=useState<number|null>(null);
  useEffect(()=>{const el=dialog.current!;el.showModal();return ()=>el.close();},[]);
+ const [view,setView]=useState<ChartViewport|null>(null);
  const intraday=frame==='15m'||frame==='60m';
- const data=useMarketData<IndexTape>(tab==='candles'?indexScreen(market,intraday?frame as IndexInterval:'daily'):null,refresh);
+ const needDaily=tab==='trend'?q.prior==null:tab!=='candles'||!intraday;
+ const daily=useMarketData<IndexTape>(needDaily?indexScreen(market,'daily'):null,refresh);
+ const minutes=useMarketData<IndexTape>(tab==='candles'&&intraday?indexScreen(market,frame as IndexInterval):null,refresh);
+ const data=tab==='candles'?(intraday?minutes:daily):undefined;
+ const days:ChipDay[]=chips?.historyByMarket?.[market]??(market==='TWSE'&&chips?.values?[{date:chips.targetTradeDate,...chips.values}]:[]);
+ const session=daily?.bars.findIndex(b=>b.date===q.date)??-1;
+ const prior=q.prior??(session>0?daily?.bars[session-1]?.turnoverValue:null);
  const chart=useMemo(()=>{
   if(!data?.bars.length)return null;
   const selected=chartView(data.bars,indexSymbols[market],intraday?'day':frame as 'day'|'week'|'month','raw');
-  return {...selected,id:indexSymbols[market]+frame,analysis:{...selected.analysis,...(intraday?{timeframe:frame==='15m'?'minute15':'hour60',modeLabel:frame==='15m'?'15 分 K':'60 分 K'}:{}),formations:null,deductions:null}};
+  return {...selected,id:indexSymbols[market]+frame,analysis:{...selected.analysis,...(intraday?{timeframe:frame==='15m'?'minute15':'hour60',modeLabel:frame==='15m'?'15 分 K':'60 分 K'}:{}),formations:null}};
  },[data,market,frame,intraday]);
  const high=q.bars.length?Math.max(...q.bars.map(b=>b.high)):null,low=q.bars.length?Math.min(...q.bars.map(b=>b.low)):null;
  const stats=[['開盤',number(q.bars[0]?.open)],['最高',number(high)],['最低',number(low)],['振幅（%）',number(q.prev&&high&&low?(high-low)/q.prev*100:null)],
-  ['總量（億）',number(q.total==null?null:q.total/1e8)],['昨量（億）',number(q.prior==null?null:q.prior/1e8)],
+  ['總量（億）',number(q.total==null?null:q.total/1e8)],['昨量（億）',number(prior==null?null:prior/1e8)],
   ['上漲家數',number(q.up,0)],['下跌家數',number(q.down,0)],['漲停家數',number(q.limitUp,0)],['跌停家數',number(q.limitDown,0)]];
  return <dialog ref={dialog} className="ix-detail" aria-label={indexNames[market]+'詳情'} onCancel={e=>{e.preventDefault();onClose();}}>
   <div className="ix-shell"><button type="button" className="ix-back" onClick={onClose}>← 返回今日</button>
-  <IndexHeader market={market} q={q}/><nav aria-label="指數圖表">{(['trend','candles'] as const).map(t=><button key={t} aria-pressed={t===tab} onClick={()=>setTab(t)}>{t==='trend'?'走勢':'K 線'}</button>)}</nav>
-  {tab==='trend'?<><IndexTrend bars={q.bars} previous={q.prev} interactive/><dl className="ix-stats">{stats.map(([k,v])=><div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl><small>{q.scope} · 家數依同日 R2 普通股行情</small></>:<>
+  <IndexHeader market={market} q={q}/><nav aria-label="指數圖表">{(Object.keys(tabs) as (keyof typeof tabs)[]).map(t=><button key={t} aria-pressed={t===tab} onClick={()=>setTab(t)}>{tabs[t]}</button>)}</nav>
+  {tab==='trend'?<><IndexTrend bars={q.bars} previous={q.prev} interactive/><dl className="ix-stats">{stats.map(([k,v])=><div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl><small>{q.scope} · 家數依同日 R2 普通股行情</small></>:tab==='candles'?<>
    <nav aria-label="K 線週期">{frames.map(([id,label])=><button key={id} aria-pressed={id===frame} onClick={()=>setFrame(id)}>{label}</button>)}</nav>
-   {chart?<><div className="ix-ma">{[5,10,20,60].map(n=><span key={n}>MA{n} {number(chart.analysis['m'+n]?.[hover??chart.bars.length-1])}</span>)}</div><CandleChart key={chart.id} data={chart} count={60} hoverIndex={hover} onHover={setHover} indexVolume/></>:<small>此週期尚未取得 K 線</small>}
-  </>}</div></dialog>;
+   {chart?<><div className="ix-ma">{[5,10,20,60].map(n=><span key={n}>MA{n} {number(chart.analysis['m'+n]?.[hover??chart.bars.length-1])}</span>)}</div><CandleChart key={chart.id} data={chart} count={60} hoverIndex={hover} onHover={setHover} onViewport={setView} indexVolume/><IndexIndicators chart={chart} view={view}/></>:<small>此週期尚未取得 K 線</small>}
+  </>:<ChipHistoryPanel days={days} bars={daily?.bars??[]} spot={tab==='institutions'}/>}</div></dialog>;
 }
 function indexInUrl(){
  const value=new URLSearchParams(location.search).get('index');
@@ -126,6 +136,6 @@ export function IndexMarket({snapshot,official,refresh}:{snapshot:TodaySnapshot;
    <div className="ix-track">{total>0&&<i style={{width:100*listed.up!/total+'%'}}/>}</div></button>
    <button className="ix-otc" onClick={()=>open('TPEx')}><b>櫃買指</b><div><strong>{number(counter.close)}</strong><Change q={counter}/></div><IndexTrend bars={counter.bars} previous={counter.prev} mini/><span>›</span></button>
   </div><div className="ix-chip-grid"><ChipCard title="大盤籌碼" groups={spot} report={chips}/><ChipCard title="台指期籌碼" groups={positions} report={chips}/></div>
-  {detail&&<IndexDetail key={detail} market={detail} q={detail==='TWSE'?listed:counter} onClose={close} refresh={refresh}/>}
+  {detail&&<IndexDetail key={detail} market={detail} q={detail==='TWSE'?listed:counter} onClose={close} refresh={refresh} chips={chips}/>}
  </section>;
 }

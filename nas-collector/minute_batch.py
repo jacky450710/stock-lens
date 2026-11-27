@@ -1791,22 +1791,24 @@ def chip_table(doc, date):
 def spot_chip_values(doc, date):
     result, dealer = {}, []
     for row in chip_table(doc, date):
-        label = nfkc(row.get('單位名稱', ''))
-        net = chip_number(row.get('買賣差額'))
+        label = nfkc(row.get('單位名稱') or row.get('投資人類別') or row.get('身份別') or '').strip()
+        net = chip_number(row.get('買賣差額', row.get('買賣超', row.get('買賣超金額'))))
         if net is None:
             continue
         if label in ('自營商', '自營商合計'):
             result['dealer'] = net
         elif label.startswith('自營商'):
             dealer.append(net)
-        elif label.startswith('外資及陸資') and ('不含' in label or label in ('外資及陸資','外資及陸資合計')):
+        elif ('外資' in label and '不含' in label and not label.startswith('外資自營商')) or label in ('外資及陸資','外資合計','外資及陸資合計','外資'):
             result['foreign'] = net
-        elif label == '投信':
+        elif label in ('投信','投信合計'):
             result['trust'] = net
         elif label == '合計':
             result['total'] = net
     if len(dealer) == 2 and 'dealer' not in result:
         result['dealer'] = sum(dealer)
+    if 'total' not in result and all(key in result for key in ('foreign','dealer','trust')):
+        result['total'] = result['foreign']+result['dealer']+result['trust']
     return result
 
 
@@ -1814,7 +1816,13 @@ def margin_chip_values(doc, date):
     result = {}
     for row in chip_table(doc, date):
         item = nfkc(row.get('項目', ''))
-        today, prior = (chip_number(row.get(key)) for key in ('今日餘額', '前日餘額'))
+        today = chip_number(row.get('今日餘額', row.get('本日餘額')))
+        prior = chip_number(row.get('前日餘額', row.get('昨日餘額')))
+        if today is not None:
+            if '融資金額' in item and ('仟元' in item or '千元' in item):
+                result['financingBalance'] = today*1000
+            if '融券' in item and ('張' in item or '交易單位' in item):
+                result['shortBalance'] = today
         if today is not None and prior is not None:
             if '融資金額' in item and ('仟元' in item or '千元' in item):
                 result['financingChange'] = (today-prior)*1000
@@ -1884,7 +1892,59 @@ def futures_chip_values(institutions, daily, options, date):
     return result
 
 
-def export_market_chips(store, root, meta, dates, api):
+def chip_history_urls(market, date):
+    compact = date.replace('-', '')
+    if market == 'TWSE':
+        return {'spot':'https://www.twse.com.tw/fund/BFI82U?response=json&type=day&dayDate='+compact,
+                'margin':'https://www.twse.com.tw/rwd/zh/marginTrading/MI_MARGN?response=json&selectType=MS&date='+compact}
+    base = 'https://www.tpex.org.tw/www/zh-tw/'
+    query = '?response=json&date='+date.replace('-', '/')
+    return {'spot':base+'insti/summary'+query, 'margin':base+'margin/balance'+query}
+
+
+def collect_chip_history(db, sessions, today, read):
+    """Only NAS fetches dated reports. Persist each completed source for resumable exports."""
+    from concurrent.futures import ThreadPoolExecutor
+    db.execute('CREATE TABLE IF NOT EXISTS market_chip_sessions (market TEXT, date TEXT, data TEXT NOT NULL, PRIMARY KEY(market,date))')
+    oldest = min(days[-30:][0] for days in sessions.values())
+    saved = {(m,d): json.loads(raw) for m,d,raw in db.execute(
+        'SELECT market,date,data FROM market_chip_sessions WHERE date>=?', (oldest,))}
+    def save(market, date, values):
+        if not values:
+            return
+        combined = saved.setdefault((market,date), {})
+        combined.update({k:v for k,v in values.items() if v is not None})
+        with db:
+            db.execute('INSERT OR REPLACE INTO market_chip_sessions VALUES(?,?,?)',
+                       (market,date,json.dumps(combined,allow_nan=False)))
+    for market, values in today.items():
+        save(market, sessions[market][-1], values)
+    jobs = []
+    required = {'spot':('foreign','dealer','trust','total'), 'margin':('financingBalance','financingChange','shortBalance','shortChange')}
+    for market, days in sessions.items():
+        for date in reversed(days[-30:]):
+            available = saved.get((market,date), {})
+            for kind,url in chip_history_urls(market,date).items():
+                if all(available.get(key) is not None for key in required[kind]):
+                    continue
+                if market == 'TWSE' and date == days[-1] and today.get(market):  # fetched with current reports
+                    continue
+                jobs.append((market,date,kind,url))
+    deadline = time.monotonic()+105
+    def fetch(job):
+        market,date,kind,url = job
+        if time.monotonic() >= deadline:
+            return market,date,{}
+        _,doc = read((kind,url))
+        values = (spot_chip_values if kind == 'spot' else margin_chip_values)(doc or {},date)
+        return market,date,values
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        for market,date,values in pool.map(fetch,jobs):
+            save(market,date,values)
+    return {m:[{'date':d, **saved.get((m,d), {})} for d in days[-30:]] for m,days in sessions.items()}
+
+
+def export_market_chips(store, root, meta, dates, api, market_dates=None):
     from concurrent.futures import ThreadPoolExecutor
     target, prior = dates[-1], dates[-2]
     compact = target.replace('-', '')
@@ -1893,6 +1953,8 @@ def export_market_chips(store, root, meta, dates, api):
             'margin':'https://www.twse.com.tw/rwd/zh/marginTrading/MI_MARGN?response=json&selectType=MS&date='+compact,
             'institutions':taifex+'MarketDataOfMajorInstitutionalTradersDetailsOfFuturesContractsByTheDate',
             'daily':taifex+'DailyMarketReportFut', 'options':taifex+'PutCallRatio',
+            'tpexSpot':'https://www.tpex.org.tw/openapi/v1/tpex_3insti_summary',
+            'tpexMargin':'https://www.tpex.org.tw/openapi/v1/tpex_mainboard_margin_balance',
             'tpexIndex':'https://www.tpex.org.tw/openapi/v1/tpex_daily_trading_index',
             'taiexIndex':'https://www.twse.com.tw/rwd/zh/afterTrading/FMTQIK?response=json&date='+compact}
     http = api['HTTP'](store.raw_dir, timeout=7)
@@ -1941,8 +2003,21 @@ def export_market_chips(store, root, meta, dates, api):
         amounts = [chip_number(json.loads(row[0]).get('turnover')) for row in rows]
         if amounts and all(amount is not None for amount in amounts):
             turnover[market] = sum(amounts)
+    sessions = market_dates or {market:dates for market in MARKETS}
+    otc_date = sessions['TPEx'][-1]
+    otc_rows = [row for row in docs['tpexSpot'] or [] if isinstance(row,dict) and chip_date(row.get('Date'))==otc_date]
+    otc_spot = spot_chip_values({'stat':'OK','date':otc_date,'fields':['單位名稱','買賣差額'],
+                               'data':[[r.get('Investor'),r.get('Net')] for r in otc_rows]}, otc_date)
+    otc_margin = [r for r in docs['tpexMargin'] or [] if isinstance(r,dict) and chip_date(r.get('Date'))==otc_date]
+    if otc_margin and len({r.get('SecuritiesCompanyCode') for r in otc_margin})==len(otc_margin):
+        balances = [chip_number(r.get('ShortSaleBalance')) for r in otc_margin]
+        priors = [chip_number(r.get('ShortSaleBalancePreviousDay')) for r in otc_margin]
+        if all(v is not None for v in balances+priors):
+            otc_spot.update(shortBalance=sum(balances), shortChange=sum(balances)-sum(priors))
+    series = collect_chip_history(store.db,sessions,
+                                  {'TWSE':values if sessions['TWSE'][-1]==target else {},'TPEx':otc_spot},read)
     api['write'](history_path, api['encoded']({d:history[d] for d in sorted(history)[-30:]}))
-    return {**meta, 'documentType':'market-chips', 'values':values, 'previousDate':prior, 'previousTurnover':turnover, 'indices':indices}
+    return {**meta, 'documentType':'market-chips', 'values':values, 'previousDate':prior, 'previousTurnover':turnover, 'indices':indices, 'historyByMarket':series}
 
 
 if __name__ == '__main__':

@@ -2,7 +2,7 @@ import {chartTimeLabel} from '@/lib/intraday-candles';
 import './kd-indicator.css';
 
 type Point = {k: number; d: number};
-type Props = {points: readonly (Point | null | undefined)[]; dates: readonly string[]; modeLabel: string; provisional?: boolean};
+type Props = {points: readonly (Point | null | undefined)[]; dates: readonly string[]; modeLabel: string; maxPoints?: number; provisional?: boolean};
 const scale = [100, 80, 50, 20, 0] as const;
 const valid = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 100;
 const valueLabel = (v: number) => v.toFixed(2);
@@ -19,8 +19,8 @@ function trace(points: Props['points'], key: keyof Point) {
  }).join(' ');
 }
 
-export function KDIndicator({points, dates, modeLabel, provisional}: Props) {
- const window = points.slice(-60);
+export function KDIndicator({points, dates, modeLabel, provisional, maxPoints=60}: Props) {
+ const window = points.slice(-maxPoints);
  const recentDates = dates.slice(-window.length);
  const latest = window.at(-1), previous = window.at(-2);
  const hasLatest = !!latest && valid(latest.k) && valid(latest.d);

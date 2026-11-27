@@ -197,3 +197,9 @@ docker compose build collector
 將本版 `minute_batch.py` 與 `install-minute-batch.py` 放回原收集器目錄，執行 `python3 install-minute-batch.py .` 和 `docker compose build collector` 一次。原 17:30 工作的 `export` 會產生 `data/market_chips_latest.json`，沿用既有 manifest、雜湊驗證與 Cloud Sync 交接至 `r2-sync/nas-v036/generations/{generationId}/market_chips_latest.json`。執行主機端的 `sh run.sh export` 或 `sh run.sh run` 時亦會交接至 `r2-sync/market_chips_latest.json`。
 
 BFI82U 金額與 MI_MARGN 融資金額統一存為元，融券變動為張。指數成交金額採 FMTQIK、櫃買日成交量值表；亦保留前一交易日普通股成交金額合計供相同口徑回退。期貨以當日一般交易各到期契約的未平倉量作分母；小台與微台散戶部位是三大法人淨口數合計的相反數。Put/Call 採成交量比。融資維持率僅在來源明列時顯示。`data/market_chips_history.json` 在 NAS 留存最近 30 筆日期，僅比對交易日曆的上一交易日；首次執行或缺報時，差額保留空白。原排程無須增設新工作。
+
+### 指數詳情的法人與資券歷史
+
+更新兩支 Python 檔後，依上節重新套用安裝器並建置 collector。原排程的 `export` 會依各市場交易日曆抓取最近 30 個交易日，將有效數值依市場及日期存入既有 SQLite 的 `market_chip_sessions`。首次回補與來源暫時缺報都可在後續匯出續跑，已有完整歷史的日期會直接重用。上市沿用 BFI82U 與 MI_MARGN；上櫃採櫃買中心法人、信用交易報表及 OpenAPI，兩市場分開保存。餘額及變動的單位為元／張，維持率僅收錄交易所明列的百分比。
+
+`market_chips_latest.json` 保留原欄位，並增加 `historyByMarket.TWSE` 與 `historyByMarket.TPEx` 日期序列；網站直接用同一份 R2 資料畫圖及顯示近十日明細。缺值以空白欄位交付，既有 R2 同步目錄與排程沿用。
