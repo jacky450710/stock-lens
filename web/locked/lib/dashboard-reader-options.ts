@@ -11,11 +11,12 @@ export function analyticsReaderOptions(resource:string,params:URLSearchParams):R
  if(params.has('lean')&&(resource!=='dashboard'||result.lean!=='1'||params.has('screen')||params.has('roots')||params.has('meta')))throw Error('MARKET_READER_REQUEST_INVALID');
  if(params.has('roots')&&(resource!=='dashboard'||result.roots!=='1'||params.has('screen')||params.has('cursor')||params.has('meta')))throw Error('MARKET_READER_REQUEST_INVALID');
  if(params.has('meta')&&(resource!=='dashboard'||result.meta!=='1'))throw Error('MARKET_READER_REQUEST_INVALID');
- if(params.has('screen')&&(resource!=='dashboard'||!['overview','fundamentals','technical','revenue-history','history','minutes','daily','premarket','premarket-live','market','financials'].includes(result.screen)||params.has('meta')||(params.has('cursor')||params.has('generation'))&&result.screen!=='minutes'))throw Error('MARKET_READER_REQUEST_INVALID');
+ if(params.has('screen')&&(resource!=='dashboard'||!['overview','fundamentals','technical','revenue-history','history','minutes','daily','premarket','premarket-live','market','financials','benchmark'].includes(result.screen)||params.has('meta')||(params.has('cursor')||params.has('generation'))&&result.screen!=='minutes'))throw Error('MARKET_READER_REQUEST_INVALID');
  if(result.screen==='financials'?!['TWSE','TPEx'].includes(result.financialMarket):params.has('financialMarket'))throw Error('MARKET_READER_REQUEST_INVALID');
  if(params.has('window')&&(result.screen!=='history'||!['5','21','60'].includes(result.window)))throw Error('MARKET_READER_REQUEST_INVALID');
  if(params.has('symbols'))throw Error('MARKET_READER_REQUEST_INVALID');
- if(params.has('dates')&&(result.screen!=='technical'||! /^\d{4}-\d{2}-\d{2}(?:,\d{4}-\d{2}-\d{2})?$/.test(result.dates)||result.dates.split(',').some(d=>!validDate(d)||d>latestCompletedDate())))throw Error('MARKET_READER_REQUEST_INVALID');
+ if(params.has('dates')&&(!['technical','benchmark'].includes(result.screen)||! /^\d{4}-\d{2}-\d{2}(?:,\d{4}-\d{2}-\d{2})?$/.test(result.dates)||result.dates.split(',').some(d=>!validDate(d)||d>latestCompletedDate())))throw Error('MARKET_READER_REQUEST_INVALID');
+ if(result.screen==='benchmark'&&(!result.dates||result.dates.includes(',')))throw Error('MARKET_READER_REQUEST_INVALID');
  if(result.screen==='technical'&&!result.dates)throw Error('MARKET_READER_REQUEST_INVALID');
  if(params.has('months')&&(result.screen!=='revenue-history'||! /^\d{4}-(?:0[1-9]|1[0-2])(?:,\d{4}-(?:0[1-9]|1[0-2]))?$/.test(result.months)||result.months.split(',').some(m=>m>=latestCompletedDate().slice(0,7))))throw Error('MARKET_READER_REQUEST_INVALID');
  if(result.screen==='revenue-history'&&!result.months)throw Error('MARKET_READER_REQUEST_INVALID');

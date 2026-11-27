@@ -1,3 +1,4 @@
+import {benchmarkFromCloses,type MarketBenchmark} from './market-strength';
 import {numberOrNull,validDate} from './data-integrity';
 export type IndexReading={date:string;close:number;changePoints?:number;changePercent:number;source:string};
 export type ForeignReading={date:string;amount:number;scope:string;source:string};
@@ -12,10 +13,13 @@ export function marketIndexReading(input:unknown, target:string):IndexReading|nu
 function iso(value:unknown){const s=String(value||'');if(/^\d{8}$/.test(s))return s.slice(0,4)+'-'+s.slice(4,6)+'-'+s.slice(6);const m=s.match(/^(\d{3,4})\/(\d{2})\/(\d{2})$/);return m?`${Number(m[1])+(m[1].length===3?1911:0)}-${m[2]}-${m[3]}`:s;}
 type Report={stat?:string;date?:string;fields?:string[];data?:unknown[][]};
 /** FMTQIK supplies the index close and change in points, NOT percent. */
+const officialHistory=new Map<string,IndexReading[]>();
 export function parseTaiex(report:Report,target:string):IndexReading|null{
  if(report.stat!=='OK'||!Array.isArray(report.fields)||!Array.isArray(report.data))return null;
  const fields=report.fields,di=fields.indexOf('日期'),ci=fields.indexOf('發行量加權股價指數'),pi=fields.indexOf('漲跌點數');if([di,ci,pi].some(i=>i<0))return null;
- const rows=report.data.flatMap(r=>{const date=iso(r[di]),close=numberOrNull(r[ci]),points=numberOrNull(r[pi]);if(!validDate(date)||date>target||close===null||close<=0||points===null||close-points<=0)return [];return [{date,close,changePoints:points,changePercent:points/(close-points)*100,source:'TWSE FMTQIK / TAIEX'}];});return rows.sort((a,b)=>a.date.localeCompare(b.date)).at(-1)||null;
+ const rows=report.data.flatMap(r=>{const date=iso(r[di]),close=numberOrNull(r[ci]),points=numberOrNull(r[pi]);if(!validDate(date)||date>target||close===null||close<=0||points===null||close-points<=0)return [];return [{date,close,changePoints:points,changePercent:points/(close-points)*100,source:'TWSE FMTQIK / TAIEX'}];});rows.sort((a,b)=>a.date.localeCompare(b.date));
+ if(rows.length){if(officialHistory.size>=6)officialHistory.delete(officialHistory.keys().next().value!);officialHistory.set(target,rows);}
+ return rows.at(-1)||null;
 }
 export function parseOfficialForeign(report:Report,target:string):ForeignReading|null{
  if(report.stat!=='OK'||iso(report.date)!==target||!Array.isArray(report.fields)||!Array.isArray(report.data))return null;
@@ -25,9 +29,32 @@ export function parseOfficialForeign(report:Report,target:string):ForeignReading
  const row=rows[0],buy=numberOrNull(row[bi]),sell=numberOrNull(row[si]),amount=numberOrNull(row[ni2]);if(buy===null||sell===null||amount===null||!Number.isSafeInteger(amount)||buy<0||sell<0||buy-sell!==amount)return null;
  return {date:target,amount,scope:String(row[ni])+'（上市）',source:'TWSE BFI82U'};
 }
+function yahooIndexCloses(doc:unknown,target:string){
+ const result=(doc as {chart?:{result?:{meta?:{symbol?:string};timestamp?:number[];indicators?:{quote?:{close?:unknown[]}[]}}[]}})?.chart?.result?.[0];if(result?.meta?.symbol!=='^TWII')return [];
+ const rows=(result.timestamp||[]).flatMap((ts,i)=>{const date=new Date(ts*1000).toLocaleDateString('sv-SE',{timeZone:'Asia/Taipei'}),close=numberOrNull(result.indicators?.quote?.[0]?.close?.[i]);return validDate(date)&&date<=target&&close!==null&&close>0?[{date,close}]:[];}).sort((a,b)=>a.date.localeCompare(b.date));return rows;
+}
 export function parseYahooTaiex(doc:unknown,target:string):IndexReading|null{
- const result=(doc as {chart?:{result?:{meta?:{symbol?:string};timestamp?:number[];indicators?:{quote?:{close?:unknown[]}[]}}[]}})?.chart?.result?.[0];if(result?.meta?.symbol!=='^TWII')return null;
- const rows=(result.timestamp||[]).flatMap((ts,i)=>{const date=new Date(ts*1000).toLocaleDateString('sv-SE',{timeZone:'Asia/Taipei'}),close=numberOrNull(result.indicators?.quote?.[0]?.close?.[i]);return validDate(date)&&date<=target&&close!==null&&close>0?[{date,close}]:[];}).sort((a,b)=>a.date.localeCompare(b.date));const current=rows.at(-1),previous=rows.at(-2);return current&&previous?{...current,changePoints:current.close-previous.close,changePercent:(current.close/previous.close-1)*100,source:'Yahoo ^TWII / TAIEX'}:null;
+ const rows=yahooIndexCloses(doc,target);const current=rows.at(-1),previous=rows.at(-2);return current&&previous?{...current,changePoints:current.close-previous.close,changePercent:(current.close/previous.close-1)*100,source:'Yahoo ^TWII / TAIEX'}:null;
+}
+
+const pendingBenchmarks=new Map<string,Promise<MarketBenchmark|null>>();
+const benchmarkCache=new Map<string,MarketBenchmark>();
+export async function indexBenchmark(date:string,official?:IndexReading|null){
+ const local=benchmarkFromCloses(officialHistory.get(date)||[],date,official);
+ if(local)return local;
+ const key=date+':'+(official?.close??'')+':'+(official?.changePercent??'');
+ const cached=benchmarkCache.get(key);if(cached)return cached;
+ const pending=pendingBenchmarks.get(key);if(pending)return pending;
+ const task=(async()=>{
+  const end=Date.parse(date+'T16:00:00Z')/1000;
+  const url='https://query1.finance.yahoo.com/v8/finance/chart/%5ETWII?interval=1d&period1='+String(end-75*86400)+'&period2='+String(end);
+  const response=await fetch(url,{headers:{Accept:'application/json','User-Agent':'Mozilla/5.0'},signal:AbortSignal.timeout(5000)});
+  if(!response.ok){await response.body?.cancel();return null;}
+  const value=benchmarkFromCloses(yahooIndexCloses(await response.json(),date),date,official);
+  if(value){if(benchmarkCache.size>=32)benchmarkCache.delete(benchmarkCache.keys().next().value!);benchmarkCache.set(key,value);}
+  return value;
+ })().catch(()=>null).finally(()=>pendingBenchmarks.delete(key));
+ pendingBenchmarks.set(key,task);return task;
 }
 /** Read-only, bounded external requests. No cookie/token bootstrap, persistence or writes. */
 export async function readTodayMarketSummary(target:string,transport:typeof fetch=fetch):Promise<TodayMarketSummary>{

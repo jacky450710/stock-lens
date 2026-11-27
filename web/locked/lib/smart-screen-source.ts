@@ -1,6 +1,7 @@
 import {readNasFinancialReports,readNasFinancialSummary} from './nas-financial-reports';
 import {financialMarketReports} from './official-financial-reports';
 import {dashboardMarketSeed} from './today-market-seed';
+import {indexBenchmark} from './today-market-summary';
 import {refreshPremarket} from './premarket-live';
 import {r2MinuteScreen} from './r2-intraday-reader';
 import {readR2ScreenHistory} from './r2-screen-history';
@@ -37,4 +38,8 @@ async function smartScreenFinancials(market:'TWSE'|'TPEx',refresh:boolean){
  ));
  return {asOf:published.length?publication!.generatedAt.slice(0,10):null,market,records,generationId:published.length?publication!.generationId:null};
 }
-export function smartScreenRead(screen:string,dates='',months='',window:5|21|60=21,fresh=false,cursor?:string,generation='',financialMarket=''){return screen==='financials'?smartScreenFinancials(financialMarket==='TPEx'?'TPEx':'TWSE',fresh):screen==='market'?readNasTodayMarket(fresh).then(market=>({snapshot:dashboardMarketSeed(market),index:market.index,asOf:market.dataDate})):screen==='premarket-live'?refreshPremarket():screen==='premarket'?readNasPremarket(fresh):screen==='daily'?readNasDailyTechnicals(fresh):screen==='minutes'?r2MinuteScreen(fresh,cursor,generation):screen==='history'?readR2ScreenHistory(window,fresh):screen==='technical'?smartScreenTechnical(dates):screen==='revenue-history'?smartScreenRevenue(months):smartScreenOverview();}
+export function smartScreenRead(screen:string,dates='',months='',window:5|21|60=21,fresh=false,cursor?:string,generation='',financialMarket=''){if(screen==='benchmark')return (async()=>{
+ const daily=await readNasDailyTechnicals().catch(()=>null);
+ const same=daily?.asOf===dates?daily:null;
+ return {asOf:dates,benchmark:same?.benchmark??await indexBenchmark(dates,same?.officialIndex)};
+})();return screen==='financials'?smartScreenFinancials(financialMarket==='TPEx'?'TPEx':'TWSE',fresh):screen==='market'?readNasTodayMarket(fresh).then(market=>({snapshot:dashboardMarketSeed(market),index:market.index,asOf:market.dataDate})):screen==='premarket-live'?refreshPremarket():screen==='premarket'?readNasPremarket(fresh):screen==='daily'?readNasDailyTechnicals(fresh):screen==='minutes'?r2MinuteScreen(fresh,cursor,generation):screen==='history'?readR2ScreenHistory(window,fresh):screen==='technical'?smartScreenTechnical(dates):screen==='revenue-history'?smartScreenRevenue(months):smartScreenOverview();}

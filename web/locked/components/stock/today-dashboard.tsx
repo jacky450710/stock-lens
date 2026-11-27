@@ -10,7 +10,7 @@ import {marketBreadth,foreignHistory,rankedSectors,distinctSectorLeaders,unusual
 import './today-dashboard.css';
 import {dashboardBaseline,dashboardNotes,dashboardPriceDates} from '@/lib/today-settlement';
 import {retainedDashboard,retainDashboard} from '@/lib/today-retained-cache';
-import {useNasAnalytics,refreshNasAnalytics} from '@/lib/nas-analytics-client';
+import {coreMarketReady,useNasAnalytics,refreshNasAnalytics} from '@/lib/nas-analytics-client';
 import {marketSentiment,type IndexReading,type TodayMarketSummary} from '@/lib/today-market-summary';
 import {homeAnomalyFlows} from '@/lib/nas-analytics';
 import {dashboardMarketSeed} from '@/lib/today-market-seed';
@@ -28,8 +28,6 @@ export function TodayDashboard({onAnalyze,onRanking,marketSnapshot}:{onAnalyze:(
  const marketSeed=useMemo(()=>dashboardMarketSeed(marketSnapshot),[marketSnapshot]);
  const [r2Market,setR2Market]=useState<{snapshot:TodaySnapshot;index:IndexReading|null}|null>(null);
  const [marketChecked,setMarketChecked]=useState(false);
- const [marketAvailable,setMarketAvailable]=useState(false);
- const [summaryState,setSummaryState]=useState<'loading'|'ready'|'partial'>('loading');
  useEffect(()=>{
   const controller=new AbortController();
   const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(8500)]);
@@ -37,9 +35,8 @@ export function TodayDashboard({onAnalyze,onRanking,marketSnapshot}:{onAnalyze:(
    if(!response.ok)throw Error('MARKET_UNAVAILABLE');
    const value=await response.json();
    if(!value.snapshot?.quotes?.length)throw Error('MARKET_EMPTY');
-   if(!controller.signal.aborted)setMarketAvailable(true);
    if(!controller.signal.aborted)setR2Market(previous=>previous&&previous.snapshot.date>value.snapshot.date?previous:value);
-  }).catch(()=>{if(!controller.signal.aborted)setMarketAvailable(false);}).finally(()=>{if(!controller.signal.aborted)setMarketChecked(true);});
+  }).catch(()=>{}).finally(()=>{if(!controller.signal.aborted)setMarketChecked(true);});
   return ()=>controller.abort();
  },[summaryRefresh]);
  const useRetained=!!cached&&!(snapshot?.serverCalculated&&stocks.length>0)&&(loading||!!failure)&&!stocks.length;
@@ -62,22 +59,20 @@ export function TodayDashboard({onAnalyze,onRanking,marketSnapshot}:{onAnalyze:(
  useEffect(()=>{if(loading||failure||loaded!==total||!snapshot||!baseline?.covered||snapshot.settlementVerified!==true)return;const members=new Set(aggregateDashboardSectors(snapshot,stocks).flatMap(s=>s.members.map(m=>m.symbol)));void retainDashboard(localStorage,snapshot,stocks,members).catch(()=>{});},[loading,failure,loaded,total,snapshot,stocks,baseline]);
 
 
- useEffect(()=>{if(!marketChecked||!/^\d{4}-\d{2}-\d{2}$/.test(indexDate))return;const controller=new AbortController();setSummaryState('loading');void fetch('/api/today-market-summary?'+new URLSearchParams({date:indexDate,refresh:'1'}),{cache:'no-store',signal:AbortSignal.any([controller.signal,AbortSignal.timeout(12000)])}).then(async r=>{if(!r.ok)throw Error('MARKET_SUMMARY_UNAVAILABLE');const value=await r.json() as TodayMarketSummary;if(controller.signal.aborted)return;setSummaryState(value.index&&value.foreign?'ready':'partial');if(value.index||value.foreign)setMarketSummary(previous=>({...value,index:value.index||previous?.index||null,foreign:value.foreign||previous?.foreign||null}));}).catch(()=>{if(!controller.signal.aborted)setSummaryState('partial');});return()=>controller.abort();},[indexDate,summaryRefresh,marketChecked]);
+ useEffect(()=>{if(!marketChecked||!/^\d{4}-\d{2}-\d{2}$/.test(indexDate))return;const controller=new AbortController();void fetch('/api/today-market-summary?'+new URLSearchParams({date:indexDate,refresh:'1'}),{cache:'no-store',signal:AbortSignal.any([controller.signal,AbortSignal.timeout(12000)])}).then(async r=>{if(!r.ok)throw Error('MARKET_SUMMARY_UNAVAILABLE');const value=await r.json() as TodayMarketSummary;if(controller.signal.aborted)return;if(value.index||value.foreign)setMarketSummary(previous=>({...value,index:value.index||previous?.index||null,foreign:value.foreign||previous?.foreign||null}));}).catch(()=>{});return()=>controller.abort();},[indexDate,summaryRefresh,marketChecked]);
  const [premarket,setPremarket]=useState<any|null>(null);
- const [premarketReading,setPremarketReading]=useState(true),[snapshotReading,setSnapshotReading]=useState(true);
  const updatePremarket=useCallback((value:any)=>setPremarket((old:any)=>
   !old||Date.parse(value.generatedAt)>=Date.parse(old.generatedAt)?value:old),[]);
- useEffect(()=>{const controller=new AbortController();setSnapshotReading(true);void fetch('/api/today-dashboard?screen=premarket'+(summaryRefresh?'&refresh=1':''),{cache:'no-store',signal:AbortSignal.any([controller.signal,AbortSignal.timeout(12000)])}).then(async response=>{if(response.ok){const value=await response.json();if(!controller.signal.aborted&&value.report)updatePremarket(value.report);}}).catch(()=>{}).finally(()=>{if(!controller.signal.aborted)setSnapshotReading(false);});return()=>controller.abort();},[summaryRefresh,updatePremarket]);
+ useEffect(()=>{const controller=new AbortController();void fetch('/api/today-dashboard?screen=premarket'+(summaryRefresh?'&refresh=1':''),{cache:'no-store',signal:AbortSignal.any([controller.signal,AbortSignal.timeout(12000)])}).then(async response=>{if(response.ok){const value=await response.json();if(!controller.signal.aborted&&value.report)updatePremarket(value.report);}}).catch(()=>{});return()=>controller.abort();},[summaryRefresh,updatePremarket]);
  const officialForeign=marketSummary?.foreign?.date===enriched?.date?marketSummary?.foreign||null:null,displayForeign=officialForeign?.amount??latestForeign?.amount??null;
  function reload(){setMarketChecked(false);setSummaryRefresh(n=>n+1);void refreshNasAnalytics(Boolean(failure||analytics.warnings||loaded<total));}
- const syncing=premarketReading||snapshotReading||loading||!marketChecked||Boolean(indexDate&&summaryState==='loading');
- const synced=!syncing&&marketAvailable&&summaryState==='ready'&&!failure&&!analytics.warnings&&total>0&&loaded===total;
+ const synced=coreMarketReady(analytics);
+ const syncing=!synced&&(loading||!marketChecked);
  const syncLabel=syncing?(total?`同步中 · ${loaded}/${total} 分片`:'正在同步今日資料'):synced?'今日資料已同步':'部分資料待更新';
  const [lastSynced,setLastSynced]=useState<Date|null>(null);
- useEffect(()=>{if(synced)setLastSynced(new Date());},[synced]);
- const settled=[marketChecked,marketChecked&&summaryState!=='loading',!premarketReading,!snapshotReading,!loading].filter(Boolean).length;
- const progress=total>0?Math.floor(100*(Math.min(loaded,total)+settled)/(total+5)):null;
- const progressText=syncing?(progress===null?'讀取中':progress+'%'):synced?'LIVE':'待同步';
+ useEffect(()=>{if(synced)setLastSynced(new Date());},[synced,snapshot?.generationId]);
+ const progress=total>0?Math.floor(100*Math.min(loaded,total)/total):null;
+ const progressText=syncing?(progress===null?'讀取中':progress+'%'):synced?'已同步':'待同步';
  const syncTime=lastSynced?.toLocaleTimeString('zh-TW',{timeZone:'Asia/Taipei',hour12:false});
  const syncHint=[syncLabel,syncTime&&`上次同步 ${syncTime}（台北）`,!syncing&&'點擊重新整理'].filter(Boolean).join(' · ');
  function openSector(name:string){setDrawer(name);}
@@ -102,7 +97,7 @@ export function TodayDashboard({onAnalyze,onRanking,marketSnapshot}:{onAnalyze:(
      </div>
      <div className="td-market-secondary"><div className="td-sentiment"><div><b>今日情緒</b><strong>{fear===null?'續讀中':fear} <span>{fear===null?'依來源更新':fear<35?'樂觀':fear>=75?'恐慌':fear>65?'偏恐慌':'觀望'}</span></strong></div><div className="td-sentiment-track">{fear!==null&&<i style={{left:`${fear}%`}}/>}</div><div className="td-timeline-labels"><span>樂觀</span><span>恐慌</span></div></div><p className="td-breadth">約 <b>{breadth.known?(breadth.up/breadth.known*10).toFixed(1):'計算中'} 成</b>股票上漲<br/><span>上漲 {breadth.up.toLocaleString()} · 下跌 {breadth.down.toLocaleString()} 家</span></p></div>
     </div>
-    <PremarketBrief report={premarket} onChange={updatePremarket} onReading={setPremarketReading}/>
+    <PremarketBrief report={premarket} onChange={updatePremarket}/>
     <div className="td-notes"><h3>盤後重點 <small>數據摘要</small></h3>{notes.length?notes.slice(0,3).map((note,i)=><p key={i}><span>{note.tag}</span><b>{note.text.split(/([+−-]\d[\d,]*(?:\.\d+)?億)/g).map((part,j)=><span key={j} className={/^[+]/.test(part)?'td-up':/^[−-]\d/.test(part)?'td-down':undefined}>{part}</span>)}</b></p>):<p className="td-note">已保留最近盤後紀錄；板塊摘要將隨來源完成核對後更新。</p>}</div>
     <details className="td-method"><summary>資料覆蓋與計算口徑</summary><p>行情日期 {source?dashboardPriceDates(source):''}；法人基準 {enriched?.date}。{baseline?.complete?'個股覆蓋完整。':'部分個股仍待補齊，不將缺漏填零。'}大盤為 {indexReading?.source||'TAIEX 來源讀取中'}。情緒＝70% 下跌家數佔比＋30% 大盤漲跌動能（−2.5% 對應動能恐慌 100）；指數不可用時僅計漲跌家數。{officialForeign?`外資採 ${officialForeign.source} ${officialForeign.scope}，與下方上市＋上櫃個股估算長條圖口徑不同。`:'全市場外資為個股真實淨股數 × 最新收盤價估算，不是官方買賣成交金額。'}當日外資涵蓋 {latestForeign?.count||0} / {source!.masterCount} 檔。缺日不填零。</p><p>{(['TWSE','TPEx'] as const).map(m=>`${m==='TWSE'?'上市':'上櫃'} ${[...new Set(source!.quotes.filter(q=>q.market===m).map(q=>q.date))].join('、')}`).join(' ｜ ')}</p></details>
    </section>

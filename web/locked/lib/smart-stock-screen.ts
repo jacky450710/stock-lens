@@ -1,14 +1,15 @@
+import {strengthPosition,type MarketBenchmark} from './market-strength';
 import {financialComparisonLabel,type FinancialScreenMetric} from './financial-report';
 import {analyze} from './analysis';
 import {observedStreak} from './institutional-screener';
 import type {TodayStock,TodaySnapshot} from './today-dashboard-model';
 import {stockPriceLimit} from './stock-price-limit';
-export type ScreenMetric={symbol:string;market:'TWSE'|'TPEx';date?:string;open?:number|null;high?:number|null;low?:number|null;close?:number|null;volume?:number|null;availablePriceDays?:number;ma5Days?:number;ma10Days?:number;ma20Days?:number;volumeDays5?:number;volumeDays20?:number;historyPartial?:boolean;ma5?:number|null;ma10?:number|null;ma20?:number|null;volumeRatio5?:number|null;volumeRatio20?:number|null;high20?:number|null;breakout20?:boolean;pe?:number|null;pb?:number|null;yield?:number|null;yoy?:number|null;mom?:number|null;monthlyAverage?:number|null;monthlyAverageDate?:string;revenueGrowthMonths?:number|null;revenueGrowing?:boolean|null;revenueHigh12?:boolean|null;revenueMonth?:string;revenue?:number|null;valuationDate?:string;financial?:FinancialScreenMetric;errors?:string[];technicalVersion?:string;r2Technical?:boolean;historyFrom?:string;volumeAverage5?:number|null;volumeAverage20?:number|null;kdK?:number|null;kdD?:number|null;kdPrevK?:number|null;kdPrevD?:number|null;kdHigh3?:boolean|null;dif?:number|null;dem?:number|null;osc?:number|null;previousOsc?:number|null;rsi6?:number|null;rsi12?:number|null;burgerName?:string;burger?:boolean;burgerDate?:string;burgerValues?:string;burgerScanDate?:string;burgerVersion?:string;burgerState?:'match'|'no-match'|'unavailable';burgerReason?:string};
+export type ScreenMetric={symbol:string;market:'TWSE'|'TPEx';date?:string;changePercent?:number|null;open?:number|null;high?:number|null;low?:number|null;close?:number|null;volume?:number|null;availablePriceDays?:number;ma5Days?:number;ma10Days?:number;ma20Days?:number;volumeDays5?:number;volumeDays20?:number;historyPartial?:boolean;ma5?:number|null;ma10?:number|null;ma20?:number|null;volumeRatio5?:number|null;volumeRatio20?:number|null;high20?:number|null;breakout20?:boolean;pe?:number|null;pb?:number|null;yield?:number|null;yoy?:number|null;mom?:number|null;monthlyAverage?:number|null;monthlyAverageDate?:string;revenueGrowthMonths?:number|null;revenueGrowing?:boolean|null;revenueHigh12?:boolean|null;revenueMonth?:string;revenue?:number|null;valuationDate?:string;financial?:FinancialScreenMetric;errors?:string[];technicalVersion?:string;r2Technical?:boolean;historyFrom?:string;volumeAverage5?:number|null;volumeAverage20?:number|null;kdK?:number|null;kdD?:number|null;kdPrevK?:number|null;kdPrevD?:number|null;kdHigh3?:boolean|null;dif?:number|null;dem?:number|null;osc?:number|null;previousOsc?:number|null;rsi6?:number|null;rsi12?:number|null;burgerName?:string;burger?:boolean;burgerDate?:string;burgerValues?:string;burgerScanDate?:string;burgerVersion?:string;burgerState?:'match'|'no-match'|'unavailable';burgerReason?:string};
 export const smartConditions=[
  ['foreignBuy','外資連買 ≥ 3日','籌碼'],['foreignSell','外資連賣 ≥ 3日','籌碼'],['trustBuy','投信連買 ≥ 3日','籌碼'],['trustSell','投信連賣 ≥ 3日','籌碼'],['totalBuy','三大法人連買 ≥ 3日','籌碼'],['totalSell','三大法人連賣 ≥ 3日','籌碼'],['together','外資投信同買','籌碼'],['trustTurn','投信剛轉買（首日買超）','籌碼'],['unusual','法人異常大買','籌碼'],['participation','法人買超佔成交量 > 10%','籌碼'],
  ['ma5','站上 5 日線','技術'],['ma10','站上 10 日線','技術'],['ma20','站上月線 (20MA)','技術'],['aligned','均線多頭排列 (5MA > 10MA > 20MA)','技術'],['tangled','均線糾結 (< 3%)','技術'],['volume','成交量大增 > 1.5倍','技術'],['bigRed','爆量長紅','技術'],['red','今日紅K棒（收盤 > 開盤）','技術'],['strong','強勢大漲 (> +4%)','技術'],['limit','今日漲停','技術'],['high20','突破近 20 日新高','技術'],
- ['kdCross','KD 黃金交叉','技術'],['kdLow','KD 低檔金叉','技術'],['kdHigh','KD 高檔鈍化','技術'],['macdTurn','MACD 柱狀綠翻紅','技術'],['macdBull','MACD 零軸上多頭','技術'],['rsiBull','RSI 強勢多頭','技術'],['burger','🍔 雙層漢堡','技術'],
- ['yoy','月營收 YoY > 20%','基本'],['yoy50','月營收 YoY > 50%','基本'],['growing','營收連續月增','基本'],['revenueHigh','營收創近 12 個月新高','基本'],['pe','低本益比 PE < 15','基本'],['pb','低股價淨值比 PB < 1.5','基本'],['yield','高殖利率 > 4%','基本'],['threeRatesUp','🔥 三率三升','基本']
+ ['kdCross','KD 黃金交叉','技術'],['kdLow','KD 低檔金叉','技術'],['kdHigh','KD 高檔鈍化','技術'],['macdTurn','MACD 柱狀綠翻紅','技術'],['macdBull','MACD 零軸上多頭','技術'],['rsiBull','RSI 強勢多頭','技術'],['burger','🍔 雙層漢堡','獨家戰法'],
+ ['yoy','月營收 YoY > 20%','基本'],['yoy50','月營收 YoY > 50%','基本'],['growing','營收連續月增','基本'],['revenueHigh','營收創近 12 個月新高','基本'],['pe','低本益比 PE < 15','基本'],['pb','低股價淨值比 PB < 1.5','基本'],['yield','高殖利率 > 4%','基本'],['threeRatesUp','🔥 三率三升','獨家戰法'],['relativeStrength','⚡ 比大盤強','獨家戰法']
 ] as const;
 export type Condition=typeof smartConditions[number][0];
 const numeric=(v:unknown):v is number=>typeof v==='number'&&Number.isFinite(v),avg=(a:number[])=>a.length?a.reduce((s,v)=>s+v,0)/a.length:null;
@@ -38,7 +39,8 @@ export function normalizeDailyScreenRecords(input: unknown): Record<string,Scree
  return records;
 }
 
-export function smartStockFacts(snapshot:TodaySnapshot|null,stocks:TodayStock[],metrics:Record<string,ScreenMetric>,conditions:Condition[]){
+export function smartStockFacts(snapshot:TodaySnapshot|null,stocks:TodayStock[],metrics:Record<string,ScreenMetric>,conditions:Condition[],benchmark:MarketBenchmark|null=null){
+ const index=benchmark&&conditions.includes('relativeStrength')?strengthPosition(benchmark):null;
  const quotes=new Map(snapshot?.quotes.map(q=>[q.market+':'+screenSymbol(q.symbol),q])||[]);
  return stocks.map(s=>{const days=[...s.days].sort((a,b)=>a.date.localeCompare(b.date)),last=days.at(-1),previousDay=days.at(-2),q=quotes.get(s.market+':'+screenSymbol(s.symbol))||s.quote,m=metrics[s.market+':'+screenSymbol(s.symbol)],calendar=snapshot?.calendar||days.map(d=>d.date),fs=observedStreak(days,'foreign',calendar).days,ts=observedStreak(days,'trust',calendar).days;
  let totalStreak=0;const direction=Math.sign(last?.total||0),expected=calendar.filter(d=>d<=(last?.date||''));for(const d of [...days].reverse()){if(!direction||Math.sign(d.total)!==direction||totalStreak&&expected.at(-1-totalStreak)!==d.date)break;totalStreak++;}totalStreak*=direction;
@@ -77,7 +79,15 @@ export function smartStockFacts(snapshot:TodaySnapshot|null,stocks:TodayStock[],
     .map(value=>'+'+value.toFixed(2)).join('／')+' 個百分點';
   }
  }
- const indicatorTag=(c:Condition)=>c.startsWith('kd')?`K ${m!.kdK!.toFixed(1)} / D ${m!.kdD!.toFixed(1)}`:c.startsWith('macd')?(numeric(m?.dif)&&numeric(m?.dem)?`DIF ${m.dif.toFixed(2)} / DEM ${m.dem.toFixed(2)} / OSC ${m.osc!.toFixed(2)}`:`OSC ${m!.osc!.toFixed(2)}`):c==='rsiBull'?`6RSI ${m!.rsi6!.toFixed(1)} / 12RSI ${m!.rsi12!.toFixed(1)}`:c==='burger'?m?.burgerValues||'':c==='threeRatesUp'?financialTag:'';
+ const relative=index&&m?.r2Technical&&m.date===benchmark?.date&&
+  ([5,10,20] as const).every(n=>(m[`ma${n}Days`]??m.availablePriceDays??0)>=n)?strengthPosition(m):null;
+ const stockPct=numeric(m?.changePercent)?m.changePercent:sameDate?pct:null;
+ if(relative&&index&&benchmark){
+  if(index.tier<3)truth.relativeStrength=relative.above5&&relative.tier>index.tier;
+  else if(relative.tier<3||relative.bias<=index.bias)truth.relativeStrength=false;
+  else if(numeric(stockPct))truth.relativeStrength=stockPct>=benchmark.changePercent;
+ }
+ const indicatorTag=(c:Condition)=>c==='relativeStrength'&&relative?`位階 ${relative.tier} · 月線乖離 ${(relative.bias*100).toFixed(2)}%`:c.startsWith('kd')?`K ${m!.kdK!.toFixed(1)} / D ${m!.kdD!.toFixed(1)}`:c.startsWith('macd')?(numeric(m?.dif)&&numeric(m?.dem)?`DIF ${m.dif.toFixed(2)} / DEM ${m.dem.toFixed(2)} / OSC ${m.osc!.toFixed(2)}`:`OSC ${m!.osc!.toFixed(2)}`):c==='rsiBull'?`6RSI ${m!.rsi6!.toFixed(1)} / 12RSI ${m!.rsi12!.toFixed(1)}`:c==='burger'?m?.burgerValues||'':c==='threeRatesUp'?financialTag:'';
  const unknown=conditions.filter(c=>truth[c]===undefined),matches=conditions.every(c=>truth[c]===true),tags=conditions.filter(c=>truth[c]===true).map(c=>c==='foreignBuy'?`外資連買${fs}日`:c==='trustBuy'?`投信連買${ts}日`:c==='volume'?`量增${ratio!.toFixed(1)}倍${ratioDays!==undefined?`（基準${ratioDays}日）`:''}`:smartConditions.find(v=>v[0]===c)![1]+(indicatorTag(c)?' · '+indicatorTag(c):''));
- return {...s,symbol:screenSymbol(s.symbol),name:q&&'name'in q?String(q.name):s.name||s.symbol,date:last?.date,price,pct,amount:last&&numeric(price)?last.total*price:null,truth,unknown,matches,metrics:m,tags,foreignStreak:fs,trustStreak:ts,totalStreak};});
+ return {...s,symbol:screenSymbol(s.symbol),name:q&&'name'in q?String(q.name):s.name||s.symbol,date:last?.date,price:relative?m.close:price,pct:relative?stockPct:pct,relative,amount:last&&numeric(price)?last.total*price:null,truth,unknown,matches,metrics:m,tags,foreignStreak:fs,trustStreak:ts,totalStreak};});
 }

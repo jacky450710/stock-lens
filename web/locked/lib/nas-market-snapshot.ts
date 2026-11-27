@@ -1,4 +1,5 @@
 import {revenueSeries} from './revenue-series';
+import {benchmarkFromCloses} from './market-strength';
 import {marketIndexReading} from './today-market-summary';
 import {activeTaifexMonth} from './premarket-report';
 import {normalizeDailyScreenRecords,type ScreenMetric} from './smart-stock-screen';
@@ -35,7 +36,15 @@ export async function readNasDailyTechnicals(refresh=false):Promise<any>{
  if(!daily)return {kind:'daily',r2Available:false,generationId:root.generationId,key,asOf:root.targetTradeDate,records:[],errors:[]};
  if(daily.version!=='nas-daily-technical-v1'||daily.generationId!==root.generationId||daily.targetTradeDate!==root.targetTradeDate||daily.priceMode!=='raw'||daily.volumeUnit!=='shares'||!daily.records||typeof daily.records!=='object')throw Error('R2_DAILY_TECHNICAL_SCHEMA_INVALID');
  const records=Object.values(normalizeDailyScreenRecords(daily.records));
- const value={kind:'daily',r2Available:records.length>0,key,generationId:root.generationId,generatedAt:root.generatedAt,asOf:root.targetTradeDate,records,minHistoryDays:daily.minHistoryDays,maxHistoryDays:daily.maxHistoryDays,errors:[]};technicalCache={at:Date.now(),value};return value;
+ const index=root.taiex??root.marketIndex, officialIndex=marketIndexReading(index,root.targetTradeDate);
+ const indexHistory=index?.history??root.taiexHistory;
+ const benchmark=benchmarkFromCloses(Array.isArray(indexHistory)?indexHistory:[],root.targetTradeDate,officialIndex);
+ const quotes=new Map<string,any>((Array.isArray(root.stocks)?root.stocks:[]).map((r:any)=>[r.market+':'+r.symbol,r]));
+ for(const metric of records){
+  const quote=quotes.get(metric.market+':'+metric.symbol);
+  if(quote&&(quote.date??quote.tradeDate??root.targetTradeDate)===metric.date)metric.changePercent=num(quote.changePercent);
+ }
+ const value={kind:'daily',benchmark,officialIndex,r2Available:records.length>0,key,generationId:root.generationId,generatedAt:root.generatedAt,asOf:root.targetTradeDate,records,minHistoryDays:daily.minHistoryDays,maxHistoryDays:daily.maxHistoryDays,errors:[]};technicalCache={at:Date.now(),value};return value;
  }catch(error){if(technicalCache)return {...technicalCache.value,stale:true};throw error;}})().finally(()=>{technicalPending=undefined;});return technicalPending;
 }
 

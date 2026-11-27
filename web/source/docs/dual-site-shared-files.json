@@ -193,6 +193,7 @@
     "lib/market-reader-source.ts",
     "lib/market-session.ts",
     "lib/market-source-proxy.ts",
+    "lib/market-strength.ts",
     "lib/market-structure.ts",
     "lib/market-themes.ts",
     "lib/moving-average-risk.ts",
