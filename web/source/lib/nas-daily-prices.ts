@@ -121,3 +121,11 @@ export async function readNasDailyPublication(symbol:string,market:Market,refres
  return {generationId:release.generationId,targetTradeDate:release.targetTradeDate,quote,bars,institutional,
   dailyTechnical:technical?.date===(quote?.tradeDate||bars.at(-1)?.date)&&technical?.symbol===symbol&&technical?.market===market?technical:null};
 }
+
+export async function readMarketChips(refresh=false){
+ const name='market_chips_latest.json',release=await dailyRelease(refresh);
+ let doc=release&&await readDocument(release,name);
+ if(!doc){const read=reader();doc=read&&await read(name).then(decode).catch(()=>null);}
+ const report=doc?.documentType==='market-chips'&&validDate(doc.targetTradeDate)&&doc.values?doc:null;
+ return {asOf:report?.targetTradeDate??null,report};
+}

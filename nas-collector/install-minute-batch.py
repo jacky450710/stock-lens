@@ -176,6 +176,14 @@ def install(base):
                 "    p.add_argument('--retry-incomplete', action='store_true')\n"
                 "    p.add_argument('--etfs', choices=['popular','all'])")
 
+    if 'minute_batch.export_market_chips(' not in text:
+        replace("    outputs['etfs_latest.json']=etfs;paths.update(daily_paths)",
+                "    outputs['etfs_latest.json']=etfs;paths.update(daily_paths)\n"
+                "    outputs['market_chips_latest.json']=minute_batch.export_market_chips(store,root,meta,dates,globals())")
+        replace("'minutes_latest.json','etfs_latest.json'}:continue",
+                "'minutes_latest.json','etfs_latest.json','market_chips_latest.json'}:continue")
+        replace('(?:minutes_latest|etfs_latest)', '(?:minutes_latest|etfs_latest|market_chips_latest)', count=4)
+
     docker_text = docker.read_text(encoding='utf-8')
     if 'COPY minute_batch.py /app/minute_batch.py' not in docker_text:
         needle = 'COPY main.py /app/main.py'
@@ -205,6 +213,13 @@ def install(base):
             '    for arg in "$@"; do [ "$arg" != --local-only-export ] || exit 0; done\n'
             '    python3 minute_batch.py --fundamentals-handoff config.json >> data/collector.log 2>&1\n'
             '    exit 0 ;;\nesac\n' + command)
+
+    if '--market-chips-handoff' not in run_text:
+        handoff = '    python3 minute_batch.py --fundamentals-handoff config.json >> data/collector.log 2>&1'
+        if run_text.count(handoff) != 1:
+            raise SystemExit('run.sh handoff entry differs; no source was changed.')
+        run_text = run_text.replace(handoff,
+            '    case "$1" in export|run) python3 minute_batch.py --market-chips-handoff config.json >> data/collector.log 2>&1 ;; esac\n' + handoff)
 
     module_text = source.read_text(encoding='utf-8')
     ast.parse(text, filename=str(main))

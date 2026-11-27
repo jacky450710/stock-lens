@@ -1,3 +1,6 @@
+import {isIndexScreen} from './index-tape';
+import {readIndexChart} from './index-chart-source';
+import {readMarketChips} from './nas-daily-prices';
 import {readNasFinancialReports,readNasFinancialSummary} from './nas-financial-reports';
 import {financialMarketReports} from './official-financial-reports';
 import {dashboardMarketSeed} from './today-market-seed';
@@ -38,7 +41,9 @@ async function smartScreenFinancials(market:'TWSE'|'TPEx',refresh:boolean){
  ));
  return {asOf:published.length?publication!.generatedAt.slice(0,10):null,market,records,generationId:published.length?publication!.generationId:null};
 }
-export function smartScreenRead(screen:string,dates='',months='',window:5|21|60=21,fresh=false,cursor?:string,generation='',financialMarket=''){if(screen==='benchmark')return (async()=>{
+export function smartScreenRead(screen:string,dates='',months='',window:5|21|60=21,fresh=false,cursor?:string,generation='',financialMarket=''){if(isIndexScreen(screen))return readIndexChart(screen);
+ if(screen==='market-chips')return readMarketChips(fresh);
+ if(screen==='benchmark')return (async()=>{
  const daily=await readNasDailyTechnicals().catch(()=>null);
  const same=daily?.asOf===dates?daily:null;
  return {asOf:dates,benchmark:same?.benchmark??await indexBenchmark(dates,same?.officialIndex)};

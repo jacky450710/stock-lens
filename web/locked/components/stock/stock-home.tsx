@@ -231,11 +231,12 @@ function StockWorkspace({memberNavigation}:{memberNavigation:boolean}){const [in
 
  const originScroll=useRef(0),openingStock=useRef<string|null>(null);
  const [stockPool,setStockPool]=useState<{symbols:string[];source:string}>({symbols:[],source:''});
+ const detailShowing=useRef(detailOpen);detailShowing.current=detailOpen;
  const activeViewRef=useRef(activeView);activeViewRef.current=activeView;
  useEffect(()=>{writeMarketSession('active-tab',activeView);},[activeView]);
  useEffect(()=>{const sync=()=>setStockPool(readMarketSession('stock-pool',{symbols:[],source:''}));sync();window.addEventListener('stock-lens-stock-pool',sync);return()=>window.removeEventListener('stock-lens-stock-pool',sync);},[]);
  function closeDetail(){setDetailPriority('');const origin=readMarketSession('detail-origin',{tab:activeViewRef.current,scrollY:originScroll.current});setActiveView(origin.tab);setDetailOpen(false);const u=new URL(location.href);u.searchParams.delete('stock');u.searchParams.delete('from');u.searchParams.delete('detailTab');u.searchParams.set('tab',origin.tab);history.replaceState({tab:origin.tab},'',u);requestAnimationFrame(()=>requestAnimationFrame(()=>window.scrollTo({top:origin.scrollY,behavior:'auto'})))}
- useEffect(()=>{const back=()=>closeDetail();window.addEventListener('popstate',back);return()=>window.removeEventListener('popstate',back)},[]);
+ useEffect(()=>{const back=(event:PopStateEvent)=>{if(!event.state?.indexMarket&&(!event.state?.indexParent||detailShowing.current))closeDetail();};window.addEventListener('popstate',back);return()=>window.removeEventListener('popstate',back)},[]);
  function scrollToAnalysis(){requestAnimationFrame(()=>{const anchor=document.getElementById('stock-analysis-start');if(!anchor)return;const mobile=window.matchMedia('(max-width: 760px)').matches,reduced=window.matchMedia('(prefers-reduced-motion: reduce)').matches;anchor.scrollIntoView({block:mobile?'start':'nearest',behavior:mobile&&!reduced?'smooth':'auto'});});}
  function openStock(id:string){
   if(!isStockSymbol(id))return;

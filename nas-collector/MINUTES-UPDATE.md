@@ -191,3 +191,9 @@ docker compose build collector
 沿用既有 Cloud Sync 發布流程，將這些檔案隨同正式世代交接至 `r2-sync/nas-v036/generations/{generationId}/`。原發布者會根據 `transfer.tsv` 複製 ETF 摘要與 `daily/`，並校驗遠端檔案大小與雜湊後才切換 `nas-v036/latest.json`。若使用既有手動交接，也應複製世代目錄內的摘要與分片，依原流程驗證後再切換指標檔。NAS 資料驗收以新世代實際出現在 R2 為準。
 
 鎖版的有字母 ETF（如 `00981A`）使用同一套會員權限及同股同日扣次。正式 Gateway 必須先採用現有 `public.locked_v2_gateway` 定義中的 ETF 代號驗證更新。資料表、角色與扣次函式維持原樣。
+
+### 17:30 大盤與台指期籌碼
+
+將本版 `minute_batch.py` 與 `install-minute-batch.py` 放回原收集器目錄，執行 `python3 install-minute-batch.py .` 和 `docker compose build collector` 一次。原 17:30 工作的 `export` 會產生 `data/market_chips_latest.json`，沿用既有 manifest、雜湊驗證與 Cloud Sync 交接至 `r2-sync/nas-v036/generations/{generationId}/market_chips_latest.json`。執行主機端的 `sh run.sh export` 或 `sh run.sh run` 時亦會交接至 `r2-sync/market_chips_latest.json`。
+
+BFI82U 金額與 MI_MARGN 融資金額統一存為元，融券變動為張。指數成交金額採 FMTQIK、櫃買日成交量值表；亦保留前一交易日普通股成交金額合計供相同口徑回退。期貨以當日一般交易各到期契約的未平倉量作分母；小台與微台散戶部位是三大法人淨口數合計的相反數。Put/Call 採成交量比。融資維持率僅在來源明列時顯示。`data/market_chips_history.json` 在 NAS 留存最近 30 筆日期，僅比對交易日曆的上一交易日；首次執行或缺報時，差額保留空白。原排程無須增設新工作。

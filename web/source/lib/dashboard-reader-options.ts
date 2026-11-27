@@ -1,3 +1,4 @@
+import {isIndexScreen} from './index-tape';
 import {validDate,latestCompletedDate} from './data-integrity';
 /** Closed option schema shared by the two signed Reader ends; no arbitrary URL/key/SQL. */
 export function analyticsReaderOptions(resource:string,params:URLSearchParams):Record<string,string>{
@@ -11,7 +12,7 @@ export function analyticsReaderOptions(resource:string,params:URLSearchParams):R
  if(params.has('lean')&&(resource!=='dashboard'||result.lean!=='1'||params.has('screen')||params.has('roots')||params.has('meta')))throw Error('MARKET_READER_REQUEST_INVALID');
  if(params.has('roots')&&(resource!=='dashboard'||result.roots!=='1'||params.has('screen')||params.has('cursor')||params.has('meta')))throw Error('MARKET_READER_REQUEST_INVALID');
  if(params.has('meta')&&(resource!=='dashboard'||result.meta!=='1'))throw Error('MARKET_READER_REQUEST_INVALID');
- if(params.has('screen')&&(resource!=='dashboard'||!['overview','fundamentals','technical','revenue-history','history','minutes','daily','premarket','premarket-live','market','financials','benchmark'].includes(result.screen)||params.has('meta')||(params.has('cursor')||params.has('generation'))&&result.screen!=='minutes'))throw Error('MARKET_READER_REQUEST_INVALID');
+ if(params.has('screen')&&(resource!=='dashboard'||!['overview','fundamentals','technical','revenue-history','history','minutes','daily','premarket','premarket-live','market','financials','benchmark','market-chips'].includes(result.screen)&&!isIndexScreen(result.screen)||params.has('meta')||(params.has('cursor')||params.has('generation'))&&result.screen!=='minutes'))throw Error('MARKET_READER_REQUEST_INVALID');
  if(result.screen==='financials'?!['TWSE','TPEx'].includes(result.financialMarket):params.has('financialMarket'))throw Error('MARKET_READER_REQUEST_INVALID');
  if(params.has('window')&&(result.screen!=='history'||!['5','21','60'].includes(result.window)))throw Error('MARKET_READER_REQUEST_INVALID');
  if(params.has('symbols'))throw Error('MARKET_READER_REQUEST_INVALID');

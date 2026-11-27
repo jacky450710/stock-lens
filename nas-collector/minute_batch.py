@@ -1215,7 +1215,7 @@ def premarket(cfg, base, api):
 
 
 
-def handoff_cloud_sync(config_path, fundamentals=False):
+def handoff_cloud_sync(config_path, fundamentals=False, chips=False):
     """Host-side handoff to the existing Cloud Sync source; never mounts SQLite or credentials elsewhere."""
     import hashlib
     import os
@@ -1224,13 +1224,16 @@ def handoff_cloud_sync(config_path, fundamentals=False):
     base = config_path.parent
     cfg = json.loads(config_path.read_text())
     root = base/cfg['output_directory']
-    name = 'fundamentals_summary.json' if fundamentals else 'premarket_latest.json'
+    name = 'market_chips_latest.json' if chips else 'fundamentals_summary.json' if fundamentals else 'premarket_latest.json'
     path = root/name
-    if fundamentals and not path.is_file():
+    if (fundamentals or chips) and not path.is_file():
         return
     payload = path.read_bytes()
     doc = json.loads(payload)
-    if fundamentals:
+    if chips:
+        if doc.get('documentType') != 'market-chips' or not doc.get('generationId'):
+            raise ValueError('MARKET_CHIPS_HANDOFF_NOT_READY')
+    elif fundamentals:
         if doc.get('documentType') != 'fundamentals-summary' or not doc.get('count'):
             raise ValueError('FUNDAMENTALS_HANDOFF_NOT_READY')
     else:
@@ -1762,8 +1765,188 @@ def write_fundamental_shards(db, root, now, api, stocks):
     api['write'](root/'fundamentals_summary.json', api['encoded'](doc))
     return doc
 
+def chip_number(value):
+    return mops_number(str(value))
+
+
+def chip_date(value):
+    digits = re.sub(r'\D', '', str(value))
+    if len(digits) == 7:
+        digits = str(int(digits[:3]) + 1911) + digits[3:]
+    return digits[:4] + '-' + digits[4:6] + '-' + digits[6:] if len(digits) == 8 else None
+
+
+def chip_table(doc, date):
+    if not isinstance(doc, dict) or doc.get('stat') != 'OK' or chip_date(doc.get('date')) != date:
+        return
+    tables = doc.get('tables') or [doc]
+    if isinstance(doc.get('creditList'), list):
+        tables = [*tables, {'fields':doc.get('creditFields', doc.get('fields', [])), 'data':doc['creditList']}]
+    for table in tables:
+        fields = table.get('fields') or []
+        for row in table.get('data') or []:
+            yield dict(zip(fields, row))
+
+
+def spot_chip_values(doc, date):
+    result, dealer = {}, []
+    for row in chip_table(doc, date):
+        label = nfkc(row.get('單位名稱', ''))
+        net = chip_number(row.get('買賣差額'))
+        if net is None:
+            continue
+        if label in ('自營商', '自營商合計'):
+            result['dealer'] = net
+        elif label.startswith('自營商'):
+            dealer.append(net)
+        elif label.startswith('外資及陸資') and ('不含' in label or label in ('外資及陸資','外資及陸資合計')):
+            result['foreign'] = net
+        elif label == '投信':
+            result['trust'] = net
+        elif label == '合計':
+            result['total'] = net
+    if len(dealer) == 2 and 'dealer' not in result:
+        result['dealer'] = sum(dealer)
+    return result
+
+
+def margin_chip_values(doc, date):
+    result = {}
+    for row in chip_table(doc, date):
+        item = nfkc(row.get('項目', ''))
+        today, prior = (chip_number(row.get(key)) for key in ('今日餘額', '前日餘額'))
+        if today is not None and prior is not None:
+            if '融資金額' in item and ('仟元' in item or '千元' in item):
+                result['financingChange'] = (today-prior)*1000
+            if '融券' in item and ('張' in item or '交易單位' in item):
+                result['shortChange'] = today-prior
+        for key in ('整戶擔保維持率', '整體融資維持率', '融資維持率'):
+            if key in row and '證券代號' not in row:
+                result['maintenance'] = chip_number(str(row[key]).rstrip('%'))
+    return result
+
+
+def chip_rows(raw, date):
+    for record in raw if isinstance(raw, list) else []:
+        row = {re.sub(r'[^a-z0-9\u3400-\u9fff]', '', nfkc(k).lower()): v for k, v in record.items()}
+        if chip_date(chip_field(row, 'date', 'tradingdate', 'transactiondate', '日期', '交易日期')) == date:
+            yield row
+
+
+def chip_field(row, *keys):
+    return next((row[k] for k in keys if row.get(k) not in (None, '', '-')), None)
+
+
+def futures_chip_values(institutions, daily, options, date):
+    nets, interests, result = defaultdict(dict), defaultdict(dict), {}
+    products = {'臺股期貨':'TX', '臺指期貨':'TX', '小型臺指期貨':'MTX', '微型臺指期貨':'TMF',
+                'TAIEX Futures':'TX', 'Mini-TAIEX Futures':'MTX', 'Micro TAIEX Futures':'TMF',
+                'TX':'TX', 'MTX':'MTX', 'TMF':'TMF'}
+    for row in chip_rows(institutions, date):
+        product = products.get(str(chip_field(row, '商品名稱', '契約名稱', '契約', '商品', 'commodityname', 'productname', 'contractname', 'contract', 'commodity', 'nameofcommodity')).strip().replace('台','臺'))
+        who = str(chip_field(row, '身份別', '身分別', 'institutionalinvestors', 'institutionalinvestor', 'institution', 'identity', 'marketparticipant', 'investorcategory', 'typeofinstitutionalinvestors', 'investor', 'item')).lower().strip()
+        net = chip_number(chip_field(row, '多空未平倉口數淨額', '多空未平倉口數淨額口', '多空未平倉餘額口數', '多空未平倉餘額口數淨額', 'openinterestlongshortnetvolume', 'netoivolume', 'netopeninterestcontracts',
+                                     'netopeninterestvolume', 'longshortopeninterestvolume', 'openinterestbalancenetvolume', 'netopeninterest'))
+        if net is None:
+            long = chip_number(chip_field(row, '多方未平倉口數', '多方未平倉餘額口數', 'longopeninterestvolume', 'openinterestlongvolume', 'longopeninterestcontracts', 'longopeninterest'))
+            short = chip_number(chip_field(row, '空方未平倉口數', '空方未平倉餘額口數', 'shortopeninterestvolume', 'openinterestshortvolume', 'shortopeninterestcontracts', 'shortopeninterest'))
+            net = long-short if long is not None and short is not None else None
+        if product and net is not None:
+            group = next((key for key, names in [('foreign', ('外資','foreign','fini')), ('trust', ('投信','investment trust')), ('dealer', ('自營商','dealer'))] if who.startswith(names)), None)
+            if group:
+                nets[product][group] = net
+    if 'foreign' in nets['TX']:
+        result['foreignTx'] = nets['TX']['foreign']
+    for row in chip_rows(daily, date):
+        product = chip_field(row, 'contract', '契約')
+        month = str(chip_field(row, 'contractmonthweek', 'contractmonth', '到期月份週別'))
+        session = str(chip_field(row, 'tradingsession', '交易時段')).lower()
+        oi = chip_number(chip_field(row, 'openinterest', 'openinterestvolume', '未沖銷契約數', '未平倉量'))
+        if product in ('MTX', 'TMF') and re.fullmatch(r'\d{6}(?:W\d+)?', month) and session in ('一般','一般交易時段','一般交易','regular','regular trading session'):
+            interests[product][month] = oi
+    for product, key in [('MTX','mini'), ('TMF','micro')]:
+        if len(nets[product]) == 3:
+            result[key] = -sum(nets[product].values())
+            oi = interests[product].values()
+            if oi and all(value is not None for value in oi) and sum(oi) > 0:
+                result[key+'Ratio'] = 100*result[key]/sum(oi)
+    for row in chip_rows(options, date):
+        # TAIFEX publishes volume and OI ratios. Use only the explicitly named volume ratio.
+        ratio = chip_field(row, '買賣權成交量比率', '賣權買權成交量比率', '買賣權成交量比率百分比', 'putcallvolumeratio', 'putcallratiovolume', 'putcallratiooftradingvolume')
+        value = chip_number(str(ratio).rstrip('%'))
+        if value is None:
+            put = chip_number(chip_field(row,'賣權成交量','putvolume','tradingvolumeofputoptions'))
+            call = chip_number(chip_field(row,'買權成交量','callvolume','tradingvolumeofcalloptions'))
+            if put is not None and call and call > 0:
+                value = 100*put/call
+        if value is not None:
+            result['putCall'] = value
+    return result
+
+
+def export_market_chips(store, root, meta, dates, api):
+    from concurrent.futures import ThreadPoolExecutor
+    target, prior = dates[-1], dates[-2]
+    compact = target.replace('-', '')
+    taifex = 'https://openapi.taifex.com.tw/v1/'
+    urls = {'spot':'https://www.twse.com.tw/fund/BFI82U?response=json&type=day&dayDate='+compact,
+            'margin':'https://www.twse.com.tw/rwd/zh/marginTrading/MI_MARGN?response=json&selectType=MS&date='+compact,
+            'institutions':taifex+'MarketDataOfMajorInstitutionalTradersDetailsOfFuturesContractsByTheDate',
+            'daily':taifex+'DailyMarketReportFut', 'options':taifex+'PutCallRatio',
+            'tpexIndex':'https://www.tpex.org.tw/openapi/v1/tpex_daily_trading_index',
+            'taiexIndex':'https://www.twse.com.tw/rwd/zh/afterTrading/FMTQIK?response=json&date='+compact}
+    http = api['HTTP'](store.raw_dir, timeout=7)
+    http.allowed = set(http.allowed) | {'openapi.taifex.com.tw'}
+    def read(pair):
+        key, url = pair
+        try:
+            raw, receipt = http.read(url)
+            return key, api['official_json'](raw, receipt)
+        except (OSError, ValueError, api['Invalid']) as error:
+            print('Market chips:', key, type(error).__name__)
+            return key, None
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        docs = dict(pool.map(read, urls.items()))
+    history_path = root/'market_chips_history.json'
+    history = json.loads(history_path.read_bytes()) if history_path.exists() else {}
+    values = history.setdefault(target, {})
+    values.update(spot_chip_values(docs['spot'] or {}, target))
+    values.update(margin_chip_values(docs['margin'] or {}, target))
+    values.update(futures_chip_values(docs['institutions'], docs['daily'], docs['options'], target))
+    previous = history.get(prior, {})
+    for key in ('foreignTx','mini','micro'):
+        if values.get(key) is not None and previous.get(key) is not None:
+            values[key+'Change'] = values[key]-previous[key]
+    indices = {}
+    for market, name in [('TWSE','taiexIndex'), ('TPEx','tpexIndex')]:
+        report = docs[name]
+        if market == 'TWSE':
+            records = [dict(zip(report.get('fields', []), row)) for row in report.get('data', [])] if isinstance(report, dict) else []
+        else:
+            records = report if isinstance(report, list) else []
+        selected = {}
+        for record in records:
+            day = chip_date(record.get('日期', record.get('Date')))
+            if day not in (target, prior):
+                continue
+            close = chip_number(record.get('發行量加權股價指數', record.get('TPExIndex')))
+            amount = chip_number(record.get('成交金額', record.get('TradeAmount')))
+            points = chip_number(record.get('漲跌點數', record.get('Change')))
+            selected[day] = {'close':close,'change':points,'turnover':amount,'date':day}
+        if target in selected:
+            indices[market] = {**selected[target], 'previousTurnover':selected.get(prior, {}).get('turnover')}
+    turnover = {}
+    for market in MARKETS:
+        rows = store.db.execute("SELECT data FROM quotes WHERE market=? AND date=? AND (source IS NULL OR source NOT GLOB 'YAHOO_DAILY_BACKFILL:*')", (market, prior))
+        amounts = [chip_number(json.loads(row[0]).get('turnover')) for row in rows]
+        if amounts and all(amount is not None for amount in amounts):
+            turnover[market] = sum(amounts)
+    api['write'](history_path, api['encoded']({d:history[d] for d in sorted(history)[-30:]}))
+    return {**meta, 'documentType':'market-chips', 'values':values, 'previousDate':prior, 'previousTurnover':turnover, 'indices':indices}
+
+
 if __name__ == '__main__':
     import sys
-    if len(sys.argv) != 3 or sys.argv[1] not in {'--premarket-handoff', '--fundamentals-handoff'}:
+    if len(sys.argv) != 3 or sys.argv[1] not in {'--premarket-handoff', '--fundamentals-handoff', '--market-chips-handoff'}:
         raise SystemExit('Use --premarket-handoff or --fundamentals-handoff /path/to/config.json')
-    handoff_cloud_sync(sys.argv[2], fundamentals=sys.argv[1] == '--fundamentals-handoff')
+    handoff_cloud_sync(sys.argv[2], fundamentals=sys.argv[1] == '--fundamentals-handoff', chips=sys.argv[1] == '--market-chips-handoff')
