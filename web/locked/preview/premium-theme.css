@@ -1,5 +1,5 @@
 /* Shared Daylight / Midnight contract; market red/green is separate from analysis states. */
-html[data-premium-preview]{--mm-on-accent:#0B1729;--mm-purple:#BEA5FF;--popover:var(--mm-card);--popover-foreground:var(--mm-text);--secondary:var(--mm-raised);--secondary-foreground:var(--mm-text);--accent:var(--mm-blue-soft);--accent-foreground:var(--mm-text);--input:var(--mm-border);--ring:var(--mm-mint);--surface:var(--mm-card);--text:var(--mm-text);--subtext:var(--mm-secondary)}
+html[data-premium-preview]{--mm-on-accent:#0B1729;--mm-purple:#BEA5FF;--popover:var(--mm-card);--popover-foreground:var(--mm-text);--secondary:var(--mm-raised);--secondary-foreground:var(--mm-text);--accent:var(--mm-blue-soft);--accent-foreground:var(--mm-text);--input:var(--mm-border);--ring:var(--mm-mint);--surface:var(--mm-card);--text:var(--mm-text);--subtext:var(--mm-secondary);--text-primary:var(--mm-text);--text-secondary:var(--mm-secondary)}
 html[data-premium-preview][data-theme=light],html[data-theme=light] .premium-preview{
  color-scheme:light;--mm-midnight:#F4F8FC;--mm-card:#FFFFFF;--mm-text:#15283D;--mm-secondary:#526579;--mm-mint:#087F69;--mm-blue:#287CBD;--mm-amber:#946009;--mm-coral:#C82D47;--mm-gray:#61758A;
  --mm-deep:#EAF1F8;--mm-raised:#F0F6FC;--mm-border:#DCE6F0;--mm-line:#D5E1EB;--mm-muted:#526579;--mm-shadow:rgb(25 61 89 / 9%);--mm-glow:rgb(8 127 105 / 8%);
@@ -224,3 +224,7 @@ html[data-premium-preview][data-theme=light]{
 .decision-risk{border-inline-start:3px solid var(--decision-accent,var(--border))}
 .decision-risk .decision-pill{font-size:13px;white-space:nowrap}
 .decision-risk p{font-size:14px;color:var(--mm-secondary)}
+
+html[data-theme] .candle-interactive .candle-tooltip{color:var(--text-secondary,var(--muted-foreground))}
+html[data-theme] .candle-interactive .candle-tooltip b,
+html[data-theme] .premium-card-heading :is(h2,h3){color:var(--text-primary,var(--foreground))}

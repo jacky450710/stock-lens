@@ -8,11 +8,7 @@ import {assertPublication,guardedSnapshot} from './publication-gate';
 export const WRITER_CONFIG={release:'premium-writer-v25b-1',batchSize:25,maxBatchSize:50,maxCandidateBytes:1_500_000,maxRows:3000,maxBatchBytes:64_000,concurrency:1};
 const db=()=>{const d=(env as any).DB as D1Database;if(!d)throw Error('WRITER_DB_UNAVAILABLE');return d;};
 export async function checksum(text:string){return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text)))).map(n=>n.toString(16).padStart(2,'0')).join('');}
-export async function boundedText(response:Response,maxBytes:number){
- const length=Number(response.headers.get('content-length'));if(length>maxBytes)throw Error('SOURCE_BODY_TOO_LARGE');
- const reader=response.body?.getReader();if(!reader)return '';const decoder=new TextDecoder();let size=0,text='';
- try{for(;;){const {value,done}=await reader.read();if(done)break;size+=value.byteLength;if(size>maxBytes){await reader.cancel();throw Error('SOURCE_BODY_TOO_LARGE');}text+=decoder.decode(value,{stream:true});}return text+decoder.decode();}finally{reader.releaseLock();}
-}
+export {boundedText} from './json-response';
 function textParts(text:string){const bytes=new TextEncoder().encode(text),parts:string[]=[];for(let start=0;start<bytes.length;){let end=Math.min(start+64000,bytes.length);while(end<bytes.length&&bytes[end]>=128&&bytes[end]<192)end--;parts.push(new TextDecoder('utf-8',{fatal:true}).decode(bytes.slice(start,end)));start=end;}return parts;}
 function rowHeader(input:any,field:string){const header={...input};delete header[field];return header;}
 function headerPrefix(header:any,field:string){const text=JSON.stringify(header);return text.slice(0,-1)+(text==='{}'?'':',')+JSON.stringify(field)+':[';}

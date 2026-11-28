@@ -1,25 +1,14 @@
 .stock-kd {
- --kd-k: #a45600;
- --kd-d: #1d60bc;
- --kd-label: #506077;
- --kd-grid: #d7dfec;
- --kd-reference: #8394af;
- --kd-surface: #f7f9fd;
- --kd-high: #fff1da;
- --kd-low: #e8f3ff;
+ --kd-k: var(--mm-amber, #946009);
+ --kd-d: var(--mm-blue, #287cbd);
+ --kd-label: var(--text-secondary, var(--muted-foreground));
+ --kd-grid: var(--mm-border, var(--border));
+ --kd-reference: var(--kd-label);
+ --kd-high: color-mix(in srgb, var(--kd-k) 8%, transparent);
+ --kd-low: color-mix(in srgb, var(--kd-d) 8%, transparent);
  display: grid;
  gap: 12px;
  padding: 14px 16px 16px;
-}
-html[data-theme=dark] .stock-kd {
- --kd-k: #ffc068;
- --kd-d: #84c8ff;
- --kd-label: #b4c3d6;
- --kd-grid: #31405b;
- --kd-reference: #667898;
- --kd-surface: #151f30;
- --kd-high: #292332;
- --kd-low: #182c40;
 }
 .stock-kd-k { color: var(--kd-k); }
 .stock-kd-d { color: var(--kd-d); }
@@ -31,7 +20,7 @@ html[data-theme=dark] .stock-kd {
 .stock-kd-values .stock-kd-d i { border-top-style: dashed; }
 .stock-kd-window, .stock-kd-axis, .stock-kd-dates, .stock-kd-empty { color: var(--kd-label); font-size: 12px; }
 .stock-kd-figure { margin: 0; min-width: 0; }
-.stock-kd-chart { display: grid; grid-template-columns: minmax(0, 1fr) 26px; gap: 8px; padding: 12px 7px 12px 9px; border-radius: 9px; background: var(--kd-surface); }
+.stock-kd-chart { display: grid; grid-template-columns: minmax(0, 1fr) 26px; gap: 8px; padding: 12px 7px 12px 9px; background: transparent; border: 0; }
 .stock-kd-plot, .stock-kd-axis { position: relative; height: 135px; min-width: 0; }
 .stock-kd-grid, .stock-kd-band { position: absolute; inset-inline: 0; }
 .stock-kd-grid { border-top: 1px solid var(--kd-grid); }
@@ -46,7 +35,7 @@ html[data-theme=dark] .stock-kd {
 .stock-kd-axis span { position: absolute; right: 0; transform: translateY(-50%); }
 .stock-kd-dates { display: flex; justify-content: space-between; gap: 8px; padding: 4px 35px 0 9px; }
 .stock-kd-state { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; margin: 0; color: var(--kd-label); font-size: 13px; }
-.stock-kd-state strong { padding: 3px 8px; border: 1px solid var(--kd-grid); border-radius: 12px; }
+.stock-kd-state strong { padding: 3px 8px; border: 1px solid var(--kd-grid); border-radius: 12px; color: var(--text-primary, var(--foreground)); }
 .stock-kd-empty { margin: 0; }
 @media(max-width: 760px) {
  .stock-kd { padding-inline: 12px; }

@@ -111,7 +111,7 @@ function IndexDetail({market,q,onClose,refresh,chips}:{market:MarketName;q:Quote
   {tab==='trend'?<><IndexTrend bars={q.bars} previous={q.prev} interactive/><dl className="ix-stats">{stats.map(([k,v])=><div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl><small>{q.scope} · 家數依同日 R2 普通股行情</small></>:tab==='candles'?<>
    <nav aria-label="K 線週期">{frames.map(([id,label])=><button key={id} aria-pressed={id===frame} onClick={()=>setFrame(id)}>{label}</button>)}</nav>
    {chart?<><div className="ix-ma">{[5,10,20,60].map(n=><span key={n}>MA{n} {number(chart.analysis['m'+n]?.[hover??chart.bars.length-1])}</span>)}</div><CandleChart key={chart.id} data={chart} count={60} hoverIndex={hover} onHover={setHover} onViewport={setView} indexVolume/><IndexIndicators chart={chart} view={view}/></>:<small>此週期尚未取得 K 線</small>}
-  </>:<ChipHistoryPanel days={days} bars={daily?.bars??[]} spot={tab==='institutions'}/>}</div></dialog>;
+  </>:<ChipHistoryPanel days={days} bars={daily?.bars??[]} spot={tab==='institutions'} indexLabel={indexNames[market]}/>}</div></dialog>;
 }
 function indexInUrl(){
  const value=new URLSearchParams(location.search).get('index');

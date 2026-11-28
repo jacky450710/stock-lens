@@ -8,11 +8,11 @@ function dateKey(input:unknown){
 }
 const clockKey=(v:unknown)=>String(v??'').replace(/:/g,'').padStart(6,'0');
 
-export async function dailyIndexAmounts(market:MarketName, priorDate:string){
+export async function dailyIndexAmounts(market:MarketName, priorDate:string,signal?:AbortSignal){
  const target=dateKey(priorDate);
  const url=market==='TWSE'?'https://www.twse.com.tw/rwd/zh/afterTrading/FMTQIK?response=json&date='+target:
   'https://www.tpex.org.tw/openapi/v1/tpex_daily_trading_index';
- const doc=await readBatchJson(url);
+ const doc=await readBatchJson(url,512_000,signal);
  const result=new Map<string,number>();
  if(market==='TWSE'){
   const date=doc?.fields?.indexOf('日期'),amount=doc?.fields?.indexOf('成交金額');
@@ -25,11 +25,11 @@ export async function dailyIndexAmounts(market:MarketName, priorDate:string){
 
 // Cash per interval is the difference of two cumulative readings in the same session.
 // Never convert an index level times volume into TWD.
-export async function minuteIndexAmounts(market:MarketName,date:string){
+export async function minuteIndexAmounts(market:MarketName,date:string,signal?:AbortSignal){
  const target=dateKey(date);
  const url=market==='TWSE'?'https://www.twse.com.tw/rwd/zh/afterTrading/MI_5MINS?response=json&date='+target:
   'https://www.tpex.org.tw/www/zh-tw/afterTrading/tradingStatistics?response=json&date='+date.replaceAll('-','/');
- const doc=await readBatchJson(url);
+ const doc=await readBatchJson(url,512_000,signal);
  const amounts=new Map<string,number>();
  if(!doc)return amounts;
  for(const table of doc.tables??[doc]){

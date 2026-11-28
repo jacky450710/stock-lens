@@ -22,7 +22,11 @@ export const nasHash=async(b:Uint8Array)=>hex(await crypto.subtle.digest('SHA-25
 async function hmac(key:Uint8Array,text:string){return new Uint8Array(await crypto.subtle.sign('HMAC',await crypto.subtle.importKey('raw',new Uint8Array(key).buffer,{name:'HMAC',hash:'SHA-256'},false,['sign']),encoder.encode(text)));}
 export const nasR2Configured=(e:Record<string,unknown>)=>!!(e.STOCK_LENS_R2&&typeof (e.STOCK_LENS_R2 as any).get==='function')||!!(e.R2_ACCESS_KEY_ID&&e.R2_SECRET_ACCESS_KEY);
 type ObjectReadOptions={method?:'GET'|'HEAD';onResponse?:(path:string,response:Response)=>void;selectBody?:(body:ReadableStream<Uint8Array>)=>Promise<Uint8Array>};
-const maxObjectBytes=(path:string)=>path.endsWith('/fundamentals_latest.json')||path==='fundamentals_latest.json'?18_000_000:4_000_000;
+function maxObjectBytes(path:string){
+ const name=path.split('/').at(-1);
+ if(name==='market_chips_latest.json'||name==='premarket_latest.json')return 256_000;
+ return name==='fundamentals_latest.json'?18_000_000:4_000_000;
+}
 async function bindingRead(binding:any,path:string,options:ObjectReadOptions){
  const object=await (options.method==='HEAD'?binding.head(path):binding.get(path));if(!object)throw new NasReaderError('R2_NOT_FOUND',path,404);if(!Number.isSafeInteger(object.size)||object.size<0||object.size>maxObjectBytes(path))throw new NasReaderError('R2_SIZE_LIMIT',path,200);
  const headers=new Headers();if(object.uploaded)headers.set('Last-Modified',new Date(object.uploaded).toUTCString());headers.set('Content-Length',String(object.size));if(object.httpEtag)headers.set('ETag',object.httpEtag);options.onResponse?.(path,new Response(null,{status:200,headers}));if(options.method==='HEAD')return new Uint8Array();if(options.selectBody)return options.selectBody(object.body);const bytes=new Uint8Array(await object.arrayBuffer());if(bytes.length!==object.size)throw new NasReaderError('R2_SIZE_MISMATCH',path,200);return bytes;

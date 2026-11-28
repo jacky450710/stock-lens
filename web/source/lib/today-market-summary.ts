@@ -1,3 +1,4 @@
+import {boundedText} from './json-response';
 import {benchmarkFromCloses,type MarketBenchmark} from './market-strength';
 import {numberOrNull,validDate} from './data-integrity';
 export type IndexReading={date:string;close:number;changePoints?:number;changePercent:number;source:string};
@@ -48,9 +49,9 @@ export async function indexBenchmark(date:string,official?:IndexReading|null){
  const task=(async()=>{
   const end=Date.parse(date+'T16:00:00Z')/1000;
   const url='https://query1.finance.yahoo.com/v8/finance/chart/%5ETWII?interval=1d&period1='+String(end-75*86400)+'&period2='+String(end);
-  const response=await fetch(url,{headers:{Accept:'application/json','User-Agent':'Mozilla/5.0'},signal:AbortSignal.timeout(5000)});
+  const response=await fetch(url,{headers:{Accept:'application/json','User-Agent':'Mozilla/5.0'},signal:AbortSignal.timeout(5000),redirect:'manual'});
   if(!response.ok){await response.body?.cancel();return null;}
-  const value=benchmarkFromCloses(yahooIndexCloses(await response.json(),date),date,official);
+  const value=benchmarkFromCloses(yahooIndexCloses(JSON.parse(await boundedText(response,256_000)),date),date,official);
   if(value){if(benchmarkCache.size>=32)benchmarkCache.delete(benchmarkCache.keys().next().value!);benchmarkCache.set(key,value);}
   return value;
  })().catch(()=>null).finally(()=>pendingBenchmarks.delete(key));
@@ -58,8 +59,8 @@ export async function indexBenchmark(date:string,official?:IndexReading|null){
 }
 /** Read-only, bounded external requests. No cookie/token bootstrap, persistence or writes. */
 export async function readTodayMarketSummary(target:string,transport:typeof fetch=fetch):Promise<TodayMarketSummary>{
- if(!validDate(target))throw Error('MARKET_DATE_INVALID');const compact=target.replaceAll('-',''),errors:string[]=[];
- async function json(url:string,label:string){try{const r=await transport(url,{cache:'no-store',redirect:'manual',signal:AbortSignal.timeout(5000),headers:{Accept:'application/json','User-Agent':'Mozilla/5.0','Cache-Control':'no-cache'}});if(!r.ok){await r.body?.cancel();throw Error(label+'_HTTP_'+r.status);}return await r.json();}catch(e){errors.push(e instanceof Error&&/^[A-Z][A-Z0-9_]+$/.test(e.message)?e.message:label+'_UNAVAILABLE');return null;}}
+ if(!validDate(target))throw Error('MARKET_DATE_INVALID');const compact=target.replaceAll('-',''),errors:string[]=[],signal=AbortSignal.timeout(5000);
+ async function json(url:string,label:string){try{const r=await transport(url,{cache:'no-store',redirect:'manual',signal,headers:{Accept:'application/json','User-Agent':'Mozilla/5.0','Cache-Control':'no-cache'}});if(!r.ok){await r.body?.cancel();throw Error(label+'_HTTP_'+r.status);}return JSON.parse(await boundedText(r,256_000));}catch(e){errors.push(e instanceof Error&&/^[A-Z][A-Z0-9_]+$/.test(e.message)?e.message:label+'_UNAVAILABLE');return null;}}
  const [indexDoc,foreignDoc]=await Promise.all([json(`https://www.twse.com.tw/exchangeReport/FMTQIK?response=json&date=${compact}`,'TAIEX'),json(`https://www.twse.com.tw/fund/BFI82U?response=json&dayDate=${compact}&type=day`,'BFI82U')]);
  let index=indexDoc?parseTaiex(indexDoc,target):null;const foreign=foreignDoc?parseOfficialForeign(foreignDoc,target):null;
  if(index?.date!==target){const doc=await json('https://query1.finance.yahoo.com/v8/finance/chart/%5ETWII?interval=1d&range=1mo','TAIEX_YAHOO');const backup=doc?parseYahooTaiex(doc,target):null;if(backup&&(!index||backup.date>index.date))index=backup;}

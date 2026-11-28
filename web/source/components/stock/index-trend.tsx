@@ -2,7 +2,7 @@ import {useId,useState} from 'react';
 import type {IndexBar as Bar} from '@/lib/index-tape';
 
 const price=(n:number)=>n.toLocaleString('zh-TW',{minimumFractionDigits:2,maximumFractionDigits:2});
-const red='#ff856c', green='#45d7ac';
+const red='var(--ix-up)', green='var(--ix-down)';
 const minute=(bar:Bar)=>Number(bar.date.slice(11,13))*60+Number(bar.date.slice(14,16))-540;
 const ticks=[[0,'09:00'],[60,'10:00'],[120,'11:00'],[180,'12:00'],[240,'13:00'],[270,'13:30']] as const;
 export function IndexTrend({bars,previous,mini=false,interactive=false}:{bars:Bar[];previous:number|null;mini?:boolean;interactive?:boolean}){
@@ -33,14 +33,14 @@ export function IndexTrend({bars,previous,mini=false,interactive=false}:{bars:Ba
    <span>量 {focus.turnoverValue!=null?price(focus.turnoverValue/1e8)+' 億':useShares&&!focus.volumeBasisPending?focus.volume.toLocaleString()+' 股':useFive&&focus.fiveMinuteVolume!=null?focus.fiveMinuteVolume.toLocaleString()+' 股（5 分）':'—'}</span></div>}
   <svg viewBox={'0 0 400 '+(mini?110:240)} role="img" aria-label="盤中指數、昨收與成交量" onPointerDown={e=>{if(interactive)e.currentTarget.setPointerCapture(e.pointerId);locate(e);}} onPointerMove={locate} style={{touchAction:interactive?'pan-y':undefined}}>
    <defs>{[red,green].map((color,i)=><g key={color}><clipPath id={id+'c'+i}><rect x={left} y={i?mid:0} width={right-left} height={i?195-mid:mid}/></clipPath><linearGradient id={id+'g'+i} x1="0" y1={i?'1':'0'} x2="0" y2={i?'0':'1'}><stop stopColor={color} stopOpacity=".42"/><stop offset="1" stopColor={color} stopOpacity=".04"/></linearGradient></g>)}</defs>
-   {!mini&&<g stroke="#6b829c" opacity=".25">{ticks.map(([m])=><line key={m} x1={x(m)} x2={x(m)} y1="10" y2="218"/>)}{[18,57,96,135,173,218].map(v=><line key={v} x1={left} x2={right} y1={v} y2={v}/>)}</g>}
-   {previous!==null&&<g><line x1={left} x2={right} y1={mid} y2={mid} stroke="#9caec4" strokeDasharray="4 4"/>{!mini&&<text x={left-4} y={mid-4} textAnchor="end" fill="#c1ceda">昨收<tspan x={left-4} dy="12">{price(previous)}</tspan></text>}</g>}
-   {(previous===null?['#86bff3']:[red,green]).map((color,i)=><g key={color} clipPath={previous===null?undefined:'url(#'+id+'c'+i+')'}><path d={area} fill={previous===null?'none':'url(#'+id+'g'+i+')'}/><path d={curve} fill="none" stroke={color} strokeWidth={mini?2.5:1.7} vectorEffect="non-scaling-stroke"/></g>)}
-   {!mini&&<>{[[hi,highs.indexOf(hi),-5],[lo,lows.indexOf(lo),12]].map(([v,i,offset])=><text key={offset} x={Math.min(right-30,Math.max(left+30,x(minute(bars[i]))))} y={y(v)+offset} textAnchor="middle" fill="#e2eaf5">{offset<0?'高 ':'低 '}{price(v)}</text>)}
-   {maxVolume>0&&volumes.map((v,i)=>v!=null&&v>0?<rect key={bars[i].date} x={x(minute(bars[i]))} y={218-v/maxVolume*30} width={useFive?4:1.25} height={v/maxVolume*30} fill="#deb978"/>:null)}
-   <text x={left-4} y="213" textAnchor="end" fill="#d8ba84">{maxVolume?useShares?'成交股數':useFive?'5 分股數':'成交金額':'量 —'}</text>
-   {ticks.map(([m,label])=><text key={m} x={x(m)} y="236" textAnchor={m===270?'end':'middle'} fill="#adbed0">{label}</text>)}
-   {interactive&&<g><line x1={x(minute(focus))} x2={x(minute(focus))} y1="10" y2="218" stroke="#aab8c9" strokeDasharray="2 3"/><circle cx={x(minute(focus))} cy={y(focus.close)} r="3" fill="#fff"/></g>}</>}
+   {!mini&&<g stroke="var(--ix-line)">{ticks.map(([m])=><line key={m} x1={x(m)} x2={x(m)} y1="10" y2="218"/>)}{[18,57,96,135,173,218].map(v=><line key={v} x1={left} x2={right} y1={v} y2={v}/>)}</g>}
+   {previous!==null&&<g><line x1={left} x2={right} y1={mid} y2={mid} stroke="var(--text-secondary)" strokeDasharray="4 4"/>{!mini&&<text x={left-4} y={mid-4} textAnchor="end" fill="var(--text-secondary)">昨收<tspan x={left-4} dy="12">{price(previous)}</tspan></text>}</g>}
+   {(previous===null?['var(--mm-blue)']:[red,green]).map((color,i)=><g key={color} clipPath={previous===null?undefined:'url(#'+id+'c'+i+')'}><path d={area} fill={previous===null?'none':'url(#'+id+'g'+i+')'}/><path d={curve} fill="none" stroke={color} strokeWidth={mini?2.5:1.7} vectorEffect="non-scaling-stroke"/></g>)}
+   {!mini&&<>{[[hi,highs.indexOf(hi),-5],[lo,lows.indexOf(lo),12]].map(([v,i,offset])=><text key={offset} x={Math.min(right-30,Math.max(left+30,x(minute(bars[i]))))} y={y(v)+offset} textAnchor="middle" fill="var(--text-primary)">{offset<0?'高 ':'低 '}{price(v)}</text>)}
+   {maxVolume>0&&volumes.map((v,i)=>v!=null&&v>0?<rect key={bars[i].date} x={x(minute(bars[i]))} y={218-v/maxVolume*30} width={useFive?4:1.25} height={v/maxVolume*30} fill="var(--mm-amber)" opacity=".58"/>:null)}
+   <text x={left-4} y="213" textAnchor="end" fill="var(--text-secondary)">{maxVolume?useShares?'成交股數':useFive?'5 分股數':'成交金額':'量 —'}</text>
+   {ticks.map(([m,label])=><text key={m} x={x(m)} y="236" textAnchor={m===270?'end':'middle'} fill="var(--text-secondary)">{label}</text>)}
+   {interactive&&<g><line x1={x(minute(focus))} x2={x(minute(focus))} y1="10" y2="218" stroke="var(--text-secondary)" strokeDasharray="2 3"/><circle cx={x(minute(focus))} cy={y(focus.close)} r="3" fill="var(--text-primary)"/></g>}</>}
   </svg>
  </div>;
 }

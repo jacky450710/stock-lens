@@ -1,6 +1,6 @@
 import {smartScreenRead} from '../lib/smart-screen-source';
 import {analyticsReaderOptions} from '../lib/dashboard-reader-options';
-import {readTodayMarketSummary} from '../lib/today-market-summary';
+import {readCachedTodayMarketSummary} from '../lib/screen-market-source';
 import {validDate,latestCompletedDate} from '../lib/data-integrity';
 import {dashboardBatch,dashboardGeneration,dashboardRoots} from '../lib/nas-dashboard-source';
 import {withNasReadContext} from '../lib/nas-read-context';
@@ -37,7 +37,7 @@ const worker={
       const date=url.searchParams.get('date')||latestCompletedDate();
       if(request.method!=='GET')return jsonUtf8({errorCode:'MARKET_METHOD_REJECTED'},{status:405});
       if(!validDate(date)||date>latestCompletedDate())return jsonUtf8({errorCode:'MARKET_DATE_INVALID'},{status:400,headers:{'Cache-Control':'private, no-store'}});
-      const summary=await readTodayMarketSummary(date);console.info(JSON.stringify({event:'today_market_summary',requestedDate:date,indexDate:summary.index?.date,indexSource:summary.index?.source,indexChangePercent:summary.index?.changePercent,foreignDate:summary.foreign?.date,foreignSource:summary.foreign?.source,errors:summary.errors}));
+      const summary=await readCachedTodayMarketSummary(date);console.info(JSON.stringify({event:'today_market_summary',requestedDate:date,indexDate:summary.index?.date,indexSource:summary.index?.source,indexChangePercent:summary.index?.changePercent,foreignDate:summary.foreign?.date,foreignSource:summary.foreign?.source,errors:summary.errors}));
       return jsonUtf8(summary,{headers:{'Cache-Control':'private, no-store','CDN-Cache-Control':'no-store'}});
     }
     if(url.pathname==='/api/today-dashboard'||url.pathname==='/api/institutional-anomaly'&&!url.searchParams.has('symbol')){

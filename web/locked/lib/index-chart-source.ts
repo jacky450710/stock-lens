@@ -1,5 +1,6 @@
 import {dailyIndexAmounts,minuteIndexAmounts} from './index-turnover';
-import {batchMemo} from './screen-market-source';
+import {dashboardMemo} from './screen-market-source';
+import {boundedText} from './json-response';
 import {indexSymbols, type IndexInterval, type IndexTape, type IndexBar} from './index-tape';
 import type {MarketName} from './today-dashboard-model';
 import {taipeiStamp} from './index-tape';
@@ -13,11 +14,12 @@ const queries:Record<IndexInterval,string> = {
 export function readIndexChart(screen:string):Promise<IndexTape> {
  const [, market, interval] = screen.split('-') as [string,MarketName,IndexInterval];
  const symbol=indexSymbols[market];
- return batchMemo('index-turnover-v2:'+screen, async () => {
+ return dashboardMemo<IndexTape>(screen,interval==='tape'?120:180,async () => {
   const url='https://query1.finance.yahoo.com/v8/finance/chart/'+encodeURIComponent(symbol)+'?'+queries[interval];
-  const response=await fetch(url,{headers:{Accept:'application/json','User-Agent':'Mozilla/5.0'},signal:AbortSignal.timeout(6500)});
+  const deadline=AbortSignal.timeout(5000);
+  const response=await fetch(url,{headers:{Accept:'application/json','User-Agent':'Mozilla/5.0'},signal:deadline,redirect:'manual'});
   if(!response.ok){await response.body?.cancel();throw Error('INDEX_CHART_UNAVAILABLE');}
-  const result=(await response.json()).chart?.result?.[0], meta=result?.meta, q=result?.indicators?.quote?.[0];
+  const result=JSON.parse(await boundedText(response,650_000)).chart?.result?.[0], meta=result?.meta, q=result?.indicators?.quote?.[0];
   if(meta?.symbol!==symbol||!Array.isArray(result.timestamp)||!q)throw Error('INDEX_CHART_UNAVAILABLE');
   const bars:IndexBar[]=[];
   let time='';
@@ -37,14 +39,14 @@ export function readIndexChart(screen:string):Promise<IndexTape> {
   }
   if(!bars.length)throw Error('INDEX_NO_OBSERVATIONS');
   const asOf=time.slice(0,10);
-  if(interval==='daily'&&bars.length>=2){
-   const amounts=await dailyIndexAmounts(market,bars.at(-2)!.date).catch(()=>null);
+  if(!deadline.aborted&&interval==='daily'&&bars.length>=2){
+   const amounts=await dailyIndexAmounts(market,bars.at(-2)!.date,deadline).catch(()=>null);
    for(const bar of bars){const amount=amounts?.get(bar.date.replaceAll('-',''));if(amount!=null)bar.turnoverValue=amount;}
-  }else if(interval==='tape'){
+  }else if(!deadline.aborted&&interval==='tape'){
    const session=bars.filter(bar=>bar.date.startsWith(asOf));
    const [amounts,fiveMinute]=await Promise.all([
-    minuteIndexAmounts(market,asOf).catch(()=>null),
-    session.some(b=>b.volume>0)?null:fiveMinuteVolume(symbol,asOf).catch(()=>null),
+    minuteIndexAmounts(market,asOf,deadline).catch(()=>null),
+    session.some(b=>b.volume>0)?null:fiveMinuteVolume(symbol,asOf,deadline).catch(()=>null),
    ]);
    for(const bar of session){
     const minute=bar.date.slice(11,16);
@@ -59,11 +61,11 @@ export function readIndexChart(screen:string):Promise<IndexTape> {
  },v=>v?.bars?.length>0);
 }
 
-async function fiveMinuteVolume(symbol:string,day:string){
+async function fiveMinuteVolume(symbol:string,day:string,deadline:AbortSignal){
  const url='https://query2.finance.yahoo.com/v8/finance/chart/'+encodeURIComponent(symbol)+'?interval=5m&range=1d';
- const response=await fetch(url,{headers:{Accept:'application/json','User-Agent':'Mozilla/5.0'},signal:AbortSignal.timeout(2500)});
+ const response=await fetch(url,{headers:{Accept:'application/json','User-Agent':'Mozilla/5.0'},signal:AbortSignal.any([deadline,AbortSignal.timeout(2500)]),redirect:'manual'});
  if(!response.ok){await response.body?.cancel();return null;}
- const result=(await response.json()).chart?.result?.[0],volumes=result?.indicators?.quote?.[0]?.volume;
+ const result=JSON.parse(await boundedText(response,650_000)).chart?.result?.[0],volumes=result?.indicators?.quote?.[0]?.volume;
  const rows=new Map<string,number>();
  if(result?.meta?.symbol!==symbol||result.meta.dataGranularity!=='5m'||!Array.isArray(volumes))return rows;
  for(const [i,stamp] of (result.timestamp??[]).entries()){
