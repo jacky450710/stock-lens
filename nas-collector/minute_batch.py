@@ -1888,13 +1888,18 @@ def chip_date(value):
     return digits[:4] + '-' + digits[4:6] + '-' + digits[6:] if len(digits) == 8 else None
 
 
-def chip_table(doc, date):
+def twse_chip_tables(doc, date):
     if not isinstance(doc, dict) or doc.get('stat') != 'OK' or chip_date(doc.get('date')) != date:
-        return
+        return []
     tables = doc.get('tables') or [doc]
     if isinstance(doc.get('creditList'), list):
         tables = [*tables, {'fields':doc.get('creditFields', doc.get('fields', [])), 'data':doc['creditList']}]
-    for table in tables:
+    return [table for table in tables if isinstance(table, dict)
+            and (not table.get('date') or chip_date(table['date']) == date)]
+
+
+def chip_table(doc, date):
+    for table in twse_chip_tables(doc, date):
         fields = table.get('fields') or []
         for row in table.get('data') or []:
             yield dict(zip(fields, row))
@@ -1943,12 +1948,25 @@ def margin_chip_values(doc, date):
         for key in ('整戶擔保維持率', '整體融資維持率', '融資維持率'):
             if key in row and '證券代號' not in row:
                 result['maintenance'] = chip_number(str(row[key]).rstrip('%'))
+    if 'financingBalance' not in result:
+        for table in twse_chip_tables(doc, date):
+            statistics = next((row for row in table.get('data') or []
+                               if isinstance(row, list) and len(row) >= 6
+                               and chip_label(row[0]) in ('融資金額仟元', '融資金額千元')), None)
+            if statistics:
+                prior, today = map(chip_number, statistics[4:6])
+                if today is not None and math.isfinite(today) and today >= 0:
+                    result['financingBalance'] = today * 1000
+                    if prior is not None and math.isfinite(prior) and prior >= 0:
+                        result['financingChange'] = (today - prior) * 1000
+                break
     return result
 
 
 TPEX_CHIP_URLS = {
     'spot': 'https://www.tpex.org.tw/www/zh-tw/insti/summary',
     'margin': 'https://www.tpex.org.tw/www/zh-tw/margin/balance',
+    'prices': 'https://www.tpex.org.tw/www/zh-tw/afterTrading/dailyQuotes',
 }
 
 
@@ -2062,6 +2080,50 @@ def tpex_margin_chip_values(doc, date):
     return balances
 
 
+def chip_security_values(rows, symbol_index, value_index, *, lots=False):
+    values = {}
+    for row in rows:
+        if not isinstance(row, list) or len(row) <= max(symbol_index, value_index):
+            continue
+        symbol = chip_label(row[symbol_index]).upper()
+        if not re.fullmatch(r'[0-9][0-9A-Z]{3,7}', symbol):
+            continue
+        value = chip_number(row[value_index])
+        if value is not None and math.isfinite(value) and value > 0 and (not lots or value.is_integer()):
+            values[symbol] = value
+    return values
+
+
+def financing_positions(market, report, date):
+    if market == 'TPEx':
+        return chip_security_values(tpex_chip_table(report, date).get('data') or [], 0, 6, lots=True)
+    for table in twse_chip_tables(report, date):
+        fields = [chip_label(field) for field in table.get('fields') or []]
+        if len(fields) >= 10 and fields[0] in ('代號', '股票代號', '證券代號'):
+            return chip_security_values(table.get('data') or [], 0, 6, lots=True)
+    return {}
+
+
+def market_chip_closes(market, report, date):
+    if market == 'TPEx':
+        return chip_security_values(tpex_chip_table(report, date).get('data') or [], 0, 2)
+    for table in twse_chip_tables(report, date):
+        fields = [chip_label(field) for field in table.get('fields') or []]
+        if '證券代號' in fields and '收盤價' in fields:
+            return chip_security_values(table.get('data') or [], fields.index('證券代號'), fields.index('收盤價'))
+    return {}
+
+
+def financing_maintenance(balance, positions, closes):
+    if balance is None or not math.isfinite(balance) or balance <= 0:
+        return None
+    matched = positions.keys() & closes.keys()
+    if not matched:
+        return None
+    collateral = math.fsum(positions[code] * 1000 * closes[code] for code in matched)
+    return round(collateral / balance * 100, 2)
+
+
 TAIFEX_CSV_BASE = 'https://www.taifex.com.tw/cht/3/'
 TAIFEX_PRODUCTS = {'臺股期貨': 'TX', '小型臺指期貨': 'MTX', '微型臺指期貨': 'TMF'}
 TAIFEX_INVESTORS = ('自營商', '投信', '外資及陸資')
@@ -2163,12 +2225,14 @@ def chip_history_requests(market, date):
         compact = date.replace('-', '')
         return {
             'spot': ('https://www.twse.com.tw/fund/BFI82U?response=json&type=day&dayDate='+compact, None),
-            'margin': ('https://www.twse.com.tw/rwd/zh/marginTrading/MI_MARGN?response=json&selectType=MS&date='+compact, None),
+            'margin': ('https://www.twse.com.tw/rwd/zh/marginTrading/MI_MARGN?response=json&selectType=ALL&date='+compact, None),
+            'prices': ('https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?response=json&type=ALLBUT0999&date='+compact, None),
         }
     form = {'date': date.replace('-', '/'), 'response': 'json'}
     return {
         'spot': (TPEX_CHIP_URLS['spot'], {'type': 'Daily', **form}),
         'margin': (TPEX_CHIP_URLS['margin'], form),
+        'prices': (TPEX_CHIP_URLS['prices'], form),
     }
 
 
@@ -2191,40 +2255,57 @@ def collect_chip_history(db, sessions, today, read):
     for market, values in today.items():
         save(market, sessions[market][-1], values)
     jobs = []
-    required = {'spot':('foreign','dealer','trust','total'), 'margin':('financingBalance','financingChange','shortBalance','shortChange')}
+    required = {'spot':('foreign','dealer','trust','total'),
+                'margin':('financingBalance','financingChange','shortBalance','shortChange','maintenance')}
     windows = {market: days[-30:] for market, days in sessions.items()}
     for date in sorted({date for days in windows.values() for date in days}, reverse=True):
         for market, days in windows.items():
             if date not in days:
                 continue
             available = saved.get((market,date), {})
-            for kind, (url, form) in chip_history_requests(market,date).items():
-                if all(available.get(key) is not None for key in required[kind]):
+            for kind, fields in required.items():
+                if all(available.get(key) is not None for key in fields):
                     continue
-                if market == 'TWSE' and date == days[-1] and today.get(market):  # fetched with current reports
-                    continue
-                jobs.append((market,date,kind,url,form))
+                if kind == 'spot' and market == 'TWSE' and date == days[-1] and today.get(market):
+                    continue  # fetched with the current TWSE cash report
+                jobs.append((market, date, kind, available.get('maintenance') is None))
     deadline = time.monotonic()+105
-    pace = Lock()
-    next_tpex_request = time.monotonic()
+    pace = {market: Lock() for market in sessions}
+    next_request = dict.fromkeys(sessions, time.monotonic())
     parsers = {
         'TWSE': {'spot': spot_chip_values, 'margin': margin_chip_values},
         'TPEx': {'spot': tpex_spot_chip_values, 'margin': tpex_margin_chip_values},
     }
 
-    def fetch(job):
-        nonlocal next_tpex_request
-        market,date,kind,url,form = job
-        if market == 'TPEx':
-            with pace:
-                if next_tpex_request >= deadline or time.monotonic() >= deadline:
-                    return market,date,{}
-                time.sleep(max(0, next_tpex_request-time.monotonic()))
-                next_tpex_request = time.monotonic()+0.45
+    def read_dated(market, date, kind):
+        with pace[market]:
+            if max(time.monotonic(), next_request[market]) >= deadline:
+                return None
+            delay = next_request[market] - time.monotonic()
+            if delay > 0:
+                time.sleep(delay)
+            next_request[market] = time.monotonic() + 0.45
         if time.monotonic() >= deadline:
-            return market,date,{}
-        _,doc = read((kind,url),form)
-        return market,date,parsers[market][kind](doc or {},date)
+            return None
+        url, form = chip_history_requests(market, date)[kind]
+        _, doc = read((kind, url), form)
+        return doc
+
+    def fetch(job):
+        market, date, kind, need_maintenance = job
+        doc = read_dated(market, date, kind) or {}
+        values = parsers[market][kind](doc, date)
+        if kind == 'margin':
+            values.pop('maintenance', None)
+            balance = values.get('financingBalance')
+            if need_maintenance and balance is not None and math.isfinite(balance) and balance > 0:
+                positions = financing_positions(market, doc, date)
+                if positions:
+                    prices = read_dated(market, date, 'prices')
+                    ratio = financing_maintenance(balance, positions, market_chip_closes(market, prices, date))
+                    if ratio is not None:
+                        values['maintenance'] = ratio
+        return market, date, values
 
     with ThreadPoolExecutor(max_workers=3) as pool:
         for task in as_completed(pool.submit(fetch,job) for job in jobs):
@@ -2336,7 +2417,6 @@ def export_market_chips(store, root, meta, dates, api, market_dates=None):
     sessions = market_dates or {market:dates for market in MARKETS}
     otc_date = sessions['TPEx'][-1]
     urls = {'spot':'https://www.twse.com.tw/fund/BFI82U?response=json&type=day&dayDate='+compact,
-            'margin':'https://www.twse.com.tw/rwd/zh/marginTrading/MI_MARGN?response=json&selectType=MS&date='+compact,
             'taiexIndex':'https://www.twse.com.tw/rwd/zh/afterTrading/FMTQIK?response=json&date='+compact}
     http = api['HTTP'](store.raw_dir, timeout=7)
     http.allowed = set(http.allowed) | {'www.taifex.com.tw'}
@@ -2367,8 +2447,6 @@ def export_market_chips(store, root, meta, dates, api, market_dates=None):
               if key in ('foreign', 'trust', 'dealer', 'total', 'financingBalance', 'financingChange',
                          'shortBalance', 'shortChange', 'maintenance')}
     values.update(spot_chip_values(docs['spot'] or {}, target))
-    values.update(margin_chip_values(docs['margin'] or {}, target))
-    history[target] = values
     indices = {}
     report = docs['taiexIndex']
     records = [dict(zip(report.get('fields', []), row)) for row in report.get('data', [])] if isinstance(report, dict) else []
@@ -2398,6 +2476,9 @@ def export_market_chips(store, root, meta, dates, api, market_dates=None):
             turnover[market] = sum(amounts)
     series = collect_chip_history(store.db,sessions,
                                   {'TWSE':values if sessions['TWSE'][-1]==target else {}},read)
+    if series['TWSE'][-1]['date'] == target:
+        values.update({key: value for key, value in series['TWSE'][-1].items() if key != 'date'})
+    history[target] = values
     api['write'](history_path, api['encoded']({d:history[d] for d in sorted(history)[-30:]}))
     return {**meta, 'documentType':'market-chips', 'values':{**values, **futures},
             'futuresTradeDate':futures_date, 'putCallTradeDate':put_call_date,

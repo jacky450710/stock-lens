@@ -66,7 +66,7 @@ class TpexChipHistoryTest(unittest.TestCase):
     def test_sqlite_retries_each_missing_field_and_skips_complete_dates(self):
         dates = ['2026-11-23', '2026-11-24', '2026-11-25', '2026-11-26', DATE]
         missing = ['financingBalance', 'financingChange', 'shortChange', 'total']
-        complete = {**EXPECTED_SPOT, **EXPECTED_MARGIN}
+        complete = {**EXPECTED_SPOT, **EXPECTED_MARGIN, 'maintenance': 148.33}
         calls = []
 
         def read(pair, form):

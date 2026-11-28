@@ -204,7 +204,7 @@ docker compose build collector
 
 將本版 `minute_batch.py` 與 `install-minute-batch.py` 放回原收集器目錄，執行 `python3 install-minute-batch.py .` 和 `docker compose build collector` 一次。原 17:30 工作的 `export` 會產生 `data/market_chips_latest.json`，沿用既有 manifest、雜湊驗證與 Cloud Sync 交接至 `r2-sync/nas-v036/generations/{generationId}/market_chips_latest.json`。執行主機端的 `sh run.sh export` 或 `sh run.sh run` 時亦會交接至 `r2-sync/market_chips_latest.json`。
 
-BFI82U 與 MI_MARGN 的金額統一存為元，融券變動為張。指數成交金額來自 FMTQIK 與 FinMind 櫃買日成交資料；亦保留前一交易日普通股成交金額合計供相同口徑回退。融資維持率僅在來源明列時顯示。NAS 的 `data/market_chips_history.json` 留存最近 30 筆現貨資料。
+BFI82U 與 MI_MARGN 的金額統一存為元，融券變動為張。指數成交金額來自 FMTQIK 與 FinMind 櫃買日成交資料；亦保留前一交易日普通股成交金額合計供相同口徑回退。融資維持率依同日收盤與融資明細計算。NAS 的 `data/market_chips_history.json` 留存最近 30 筆現貨資料。
 
 台指期籌碼改用期交所官方 CSV 下載端點，以表單 POST 查詢並以 CP950 解碼。
 
@@ -224,6 +224,8 @@ BFI82U 與 MI_MARGN 的金額統一存為元，融券變動為張。指數成交
 
 更新 `minute_batch.py` 與 `install-minute-batch.py` 後，在既有收集器目錄執行 `python3 install-minute-batch.py .`、`docker compose build collector`。下一次 `sh run.sh export` 會依各市場交易日曆回補最近 30 個交易日，沿用 SQLite 的 `market_chip_sessions`。完整的日期直接續用；暫時缺報的資料來源於下次匯出續抓。
 
-上市沿用 BFI82U 和 MI_MARGN。上櫃使用櫃買中心的 `/www/zh-tw/insti/summary` 與 `/www/zh-tw/margin/balance`，以表單 POST 查指定日期，請求起始間隔至少 0.45 秒。法人優先採官方外資及陸資合計，若該列缺漏才加總兩筆外資分項。資券採報表摘要或合計列；融資金額換算為元，融券餘額維持張數，單日變動依當日餘額減前日餘額。融資維持率僅收錄交易所明列的百分比。
+上市沿用 BFI82U 和 MI_MARGN。上櫃使用櫃買中心的 `/www/zh-tw/insti/summary` 與 `/www/zh-tw/margin/balance`，以表單 POST 查指定日期，請求起始間隔至少 0.45 秒。法人優先採官方外資及陸資合計，若該列缺漏才加總兩筆外資分項。資券採報表摘要或合計列。融資金額換算為元，融券餘額維持張數，單日變動依當日餘額減前日餘額。
+
+融資維持率以同日市場融資餘額為分母，分子為有收盤價的各證券融資張數乘 1,000 股及收盤價後加總，涵蓋 ETF。上市使用 MI_INDEX 全市場行情與 MI_MARGN `selectType=ALL`，上櫃以 POST 讀取 `/www/zh-tw/afterTrading/dailyQuotes` 及 `/www/zh-tw/margin/balance`。百分比四捨五入至小數兩位，以 `maintenance` 保存並匯出。只有缺值的日期會補抓行情，分母或行情暫缺時保留空白並於下次續抓。
 
 `market_chips_latest.json` 分別輸出 `historyByMarket.TWSE` 與 `historyByMarket.TPEx`。兩站共用同一份資料欄位，圖表可拖曳檢視 30 日並連動查價，表格列出近十日。未取得的欄位留空，沿用既有 R2 同步目錄與排程。

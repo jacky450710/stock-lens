@@ -158,6 +158,12 @@ def install(base):
             else:
                 headers['Accept']='text/csv,application/octet-stream'""")
 
+    tpex_quotes_post = "'https://www.tpex.org.tw/www/zh-tw/afterTrading/dailyQuotes'"
+    if tpex_quotes_post not in text[text.index('tpex_json_endpoints='):text.index('if data is not None or url not in csv_endpoints+tpex_json_endpoints')]:
+        replace("'https://www.tpex.org.tw/www/zh-tw/margin/balance')",
+                "'https://www.tpex.org.tw/www/zh-tw/margin/balance',\n"
+                "                                 " + tpex_quotes_post + ")")
+
     old_daily_call = 'minute_batch.export_daily_technicals(store,meta,globals())'
     if old_daily_call in text:
         replace(old_daily_call, 'minute_batch.export_daily_technicals(store,meta,globals(),market_dates)')

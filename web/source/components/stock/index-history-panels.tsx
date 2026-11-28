@@ -149,10 +149,11 @@ export function ChipHistoryPanel({days,bars,spot,indexLabel}:{days:ChipDay[];bar
    <div className="ix-legend">
     {spot&&<span>{known.length} 日累計 <b>{known.length?sign(known.reduce((sum,amount)=>sum+amount,0)):'—'}</b></span>}
     {balance&&<span>餘額 <b>{fmt(bs[index],digits)}</b></span>}
-    <b className={delta?colour(v):''}>{delta?spot?'當日 ':'變動 ':''}{delta?sign(v,digits):fmt(v)} {col.unit}</b>
+    {delta?<b className={colour(v)}>{spot?'當日 ':'變動 '}{sign(v,digits)} {col.unit}</b>:
+     <b title="當日收盤計算的融資證券市值 ÷ 市場融資餘額">{valid(v)?fmt(v)+'%':'—'}</b>}
    </div>
    <div {...gestureProps} aria-label={col.label+'，左右檢視歷史'}>
-    <MiniPlot label={col.label} bars={delta?vs:undefined} lines={balance?[{values:bs,color:gold}]:delta?[]:[{values:vs,color:blue}]} separate={!!balance} focus={focus}/>
+    <MiniPlot label={delta?col.label:col.label+'（%）'} bars={delta?vs:undefined} lines={balance?[{values:bs,color:gold}]:delta?[]:[{values:vs,color:blue}]} separate={!!balance} focus={focus}/>
    </div>
    <Dates days={visible}/>
   </section>;
