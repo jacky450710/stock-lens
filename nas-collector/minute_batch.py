@@ -2094,15 +2094,112 @@ def collect_chip_history(db, sessions, today, read):
     return {m:[{'date':d, **saved.get((m,d), {})} for d in days[-30:]] for m,days in sessions.items()}
 
 
+def tpex_index_bar(date, prices, through, volume=None, turnover=None, previous=None):
+    date = chip_date(date)
+    if not date or date > through:
+        return None
+    try:
+        dt.date.fromisoformat(date)
+    except ValueError:
+        return None
+    op, high, low, close = map(chip_number, prices)
+    if not all(value is not None and math.isfinite(value) and value > 0 for value in (op, high, low, close)):
+        return None
+    if low > min(op, close) or high < max(op, close):
+        return None
+    volume, turnover, previous = map(chip_number, (volume, turnover, previous))
+    valid_volume = volume is not None and math.isfinite(volume) and volume >= 0 and volume.is_integer()
+    return {'date': date, 'open': op, 'high': high, 'low': low, 'close': close,
+            'volume': int(volume) if valid_volume else 0, 'volumeBasisPending': not valid_volume,
+            'turnoverValue': turnover if turnover is not None and math.isfinite(turnover) and turnover >= 0 else None,
+            'previousClose': previous if previous is not None and math.isfinite(previous) and previous > 0 else None}
+
+
+def tpex_index_publication(finmind, official, mis, through, retained=()):
+    bars = {}
+
+    def save(bar):
+        if not bar:
+            return
+        old = bars.get(bar['date'], {})
+        if bar['volumeBasisPending'] and old.get('volumeBasisPending') is False:
+            bar.update(volume=old['volume'], volumeBasisPending=False)
+        for field in ('turnoverValue', 'previousClose'):
+            if bar[field] is None:
+                bar[field] = old.get(field)
+        bars[bar['date']] = bar
+
+    for row in retained:
+        save(tpex_index_bar(row.get('date'), [row.get(key) for key in ('open','high','low','close')], through,
+                            None if row.get('volumeBasisPending') else row.get('volume'),
+                            row.get('turnoverValue'), row.get('previousClose')))
+    if isinstance(finmind, dict) and str(finmind.get('status')) == '200' and isinstance(finmind.get('data'), list):
+        for row in finmind['data'][:550]:
+            if isinstance(row, dict) and row.get('stock_id') in (None, '', 'TPEx'):
+                save(tpex_index_bar(row.get('date'), [row.get(key) for key in ('open','max','min','close')],
+                                    through, row.get('Trading_Volume'), row.get('Trading_money')))
+    mis_rows = mis.get('msgArray') if isinstance(mis, dict) else None
+    if isinstance(mis_rows, list) and mis_rows and isinstance(mis_rows[0], dict):
+        row = mis_rows[0]
+        if row.get('ch') in (None, '', 'o00.tw') and row.get('ex') in (None, '', 'otc'):
+            bar = tpex_index_bar(row.get('d'), [row.get(key) for key in ('o','h','l','z')], through, previous=row.get('y'))
+            # The end-of-day exporter supplements today's missing candle. A stale MIS
+            # row can still supply its own day's reference without regressing OHLC.
+            if bar and bar['date'] in bars:
+                old = bars[bar['date']]
+                if old['previousClose'] is None:
+                    old['previousClose'] = bar['previousClose']
+            else:
+                save(bar)
+    for row in official[:370] if isinstance(official, list) else []:
+        if not isinstance(row, dict):
+            continue
+        close, change = chip_number(row.get('Close')), chip_number(row.get('Change'))
+        reference = close - change if close is not None and change is not None else None
+        save(tpex_index_bar(row.get('Date'), [row.get(key) for key in ('Open','High','Low','Close')], through,
+                            previous=reference))
+    return [bars[date] for date in sorted(bars)[-500:]]
+
+
+def read_tpex_index_publication(store, root, through, api, pool):
+    year, month, _ = map(int, through.split('-'))
+    start_year, start_month = divmod(year * 12 + month - 1 - 18, 12)
+    query = urllib.parse.urlencode({'dataset':'TaiwanStockPrice', 'data_id':'TPEx',
+                                   'start_date':f'{start_year}-{start_month+1:02d}-01'})
+    urls = [
+        'https://api.finmindtrade.com/api/v4/data?' + query,
+        'https://www.tpex.org.tw/openapi/v1/tpex_index',
+        'https://mis.twse.com.tw/stock/api/getStockInfo.jsp?ex_ch=otc_o00.tw&json=1',
+    ]
+    http = api['HTTP'](store.raw_dir, timeout=5, max_bytes=192_000)
+    http.allowed = set(http.allowed) | {'api.finmindtrade.com', 'mis.twse.com.tw'}
+
+    def read(url):
+        try:
+            raw, receipt = http.read(url)
+            return api['official_json'](raw, receipt)
+        except (OSError, ValueError, api['Invalid']) as error:
+            print('TPEx index:', urllib.parse.urlsplit(url).hostname, type(error).__name__)
+            return None
+
+    old = root/'market_chips_latest.json'
+    try:
+        retained = json.loads(old.read_bytes()).get('indexDaily', {}).get('TPEx', [])
+    except (OSError, ValueError):
+        retained = []
+    return tpex_index_publication(*pool.map(read, urls), through, retained)
+
+
 def export_market_chips(store, root, meta, dates, api, market_dates=None):
     from concurrent.futures import ThreadPoolExecutor
     target, prior = dates[-1], dates[-2]
     compact = target.replace('-', '')
+    sessions = market_dates or {market:dates for market in MARKETS}
+    otc_date = sessions['TPEx'][-1]
     urls = {'spot':'https://www.twse.com.tw/fund/BFI82U?response=json&type=day&dayDate='+compact,
             'margin':'https://www.twse.com.tw/rwd/zh/marginTrading/MI_MARGN?response=json&selectType=MS&date='+compact,
             'tpexSpot':'https://www.tpex.org.tw/openapi/v1/tpex_3insti_summary',
             'tpexMargin':'https://www.tpex.org.tw/openapi/v1/tpex_mainboard_margin_balance',
-            'tpexIndex':'https://www.tpex.org.tw/openapi/v1/tpex_daily_trading_index',
             'taiexIndex':'https://www.twse.com.tw/rwd/zh/afterTrading/FMTQIK?response=json&date='+compact}
     http = api['HTTP'](store.raw_dir, timeout=7)
     http.allowed = set(http.allowed) | {'www.taifex.com.tw'}
@@ -2125,6 +2222,7 @@ def export_market_chips(store, root, meta, dates, api, market_dates=None):
     with ThreadPoolExecutor(max_workers=3) as pool:
         futures_date, put_call_date, futures = taifex_futures(target, read_csv, pool)
         docs = dict(pool.map(read, urls.items()))
+        otc_bars = read_tpex_index_publication(store, root, otc_date, api, pool)
     history_path = root/'market_chips_history.json'
     history = json.loads(history_path.read_bytes()) if history_path.exists() else {}
     # Retain cash reports for re-exports. Older entries can contain the retired TAIFEX fields.
@@ -2135,31 +2233,32 @@ def export_market_chips(store, root, meta, dates, api, market_dates=None):
     values.update(margin_chip_values(docs['margin'] or {}, target))
     history[target] = values
     indices = {}
-    for market, name in [('TWSE','taiexIndex'), ('TPEx','tpexIndex')]:
-        report = docs[name]
-        if market == 'TWSE':
-            records = [dict(zip(report.get('fields', []), row)) for row in report.get('data', [])] if isinstance(report, dict) else []
-        else:
-            records = report if isinstance(report, list) else []
-        selected = {}
-        for record in records:
-            day = chip_date(record.get('日期', record.get('Date')))
-            if day not in (target, prior):
-                continue
-            close = chip_number(record.get('發行量加權股價指數', record.get('TPExIndex')))
-            amount = chip_number(record.get('成交金額', record.get('TradeAmount')))
-            points = chip_number(record.get('漲跌點數', record.get('Change')))
-            selected[day] = {'close':close,'change':points,'turnover':amount,'date':day}
-        if target in selected:
-            indices[market] = {**selected[target], 'previousTurnover':selected.get(prior, {}).get('turnover')}
+    report = docs['taiexIndex']
+    records = [dict(zip(report.get('fields', []), row)) for row in report.get('data', [])] if isinstance(report, dict) else []
+    selected = {}
+    for record in records:
+        day = chip_date(record.get('日期'))
+        if day not in (target, prior):
+            continue
+        selected[day] = {'date':day, 'close':chip_number(record.get('發行量加權股價指數')),
+                         'change':chip_number(record.get('漲跌點數')), 'turnover':chip_number(record.get('成交金額'))}
+    if target in selected:
+        indices['TWSE'] = {**selected[target], 'previousTurnover':selected.get(prior, {}).get('turnover')}
+    if otc_bars:
+        current = otc_bars[-1]
+        calendar = sessions['TPEx']
+        previous_day = next((day for day in reversed(calendar) if day < current['date']), None)
+        previous_bar = next((bar for bar in reversed(otc_bars[:-1]) if bar['date'] == previous_day), {})
+        reference = current['previousClose'] or previous_bar.get('close')
+        indices['TPEx'] = {**current, 'previousClose':reference,
+                           'change':round(current['close']-reference, 8) if reference else None,
+                           'turnover':current['turnoverValue'], 'previousTurnover':previous_bar.get('turnoverValue')}
     turnover = {}
     for market in MARKETS:
         rows = store.db.execute("SELECT data FROM quotes WHERE market=? AND date=? AND (source IS NULL OR source NOT GLOB 'YAHOO_DAILY_BACKFILL:*')", (market, prior))
         amounts = [chip_number(json.loads(row[0]).get('turnover')) for row in rows]
         if amounts and all(amount is not None for amount in amounts):
             turnover[market] = sum(amounts)
-    sessions = market_dates or {market:dates for market in MARKETS}
-    otc_date = sessions['TPEx'][-1]
     otc_rows = [row for row in docs['tpexSpot'] or [] if isinstance(row,dict) and chip_date(row.get('Date'))==otc_date]
     otc_spot = spot_chip_values({'stat':'OK','date':otc_date,'fields':['單位名稱','買賣差額'],
                                'data':[[r.get('Investor'),r.get('Net')] for r in otc_rows]}, otc_date)
@@ -2174,7 +2273,8 @@ def export_market_chips(store, root, meta, dates, api, market_dates=None):
     api['write'](history_path, api['encoded']({d:history[d] for d in sorted(history)[-30:]}))
     return {**meta, 'documentType':'market-chips', 'values':{**values, **futures},
             'futuresTradeDate':futures_date, 'putCallTradeDate':put_call_date,
-            'previousDate':prior, 'previousTurnover':turnover, 'indices':indices, 'historyByMarket':series}
+            'previousDate':prior, 'previousTurnover':turnover, 'indices':indices,
+            'indexDaily':{'TPEx':otc_bars}, 'historyByMarket':series}
 
 
 if __name__ == '__main__':

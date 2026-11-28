@@ -204,7 +204,7 @@ docker compose build collector
 
 將本版 `minute_batch.py` 與 `install-minute-batch.py` 放回原收集器目錄，執行 `python3 install-minute-batch.py .` 和 `docker compose build collector` 一次。原 17:30 工作的 `export` 會產生 `data/market_chips_latest.json`，沿用既有 manifest、雜湊驗證與 Cloud Sync 交接至 `r2-sync/nas-v036/generations/{generationId}/market_chips_latest.json`。執行主機端的 `sh run.sh export` 或 `sh run.sh run` 時亦會交接至 `r2-sync/market_chips_latest.json`。
 
-BFI82U 與 MI_MARGN 的金額統一存為元，融券變動為張。指數成交金額來自 FMTQIK 與櫃買日成交量值表；亦保留前一交易日普通股成交金額合計供相同口徑回退。融資維持率僅在來源明列時顯示。NAS 的 `data/market_chips_history.json` 留存最近 30 筆現貨資料。
+BFI82U 與 MI_MARGN 的金額統一存為元，融券變動為張。指數成交金額來自 FMTQIK 與 FinMind 櫃買日成交資料；亦保留前一交易日普通股成交金額合計供相同口徑回退。融資維持率僅在來源明列時顯示。NAS 的 `data/market_chips_history.json` 留存最近 30 筆現貨資料。
 
 台指期籌碼改用期交所官方 CSV 下載端點，以表單 POST 查詢並以 CP950 解碼。
 
@@ -213,6 +213,12 @@ BFI82U 與 MI_MARGN 的金額統一存為元，融券變動為張。指數成交
 - `pcRatioDown` 取最近有效的「買賣權未平倉量比率%」。新欄位 `values.putCallOpenInterest` 與舊的成交量比欄位獨立，兩站只以新欄位顯示 Put/Call Ratio。
 
 匯出分別附上 `futuresTradeDate` 與 `putCallTradeDate`。前期或分母缺報時，單日變動或多空比保持空白。原 17:30 排程會隨下一次匯出交接新版資料。
+
+### 櫃買指數歷史
+
+`export` 將 FinMind 的 `TaiwanStockPrice`（`data_id=TPEx`，往前 18 個月）寫入 `market_chips_latest.json` 的 `indexDaily.TPEx` 與 `indices.TPEx`。同日期以櫃買中心 `tpex_index` 的開高低收為準，並保留 FinMind 公布的成交股數與金額。TWSE MIS 的 `otc_o00.tw` 補最新交易日與昨收。若來源暫時失敗，匯出使用本地已保存的有效日線，保留各筆實際交易日。沿用既有安裝器與同步路徑。
+
+網站可即時讀取同三個來源，並用 R2 的日線備援。走勢圖顯示最近至多 20 個已完成交易日的收盤，日 K 合成週 K 和月 K。漲跌與漲跌停家數由 R2 同日上櫃普通股行情計算；同日快照尚未到齊時，顯示最近可用的上櫃家數與其交易日。
 
 ### 指數詳情的法人與資券歷史
 

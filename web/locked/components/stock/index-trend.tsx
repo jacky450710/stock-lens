@@ -44,3 +44,50 @@ export function IndexTrend({bars,previous,mini=false,interactive=false}:{bars:Ba
   </svg>
  </div>;
 }
+
+
+export function DailyIndexTrend({bars,mini=false}:{bars:Bar[];mini?:boolean}){
+ const [focusDay,setFocusDay]=useState('');
+ // Only completed daily closes form the fallback trend; live OHLC is in the quote card.
+ const recent=bars.filter(bar=>!bar.provisional).slice(-20);
+ if(!recent.length)return <small className="ix-empty">{mini?'—':'近期收盤資料尚未取得'}</small>;
+ const points=recent.map(bar=>bar.close),low=Math.min(...points),high=Math.max(...points);
+ const selected=recent.findIndex(bar=>bar.date===focusDay);
+ const index=selected<0?recent.length-1:selected,focus=recent[index];
+ const previous=focus.previousClose??recent[index-1]?.close;
+ const change=previous!=null?focus.close-previous:null;
+ const width=400,height=mini?92:180,pad=mini?8:24;
+ const x=(i:number)=>recent.length===1?width/2:pad+(width-2*pad)*i/(recent.length-1);
+ const y=(value:number)=>high===low?height/2:14+(height-36)*(high-value)/(high-low);
+ const trace=recent.map((bar,i)=>(i?'L':'M')+x(i)+' '+y(bar.close)).join(' ');
+ const period=`近 ${recent.length} 個交易日收盤`;
+
+ function locate(event:React.PointerEvent<SVGSVGElement>){
+  if(mini)return;
+  const matrix=event.currentTarget.getScreenCTM();
+  if(!matrix)return;
+  const point=event.currentTarget.createSVGPoint();
+  point.x=event.clientX;point.y=event.clientY;
+  const offset=(point.matrixTransform(matrix.inverse()).x-pad)/(width-2*pad);
+  const slot=Math.max(0,Math.min(recent.length-1,Math.round(offset*(recent.length-1))));
+  setFocusDay(recent[slot].date);
+ }
+ return <div className={'ix-trend ix-daily-trend'+(mini?' ix-mini':'')}>
+  <small title={period}>{mini?`近 ${recent.length} 日收盤`:period}</small>
+  {!mini&&<div className="ix-readout">
+   <time>{focus.date}</time><span>收盤 <b>{price(focus.close)}</b></span>
+   {change!==null&&previous&&<b className={change>0?'ix-up':change<0?'ix-down':''}>{change>0?'+':''}{price(change)}（{change>0?'+':''}{price(change/previous*100)}%）</b>}
+  </div>}
+  <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={period}
+   style={{touchAction:mini?undefined:'pan-y'}} onPointerMove={locate}
+   onPointerDown={e=>{if(!mini)e.currentTarget.setPointerCapture(e.pointerId);locate(e);}}>
+   {!mini&&[14,50,86,122,158].map(level=><line key={level} x1={pad} x2={width-pad} y1={level} y2={level} stroke="var(--ix-line)"/>)}
+   <path d={trace} fill="none" stroke="var(--mm-blue)" strokeWidth={mini?2.25:1.75} vectorEffect="non-scaling-stroke"/>
+   {!mini&&<line x1={x(index)} x2={x(index)} y1={14} y2={158} stroke="var(--text-secondary)" strokeDasharray="3 3"/>}
+   <circle cx={x(index)} cy={y(focus.close)} r={mini?5:3} fill="var(--mm-blue)"/>
+   {!mini&&[0,Math.floor(recent.length/2),recent.length-1].filter((i,j,all)=>all.indexOf(i)===j)
+    .map(i=><text key={i} x={x(i)} y={176} textAnchor={i===0?'start':i===recent.length-1?'end':'middle'}
+      fill="var(--text-secondary)">{recent[i].date.slice(5).replace('-','/')}</text>)}
+  </svg>
+ </div>;
+}

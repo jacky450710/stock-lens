@@ -1,3 +1,4 @@
+import {readTpexDaily} from './index-tpex-source';
 import {dailyIndexAmounts,minuteIndexAmounts} from './index-turnover';
 import {dashboardMemo} from './screen-market-source';
 import {boundedText} from './json-response';
@@ -13,6 +14,11 @@ const queries:Record<IndexInterval,string> = {
 
 export function readIndexChart(screen:string):Promise<IndexTape> {
  const [, market, interval] = screen.split('-') as [string,MarketName,IndexInterval];
+ if(market==='TPEx'){
+  if(interval==='daily')return readTpexDaily();
+  if(interval==='tape')return readTpexDaily().then(tape=>({...tape,bars:tape.bars.slice(-20)}));
+  return Promise.resolve({asOf:'',bars:[],previous:null,time:''});
+ }
  const symbol=indexSymbols[market];
  return dashboardMemo<IndexTape>(screen,interval==='tape'?120:180,async () => {
   const url='https://query1.finance.yahoo.com/v8/finance/chart/'+encodeURIComponent(symbol)+'?'+queries[interval];

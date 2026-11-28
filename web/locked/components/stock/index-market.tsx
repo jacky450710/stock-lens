@@ -3,8 +3,8 @@ import {useEffect,useMemo,useRef,useState} from 'react';
 import {CandleChart} from './candle-chart';
 import type {ChartViewport} from '@/lib/chart-viewport';
 import {ChipHistoryPanel,IndexIndicators} from './index-history-panels';
-import {IndexTrend} from './index-trend';
-import {indexNames,indexSymbols,indexScreen,type ChipsReport,type ChipDay,type IndexInterval,type IndexTape} from '@/lib/index-tape';
+import {DailyIndexTrend,IndexTrend} from './index-trend';
+import {indexNames,indexSymbols,indexScreen,mergeIndexDays,type ChipsReport,type ChipDay,type IndexInterval,type IndexTape} from '@/lib/index-tape';
 import {marketBreadth,type MarketName,type TodaySnapshot} from '@/lib/today-dashboard-model';
 import {stockPriceLimit} from '@/lib/stock-price-limit';
 import type {IndexReading} from '@/lib/today-market-summary';
@@ -35,22 +35,41 @@ function useMarketData<T>(key:string|null,refresh:number){
  return key?(entry?.key===key?entry.value:cache.get(key)?.value as T|undefined):undefined;
 }
 function indexQuote(market:MarketName, tape:IndexTape|undefined, official:IndexReading|null, snapshot:TodaySnapshot, chips?:ChipsReport){
- const cash=chips?.indices?.[market], r2=market==='TWSE'?official:null;
- const date=[cash?.date,r2?.date,tape?.asOf].filter((v):v is string=>!!v).sort().at(-1)??'';
- const bars=tape?.asOf===date?tape.bars:[];
+ const cash=chips?.indices?.[market],r2=market==='TWSE'?official:null;
+ const date=[cash?.date,r2?.date,tape?.asOf].filter((value):value is string=>!!value).sort().at(-1)??'';
+ const daily=market==='TPEx',bars=tape?.asOf===date?tape.bars:[];
  const closing=cash?.date===date?cash:null,reading=r2?.date===date?r2:null;
- const close=reading?.close??closing?.close??bars.at(-1)?.close??null;
- const prev=reading?.close&&reading.changePoints!=null?reading.close-reading.changePoints:closing?.close&&closing.change!=null?closing.close-closing.change:bars.length?tape!.previous:null;
+ const last=bars.at(-1),live=last?.provisional===true;
+ const close=reading?.close??(daily?last?.close??closing?.close:closing?.close??last?.close)??null;
+ const cashReference=closing?.previousClose??(closing?.close&&closing.change!=null?closing.close-closing.change:null);
+ const prev=reading?.close&&reading.changePoints!=null?reading.close-reading.changePoints:
+  daily?(last?tape?.previous??cashReference:cashReference):cashReference??(last?tape?.previous??null:null);
  const change=close!==null&&prev!==null?close-prev:null;
- const rows=snapshot.quotes.filter(q=>q.market===market&&q.date===date),breadth=marketBreadth(rows);
- const total=closing?.turnover??(rows.length&&rows.every(q=>q.turnover!==null)?rows.reduce((s,q)=>s+q.turnover!,0):null);
- const limits=rows.filter(q=>q.shares!==0&&q.close!==null&&q.pct!==null).map(q=>stockPriceLimit(q));
+ const ordinary=snapshot.quotes.filter(q=>q.market===market&&/^[1-9]\d{3}$/.test(q.symbol));
+ const rows=ordinary.filter(q=>q.date===date);
+ const breadthDate=daily&&!marketBreadth(rows).known
+  ?ordinary.reduce((day,q)=>(!date||q.date<=date)&&q.date>day&&q.pct!==null&&q.close!==null&&q.shares!==0?q.date:day,'')
+  :date;
+ const countRows=breadthDate===date?rows:ordinary.filter(q=>q.date===breadthDate);
+ const breadth=marketBreadth(countRows);
+ const amount=closing?.turnover??(daily?last?.turnoverValue:null);
+ const total=amount??(rows.length&&rows.every(q=>q.turnover!==null)?rows.reduce((sum,q)=>sum+q.turnover!,0):null);
+ const limits=countRows.flatMap(q=>{
+  if(q.shares===0||q.close===null||q.pct===null)return [];
+  const previousClose=q.previousClose??(q.change!=null?q.close-q.change:null);
+  if(daily&&!(previousClose!=null&&previousClose>0))return [];
+  return [stockPriceLimit({...q,previousClose})];
+ });
  return {date,bars,close,prev,change,pct:prev&&change!==null?change/prev*100:null,
-  time:reading||closing?.close!=null?'13:30':bars.length?tape!.time:'',
-  total,prior:closing?.turnover!=null?closing.previousTurnover:chips?.targetTradeDate===date?chips.previousTurnover?.[market]:null,
-  scope:closing?.turnover!=null?'交易所成交金額':'R2 普通股成交金額',
-  up:breadth.known?breadth.up:null,down:breadth.known?breadth.down:null,
-  limitUp:limits.length?limits.filter(l=>l==='up').length:null,limitDown:limits.length?limits.filter(l=>l==='down').length:null};
+  open:daily?(last?.open??closing?.open):bars[0]?.open,
+  high:daily?(last?.high??closing?.high):bars.length?Math.max(...bars.map(bar=>bar.high)):null,
+  low:daily?(last?.low??closing?.low):bars.length?Math.min(...bars.map(bar=>bar.low)):null,
+  time:live||!reading&&closing?.close==null?(last?tape?.time:''):'13:30',
+  total,prior:closing?.previousTurnover??(daily&&last?bars.at(-2)?.turnoverValue:null)??
+   (chips?.targetTradeDate===date?chips.previousTurnover?.[market]:null),
+  scope:amount!=null?'指數成交金額':'R2 普通股成交金額',
+  up:breadth.known?breadth.up:null,down:breadth.known?breadth.down:null,breadthDate,
+  limitUp:limits.length?limits.filter(limit=>limit==='up').length:null,limitDown:limits.length?limits.filter(limit=>limit==='down').length:null};
 }
 type Quote=ReturnType<typeof indexQuote>;
 function Change({q}:{q:Quote}){
@@ -83,14 +102,15 @@ function ChipCard({title,groups,report,futures=false}:{title:string;groups:Metri
 const frames=[['15m','15 分'],['60m','60 分'],['day','日 K'],['week','週 K'],['month','月 K']] as const;
 type Frame=typeof frames[number][0];
 const tabs={trend:'走勢',candles:'K 線',institutions:'法人',margin:'資券'} as const;
-function IndexDetail({market,q,onClose,refresh,chips}:{market:MarketName;q:Quote;onClose:()=>void;refresh:number;chips?:ChipsReport}){
+function IndexDetail({market,q,onClose,refresh,chips,tpexDaily}:{market:MarketName;q:Quote;onClose:()=>void;refresh:number;chips?:ChipsReport;tpexDaily?:IndexTape}){
  const dialog=useRef<HTMLDialogElement>(null);
  const [tab,setTab]=useState<keyof typeof tabs>('trend'),[frame,setFrame]=useState<Frame>('day'),[hover,setHover]=useState<number|null>(null);
  useEffect(()=>{const el=dialog.current!;el.showModal();return ()=>el.close();},[]);
  const [view,setView]=useState<ChartViewport|null>(null);
- const intraday=frame==='15m'||frame==='60m';
+ const otc=market==='TPEx',intraday=!otc&&(frame==='15m'||frame==='60m');
  const needDaily=tab==='trend'?q.prior==null:tab!=='candles'||!intraday;
- const daily=useMarketData<IndexTape>(needDaily?indexScreen(market,'daily'):null,refresh);
+ const listedDaily=useMarketData<IndexTape>(!otc&&needDaily?indexScreen(market,'daily'):null,refresh);
+ const daily=otc?tpexDaily:listedDaily;
  const minutes=useMarketData<IndexTape>(tab==='candles'&&intraday?indexScreen(market,frame as IndexInterval):null,refresh);
  const data=tab==='candles'?(intraday?minutes:daily):undefined;
  const days:ChipDay[]=chips?.historyByMarket?.[market]??(market==='TWSE'&&chips?.values?[{date:chips.targetTradeDate,...chips.values}]:[]);
@@ -101,15 +121,16 @@ function IndexDetail({market,q,onClose,refresh,chips}:{market:MarketName;q:Quote
   const selected=chartView(data.bars,indexSymbols[market],intraday?'day':frame as 'day'|'week'|'month','raw');
   return {...selected,id:indexSymbols[market]+frame,analysis:{...selected.analysis,...(intraday?{timeframe:frame==='15m'?'minute15':'hour60',modeLabel:frame==='15m'?'15 分 K':'60 分 K'}:{}),formations:null}};
  },[data,market,frame,intraday]);
- const high=q.bars.length?Math.max(...q.bars.map(b=>b.high)):null,low=q.bars.length?Math.min(...q.bars.map(b=>b.low)):null;
- const stats=[['開盤',number(q.bars[0]?.open)],['最高',number(high)],['最低',number(low)],['振幅（%）',number(q.prev&&high&&low?(high-low)/q.prev*100:null)],
+ const stats=[['開盤',number(q.open)],['最高',number(q.high)],['最低',number(q.low)],
+  ['振幅（%）',number(q.prev&&q.high!=null&&q.low!=null?(q.high-q.low)/q.prev*100:null)],
   ['總量（億）',number(q.total==null?null:q.total/1e8)],['昨量（億）',number(prior==null?null:prior/1e8)],
   ['上漲家數',number(q.up,0)],['下跌家數',number(q.down,0)],['漲停家數',number(q.limitUp,0)],['跌停家數',number(q.limitDown,0)]];
  return <dialog ref={dialog} className="ix-detail" aria-label={indexNames[market]+'詳情'} onCancel={e=>{e.preventDefault();onClose();}}>
   <div className="ix-shell"><button type="button" className="ix-back" onClick={onClose}>← 返回今日</button>
   <IndexHeader market={market} q={q}/><nav aria-label="指數圖表">{(Object.keys(tabs) as (keyof typeof tabs)[]).map(t=><button key={t} aria-pressed={t===tab} onClick={()=>setTab(t)}>{tabs[t]}</button>)}</nav>
-  {tab==='trend'?<><IndexTrend bars={q.bars} previous={q.prev} interactive/><dl className="ix-stats">{stats.map(([k,v])=><div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl><small>{q.scope} · 家數依同日 R2 普通股行情</small></>:tab==='candles'?<>
-   <nav aria-label="K 線週期">{frames.map(([id,label])=><button key={id} aria-pressed={id===frame} onClick={()=>setFrame(id)}>{label}</button>)}</nav>
+  {tab==='trend'?<>{otc?<DailyIndexTrend bars={daily?.bars??[]}/>:<IndexTrend bars={q.bars} previous={q.prev} interactive/>}<dl className="ix-stats">{stats.map(([k,v])=><div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl><small>{q.scope} · 家數 {q.breadthDate}（R2 {otc?'上櫃':'上市'}普通股）</small></>:tab==='candles'?<>
+   <nav aria-label="K 線週期">{frames.map(([id,label])=><button key={id} aria-pressed={id===frame} disabled={otc&&(id==='15m'||id==='60m')} onClick={()=>setFrame(id)}>{label}</button>)}</nav>
+   {otc&&<small>櫃買指數提供日／週／月 K</small>}
    {chart?<><div className="ix-ma">{[5,10,20,60].map(n=><span key={n}>MA{n} {number(chart.analysis['m'+n]?.[hover??chart.bars.length-1])}</span>)}</div><CandleChart key={chart.id} data={chart} count={60} hoverIndex={hover} onHover={setHover} onViewport={setView} indexVolume/><IndexIndicators chart={chart} view={view}/></>:<small>此週期尚未取得 K 線</small>}
   </>:<ChipHistoryPanel days={days} bars={daily?.bars??[]} spot={tab==='institutions'} indexLabel={indexNames[market]}/>}</div></dialog>;
 }
@@ -129,17 +150,23 @@ export function IndexMarket({snapshot,official,refresh}:{snapshot:TodaySnapshot;
   const u=new URL(location.href);u.searchParams.delete('index');history.replaceState({},'',u);setDetail(null);
  }
  const tape=useMarketData<IndexTape>(indexScreen('TWSE','tape'),refresh);
- const otc=useMarketData<IndexTape>(indexScreen('TPEx','tape'),refresh);
+ const otc=useMarketData<IndexTape>(indexScreen('TPEx','daily'),refresh);
  const chips=useMarketData<{report:ChipsReport}>('market-chips',refresh)?.report;
  const listed=useMemo(()=>indexQuote('TWSE',tape,official,snapshot,chips),[tape,official,snapshot,chips]);
- const counter=useMemo(()=>indexQuote('TPEx',otc,null,snapshot,chips),[otc,snapshot,chips]);
+ const storedOtc=chips?.indexDaily?.TPEx;
+ const otcDaily=useMemo(()=>{
+  const bars=mergeIndexDays(storedOtc??[],otc?.bars??[]),last=bars.at(-1);
+  return last?{bars,asOf:last.date,time:last.provisional?otc?.time??'':'13:30',
+   previous:last.previousClose??(last.date===otc?.asOf?otc.previous:null)??bars.at(-2)?.close??null}:undefined;
+ },[storedOtc,otc]);
+ const counter=useMemo(()=>indexQuote('TPEx',otcDaily,null,snapshot,chips),[otcDaily,snapshot,chips]);
  const total=(listed.up??0)+(listed.down??0);
  return <section className="ix-markets" aria-label="市場指數與籌碼">
   <div className="ix-card"><button className="ix-main" onClick={()=>open('TWSE')} aria-label="加權指數走勢與 K 線"><span className="ix-more">更多 ›</span><IndexHeader market="TWSE" q={listed}/>
    <IndexTrend bars={listed.bars} previous={listed.prev}/><div className="ix-breadth"><span>↗ 上漲 {number(listed.up,0)} 家</span><span>↘ 下跌 {number(listed.down,0)} 家</span></div>
    <div className="ix-track">{total>0&&<i style={{width:100*listed.up!/total+'%'}}/>}</div></button>
-   <button className="ix-otc" onClick={()=>open('TPEx')}><b>櫃買指</b><div><strong>{number(counter.close)}</strong><Change q={counter}/></div><IndexTrend bars={counter.bars} previous={counter.prev} mini/><span>›</span></button>
+   <button className="ix-otc" onClick={()=>open('TPEx')}><b>櫃買指</b><div><strong>{number(counter.close)}</strong><Change q={counter}/></div><DailyIndexTrend bars={otcDaily?.bars??[]} mini/><span>›</span></button>
   </div><div className="ix-chip-grid"><ChipCard title="大盤籌碼" groups={spot} report={chips}/><ChipCard title="台指期籌碼" groups={positions} report={chips} futures/></div>
-  {detail&&<IndexDetail key={detail} market={detail} q={detail==='TWSE'?listed:counter} onClose={close} refresh={refresh} chips={chips}/>}
+  {detail&&<IndexDetail key={detail} market={detail} q={detail==='TWSE'?listed:counter} onClose={close} refresh={refresh} chips={chips} tpexDaily={otcDaily}/>}
  </section>;
 }

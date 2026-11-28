@@ -158,6 +158,7 @@
     "lib/heatmap-universe.ts",
     "lib/index-chart-source.ts",
     "lib/index-tape.ts",
+    "lib/index-tpex-source.ts",
     "lib/index-turnover.ts",
     "lib/industry-classification.ts",
     "lib/institutional-amount-chart.ts",

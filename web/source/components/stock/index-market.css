@@ -26,3 +26,5 @@
 .ix-chart-muted{fill:var(--text-secondary);font-size:11px}
 .ix-crosshair line{stroke:var(--text-secondary);stroke-width:1;stroke-dasharray:3 3;vector-effect:non-scaling-stroke}
 .ix-crosshair circle{fill:var(--text-primary);stroke:var(--mm-card);stroke-width:1;vector-effect:non-scaling-stroke}
+.ix-otc .ix-daily-trend>small{display:block;line-height:1.15;text-align:center;white-space:nowrap;font-size:10px}
+.ix-detail nav button:disabled{cursor:default;color:var(--text-secondary);opacity:.65}
