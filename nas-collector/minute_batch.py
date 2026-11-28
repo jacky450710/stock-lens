@@ -1990,10 +1990,11 @@ def tpex_spot_chip_values(doc, date):
         dealer = names.get('外資自營商', names.get('外資自營商合計'))
         if regular is not None and dealer is not None:
             foreign = regular + dealer
-    return {key: value for key, value in (
-        ('foreign', foreign), ('trust', names.get('投信', names.get('投信合計'))), ('dealer', names.get('自營商合計')),
-        ('total', names.get('三大法人合計')),
-    ) if value is not None}
+    components = {'foreign': foreign, 'trust': names.get('投信', names.get('投信合計')),
+                  'dealer': names.get('自營商合計')}
+    total = (sum(components.values()) if all(value is not None for value in components.values())
+             else names.get('三大法人合計'))
+    return {key: value for key, value in {**components, 'total': total}.items() if value is not None}
 
 
 def tpex_credit_pairs(summary, fields):
@@ -2002,7 +2003,17 @@ def tpex_credit_pairs(summary, fields):
         yield from tpex_credit_pairs(summary.get('data'), summary.get('fields') or fields)
         yield from ((label, value) for label, value in summary.items() if label not in ('data', 'fields'))
     elif isinstance(summary, list):
-        if len(summary) == 2 and isinstance(summary[0], str) and chip_number(summary[1]) is not None:
+        row_label = chip_label(summary[1]) if len(summary) > 1 and isinstance(summary[1], str) else ''
+        if row_label in ('融資金仟元', '融資金千元', '融資金額仟元', '融資金額千元'):
+            # These columns describe lots in the detail rows and thousands of TWD in this summary row.
+            money_fields = {'前資餘額': '前日融資金額仟元', '資餘額': '融資金額仟元'}
+            for name, raw in zip(fields, summary):
+                label = chip_label(name).removesuffix('張數').removesuffix('張')
+                if label in money_fields:
+                    yield money_fields[label], raw
+        elif row_label in ('合計張', '總計張'):
+            yield from zip(fields, summary)
+        elif len(summary) == 2 and isinstance(summary[0], str) and chip_number(summary[1]) is not None:
             yield tuple(summary)
         elif (fields and len(summary) == len(fields)
               and all(not isinstance(value, (dict, list)) for value in summary)
@@ -2024,7 +2035,7 @@ def tpex_margin_chip_values(doc, date):
     table = tpex_chip_table(doc, date)
     fields = table.get('fields') or []
     totals = [row for row in table.get('data') or []
-              if isinstance(row, list) and any(chip_label(cell) in ('合計', '總計') for cell in row[:2])]
+              if isinstance(row, list) and any(chip_label(cell) in ('合計', '總計', '合計張', '總計張') for cell in row[:2])]
     balances = {}
     # Read the summary first. Use any explicitly labelled aggregate rows for missing fields.
     sources = ((table.get('summary'), table.get('summaryFields') or fields), (totals, fields))
@@ -2039,7 +2050,8 @@ def tpex_margin_chip_values(doc, date):
             scale = 1000 if '千元' in label or '仟元' in label else 1 if label.endswith('元') else None
             if '融資' in label and ('金額' in label or '餘額' in label) and scale:
                 balances.setdefault('financing'+suffix, value*scale)
-            elif ('融券' in label and '餘額' in label or label in ('前券餘額', '券餘額')) and scale is None:
+            elif scale is None and ('融券' in label and '餘額' in label or
+                                    label.removesuffix('張數').removesuffix('張') in ('前券餘額', '券餘額')):
                 balances.setdefault('short'+suffix, value)
             elif label.rstrip('%％') in ('整戶擔保維持率', '整體融資維持率', '融資維持率'):
                 balances.setdefault('maintenance', value)
