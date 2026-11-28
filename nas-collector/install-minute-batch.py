@@ -137,6 +137,27 @@ def install(base):
         started=time.monotonic()
         request=urllib.request.Request(url,data=data,headers=headers)""")
 
+    # Extend the existing form adapter on both fresh and previously upgraded collectors.
+    if 'tpex_json_endpoints=' not in text:
+        replace(
+            """            endpoints=('futContractsDateDown','futDataDown','pcRatioDown')
+            if data is not None or url not in tuple('https://www.taifex.com.tw/cht/3/'+name for name in endpoints):
+                raise Invalid('HTTP_QUERY_POST_NOT_ALLOWED')
+            data=urllib.parse.urlencode(form_body).encode('ascii')
+            headers.update({'Accept':'text/csv,application/octet-stream',
+                            'Content-Type':'application/x-www-form-urlencoded'})""",
+            """            csv_endpoints=tuple('https://www.taifex.com.tw/cht/3/'+name for name in ('futContractsDateDown','futDataDown','pcRatioDown'))
+            tpex_json_endpoints=('https://www.tpex.org.tw/www/zh-tw/insti/summary',
+                                 'https://www.tpex.org.tw/www/zh-tw/margin/balance')
+            if data is not None or url not in csv_endpoints+tpex_json_endpoints:
+                raise Invalid('HTTP_QUERY_POST_NOT_ALLOWED')
+            data=urllib.parse.urlencode(form_body).encode('ascii')
+            headers['Content-Type']='application/x-www-form-urlencoded'
+            if url in tpex_json_endpoints:
+                headers.update({'Accept':'application/json','Origin':'https://www.tpex.org.tw','Referer':url})
+            else:
+                headers['Accept']='text/csv,application/octet-stream'""")
+
     old_daily_call = 'minute_batch.export_daily_technicals(store,meta,globals())'
     if old_daily_call in text:
         replace(old_daily_call, 'minute_batch.export_daily_technicals(store,meta,globals(),market_dates)')

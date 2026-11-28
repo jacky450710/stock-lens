@@ -222,6 +222,8 @@ BFI82U 與 MI_MARGN 的金額統一存為元，融券變動為張。指數成交
 
 ### 指數詳情的法人與資券歷史
 
-更新兩支 Python 檔後，依上節重新套用安裝器並建置 collector。原排程的 `export` 會依各市場交易日曆抓取最近 30 個交易日，將有效數值依市場及日期存入既有 SQLite 的 `market_chip_sessions`。首次回補與來源暫時缺報都可在後續匯出續跑，已有完整歷史的日期會直接重用。上市沿用 BFI82U 與 MI_MARGN；上櫃採櫃買中心法人、信用交易報表及 OpenAPI，兩市場分開保存。餘額及變動的單位為元／張，維持率僅收錄交易所明列的百分比。
+更新 `minute_batch.py` 與 `install-minute-batch.py` 後，在既有收集器目錄執行 `python3 install-minute-batch.py .`、`docker compose build collector`。下一次 `sh run.sh export` 會依各市場交易日曆回補最近 30 個交易日，沿用 SQLite 的 `market_chip_sessions`。完整的日期直接續用；暫時缺報的資料來源於下次匯出續抓。
 
-`market_chips_latest.json` 保留原欄位，並增加 `historyByMarket.TWSE` 與 `historyByMarket.TPEx` 日期序列；網站直接用同一份 R2 資料畫圖及顯示近十日明細。缺值以空白欄位交付，既有 R2 同步目錄與排程沿用。
+上市沿用 BFI82U 和 MI_MARGN。上櫃使用櫃買中心的 `/www/zh-tw/insti/summary` 與 `/www/zh-tw/margin/balance`，以表單 POST 查指定日期，請求起始間隔至少 0.45 秒。法人優先採官方外資及陸資合計，若該列缺漏才加總兩筆外資分項。資券採報表摘要或合計列；融資金額換算為元，融券餘額維持張數，單日變動依當日餘額減前日餘額。融資維持率僅收錄交易所明列的百分比。
+
+`market_chips_latest.json` 分別輸出 `historyByMarket.TWSE` 與 `historyByMarket.TPEx`。兩站共用同一份資料欄位，圖表可拖曳檢視 30 日並連動查價，表格列出近十日。未取得的欄位留空，沿用既有 R2 同步目錄與排程。
