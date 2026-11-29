@@ -2412,6 +2412,7 @@ def read_tpex_index_publication(store, root, through, api, pool):
 
 INDEX_TAPE_TPEX_URL = 'https://www.tpex.org.tw/www/zh-tw/indexInfo/miIndex'
 INDEX_TAPE_TPEX_TOTAL_URL = 'https://www.tpex.org.tw/openapi/v1/tpex_daily_trading_index'
+TPEX_INDEX_TAPE_VERSION = 2
 
 
 def index_tape_values(tables, pick_field, *, allow_zero=False, include_summary=False):
@@ -2444,7 +2445,7 @@ def minute_index_values(readings):
     return buckets
 
 
-def cumulative_minute_amounts(buckets, to_hundred_millions):
+def cumulative_minute_amounts(buckets, to_hundred_millions, *, clamp_decrease=False):
     amounts = {}
     previous_minute = None
     previous_value = None
@@ -2454,8 +2455,8 @@ def cumulative_minute_amounts(buckets, to_hundred_millions):
         cumulative = values[-1]
         if clock == '09:00':
             amounts[clock] = round(cumulative * to_hundred_millions, 8)
-        elif previous_minute == minute - 1 and cumulative >= previous_value:
-            amounts[clock] = round((cumulative - previous_value) * to_hundred_millions, 8)
+        elif previous_minute == minute - 1 and (cumulative >= previous_value or clamp_decrease):
+            amounts[clock] = round(max(0, cumulative - previous_value) * to_hundred_millions, 8)
         previous_minute, previous_value = minute, cumulative
     return amounts
 
@@ -2483,6 +2484,8 @@ def parse_tpex_index_tape(report, date):
         return next((i for i, field in enumerate(fields) if '櫃買' in field and '指數' in field), None)
 
     def amount_field(fields):
+        if '成交金額萬元' in fields:
+            return fields.index('成交金額萬元')
         cumulative = cumulative_amount_column(fields)
         if cumulative is not None:
             return cumulative
@@ -2496,20 +2499,23 @@ def parse_tpex_index_tape(report, date):
 
     amounts, label = index_tape_values([table], amount_field, allow_zero=True, include_summary=True)
     summary = amounts.pop('99:99:99', None)
+    official_wan = label == '成交金額萬元'
     unit = label + chip_label(table.get('unit') or report.get('unit') or '') if label else ''
-    scale = (0.01 if '百萬元' in unit else 0.00001 if '千元' in unit or '仟元' in unit
-             else 1 if '億元' in unit else 1e-8 if unit.endswith('元') else None)
+    scale = 1 / 10_000.0 if official_wan else next(
+        (factor for marker, factor in (('億元', 1), ('百萬元', .01), ('萬元', .0001),
+                                       ('千元', .00001), ('仟元', .00001)) if marker in unit),
+        1e-8 if unit.endswith('元') else None)
     turnover = {}
     if scale is not None and amounts:
         ordered = [amounts[clock] for clock in sorted(amounts)]
         explicitly_incremental = any(word in label for word in ('單筆', '單次', '單分', '區間', '每分鐘'))
-        # A generic 成交金額 column may be cumulative even without 累計 in the header.
-        cumulative = cumulative_amount_column([label]) is not None or (
+        # miIndex's 成交金額(萬元) is a running total even if a tick is revised down.
+        cumulative = official_wan or cumulative_amount_column([label]) is not None or (
             not explicitly_incremental and len(ordered) > 1 and all(a <= b for a, b in zip(ordered, ordered[1:])))
         if cumulative:
-            if summary is not None and summary >= ordered[-1]:
+            if summary is not None and (official_wan or summary >= ordered[-1]):
                 amounts['13:30:00'] = summary
-            turnover = cumulative_minute_amounts(minute_index_values(amounts), scale)
+            turnover = cumulative_minute_amounts(minute_index_values(amounts), scale, clamp_decrease=official_wan)
         else:
             turnover = {clock: round(math.fsum(values) * scale, 8)
                         for clock, values in minute_index_values(amounts).items()}
@@ -2558,6 +2564,37 @@ def pack_index_tape(date, prices, amounts, previous, interval=1, basis='official
             'turnoverMode':'interval', 'volumeBasis':basis if amounts else None, 'volumeMinutes':interval, 'rows':rows}
 
 
+def update_tpex_index_tape_cache(db, date, fresh, retained, official_close):
+    """Cache only the latest validated derived TPEx tape, separate from source candles."""
+    db.execute('CREATE TABLE IF NOT EXISTS tpex_index_tape_cache '
+               '(id INTEGER PRIMARY KEY CHECK(id=1), date TEXT NOT NULL, data TEXT NOT NULL)')
+    row = db.execute('SELECT data FROM tpex_index_tape_cache WHERE id=1 AND date=?', (date,)).fetchone()
+    saved = json.loads(row[0]) if row else None
+
+    def quality(tape):
+        if (not isinstance(tape, dict) or tape.get('date') != date or tape.get('amountUnit') != 'TWD_100M'
+                or tape.get('turnoverMode') != 'interval' or tape.get('tapeVersion') != TPEX_INDEX_TAPE_VERSION):
+            return None
+        rows = tape.get('rows') or []
+        expected_close = official_close if official_close is not None else tape.get('closingPrice')
+        if not rows or rows[-1][0] != '13:30' or expected_close is None or rows[-1][4] != expected_close:
+            return None
+        amounts = [row[5] for row in rows if row[5] is not None]
+        if math.fsum(amounts) < 10:
+            return None
+        return tape.get('volumeBasis') == 'official', len(amounts), len(rows)
+
+    candidates = [(score, tape) for tape in (fresh, saved, retained) if (score := quality(tape)) is not None]
+    if not candidates:
+        return fresh
+    _, best = max(candidates, key=lambda candidate: candidate[0])
+    if best != saved:
+        with db:
+            db.execute('INSERT OR REPLACE INTO tpex_index_tape_cache VALUES(1,?,?)',
+                       (date, json.dumps(best, allow_nan=False)))
+    return best
+
+
 def export_index_tapes(store, sessions, docs, indices, read, retained=None):
     tapes = {}
     retained = retained or {}
@@ -2591,9 +2628,14 @@ def export_index_tapes(store, sessions, docs, indices, read, retained=None):
                 previous = close - change
         tape = pack_index_tape(date, prices, amounts, previous, interval, basis, closing_price)
         saved = retained.get(market, {})
-        if (saved.get('date') == date and saved.get('amountUnit') == 'TWD_100M' and saved.get('rows')
-                and (market == 'TWSE' or saved.get('turnoverMode') == 'interval')
-                and (closing_price is None or saved.get('closingPrice') == closing_price)):
+        if market == 'TPEx':
+            if tape:
+                tape['tapeVersion'] = TPEX_INDEX_TAPE_VERSION
+            official_close = closing_price
+            if official_close is None and daily_index.get('date') == date:
+                official_close = daily_index.get('close')
+            tape = update_tpex_index_tape_cache(store.db, date, tape, saved, official_close)
+        elif saved.get('date') == date and saved.get('amountUnit') == 'TWD_100M' and saved.get('rows'):
             if (not tape or len(saved['rows']) > len(tape['rows'])
                     or saved.get('volumeBasis') and not tape['volumeBasis']):
                 tape = saved
