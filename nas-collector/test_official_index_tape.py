@@ -40,15 +40,45 @@ class OfficialIndexTapeTest(unittest.TestCase):
         self.assertEqual(collector.cumulative_minute_amounts({'09:00': [666069]}, .01), {'09:00': 6660.69})
         self.assertEqual(collector.parse_twse_index_tape(index, cash, '2026-11-26'), ({}, {}))
 
-    def test_tpex_trims_fields_and_excludes_sentinel_and_outside_session(self):
-        report = tpex_table(['櫃 買 中 心 指 數', ' 時　間 ', '累計成交金額 (千元)'], [
-            ['320.25', '09:00:00', '100,000'], ['321.50', '09:00:55', '200,000'],
-            ['319.50', '09:01:20', '300,000'], ['500', '99:99:99', '4,000,000'],
-            ['500', '08:59:55', '4,000,000'], ['500', '13:30:05', '4,000,000']])
-        prices, amounts = collector.parse_tpex_index_tape(report, DATE)
-        self.assertEqual(prices, {'09:00': [320.25, 321.5], '09:01': [319.5]})
-        self.assertEqual(amounts, {'09:00': 2.0, '09:01': 1.0})
-        self.assertEqual(collector.parse_tpex_index_tape(report, '2026-11-26'), ({}, {}))
+    def test_tpex_generic_cumulative_amounts_and_official_closing_price(self):
+        day = dt.datetime.fromisoformat(DATE + 'T09:00:00+08:00')
+        increments = [110_000, 200_000, 90_000] + [100_000] * 266 + [120_000, 69_755_000]
+        rows, total = [], 0
+        for i, amount in enumerate(increments):
+            clock = (day + dt.timedelta(minutes=i)).strftime('%H:%M:%S')
+            total += amount
+            if clock == '13:30:00':
+                # Interim tail has just 0.12 億 since 13:29. The summary supplies the auction.
+                rows.append(['286.50', clock, f'{total - amount + 12_000:,}'])
+                rows.append(['285.77', '99:99:99', f'{total:,}'])
+            else:
+                rows.append(['286.50', clock, f'{total:,}'])
+        rows += [['500', '08:59:55', '4,000,000'], ['500', '13:30:05', '4,000,000']]
+        report = tpex_table(['櫃 買 中 心 指 數', ' 時　間 ', '成交金額 (千元)'], rows)
+        prices, amounts, closing = collector.parse_tpex_index_tape(report, DATE)
+        self.assertEqual(closing, 285.77)
+        self.assertEqual(len(prices), 271)
+        self.assertEqual(prices['13:30'], [286.50, 285.77])
+        self.assertEqual(list(amounts.values())[:3], [1.10, 2.00, 0.90])
+        self.assertEqual(amounts['13:30'], 697.55)
+        self.assertAlmostEqual(sum(amounts.values()), total / 100_000)
+        self.assertEqual(collector.parse_tpex_index_tape(report, '2026-11-26'), ({}, {}, None))
+        result = collector.export_index_tapes(None, {'TWSE': [DATE], 'TPEx': [DATE]},
+                                              {'tpexIndexTape': report}, {}, None)
+        self.assertEqual(result['TPEx']['closingPrice'], 285.77)
+        self.assertEqual(result['TPEx']['turnoverMode'], 'interval')
+        self.assertEqual(result['TPEx']['rows'][-1], ['13:30', 286.50, 286.50, 285.77, 285.77, 697.55])
+
+    def test_tpex_explicit_amount_columns_keep_their_basis(self):
+        rows = [['09:00:00', '320', '100,000'], ['09:00:55', '321', '200,000'],
+                ['09:01:20', '319', '300,000'], ['99:99:99', '318', '4,000,000']]
+        cumulative = tpex_table(['時間', '櫃買指數', '成交金額（累計、千元）'], rows)
+        self.assertEqual(collector.parse_tpex_index_tape(cumulative, DATE)[1], {'09:00': 2.0, '09:01': 1.0})
+        incremental = tpex_table(['時間', '櫃買指數', '單筆成交金額（千元）'], rows)
+        prices, amounts, closing = collector.parse_tpex_index_tape(incremental, DATE)
+        self.assertEqual(amounts, {'09:00': 3.0, '09:01': 3.0})
+        self.assertEqual(prices['13:30'], [318.0])
+        self.assertEqual(closing, 318.0)
 
     def test_tpex_turnover_respects_live_candle_buckets_and_official_total(self):
         day = dt.datetime.fromisoformat(DATE + 'T09:00:00+08:00')
@@ -60,7 +90,7 @@ class OfficialIndexTapeTest(unittest.TestCase):
         def read(pair):
             requests.append(pair)
             return pair[0], [{'Date': '20261126', 'TradeAmount': '1,000,000'},
-                             {'Date': '20261127', 'TradeAmount': '1,800,000,000'}]
+                             {'Date': '20261127', 'TradeAmount': '1,800,000,001'}]
 
         with closing(sqlite3.connect(':memory:')) as db:
             db.execute('CREATE TABLE minutes(symbol TEXT, interval INTEGER, timestamp INTEGER, data TEXT)')
@@ -72,7 +102,9 @@ class OfficialIndexTapeTest(unittest.TestCase):
             self.assertEqual(requests, [])
             db.executemany('INSERT INTO minutes VALUES (?,?,?,?)', [
                 ('6488.TWO', 15, stamp + offset * 60,
-                 json.dumps({'date':DATE, 'volume':1000, 'close':100, 'unit':'shares'}))
+                 json.dumps({'date':DATE, 'volume':1000, 'close':100, 'unit':'shares',
+                             'amount':{0:200000, 15:300000, 255:400000}.get(offset),
+                             'cumulativeAmount':(offset+1)*1_000_000}))
                 for offset in range(0, 270, 15)
             ] + [('2330.TW', 15, stamp,
                   json.dumps({'date':DATE, 'volume':10_000_000, 'close':300, 'unit':'shares'}))])
@@ -81,12 +113,34 @@ class OfficialIndexTapeTest(unittest.TestCase):
             self.assertEqual(tape['volumeBasis'], 'minute-candles')
             self.assertEqual(tape['volumeMinutes'], 15)
             self.assertEqual(len(tape['rows']), 271)
-            self.assertEqual(sum(row[-1] or 0 for row in tape['rows']), 18.0)
-            self.assertEqual(tape['rows'][0][-1], 1.0)
-            self.assertIsNone(tape['rows'][1][-1])
-            self.assertEqual(tape['rows'][255][-1], 1.0)
+            amounts = [row[-1] for row in tape['rows']]
+            self.assertEqual(sum(round((value or 0) * 1e8) for value in amounts), 1_800_000_001)
+            self.assertAlmostEqual(amounts[0], 1.5)
+            self.assertAlmostEqual(amounts[15], 2.25)
+            self.assertAlmostEqual(amounts[30], 0.75)
+            self.assertAlmostEqual(amounts[255], 3.0)
+            self.assertIsNone(amounts[1])
+            self.assertIsNone(amounts[270])
             self.assertEqual(requests, [('tpexIndexTotal', collector.INDEX_TAPE_TPEX_TOTAL_URL)])
             self.assertEqual(collector.export_index_tapes(store, sessions, {}, {}, read, result), result)
+            tape.pop('turnoverMode')
+            self.assertEqual(collector.export_index_tapes(store, sessions, {}, {}, read, result), {})
+
+    def test_tpex_sqlite_one_minute_includes_the_close(self):
+        stamp = int(dt.datetime.fromisoformat(DATE + 'T09:00:00+08:00').timestamp())
+        with closing(sqlite3.connect(':memory:')) as db:
+            db.execute('CREATE TABLE minutes(symbol TEXT, interval INTEGER, timestamp INTEGER, data TEXT)')
+            db.executemany('INSERT INTO minutes VALUES (?,?,?,?)', [
+                ('6488.TWO', interval, stamp + offset * 60,
+                 json.dumps({'date':DATE, 'close':100, 'volume': offset % 2 + 1,
+                             'amount':9000 if offset == 270 else None}))
+                for interval, count in ((1, 271), (15, 270)) for offset in range(0, count, interval)
+            ])
+            interval, amounts = collector.tpex_minute_turnover(db, DATE)
+            self.assertEqual(interval, 1)
+            self.assertEqual(len(amounts), 271)
+            self.assertEqual([amounts[clock] for clock in ('09:00', '09:01', '09:02', '13:30')],
+                             [100, 200, 100, 9000])
 
 
 if __name__ == '__main__':

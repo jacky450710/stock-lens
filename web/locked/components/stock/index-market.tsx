@@ -38,11 +38,14 @@ function indexQuote(market:MarketName, tape:IndexTape|undefined, official:IndexR
  snapshot:TodaySnapshot, chips?:ChipsReport, dailyTape?:IndexTape){
  const cash=chips?.indices?.[market],r2=market==='TWSE'?official:null,otc=market==='TPEx';
  const date=[cash?.date,r2?.date,tape?.asOf,dailyTape?.asOf].filter((value):value is string=>!!value).sort().at(-1)??'';
- const matchedTape=tape?.asOf===date?tape:undefined,bars=matchedTape?.bars??[];
+ const matchedTape=tape?.asOf===date?tape:undefined,tapeBars=matchedTape?.bars??[];
  const daily=dailyTape?.asOf===date?dailyTape:undefined;
  const closing=cash?.date===date?cash:null,reading=r2?.date===date?r2:null;
- const last=bars.at(-1),dailyBar=daily?.bars.at(-1),live=dailyBar?.provisional===true;
- const close=reading?.close??dailyBar?.close??closing?.close??last?.close??null;
+ const last=tapeBars.at(-1),dailyBar=daily?.bars.at(-1),live=dailyBar?.provisional===true;
+ const confirmedClose=reading?.close??matchedTape?.closingPrice??(live?null:dailyBar?.close)??closing?.close;
+ const close=confirmedClose??dailyBar?.close??last?.close??null;
+ const bars=last&&last.date.slice(11,16)==='13:30'&&confirmedClose!=null&&last.close!==confirmedClose?
+  [...tapeBars.slice(0,-1),{...last,close:confirmedClose,high:Math.max(last.high,confirmedClose),low:Math.min(last.low,confirmedClose)}]:tapeBars;
  const cashReference=closing?.previousClose??(closing?.close&&closing.change!=null?closing.close-closing.change:null);
  const prev=reading?.close&&reading.changePoints!=null?reading.close-reading.changePoints:
   matchedTape?.previous??daily?.previous??cashReference;
@@ -66,7 +69,7 @@ function indexQuote(market:MarketName, tape:IndexTape|undefined, official:IndexR
   open:dailyBar?.open??closing?.open??bars[0]?.open,
   high:bars.length?Math.max(...bars.map(bar=>bar.high)):dailyBar?.high??closing?.high??null,
   low:bars.length?Math.min(...bars.map(bar=>bar.low)):dailyBar?.low??closing?.low??null,
-  time:reading||!live&&closing?.close!=null?'13:30':daily?.time??matchedTape?.time??'',
+  time:reading||matchedTape?.closingPrice!=null||!live&&closing?.close!=null?'13:30':daily?.time??matchedTape?.time??'',
   volumeBasis:matchedTape?.volumeBasis,volumeMinutes:matchedTape?.volumeMinutes,
   total,prior:closing?.previousTurnover??daily?.bars.at(-2)?.turnoverValue??
    (chips?.targetTradeDate===date?chips.previousTurnover?.[market]:null),

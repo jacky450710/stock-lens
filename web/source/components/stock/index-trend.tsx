@@ -29,7 +29,13 @@ export function IndexTrend({bars,previous,mini=false,interactive=false,volumeBas
  const five=!cash&&!shares&&bars.some(bar=>(bar.fiveMinuteVolume??0)>0);
  const period=cash?volumeMinutes:five?5:1;
  const volumes=bars.map(bar=>cash?bar.turnoverValue:shares?(bar.volumeBasisPending?null:bar.volume):bar.fiveMinuteVolume);
- const maxVolume=Math.max(0,...volumes.filter(hasAmount));
+ // A closing-auction bar may be much larger than the rest of the session.
+ // Keep the afternoon scale readable without changing the scrubber's raw amount.
+ const sessionVolumes=volumes.filter((value,i):value is number=>{
+  const offset=minute(bars[i]);
+  return hasAmount(value)&&offset<270&&(period===1||offset+period<270);
+ });
+ const volumeCeiling=Math.max(0,...sessionVolumes)||Math.max(0,...volumes.filter(hasAmount));
  const estimated=cash&&volumeBasis==='minute-candles',focusMinute=minute(focus);
  const latestBucket=bars.findLastIndex((bar,i)=>{
   const offset=focusMinute-minute(bar);
@@ -77,15 +83,15 @@ export function IndexTrend({bars,previous,mini=false,interactive=false,volumeBas
    {!mini&&[[hi,highs.indexOf(hi),-5],[lo,lows.indexOf(lo),12]].map(([value,i,offset])=><text key={offset}
     x={Math.min(right-32,Math.max(left+32,x(minute(bars[i]))))} y={y(value)+offset} textAnchor="middle"
     fill="var(--text-primary)">{offset<0?'高 ':'低 '}{price(value)}</text>)}
-   {maxVolume>0&&volumes.map((value,i)=>{
+   {volumeCeiling>0&&volumes.map((value,i)=>{
     if(!hasAmount(value)||value===0)return null;
     const offset=minute(bars[i]),width=Math.max(.7,(x(Math.min(271,offset+period))-x(offset))*.82);
-    const barHeight=volumeHeight*value/maxVolume;
+    const barHeight=volumeHeight*Math.min(1,value/volumeCeiling);
     return <rect key={bars[i].date} x={x(offset)} y={volumeBase-barHeight} width={width} height={barHeight}
      fill="var(--mm-amber)" opacity=".62"/>;
    })}
    {!mini&&<>
-    {maxVolume>0&&<text x={left-4} y={volumeBase-3} textAnchor="end" fill="var(--text-secondary)">
+    {volumeCeiling>0&&<text x={left-4} y={volumeBase-3} textAnchor="end" fill="var(--text-secondary)">
      {cash?'成交金額':five?'5 分股數':'成交股數'}</text>}
     {ticks.map(([tick,label])=><text key={tick} x={x(tick)} y="237" textAnchor={tick===270?'end':'middle'}
      fill="var(--text-secondary)">{label}</text>)}

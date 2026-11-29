@@ -9,9 +9,9 @@ export const indexScreen = (market:MarketName, interval:IndexInterval) => 'index
 export const isIndexScreen = (key:string) => /^index-(TWSE|TPEx)-(tape|15m|60m|daily)$/.test(key);
 export type IndexBar = Bar & {fiveMinuteVolume?:number;previousClose?:number|null;provisional?:boolean};
 export type IndexTape = {asOf:string; bars:IndexBar[]; previous:number|null; time:string;
- volumeBasis?:'official'|'minute-candles';volumeMinutes?:number};
+ volumeBasis?:'official'|'minute-candles';volumeMinutes?:number;closingPrice?:number};
 type PublishedTape={date:string;previousClose:number|null;amountUnit:'TWD_100M';
- volumeBasis?:IndexTape['volumeBasis'];volumeMinutes:number;
+ volumeBasis?:IndexTape['volumeBasis'];volumeMinutes:number;turnoverMode?:'interval';closingPrice?:number|null;
  rows:Array<[string,number,number,number,number,number|null]>};
 export type CashIndex = {date:string; close:number|null; open?:number; high?:number; low?:number; previousClose?:number|null; change:number|null; turnover:number|null; previousTurnover:number|null};
 export type ChipDay = {date:string;foreign?:number;trust?:number;dealer?:number;total?:number;financingBalance?:number;financingChange?:number;shortBalance?:number;shortChange?:number;maintenance?:number};
@@ -23,6 +23,8 @@ export function publishedIndexTape(report:ChipsReport|null|undefined,market:Mark
  const entry=report?.indexTape?.[market];
  if(!entry||entry.amountUnit!=='TWD_100M'||!validDate(entry.date)||entry.date>report!.targetTradeDate||
   !Array.isArray(entry.rows)||entry.rows.length>271)return;
+ // Older TPEx reports may have published cumulative figures in the amount column.
+ const intervalAmounts=market==='TWSE'||entry.turnoverMode==='interval';
  const bars:IndexBar[]=[];
  let last='';
  for(const row of entry.rows){
@@ -32,12 +34,13 @@ export function publishedIndexTape(report:ChipsReport|null|undefined,market:Mark
     ![open,high,low,close].every(v=>Number.isFinite(v)&&v>0)||low>Math.min(open,close)||high<Math.max(open,close))return;
   last=clock;
   bars.push({date:`${entry.date}T${clock}:00+08:00`,open,high,low,close,volume:0,volumeBasisPending:true,
-   turnoverValue:typeof amount==='number'&&Number.isFinite(amount)&&amount>=0?amount*1e8:null});
+   turnoverValue:intervalAmounts&&typeof amount==='number'&&Number.isFinite(amount)&&amount>=0?amount*1e8:null});
  }
  if(!bars.length)return;
- const volumeBasis=entry.volumeBasis==='official'||entry.volumeBasis==='minute-candles'?entry.volumeBasis:undefined;
+ const volumeBasis=intervalAmounts&&(entry.volumeBasis==='official'||entry.volumeBasis==='minute-candles')?entry.volumeBasis:undefined;
+ const closingPrice=last==='13:30'&&entry.closingPrice===bars.at(-1)?.close?entry.closingPrice:undefined;
  return {asOf:entry.date,bars,previous:typeof entry.previousClose==='number'&&entry.previousClose>0?entry.previousClose:null,
-  time:last,volumeBasis,volumeMinutes:[1,5,15,30,60].includes(entry.volumeMinutes)?entry.volumeMinutes:1};
+  time:last,closingPrice,volumeBasis,volumeMinutes:[1,5,15,30,60].includes(entry.volumeMinutes)?entry.volumeMinutes:1};
 }
 
 /** Merge only equal trading dates. An intraday update cannot overwrite a completed bar. */
