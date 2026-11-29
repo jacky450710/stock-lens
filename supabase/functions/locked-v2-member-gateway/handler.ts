@@ -34,19 +34,26 @@ export function createGateway(settings:()=>Settings,rpc:(op:string,payload:Recor
    let result;
    if(op==='register'||op==='login'){
     const email=typeof p.email==='string'?p.email.trim().toLowerCase():'',password=typeof p.password==='string'?p.password:'';
-    if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||email.length>254||password.length<10||password.length>256)throw new SafeError('INVALID_CREDENTIALS');
+    if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||email.length>254||password.length<10||password.length>256)
+     throw new SafeError(op==='login'?'INVALID_LOGIN':'INVALID_CREDENTIALS');
     const identity=await rpc(op==='login'?'credential_lookup':'registration_limit',{email});
     if(identity?.error==='RATE_LIMITED')throw new SafeError('RATE_LIMITED');
-    let id:string;
+    let id:string,credentialHash:string;
     if(op==='register'){
-     id=crypto.randomUUID();const salt=crypto.randomUUID();await rpc('register',{id,email,salt,passwordHash:await passwordHash(password,salt)});
+     id=crypto.randomUUID();const salt=crypto.randomUUID();
+     credentialHash=await passwordHash(password,salt);
+     await rpc('register',{id,email,salt,passwordHash:credentialHash});
     }else{
-     const computed=await passwordHash(password,identity.salt||'invalid-account-fixed-salt');let mismatch=0;const expected=identity.passwordHash||'0'.repeat(64);
-     for(let i=0;i<64;i++)mismatch|=computed.charCodeAt(i)^expected.charCodeAt(i);
-     if(!identity.id||mismatch!==0)throw new SafeError('INVALID_LOGIN');id=identity.id;
+     const valid=typeof identity?.id==='string'&&typeof identity.salt==='string'&&typeof identity.passwordHash==='string'&&/^[0-9a-f]{64}$/.test(identity.passwordHash);
+     credentialHash=await passwordHash(password,valid?identity.salt:'invalid-account-fixed-salt');
+     const expected=valid?identity.passwordHash:'0'.repeat(64);
+     let mismatch=0;
+     for(let i=0;i<64;i++)mismatch|=credentialHash.charCodeAt(i)^expected.charCodeAt(i);
+     if(!valid||mismatch!==0)throw new SafeError('INVALID_LOGIN');
+     id=identity.id;
     }
     const token=crypto.randomUUID()+crypto.randomUUID();const tokenHash=await digest(token);
-    await rpc('login_session',{id,tokenHash});
+    await rpc('login_session',{id,tokenHash,credentialHash});
     const member=await rpc('session',{tokenHash,adminUuid:cfg.adminUuid});result={member,token};
    }else{
     if(typeof p.tokenHash!=='string'||! /^[0-9a-f]{64}$/.test(p.tokenHash))throw new SafeError('LOGIN_REQUIRED');

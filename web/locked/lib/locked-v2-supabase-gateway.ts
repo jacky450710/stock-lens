@@ -68,7 +68,8 @@ export async function callMembershipGateway<T>(
   } catch {
     throw new MemberGatewayUnavailable();
   }
-  const result=await response.json() as {ok?:boolean; data?:T; error?:string};
+  const result=await response.json().catch(()=>null) as {ok?:boolean; data?:T; error?:string}|null;
+  if(!result)throw new MemberGatewayUnavailable();
   if(!response.ok) { const allowed=['LOGIN_REQUIRED','INVALID_LOGIN','RATE_LIMITED','ADMIN_REQUIRED','MEMBER_NOT_ENTITLED','TRIAL_QUOTA_EXHAUSTED','INVALID_CREDENTIALS','EMAIL_REGISTERED','IDEMPOTENCY_CONFLICT','INVALID_ADMIN_ACTION','INVALID_QUOTA','INVALID_EXPIRY','CANNOT_DISABLE_SELF'];if(allowed.includes(result.error||''))throw new MemberGatewayError(result.error!,response.status);throw new MemberGatewayUnavailable(); }
   if(result?.ok!==true) throw new MemberGatewayUnavailable();
   return result.data as T;

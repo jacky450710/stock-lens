@@ -12,6 +12,7 @@ export async function securityFixture(){
  const oldFetch=globalThis.fetch,pg=new PGlite();
  await pg.exec(readFileSync(new URL('./baseline.sql',import.meta.url),'utf8'));
  await pg.exec(readFileSync(new URL('./gateway.sql',import.meta.url),'utf8'));
+ await pg.exec(readFileSync(new URL('../../supabase/functions/locked-v2-member-gateway/admin-email-verification.sql',import.meta.url),'utf8'));
  await pg.query("select set_config('request.jwt.claims','{\"role\":\"service_role\"}',false)");
  const built=await build({entryPoints:['../../supabase/functions/locked-v2-member-gateway/handler.ts'],bundle:true,format:'esm',platform:'node',write:false});
  const {createGateway}=await import('data:text/javascript;base64,'+Buffer.from(built.outputFiles[0].text).toString('base64'));

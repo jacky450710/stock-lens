@@ -1,3 +1,69 @@
+-- Apply in the existing Locked V2 membership project after deploying its Gateway handler.
+-- This patch reuses the existing email_accounts, email_sessions and members tables.
+BEGIN;
+
+CREATE OR REPLACE FUNCTION locked_v2.issue_session(p_member_id text, p_token_hash text, p_expires_at bigint)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY INVOKER
+ SET search_path TO 'pg_catalog', 'locked_v2'
+AS $function$
+DECLARE
+ now_ms bigint := (extract(epoch from clock_timestamp())*1000)::bigint;
+ previous_expiry bigint;
+BEGIN
+ IF p_member_id IS NULL OR p_token_hash IS NULL OR p_token_hash !~ '^[0-9a-f]{64}$'
+    OR p_expires_at IS NULL OR p_expires_at <= now_ms THEN RAISE EXCEPTION 'INVALID_SESSION'; END IF;
+ -- A member row serializes device admission with other logins and revocations.
+ PERFORM 1 FROM locked_v2.members WHERE id=p_member_id AND suspended=0 AND status<>'suspended' FOR UPDATE;
+ IF NOT FOUND THEN RAISE EXCEPTION 'INVALID_LOGIN'; END IF;
+ DELETE FROM locked_v2.email_sessions WHERE member_id=p_member_id AND expires_at<=now_ms;
+ DELETE FROM locked_v2.email_sessions WHERE token_hash IN (
+  SELECT token_hash FROM locked_v2.email_sessions WHERE member_id=p_member_id
+  ORDER BY expires_at DESC, token_hash DESC OFFSET 1
+ );
+ SELECT max(expires_at) INTO previous_expiry FROM locked_v2.email_sessions WHERE member_id=p_member_id;
+ INSERT INTO locked_v2.email_sessions(token_hash,member_id,expires_at)
+ VALUES(p_token_hash,p_member_id,greatest(p_expires_at,coalesce(previous_expiry+1,p_expires_at)));
+END $function$;
+
+CREATE OR REPLACE FUNCTION locked_v2.revoke_sessions_on_password_change()
+ RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path TO 'pg_catalog', 'locked_v2'
+AS $function$
+BEGIN
+ PERFORM 1 FROM locked_v2.members WHERE id=NEW.id FOR UPDATE;
+ DELETE FROM locked_v2.email_sessions WHERE member_id=NEW.id;
+ RETURN NEW;
+END $function$;
+
+CREATE OR REPLACE FUNCTION locked_v2.revoke_sessions_on_suspension()
+ RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path TO 'pg_catalog', 'locked_v2'
+AS $function$
+BEGIN
+ DELETE FROM locked_v2.email_sessions WHERE member_id=NEW.id;
+ RETURN NEW;
+END $function$;
+
+DROP TRIGGER IF EXISTS revoke_sessions_on_password_change ON locked_v2.email_accounts;
+CREATE TRIGGER revoke_sessions_on_password_change
+ AFTER UPDATE OF password_hash,salt ON locked_v2.email_accounts
+ FOR EACH ROW WHEN (OLD.password_hash IS DISTINCT FROM NEW.password_hash OR OLD.salt IS DISTINCT FROM NEW.salt)
+ EXECUTE FUNCTION locked_v2.revoke_sessions_on_password_change();
+
+DROP TRIGGER IF EXISTS revoke_sessions_on_suspension ON locked_v2.members;
+CREATE TRIGGER revoke_sessions_on_suspension
+ AFTER UPDATE OF suspended,status ON locked_v2.members FOR EACH ROW
+ WHEN ((NEW.suspended<>0 OR NEW.status='suspended') AND OLD.suspended=0 AND OLD.status<>'suspended')
+ EXECUTE FUNCTION locked_v2.revoke_sessions_on_suspension();
+
+REVOKE ALL ON FUNCTION locked_v2.issue_session(text,text,bigint) FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION locked_v2.revoke_sessions_on_password_change() FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION locked_v2.revoke_sessions_on_suspension() FROM PUBLIC,anon,authenticated,service_role;
+
+-- Invalidate sessions belonging to members that were already suspended at rollout.
+DELETE FROM locked_v2.email_sessions s USING locked_v2.members m
+ WHERE s.member_id=m.id AND (m.suspended<>0 OR m.status='suspended');
+
 CREATE OR REPLACE FUNCTION public.locked_v2_gateway(p_site text, p_op text, p jsonb DEFAULT '{}'::jsonb)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -25,7 +91,7 @@ BEGIN
   rate_key:=p_op||':'||lower(trim(p->>'email'));
   INSERT INTO locked_v2.gateway_rate_limits(key,window_ms,attempts) VALUES(rate_key,now_ms,1)
   ON CONFLICT(key) DO UPDATE SET window_ms=CASE WHEN locked_v2.gateway_rate_limits.window_ms<now_ms-900000 THEN now_ms ELSE locked_v2.gateway_rate_limits.window_ms END,
-   attempts=CASE WHEN locked_v2.gateway_rate_limits.window_ms<now_ms-900000 THEN 1 ELSE locked_v2.gateway_rate_limits.attempts+1 END RETURNING gateway_rate_limits.attempts INTO attempts;
+   attempts=CASE WHEN locked_v2.gateway_rate_limits.window_ms<now_ms-900000 THEN 1 ELSE least(11,locked_v2.gateway_rate_limits.attempts+1) END RETURNING gateway_rate_limits.attempts INTO attempts;
   IF attempts>10 THEN RETURN jsonb_build_object('error','RATE_LIMITED'); END IF;
   IF p_op='registration_limit' THEN RETURN '{}'::jsonb; END IF;
   SELECT * INTO v FROM locked_v2.login_identity(p->>'email');
@@ -38,18 +104,25 @@ BEGIN
   RETURN locked_v2.member_view(mid);
  END IF;
  IF p_op='login_session' THEN
-  SELECT id INTO mid FROM locked_v2.members WHERE id=p->>'id' AND suspended=0;
+  SELECT id,email INTO mid,rate_key FROM locked_v2.members
+   WHERE id=p->>'id' AND suspended=0 AND status<>'suspended' FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'INVALID_LOGIN'; END IF;
+  -- Older deployed Gateway handlers can continue to sign in during a staged rollout.
+  -- The upgraded handler proves that the credential it verified is still current.
+  IF p ? 'credentialHash' AND NOT EXISTS (
+   SELECT 1 FROM locked_v2.email_accounts WHERE id=mid AND password_hash=p->>'credentialHash'
+  ) THEN RAISE EXCEPTION 'INVALID_LOGIN'; END IF;
   IF (p->>'tokenHash')!~'^[0-9a-f]{64}$' THEN RAISE EXCEPTION 'INVALID_SESSION'; END IF;
   PERFORM locked_v2.issue_session(mid,p->>'tokenHash',now_ms+604800000);
-  UPDATE locked_v2.members SET last_login_at=now_ms WHERE id=mid;
+  DELETE FROM locked_v2.gateway_rate_limits WHERE key='credential_lookup:'||lower(trim(rate_key));
+  UPDATE locked_v2.members SET last_login_at=greatest(coalesce(last_login_at,0),now_ms) WHERE id=mid;
   RETURN locked_v2.member_view(mid);
  END IF;
  -- Every remaining operation derives member identity from the hashed session.
  SELECT s.member_id INTO mid FROM locked_v2.email_sessions s WHERE s.token_hash=p->>'tokenHash' AND s.expires_at>now_ms;
  IF NOT FOUND THEN RAISE EXCEPTION 'LOGIN_REQUIRED'; END IF;
  m:=locked_v2.member_view(mid);
- IF m IS NULL THEN RAISE EXCEPTION 'LOGIN_REQUIRED'; END IF;
+ IF m IS NULL OR m->>'status'='suspended' OR coalesce((m->>'suspended')::integer,0)<>0 THEN RAISE EXCEPTION 'LOGIN_REQUIRED'; END IF;
  IF p_op='logout' THEN PERFORM locked_v2.revoke_session(p->>'tokenHash'); RETURN '{}'::jsonb; END IF;
  -- Only a verified session and protected Gateway configuration can provision UUID admin.
  IF p->>'adminUuid'=mid AND (p->>'adminUuid')~'^[0-9a-f-]{36}$' AND m->>'status'<>'suspended' AND m->>'role'<>'admin' THEN
@@ -133,5 +206,7 @@ BEGIN
   RETURN jsonb_build_object('ok',true,'member',locked_v2.member_view(ident));
  END IF;
  RAISE EXCEPTION 'OPERATION_DENIED';
-END $function$
-
+END $function$;
+REVOKE ALL ON FUNCTION public.locked_v2_gateway(text,text,jsonb) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.locked_v2_gateway(text,text,jsonb) TO service_role;
+COMMIT;

@@ -339,11 +339,14 @@
     "worker/index.ts": "f7f77a9bc90a96b27545bef27d9dc7ffe4b766b4bd9d223234d211af9543bac7",
     "app/page.tsx": "a76f07566523e3e4e92607fa1d078962408dc712299010ecbdfce82c0cb1e55b",
     "lib/site-mode.ts": "db913e3c844323b1b51479e66d215294684844474247c5b2e36006e6e0df7498",
-    "lib/membership.ts": "3a495bfee29d009895308db47dce595fc8442d1b7bfd34215983f48d5f684b44",
-    "lib/locked-v2-supabase-gateway.ts": "07701f4db6b5fb0ab4de2ac3136a27298f8212b3dd562ecf8ba699332c84042d",
-    "lib/locked-v2-postgres-member-adapter.ts": "136ac3adea7aab2a154062ff68bd99c0c0e54455bec3bb9ba6ad17a6717badca",
-    "components/member/member-portal.tsx": "c7db59dfb031bd608cc40a7e41b83bac9f9accbcfc23d92a536b2c65cbae2af8",
-    "supabase/functions/locked-v2-member-gateway/handler.ts": "6f9035544000c010dc2d28dec8c0f6822eb37456ea23cde543d9a3614e088687"
+    "lib/membership.ts": "96490d70fc4ddf977a1f784d627357e7e95b59dbe23ec588e69010abceb21a16",
+    "lib/locked-v2-supabase-gateway.ts": "d47977794dc7864aaea7f2709313a8e3b441108166b7047cdce96a720210ea24",
+    "lib/locked-v2-postgres-member-adapter.ts": "8c850d0362d5f434d7a8629075602050f728e4cc39c6c441a810ce7ecfc318b3",
+    "components/member/member-portal.tsx": "ea8895ec7592a8dece34fa91b391021322a30cc4cbda833578c79cd99bf8dc34",
+    "supabase/functions/locked-v2-member-gateway/handler.ts": "bb348421fe9d6d98d554e97ff95ce43d0d43cf3c20587cd52ad6ab352c40a95b",
+    "lib/locked-request-access.ts": "58b090cab2dc2a5b45c6210f7ac828a0bdb8c0b403355f07631586c1959c85b5",
+    "app/api/member/route.ts": "3e7afb66ee61fc96d745def27223f6229708c4a36b9213930569838e98c4b9a3",
+    "supabase/functions/locked-v2-member-gateway/admin-email-verification.sql": "a9abb448c48be1d9fc5962911405633b0e5c9c35ed79f6804cd7161c6dc46675"
   },
   "securityBaselineRevision": "e23854393400445f24c0bcc0ec47d1fe04a726c5"
 }

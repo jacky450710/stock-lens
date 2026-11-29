@@ -36,9 +36,8 @@ export async function checkLockedRequest(request:Request,policy?:ApiAccess):Prom
   const access=policy??(operationalRefresh?'admin':LOCKED_API_POLICY[path])??'denied';
   if(access==='denied'||access==='source-only')throw new AccessError('此部署不提供此介面',403,'LOCKED_API_DISABLED');
   if(access==='authentication'||access==='mode')return null;
-  // Reject cross-origin mutations before authentication can provision anything.
-  if(!['GET','HEAD','OPTIONS'].includes(request.method)&&request.headers.get('origin')!==url.origin)throw new AccessError('跨站操作已拒絕',403,'MEMBER_CSRF_REJECTED');
   const member=admissions.get(request)||await authenticated(request,{provisionAdmin:false});
+  if(!['GET','HEAD','OPTIONS'].includes(request.method)&&request.headers.get('origin')!==url.origin)throw new AccessError('跨站操作已拒絕',403,'MEMBER_CSRF_REJECTED');
   if(access==='admin'){
    if(member.role!=='admin'||member.status==='suspended')throw new AccessError('沒有管理權限',403,'ADMIN_REQUIRED');
    if(path!=='/api/admin/members'&&path!=='/admin')throw new AccessError('第二版尚未啟用管理性資料更新',503,'LOCKED_V2_OPERATION_DISABLED');

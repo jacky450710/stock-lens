@@ -19,7 +19,7 @@ export async function sendVerification(){return false;}
 export async function verify(){throw new AccessError('驗證信尚未啟用',503);}
 export function failure(e:unknown){
  let status=503,message='會員服務暫時無法完成操作',errorCode='MEMBER_SERVICE_UNAVAILABLE';
- const messages:Record<string,string>={LOGIN_REQUIRED:'請先登入或重新登入',INVALID_LOGIN:'Email 或密碼錯誤',RATE_LIMITED:'操作過於頻繁，請稍後再試',ADMIN_REQUIRED:'沒有管理權限',MEMBER_NOT_ENTITLED:'會員尚未開通或已停用',TRIAL_QUOTA_EXHAUSTED:'免費試用次數已用完',INVALID_CREDENTIALS:'請輸入有效 Email 與至少 10 字元密碼',EMAIL_REGISTERED:'此 Email 已註冊',IDEMPOTENCY_CONFLICT:'操作識別碼已使用',INVALID_ADMIN_ACTION:'不支援的管理操作',INVALID_QUOTA:'額度格式不正確',INVALID_EXPIRY:'到期時間格式不正確',CANNOT_DISABLE_SELF:'無法停用目前管理員'};
+ const messages:Record<string,string>={LOGIN_REQUIRED:'請先登入或重新登入',INVALID_LOGIN:'帳號或密碼錯誤',RATE_LIMITED:'操作過於頻繁，請稍後再試',ADMIN_REQUIRED:'沒有管理權限',MEMBER_NOT_ENTITLED:'會員尚未開通或已停用',TRIAL_QUOTA_EXHAUSTED:'免費試用次數已用完',INVALID_CREDENTIALS:'請輸入有效 Email 與至少 10 字元密碼',EMAIL_REGISTERED:'此 Email 已註冊',IDEMPOTENCY_CONFLICT:'操作識別碼已使用',INVALID_ADMIN_ACTION:'不支援的管理操作',INVALID_QUOTA:'額度格式不正確',INVALID_EXPIRY:'到期時間格式不正確',CANNOT_DISABLE_SELF:'無法停用目前管理員'};
  if(e instanceof AccessError){status=e.status;message=e.message;errorCode=e.code;}
  else if(e instanceof MemberGatewayError){status=e.status;message=messages[e.code]||'會員操作未完成';errorCode=messages[e.code]?e.code:'MEMBER_SERVICE_UNAVAILABLE';}
  else if((e as any)?.status===401){status=401;message='請先登入或重新登入';errorCode='LOGIN_REQUIRED';}
