@@ -2410,14 +2410,186 @@ def read_tpex_index_publication(store, root, through, api, pool):
     return tpex_index_publication(*pool.map(read, urls), through, retained)
 
 
+INDEX_TAPE_TPEX_URL = 'https://www.tpex.org.tw/www/zh-tw/indexInfo/miIndex'
+INDEX_TAPE_TPEX_TOTAL_URL = 'https://www.tpex.org.tw/openapi/v1/tpex_daily_trading_index'
+
+
+def index_tape_values(tables, pick_field, *, allow_zero=False):
+    for table in tables:
+        fields = [chip_label(field) for field in table.get('fields') or []]
+        column = pick_field(fields)
+        if '時間' not in fields or column is None:
+            continue
+        clock_column = fields.index('時間')
+        readings = {}
+        for row in table.get('data') or []:
+            if not isinstance(row, list) or len(row) <= max(column, clock_column):
+                continue
+            clock = str(row[clock_column]).strip()
+            if not re.fullmatch(r'(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d', clock) or not '09:00:00' <= clock <= '13:30:00':
+                continue
+            value = chip_number(row[column])
+            if value is not None and math.isfinite(value) and (value > 0 or allow_zero and value == 0):
+                readings[clock] = value
+        return readings, fields[column]
+    return {}, ''
+
+
+def minute_index_values(readings):
+    buckets = defaultdict(list)
+    for clock, value in sorted(readings.items()):
+        buckets[clock[:5]].append(value)
+    return buckets
+
+
+def cumulative_minute_amounts(buckets, to_hundred_millions):
+    amounts = {}
+    previous_minute = None
+    previous_value = None
+    for clock, values in buckets.items():
+        hours, minutes = map(int, clock.split(':'))
+        minute = hours * 60 + minutes
+        cumulative = values[-1]
+        if clock == '09:00':
+            amounts[clock] = round(cumulative * to_hundred_millions, 8)
+        elif previous_minute == minute - 1 and cumulative >= previous_value:
+            amounts[clock] = round((cumulative - previous_value) * to_hundred_millions, 8)
+        previous_minute, previous_value = minute, cumulative
+    return amounts
+
+
+def parse_twse_index_tape(index, turnover, date):
+    def pick(fields):
+        return next((i for i, field in enumerate(fields) if field == '發行量加權股價指數'), None)
+
+    prices, _ = index_tape_values(twse_chip_tables(index, date), pick)
+    totals, _ = index_tape_values(twse_chip_tables(turnover, date), cumulative_amount_column, allow_zero=True)
+    return minute_index_values(prices), cumulative_minute_amounts(minute_index_values(totals), 0.01)
+
+
+def cumulative_amount_column(fields):
+    return next((i for i, field in enumerate(fields) if re.match(r'累[積計]成交金額', field)), None)
+
+
+def parse_tpex_index_tape(report, date):
+    table = tpex_chip_table(report, date)
+
+    def pick(fields):
+        if '櫃買指數' in fields:
+            return fields.index('櫃買指數')
+        return next((i for i, field in enumerate(fields) if '櫃買' in field and '指數' in field), None)
+
+    def amount_field(fields):
+        cumulative = cumulative_amount_column(fields)
+        if cumulative is not None:
+            return cumulative
+        return next((i for i, field in enumerate(fields) if field.startswith(('成交金額', '單筆成交金額'))), None)
+
+    prices, _ = index_tape_values([table], pick)
+    amounts, label = index_tape_values([table], amount_field, allow_zero=True)
+    unit = label + chip_label(table.get('unit', ''))
+    scale = (0.01 if '百萬元' in unit else 0.00001 if '千元' in unit or '仟元' in unit
+             else 1 if '億元' in unit else 1e-8 if unit.endswith('元') else None)
+    buckets = minute_index_values(amounts)
+    if scale is None:
+        turnover = {}
+    elif re.match(r'累[積計]成交金額', label):
+        turnover = cumulative_minute_amounts(buckets, scale)
+    else:
+        turnover = {clock: round(math.fsum(values) * scale, 8) for clock, values in buckets.items()}
+    return minute_index_values(prices), turnover
+
+
+def tpex_minute_turnover(db, date):
+    start = dt.datetime.fromisoformat(date + 'T09:00:00+08:00')
+    first = int(start.timestamp())
+    counts, buckets = defaultdict(set), defaultdict(lambda: defaultdict(float))
+    rows = db.execute("SELECT symbol,interval,timestamp,data FROM minutes WHERE timestamp>=? AND timestamp<? "
+                      "AND interval IN (1,5,15,30,60) AND symbol LIKE '%.TWO'", (first, first+270*60))
+    for symbol, interval, stamp, raw in rows:
+        minute, seconds = divmod(stamp - first, 60)
+        if seconds or minute % interval:
+            continue
+        bar = json.loads(raw)
+        if bar.get('date') != date or bar.get('unit', 'shares') != 'shares':
+            continue
+        volume, close = chip_number(bar.get('volume')), chip_number(bar.get('close'))
+        if volume is None or close is None or not math.isfinite(volume) or not math.isfinite(close) or volume < 0 or close <= 0:
+            continue
+        amount = chip_number(bar.get('turnoverValue', bar.get('turnover')))
+        if amount is None or not math.isfinite(amount) or amount < 0:
+            amount = volume * close
+        buckets[interval][minute] += amount
+        if amount > 0:
+            counts[interval].add(symbol)
+    # Use one resolution, with coverage of the entire session. Do not create
+    # one-minute bars by splitting a longer interval or expand a partial day.
+    eligible = [i for i, series in buckets.items() if counts[i] and len(series) == len(range(0, 270, i))]
+    if not eligible:
+        return 1, {}
+    interval = max(eligible, key=lambda i: (len(counts[i]), -i))
+    return interval, {(start + dt.timedelta(minutes=minute)).strftime('%H:%M'): amount
+                      for minute, amount in sorted(buckets[interval].items())}
+
+
+def pack_index_tape(date, prices, amounts, previous, interval=1, basis='official'):
+    if not prices:
+        return None
+    rows = [[clock, values[0], max(values), min(values), values[-1], amounts.get(clock)]
+            for clock, values in prices.items()]
+    return {'date':date, 'previousClose':previous, 'amountUnit':'TWD_100M',
+            'volumeBasis':basis if amounts else None, 'volumeMinutes':interval, 'rows':rows}
+
+
+def export_index_tapes(store, sessions, docs, indices, read, retained=None):
+    tapes = {}
+    retained = retained or {}
+    for market in ('TWSE', 'TPEx'):
+        date = sessions[market][-1]
+        interval, basis = 1, 'official'
+        if market == 'TWSE':
+            prices, amounts = parse_twse_index_tape(docs.get('twseIndexTape'), docs.get('twseAmountTape'), date)
+        else:
+            prices, amounts = parse_tpex_index_tape(docs.get('tpexIndexTape'), date)
+            if prices and not amounts:
+                interval, local = tpex_minute_turnover(store.db, date)
+                if local:
+                    _, daily = read(('tpexIndexTotal', INDEX_TAPE_TPEX_TOTAL_URL))
+                    total = next((chip_number(row.get('TradeAmount')) for row in daily
+                                  if isinstance(row, dict) and chip_date(row.get('Date')) == date), None) if isinstance(daily, list) else None
+                    if total is not None and math.isfinite(total) and total > 0:
+                        scale = total / math.fsum(local.values()) / 100_000_000
+                        amounts = {clock: round(amount * scale, 8) for clock, amount in local.items()}
+                        basis = 'minute-candles'
+        daily_index = indices.get(market, {})
+        previous = None
+        if daily_index.get('date') == date:
+            previous = daily_index.get('previousClose')
+            close, change = daily_index.get('close'), daily_index.get('change')
+            if previous is None and close is not None and change is not None and close > change:
+                previous = close - change
+        tape = pack_index_tape(date, prices, amounts, previous, interval, basis)
+        saved = retained.get(market, {})
+        if saved.get('date') == date and saved.get('amountUnit') == 'TWD_100M' and saved.get('rows'):
+            if (not tape or len(saved['rows']) > len(tape['rows'])
+                    or saved.get('volumeBasis') and not tape['volumeBasis']):
+                tape = saved
+        if tape:
+            tapes[market] = tape
+    return tapes
+
+
 def export_market_chips(store, root, meta, dates, api, market_dates=None):
     from concurrent.futures import ThreadPoolExecutor
     target, prior = dates[-1], dates[-2]
     compact = target.replace('-', '')
     sessions = market_dates or {market:dates for market in MARKETS}
     otc_date = sessions['TPEx'][-1]
+    tape_date = sessions['TWSE'][-1].replace('-', '')
     urls = {'spot':'https://www.twse.com.tw/fund/BFI82U?response=json&type=day&dayDate='+compact,
-            'taiexIndex':'https://www.twse.com.tw/rwd/zh/afterTrading/FMTQIK?response=json&date='+compact}
+            'taiexIndex':'https://www.twse.com.tw/rwd/zh/afterTrading/FMTQIK?response=json&date='+compact,
+            'twseIndexTape':'https://www.twse.com.tw/rwd/zh/TAIEX/MI_5MINS_INDEX?response=json&date='+tape_date,
+            'twseAmountTape':'https://www.twse.com.tw/rwd/zh/afterTrading/MI_5MINS?response=json&date='+tape_date}
     http = api['HTTP'](store.raw_dir, timeout=7)
     http.allowed = set(http.allowed) | {'www.taifex.com.tw'}
     def read(pair, form=None):
@@ -2438,7 +2610,10 @@ def export_market_chips(store, root, meta, dates, api, market_dates=None):
 
     with ThreadPoolExecutor(max_workers=3) as pool:
         futures_date, put_call_date, futures = taifex_futures(target, read_csv, pool)
+        tpex_tape = pool.submit(read, ('tpexIndexTape', INDEX_TAPE_TPEX_URL),
+                                {'date':otc_date.replace('-', '/'), 'response':'json'})
         docs = dict(pool.map(read, urls.items()))
+        docs.update((tpex_tape.result(),))
         otc_bars = read_tpex_index_publication(store, root, otc_date, api, pool)
     history_path = root/'market_chips_history.json'
     history = json.loads(history_path.read_bytes()) if history_path.exists() else {}
@@ -2468,6 +2643,11 @@ def export_market_chips(store, root, meta, dates, api, market_dates=None):
         indices['TPEx'] = {**current, 'previousClose':reference,
                            'change':round(current['close']-reference, 8) if reference else None,
                            'turnover':current['turnoverValue'], 'previousTurnover':previous_bar.get('turnoverValue')}
+    try:
+        retained_tapes = json.loads((root/'market_chips_latest.json').read_bytes()).get('indexTape')
+    except (OSError, ValueError):
+        retained_tapes = None
+    tapes = export_index_tapes(store, sessions, docs, indices, read, retained_tapes)
     turnover = {}
     for market in MARKETS:
         rows = store.db.execute("SELECT data FROM quotes WHERE market=? AND date=? AND (source IS NULL OR source NOT GLOB 'YAHOO_DAILY_BACKFILL:*')", (market, prior))
@@ -2483,7 +2663,7 @@ def export_market_chips(store, root, meta, dates, api, market_dates=None):
     return {**meta, 'documentType':'market-chips', 'values':{**values, **futures},
             'futuresTradeDate':futures_date, 'putCallTradeDate':put_call_date,
             'previousDate':prior, 'previousTurnover':turnover, 'indices':indices,
-            'indexDaily':{'TPEx':otc_bars}, 'historyByMarket':series}
+            'indexDaily':{'TPEx':otc_bars}, 'indexTape':tapes, 'historyByMarket':series}
 
 
 if __name__ == '__main__':

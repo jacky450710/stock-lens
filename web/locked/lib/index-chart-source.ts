@@ -2,9 +2,10 @@ import {readTpexDaily} from './index-tpex-source';
 import {dailyIndexAmounts,minuteIndexAmounts} from './index-turnover';
 import {dashboardMemo} from './screen-market-source';
 import {boundedText} from './json-response';
-import {indexSymbols, type IndexInterval, type IndexTape, type IndexBar} from './index-tape';
+import {indexSymbols,publishedIndexTape, type IndexInterval, type IndexTape, type IndexBar} from './index-tape';
 import type {MarketName} from './today-dashboard-model';
 import {taipeiStamp} from './index-tape';
+import {readMarketChips} from './nas-daily-prices';
 
 
 const queries:Record<IndexInterval,string> = {
@@ -12,12 +13,16 @@ const queries:Record<IndexInterval,string> = {
  daily:'interval=1d&range=10y',
 };
 
-export function readIndexChart(screen:string):Promise<IndexTape> {
+export async function readIndexChart(screen:string):Promise<IndexTape> {
  const [, market, interval] = screen.split('-') as [string,MarketName,IndexInterval];
+ if(interval==='tape'){
+  const chips=await dashboardMemo('market-chips',120,()=>readMarketChips(),value=>!!value.report).catch(()=>null);
+  const official=publishedIndexTape(chips?.report,market);
+  if(official)return official;
+ }
  if(market==='TPEx'){
   if(interval==='daily')return readTpexDaily();
-  if(interval==='tape')return readTpexDaily().then(tape=>({...tape,bars:tape.bars.slice(-20)}));
-  return Promise.resolve({asOf:'',bars:[],previous:null,time:''});
+  return {asOf:'',bars:[],previous:null,time:''};
  }
  const symbol=indexSymbols[market];
  return dashboardMemo<IndexTape>(screen,interval==='tape'?120:180,async () => {

@@ -164,6 +164,11 @@ def install(base):
                 "'https://www.tpex.org.tw/www/zh-tw/margin/balance',\n"
                 "                                 " + tpex_quotes_post + ")")
 
+    tpex_index_post = "'https://www.tpex.org.tw/www/zh-tw/indexInfo/miIndex'"
+    if tpex_index_post not in text:
+        replace(tpex_quotes_post + ")", tpex_quotes_post + ",\n"
+                "                                 " + tpex_index_post + ")")
+
     old_daily_call = 'minute_batch.export_daily_technicals(store,meta,globals())'
     if old_daily_call in text:
         replace(old_daily_call, 'minute_batch.export_daily_technicals(store,meta,globals(),market_dates)')
