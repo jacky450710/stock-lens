@@ -68,6 +68,7 @@
     "components/stock/stock-detail-compact.css",
     "components/stock/stock-detail-tabs.tsx",
     "components/stock/stock-home.tsx",
+    "components/stock/stock-margin-estimate.tsx",
     "components/stock/stock-news-panel.tsx",
     "components/stock/stock-research-panels.tsx",
     "components/stock/stock-search.tsx",

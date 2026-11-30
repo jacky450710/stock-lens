@@ -125,9 +125,13 @@ async function pagesStockSecondary(symbol:string,market:'上市'|'上櫃',reques
   const profile=await officialCompanyProfile(symbol,market);
   fields={company:profile,industry:profile.industry,datasets:{companyProfile:dataset(profile,profile.source,profile.dataDate)}};
  }else if(requested==='institutional'){
-  const value=await reconciledNasInstitutional(symbol,market),last=value?.days?.at(-1)?.date;
-  if(!value||!last)throw new MarketReaderError('STOCK_INSTITUTIONAL_NOT_PUBLISHED');
-  fields={institutionalHistory:value.days,institutionalDataDate:last,institutionalCalendar:value.calendarDates,officialInstitutionalReconciledDate:'officialReconciledDate' in value?value.officialReconciledDate:null,datasets:{institutional:dataset(value,value.source,last)}};
+  const value=await reconciledNasInstitutional(symbol,market);
+  if(!value)throw new MarketReaderError('STOCK_INSTITUTIONAL_NOT_PUBLISHED');
+  const {marginEstimate,...institutional}=value,last=institutional.days.at(-1)?.date;
+  if(!last&&!marginEstimate)throw new MarketReaderError('STOCK_INSTITUTIONAL_NOT_PUBLISHED');
+  fields={marginEstimate,...(last?{institutionalHistory:institutional.days,institutionalDataDate:last,
+   institutionalCalendar:institutional.calendarDates,officialInstitutionalReconciledDate:'officialReconciledDate' in institutional?institutional.officialReconciledDate:null,
+   datasets:{institutional:dataset(institutional,institutional.source,last)}}:{})};
  }else if(requested==='financials'){
   const code=market==='上櫃'?'TPEx':'TWSE';
   const published=await readNasFinancialStock(symbol,code,refresh).catch(()=>null);

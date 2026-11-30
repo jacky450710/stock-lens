@@ -8,7 +8,9 @@ type NasDay=Record<Group,number>&{symbol:string;date:string;unit:string;basis?:s
 type NasPeriod=Record<Group,number|null>&{period:number;availableDays:number;complete:boolean};
 type FileInfo={path:string;sha256:string;bytes:number};
 export type NasIndex={documentType:string;generationId:string;targetTradeDate:string;generatedAt:string;unit:string;count?:number;expectedDatesByMarket:Record<string,string[]>;reportProofs:Record<string,Record<string,{source:string;rawVerified:boolean;rawHash:string}>>;calendarUnresolvedClosures?:{market:string;date:string}[];shards:(FileInfo&{market:string;prefix:string})[]};
-export type NasShard={documentType:string;generationId:string;targetTradeDate:string;unit:string;market:string;prefix:string;count:number;stocks:{symbol:string;market:string;daily:NasDay[];periods:NasPeriod[];calendarEvidencePendingDates?:string[]}[]};
+export type StockMarginEstimate={tradeDate:string;loanRatio:number;marginBalance:number;estMarginCost:number|null;
+ estMaintenance:number|null;history:[date:string,cost:number|null,maintenance:number|null][]};
+export type NasShard={documentType:string;generationId:string;targetTradeDate:string;unit:string;market:string;prefix:string;count:number;stocks:{symbol:string;market:string;daily:NasDay[];periods:NasPeriod[];calendarEvidencePendingDates?:string[];marginEstimate?:StockMarginEstimate}[]};
 type Descriptor={generationId:string;targetTradeDate:string;path:string;sha256:string};
 type Manifest={generationId:string;targetTradeDate:string;quality:{dailyMarketPublishable:boolean};files:Record<string,FileInfo>};
 export class NasReaderError extends Error {
@@ -53,6 +55,20 @@ export function createNasObjectReader(config:{account:string;bucket:string;acces
  };
 }
 const fail=():never=>{throw Error('NAS_INSTITUTIONAL_CONTRACT_INVALID');};
+function publishedMarginEstimate(value:StockMarginEstimate|undefined,market:string,calendar:string[]){
+ if(!value||value.loanRatio!==(market==='TWSE'?.60:.50)||!calendar.includes(value.tradeDate)||
+  !Number.isSafeInteger(value.marginBalance)||value.marginBalance<0||!Array.isArray(value.history)||
+  value.history.length<1||value.history.length>30)return undefined;
+ const positive=(number:unknown)=>typeof number==='number'&&Number.isFinite(number)&&number>0;
+ const ratio=(number:unknown)=>typeof number==='number'&&Number.isFinite(number)&&number>=0;
+ const expected=calendar.slice(Math.max(0,calendar.indexOf(value.tradeDate)-value.history.length+1),calendar.indexOf(value.tradeDate)+1);
+ if(!value.history.every((row,i)=>Array.isArray(row)&&row.length===3&&row[0]===expected[i]&&
+   (row[1]===null?row[2]===null:positive(row[1])&&ratio(row[2]))))return undefined;
+ const [date,cost,maintenance]=value.history.at(-1)!;
+ if(date!==value.tradeDate||cost!==value.estMarginCost||maintenance!==value.estMaintenance||
+  value.marginBalance===0&&cost!==null)return undefined;
+ return value;
+}
 /** Validate the selected stock against daily shares AND the NAS computed periods. */
 export function normalizeNasInstitutional(index:NasIndex,shard:NasShard,symbol:string,market:string,generation:string){
  const m=market==='上市'?'TWSE':market==='上櫃'?'TPEx':fail(),target=index.targetTradeDate,latest=index.expectedDatesByMarket?.[m]?.at(-1)||'';
@@ -64,7 +80,8 @@ export function normalizeNasInstitutional(index:NasIndex,shard:NasShard,symbol:s
  const pendingDates=[...(index.calendarUnresolvedClosures||[]).filter(r=>r.market===m).map(r=>r.date),...(stock.calendarEvidencePendingDates||[])];if(days.some(r=>pendingDates.includes(r.date)))fail();const calendarVerified=true;
  const windows=institutionalPeriods(days,calendar,latest,calendarVerified);
  if(!Array.isArray(stock.periods))fail();for(const n of [3,5,10,20,30,60]){const p=stock.periods.filter((p)=>p.period===n);if(p.length!==1)fail();const sum=days.filter((r)=>calendar.slice(-n).includes(r.date));if(p[0].availableDays!==sum.length||p[0].complete&&(!calendarVerified||sum.length!==n||calendar.length<n))fail();for(const k of groups)if(p[0][k]!==null&&p[0][k]!==sum.reduce((a:number,r)=>a+r[k],0))fail();}
- const missingDates=calendar.filter((d:string)=>!seen.has(d));return {symbol,market,days,calendarDates:calendar as string[],calendarVerified,calendarBasis:'NAS official market calendar',windows,missingDates,complete:calendarVerified&&calendar.length===60&&!missingDates.length,source,sourceError:null,requestedThrough:latest,asOf:latest,historicalFallback:latest<latestCompletedDate(),unit:'shares',persisted:false,generationId:generation};
+ const marginEstimate=publishedMarginEstimate(stock.marginEstimate,m,calendar);
+ const missingDates=calendar.filter((d:string)=>!seen.has(d));return {symbol,market,days,marginEstimate,calendarDates:calendar as string[],calendarVerified,calendarBasis:'NAS official market calendar',windows,missingDates,complete:calendarVerified&&calendar.length===60&&!missingDates.length,source,sourceError:null,requestedThrough:latest,asOf:latest,historicalFallback:latest<latestCompletedDate(),unit:'shares',persisted:false,generationId:generation};
 }
 /** Index maps choose the stock shard. Never guess a full-symbol filename. */
 export async function readNasInstitutionalWith(read:(path:string)=>Promise<Uint8Array>,symbol:string,market:string){

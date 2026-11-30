@@ -242,6 +242,20 @@ def install(base):
     if old_chips in text:
         replace(old_chips, 'minute_batch.export_market_chips(store,root,meta,dates,globals(),market_dates)')
 
+    if 'minute_batch.export_stock_margin_estimates(' not in text:
+        replace("    outputs['market_chips_latest.json']=minute_batch.export_market_chips(store,root,meta,dates,globals(),market_dates)\n", '')
+        replace("    index,paths=write_stock_history(root,meta,dates,masters,audits,quotes,market_dates)",
+                "    import minute_batch\n"
+                "    outputs['market_chips_latest.json']=minute_batch.export_market_chips(store,root,meta,dates,globals(),market_dates,masters)\n"
+                "    margin_estimates=minute_batch.export_stock_margin_estimates(store.db,market_dates)\n"
+                "    index,paths=write_stock_history(root,meta,dates,masters,audits,quotes,market_dates,margin_estimates)")
+        replace('def write_stock_history(root,meta,dates,masters,audits,quotes,market_dates=None):',
+                'def write_stock_history(root,meta,dates,masters,audits,quotes,market_dates=None,margin_estimates=None):')
+        replace("                    if not first:f.write(b',')",
+                "                    margin=(margin_estimates or {}).get((market,symbol))\n"
+                "                    if margin is not None:item['marginEstimate']=margin\n"
+                "                    if not first:f.write(b',')")
+
     docker_text = docker.read_text(encoding='utf-8')
     if 'COPY minute_batch.py /app/minute_batch.py' not in docker_text:
         needle = 'COPY main.py /app/main.py'

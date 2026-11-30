@@ -235,3 +235,9 @@ BFI82U 與 MI_MARGN 的金額統一存為元，融券變動為張。指數成交
 融資維持率以同日市場融資餘額為分母，分子為有收盤價的各證券融資張數乘 1,000 股及收盤價後加總，涵蓋 ETF。上市使用 MI_INDEX 全市場行情與 MI_MARGN `selectType=ALL`，上櫃以 POST 讀取 `/www/zh-tw/afterTrading/dailyQuotes` 及 `/www/zh-tw/margin/balance`。百分比四捨五入至小數兩位，以 `maintenance` 保存並匯出。只有缺值的日期會補抓行情，分母或行情暫缺時保留空白並於下次續抓。
 
 `market_chips_latest.json` 分別輸出 `historyByMarket.TWSE` 與 `historyByMarket.TPEx`。兩站共用同一份資料欄位，圖表可拖曳檢視 30 日並連動查價，表格列出近十日。未取得的欄位留空，沿用既有 R2 同步目錄與排程。
+
+### 個股融資成本與維持率推估
+
+更新 `minute_batch.py` 與 `install-minute-batch.py`，沿用既有安裝與建置流程。下一次 `sh run.sh export` 會從原本的兩市資券報表補齊最多 60 個交易日的個股明細，按市場、日期與代號存入 SQLite 的 `stock_margin_daily`。已保存的日期可續用，來源暫缺時由後續匯出補抓。
+
+推估依同日個股日 K 及近 60 個交易日融資進出計算，融資成數為上市 60%、上櫃 50%。融資餘額歸零時重置成本。缺少可用資料的日期留空。最新數值與近 30 個交易日序列存於同一世代的 `institutional/{market}/{prefix}.json`，沿用既有分片雜湊與同步流程。

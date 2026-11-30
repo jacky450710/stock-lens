@@ -2,3 +2,22 @@
 @media(min-width:760px){.chips-summary-grid b{font-size:19px}.institutional-amount-card .amount-plot svg{max-height:260px}}
 
 .premium-preview .institutional-amount-card .amount-plot{min-height:0;height:auto}
+
+.stock-margin{font-variant-numeric:tabular-nums}
+.stock-margin-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.stock-margin-metrics>div{display:grid;align-content:start;gap:5px;padding:9px 8px;border:1px solid var(--mm-border);border-radius:10px;background:var(--mm-blue-soft)}
+.stock-margin-metrics span,.stock-margin-note{font-size:12px;color:var(--mm-secondary)}
+.stock-margin-metrics strong{font-size:clamp(15px,4vw,21px);color:var(--mm-text);overflow-wrap:anywhere}
+.stock-margin-metrics small{font-size:11px;font-weight:650}
+.stock-margin [data-risk=caution]{color:var(--mm-amber)}
+.stock-margin [data-risk=danger]{color:var(--mm-coral)}
+.stock-margin-plot{display:block;width:min(100%,520px);height:auto;margin:8px auto 0;touch-action:pan-y}
+.stock-margin-plot:focus-visible{outline:2px solid var(--mm-blue);outline-offset:2px}
+.stock-margin-line{stroke:var(--mm-blue);stroke-width:2;vector-effect:non-scaling-stroke;stroke-linejoin:round}
+.stock-margin-point{fill:var(--mm-blue);stroke:var(--mm-card)}
+.stock-margin-threshold{stroke:var(--mm-coral);stroke-dasharray:5 4}
+.stock-margin-crosshair{stroke:var(--mm-secondary);stroke-dasharray:2 4;opacity:.65}
+.stock-margin-axis{fill:var(--mm-secondary);font-size:11px}
+.stock-margin-reading{display:flex;flex-wrap:wrap;gap:6px 13px;color:var(--mm-secondary);font-size:13px}
+.stock-margin-reading b{color:var(--mm-text)}
+.stock-margin-note{margin:9px 0 0;text-align:right}

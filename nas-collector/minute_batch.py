@@ -2104,6 +2104,108 @@ def financing_positions(market, report, date):
     return {}
 
 
+
+STOCK_MARGIN_FIELDS = ('margin_prev', 'margin_buy', 'margin_sell', 'margin_cash_repay', 'margin_balance', 'short_balance')
+STOCK_MARGIN_LOAN_RATIO = {'TWSE': .60, 'TPEx': .50}
+
+
+def stock_margin_rows(market, report, date, symbols):
+    tables = twse_chip_tables(report, date) if market == 'TWSE' else [tpex_chip_table(report, date)]
+    for table in tables:
+        fields = [chip_label(field).removesuffix('張數').removesuffix('張') for field in table.get('fields') or []]
+
+        def field(*names):
+            return next((i for i, label in enumerate(fields) if label in names), None)
+
+        code = field('代號', '股票代號', '證券代號')
+        previous = field('前資餘額', '融資前日餘額', '融資前餘額', '前日餘額', '前餘額')
+        buy = field('資買', '融資買進', '買進')
+        sell = field('資賣', '融資賣出', '賣出')
+        repay = field('現償', '資償', '融資現金償還', '現金償還', '現金券償還')
+        balance = field('資餘額', '融資今日餘額', '融資餘額', '今日餘額', '本日餘額')
+        short = field('券餘額', '融券今日餘額', '融券餘額')
+        if short is None and market == 'TWSE':
+            daily_balance = [i for i, label in enumerate(fields) if label in ('今日餘額', '本日餘額')]
+            if len(daily_balance) == 2:
+                short = daily_balance[1]
+        columns = (code, previous, buy, sell, repay, balance, short)
+        if None in columns:
+            continue
+        result = {}
+        for row in table.get('data') or []:
+            if not isinstance(row, list) or len(row) <= max(columns):
+                continue
+            symbol = str(row[code]).strip()
+            if symbol not in symbols or not re.fullmatch(r'[1-9]\d{3}', symbol):
+                continue
+            amounts = [chip_number(row[i]) for i in columns[1:]]
+            if all(n is not None and math.isfinite(n) and n >= 0 and n.is_integer() for n in amounts):
+                result[symbol] = tuple(map(int, amounts))
+        if result:
+            return result
+    return {}
+
+
+def stock_margin_estimate(market, dates, margins, closes):
+    """Replay the last calendar window without treating missing reports as zero."""
+    if not margins:
+        return None
+    ratio = STOCK_MARGIN_LOAN_RATIO[market]
+    start, latest = min(margins), max(margins)
+    cost = None
+    history = []
+    for date in dates:
+        if date < start or date > latest:
+            continue
+        margin, prices = margins.get(date), closes.get(date, {})
+        close, high, low = (chip_number(prices.get(key)) for key in ('close', 'high', 'low'))
+        maintenance = None
+        if margin is None or margin[4] == 0 or close is None or not math.isfinite(close) or close <= 0:
+            cost = None
+        elif cost is None:
+            cost = close
+        else:
+            previous, buy, sell, repay, _, _ = margin
+            remaining = max(0, previous - sell - repay)
+            price = (high + low + close) / 3 if (
+                high is not None and low is not None and math.isfinite(high) and math.isfinite(low)
+                and 0 < low <= close <= high) else close
+            cost = (remaining * cost + buy * price) / (remaining + buy) if remaining + buy > 0 else None
+        if cost is not None:
+            maintenance = round(close / (cost * ratio) * 100, 1)
+        history.append([date, round(cost, 4) if cost is not None else None, maintenance])
+    if not history:
+        return None
+    date, last_cost, last_ratio = history[-1]
+    return {'tradeDate': date, 'estMarginCost': last_cost, 'estMaintenance': last_ratio,
+            'loanRatio': ratio, 'marginBalance': margins[date][4], 'history': history[-30:]}
+
+
+def export_stock_margin_estimates(db, market_dates):
+    estimates = {}
+    for market, calendar in market_dates.items():
+        dates = calendar[-60:]
+        known = set(dates)
+        margins, quotes = defaultdict(dict), defaultdict(dict)
+        fields = ','.join('m.' + field for field in STOCK_MARGIN_FIELDS)
+        for symbol, date, data, *finance in db.execute(f"""
+            SELECT m.symbol,m.date,q.data,{fields}
+            FROM stock_margin_daily m LEFT JOIN quotes q
+            ON q.market=m.market AND q.symbol=m.symbol AND q.date=m.date
+            WHERE m.market=? AND m.date BETWEEN ? AND ?
+            ORDER BY m.date
+        """, (market, dates[0], dates[-1])):
+            if date in known:
+                margins[symbol][date] = finance
+                if data:
+                    quotes[symbol][date] = json.loads(data)
+        for symbol, detail in margins.items():
+            value = stock_margin_estimate(market, dates, detail, quotes[symbol])
+            if value is not None:
+                estimates[market, symbol] = value
+    return estimates
+
+
 def market_chip_closes(market, report, date):
     if market == 'TPEx':
         return chip_security_values(tpex_chip_table(report, date).get('data') or [], 0, 2)
@@ -2236,12 +2338,23 @@ def chip_history_requests(market, date):
     }
 
 
-def collect_chip_history(db, sessions, today, read):
+def collect_chip_history(db, sessions, today, read, stock_universe=None):
     """Only NAS fetches dated reports. Persist each completed source for resumable exports."""
     from concurrent.futures import ThreadPoolExecutor, as_completed
     from threading import Lock
     db.execute('CREATE TABLE IF NOT EXISTS market_chip_sessions (market TEXT, date TEXT, data TEXT NOT NULL, PRIMARY KEY(market,date))')
-    oldest = min(days[-30:][0] for days in sessions.values())
+    windows = {market: days[-30:] for market, days in sessions.items()}
+    detail_windows = {market: days[-60:] for market, days in sessions.items()} if stock_universe is not None else {}
+    detail_ready = set()
+    if detail_windows:
+        db.execute('''CREATE TABLE IF NOT EXISTS stock_margin_daily (
+            market TEXT NOT NULL, date TEXT NOT NULL, symbol TEXT NOT NULL,
+            margin_prev INTEGER NOT NULL, margin_buy INTEGER NOT NULL, margin_sell INTEGER NOT NULL,
+            margin_cash_repay INTEGER NOT NULL, margin_balance INTEGER NOT NULL, short_balance INTEGER NOT NULL,
+            PRIMARY KEY(market,date,symbol))''')
+        detail_ready = set(db.execute('SELECT DISTINCT market,date FROM stock_margin_daily WHERE date>=?',
+                                      (min(days[0] for days in detail_windows.values()),)))
+    oldest = min(days[0] for days in windows.values())
     saved = {(m,d): json.loads(raw) for m,d,raw in db.execute(
         'SELECT market,date,data FROM market_chip_sessions WHERE date>=?', (oldest,))}
     def save(market, date, values):
@@ -2257,18 +2370,20 @@ def collect_chip_history(db, sessions, today, read):
     jobs = []
     required = {'spot':('foreign','dealer','trust','total'),
                 'margin':('financingBalance','financingChange','shortBalance','shortChange','maintenance')}
-    windows = {market: days[-30:] for market, days in sessions.items()}
-    for date in sorted({date for days in windows.values() for date in days}, reverse=True):
+    all_dates = {date for days in (detail_windows or windows).values() for date in days}
+    for date in sorted(all_dates, reverse=True):
         for market, days in windows.items():
-            if date not in days:
-                continue
+            in_summary = date in days
             available = saved.get((market,date), {})
             for kind, fields in required.items():
-                if all(available.get(key) is not None for key in fields):
+                need_details = (kind == 'margin' and date in detail_windows.get(market, ())
+                                and (market,date) not in detail_ready)
+                need_summary = in_summary and any(available.get(key) is None for key in fields)
+                if not (need_details or need_summary):
                     continue
                 if kind == 'spot' and market == 'TWSE' and date == days[-1] and today.get(market):
                     continue  # fetched with the current TWSE cash report
-                jobs.append((market, date, kind, available.get('maintenance') is None))
+                jobs.append((market, date, kind, in_summary and available.get('maintenance') is None))
     deadline = time.monotonic()+105
     pace = {market: Lock() for market in sessions}
     next_request = dict.fromkeys(sessions, time.monotonic())
@@ -2294,7 +2409,9 @@ def collect_chip_history(db, sessions, today, read):
     def fetch(job):
         market, date, kind, need_maintenance = job
         doc = read_dated(market, date, kind) or {}
-        values = parsers[market][kind](doc, date)
+        values = parsers[market][kind](doc, date) if date in windows[market] else {}
+        stock_rows = (stock_margin_rows(market, doc, date, stock_universe[market])
+                      if kind == 'margin' and stock_universe is not None else {})
         if kind == 'margin':
             values.pop('maintenance', None)
             balance = values.get('financingBalance')
@@ -2305,12 +2422,16 @@ def collect_chip_history(db, sessions, today, read):
                     ratio = financing_maintenance(balance, positions, market_chip_closes(market, prices, date))
                     if ratio is not None:
                         values['maintenance'] = ratio
-        return market, date, values
+        return market, date, values, stock_rows
 
     with ThreadPoolExecutor(max_workers=3) as pool:
         for task in as_completed(pool.submit(fetch,job) for job in jobs):
-            market,date,values = task.result()
+            market,date,values,stock_rows = task.result()
             save(market,date,values)
+            if stock_rows:
+                with db:
+                    db.executemany('INSERT OR REPLACE INTO stock_margin_daily VALUES(?,?,?,?,?,?,?,?,?)',
+                                   [(market,date,symbol,*amounts) for symbol,amounts in stock_rows.items()])
     return {m:[{'date':d, **saved.get((m,d), {})} for d in days[-30:]] for m,days in sessions.items()}
 
 
@@ -2644,7 +2765,7 @@ def export_index_tapes(store, sessions, docs, indices, read, retained=None):
     return tapes
 
 
-def export_market_chips(store, root, meta, dates, api, market_dates=None):
+def export_market_chips(store, root, meta, dates, api, market_dates=None, stock_universe=None):
     from concurrent.futures import ThreadPoolExecutor
     target, prior = dates[-1], dates[-2]
     compact = target.replace('-', '')
@@ -2720,7 +2841,7 @@ def export_market_chips(store, root, meta, dates, api, market_dates=None):
         if amounts and all(amount is not None for amount in amounts):
             turnover[market] = sum(amounts)
     series = collect_chip_history(store.db,sessions,
-                                  {'TWSE':values if sessions['TWSE'][-1]==target else {}},read)
+                                  {'TWSE':values if sessions['TWSE'][-1]==target else {}},read,stock_universe)
     if series['TWSE'][-1]['date'] == target:
         values.update({key: value for key, value in series['TWSE'][-1].items() if key != 'date'})
     history[target] = values

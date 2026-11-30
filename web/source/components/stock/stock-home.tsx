@@ -177,9 +177,6 @@ function StockWorkspace({memberNavigation}:{memberNavigation:boolean}){const [in
   async function loadDetails(datasets:string[]){
    for(const dataset of datasets){
     if(!active||secondaryLoaded.current.has(dataset))continue;
-    if(dataset==='institutional'&&nasAnalytics.stocks.some(stock=>stock.symbol===detailSymbol&&stock.days.length>=60)){
-     secondaryLoaded.current.add(dataset);continue;
-    }
     try{
      const result=await stockQuery(stockRequestKey(detailSymbol,'secondary-'+dataset,undefined,requestScope),
       '/api/stock?id='+detailSymbol+'&secondary=1&dataset='+dataset,{cache:'no-store'},60_000,
@@ -189,7 +186,12 @@ function StockWorkspace({memberNavigation}:{memberNavigation:boolean}){const [in
      setData((old:any)=>{
       if(old?.id!==detailSymbol||old.market!==result.market)return old;
       const {id,market,secondaryDataset,datasets:added,...fields}=result;
-      if(dataset==='institutional'&&(old.institutionalDataDate||'')>(fields.institutionalDataDate||''))return old;
+      if(dataset==='institutional'){
+       const marginEstimate=(fields.marginEstimate?.tradeDate||'')>=(old.marginEstimate?.tradeDate||'')?
+        fields.marginEstimate??old.marginEstimate:old.marginEstimate;
+       if((old.institutionalDataDate||'')>(fields.institutionalDataDate||''))return {...old,marginEstimate};
+       fields.marginEstimate=marginEstimate;
+      }
       if(dataset==='valuation'){
        const valuation={...old.valuation,...fields.valuation};
        for(const key of ['pe','pb','yield']){
