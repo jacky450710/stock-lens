@@ -1,6 +1,6 @@
 import type {TodaySnapshot,TodayStock} from './today-dashboard-model';
 import type {NasAnomalySnapshot} from './nas-analytics';
-export const NAS_DISK_REVISION='nas-analytics-2';
+export const NAS_DISK_REVISION='nas-analytics-3';
 export type DiskAnalytics={revision:string;generationId:string;savedAt:number;snapshot:TodaySnapshot;stocks:TodayStock[];anomalies:NasAnomalySnapshot|null;loaded:number;total:number;warnings:number};
 const DB='stock-lens-r2-market-v1',STORE='snapshots';
 export function validDiskAnalytics(v:unknown):v is DiskAnalytics{const r=v as DiskAnalytics;return !!r&&r.revision===NAS_DISK_REVISION&&typeof r.generationId==='string'&&r.snapshot?.generationId===r.generationId&&Array.isArray(r.snapshot.quotes)&&r.snapshot.quotes.length>0&&r.snapshot.quotes.length===r.snapshot.quoteCount&&Array.isArray(r.snapshot.sectors)&&Array.isArray(r.stocks)&&r.stocks.length>0&&Number.isInteger(r.loaded)&&r.loaded===r.total&&r.loaded>0&&r.loaded===r.snapshot.shardCount;}

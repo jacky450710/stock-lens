@@ -70,7 +70,7 @@ def install(base):
 
     # Idempotently add the daily summary to the existing market export/manifest.
     daily_hook = "    outputs['market_latest.json']['dailyTechnicals']=minute_batch.export_daily_technicals(store,meta,globals())"
-    if daily_hook not in text:
+    if 'minute_batch.export_daily_technicals(' not in text:
         replace("    outputs['institutional_latest.json']=index",
                 "    outputs['institutional_latest.json']=index\n    import minute_batch\n" + daily_hook)
 
@@ -256,6 +256,18 @@ def install(base):
                 "                    if margin is not None:item['marginEstimate']=margin\n"
                 "                    if not first:f.write(b',')")
 
+    if 'minute_batch.audit_institutional_export(' not in text:
+        replace('    for n in [3,5,10,20,30,60]:', '    for n in [1,3,5,10,20,30,60]:')
+        replace('    for name,path in paths.items():\n        manifest[',
+                '    minute_batch.include_export_fundamentals(root,meta,paths,globals())\n'
+                '    for name,path in paths.items():\n        manifest[')
+        replace("    write(root/'latest.json',encoded(manifest))\n    return manifest",
+                "    manifest['institutionalAudit']=minute_batch.audit_institutional_export(store.db,root,index,masters)\n"
+                "    write(root/'latest.json',encoded(manifest))\n    return manifest")
+        replace('len(names)>550', 'len(names)>750', count=4)
+        replace(r'(?:institutional|minutes)/(TWSE|TPEx)/[1-9]\d\.json|daily/(TWSE|TPEx)/(?:00|[1-9]\d)\.json|(?:minutes_latest|etfs_latest|market_chips_latest)\.json',
+                r'(?:institutional|minutes|fundamentals)/(TWSE|TPEx)/[1-9]\d\.json|daily/(TWSE|TPEx)/(?:00|[1-9]\d)\.json|(?:minutes_latest|etfs_latest|market_chips_latest|fundamentals_summary)\.json', count=4)
+
     docker_text = docker.read_text(encoding='utf-8')
     if 'COPY minute_batch.py /app/minute_batch.py' not in docker_text:
         needle = 'COPY main.py /app/main.py'
@@ -286,12 +298,23 @@ def install(base):
             '    python3 minute_batch.py --fundamentals-handoff config.json >> data/collector.log 2>&1\n'
             '    exit 0 ;;\nesac\n' + command)
 
-    if '--market-chips-handoff' not in run_text:
+    if '--market-chips-handoff' not in run_text and '--export-handoff' not in run_text:
         handoff = '    python3 minute_batch.py --fundamentals-handoff config.json >> data/collector.log 2>&1'
         if run_text.count(handoff) != 1:
             raise SystemExit('run.sh handoff entry differs; no source was changed.')
         run_text = run_text.replace(handoff,
             '    case "$1" in export|run) python3 minute_batch.py --market-chips-handoff config.json >> data/collector.log 2>&1 ;; esac\n' + handoff)
+
+    if '--export-handoff' not in run_text:
+        old = ('    case "$1" in export|run) python3 minute_batch.py --market-chips-handoff config.json >> data/collector.log 2>&1 ;; esac\n'
+               '    python3 minute_batch.py --fundamentals-handoff config.json >> data/collector.log 2>&1')
+        if run_text.count(old) != 1:
+            raise SystemExit('run.sh export handoff entry differs; no source was changed.')
+        run_text = run_text.replace(old,
+            '    case "$1" in\n'
+            '      export|run) python3 minute_batch.py --export-handoff config.json 2>> data/collector.log ;;\n'
+            '      fundamentals) python3 minute_batch.py --fundamentals-handoff config.json >> data/collector.log 2>&1 ;;\n'
+            '    esac')
 
     module_text = source.read_text(encoding='utf-8')
     ast.parse(text, filename=str(main))

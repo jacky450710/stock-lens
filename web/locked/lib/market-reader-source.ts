@@ -97,19 +97,16 @@ async function stockQuoteRead(symbol:string,fresh=false){
 }
 async function safeStockQuoteRead(symbol:string,fresh=false){try{return await stockQuoteRead(symbol,fresh);}catch(e){if(catalog.stocks.find(s=>s.id===symbol)?.market!=='上櫃')return {quote:null,online:{errorCode:'TWSE_SOURCE_UNAVAILABLE',httpStatus:null,networkSucceeded:false,mode:'unavailable'},attempts:[]};const failure=tpexReadFailure(e,'quote:TPEx');return {quote:null,online:{errorCode:failure.errorCode,httpStatus:failure.httpStatus,networkSucceeded:false,mode:'unavailable'},attempts:(e as any).attempts||[]};}}
 async function safePublishedStock(symbol:string){try{const saved=await publishedStockSnapshot(symbol);if(saved&&catalog.stocks.find(s=>s.id===symbol)?.market==='上櫃'){if(saved.data?.id!==symbol||saved.data?.market!=='上櫃')throw Error('TPEX_RETAINED_STOCK_IDENTITY_INVALID');trustedAnalysisHistory(saved.data.bars,symbol,'上櫃');}return saved;}catch(e){console.warn(JSON.stringify({event:'stock_retained_cache_unavailable',symbol,...tpexReadFailure(e,'read-only-cache'),persisted:false}));return null;}}
-/** A dated T86 correction may supersede the same day's retained NAS row; no backfill or D1 write. */
+// All confirmed windows use one NAS publication. Live T86 can supply a
+// single-day fallback when no published stock rows are available.
 async function reconciledNasInstitutional(symbol:string,market:'上市'|'上櫃'){
- const [nas,fresh]=await Promise.all([nasInstitutional(symbol,market).catch(()=>null),market==='上市'?
-  freshTwseInstitutionalRow(symbol,latestCompletedDate()).catch(()=>null):Promise.resolve(null)]);
+ const nas=await nasInstitutional(symbol,market).catch(()=>null);
+ if(nas?.days.length||nas?.marginEstimate||market==='上櫃')return nas;
+ const fresh=await freshTwseInstitutionalRow(symbol,latestCompletedDate()).catch(()=>null);
  if(!fresh)return nas;
- const calendarDates=[...new Set([...(nas?.calendarDates||[]),fresh.date])].sort().slice(-60);
- const days=[...new Map([...(nas?.days||[]),fresh].filter(row=>calendarDates.includes(row.date)).map(row=>[row.date,row])).values()].sort((a,b)=>a.date.localeCompare(b.date));
- const date=days.at(-1)!.date,missingDates=calendarDates.filter(d=>!days.some(row=>row.date===d));
- // Do not assert that intervening sessions are complete when extending the published calendar.
- const calendarVerified=nas?.calendarVerified===true&&nas.asOf===fresh.date;
- const windows=institutionalPeriods(days,calendarDates,date,calendarVerified);
- return {...nas,symbol,market,calendarDates,days,missingDates,calendarVerified,
-  windows,complete:windows.at(-1)?.complete===true,source:'TWSE T86 / NAS R2',unit:'shares',
+ const days=[fresh],date=fresh.date;
+ return {...nas,symbol,market,calendarDates:[date],days,missingDates:[],calendarVerified:false,
+  windows:institutionalPeriods(days,[date],date,false),complete:false,source:'TWSE T86',unit:'shares',
   requestedThrough:date,asOf:date,historicalFallback:false,persisted:false,officialReconciledDate:fresh.date};
 }
 async function pagesStockSecondary(symbol:string,market:'上市'|'上櫃',requested:string,refresh=false){

@@ -83,12 +83,40 @@ export function normalizeNasInstitutional(index:NasIndex,shard:NasShard,symbol:s
  const marginEstimate=publishedMarginEstimate(stock.marginEstimate,m,calendar);
  const missingDates=calendar.filter((d:string)=>!seen.has(d));return {symbol,market,days,marginEstimate,calendarDates:calendar as string[],calendarVerified,calendarBasis:'NAS official market calendar',windows,missingDates,complete:calendarVerified&&calendar.length===60&&!missingDates.length,source,sourceError:null,requestedThrough:latest,asOf:latest,historicalFallback:latest<latestCompletedDate(),unit:'shares',persisted:false,generationId:generation};
 }
+type NasCommit={generationId:string;targetTradeDate:string;files:Record<string,FileInfo>};
+type NasRead=(path:string)=>Promise<Uint8Array>;
+const parseNasJson=<T>(bytes:Uint8Array)=>JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes)) as T;
+export async function readNasCommit(read:NasRead):Promise<NasCommit|null>{
+ let bytes:Uint8Array;
+ try{bytes=await read('latest.json');}
+ catch(error){
+  if((error as NasReaderError)?.httpStatus===404||['R2_NOT_FOUND','NOT_FOUND','ENOENT'].includes((error as Error)?.message))return null;
+  throw error;
+ }
+ const manifest=parseNasJson<NasCommit>(bytes);
+ if(!/^[A-Za-z0-9_-]{1,64}$/.test(manifest?.generationId)||!validDate(manifest.targetTradeDate)||!manifest.files?.['institutional_latest.json'])
+  throw new NasReaderError('R2_EXPORT_POINTER_INVALID','latest.json');
+ return manifest;
+}
+export async function readNasCommitFile<T>(read:NasRead,manifest:NasCommit,name:string){
+ const info=manifest.files[name],relative=`generations/${manifest.generationId}/${name}`;
+ if(!info||![relative,'nas-v036/'+relative].includes(info.path)||!safePath(info.path)||
+  !Number.isSafeInteger(info.bytes)||info.bytes<1||!/^[a-f0-9]{64}$/.test(info.sha256))
+  throw new NasReaderError('R2_EXPORT_FILE_MAPPING_INVALID',name);
+ const bytes=await read(info.path);
+ if(bytes.length!==info.bytes||await nasHash(bytes)!==info.sha256)throw new NasReaderError('R2_HASH_MISMATCH',info.path);
+ const doc=parseNasJson<T&{generationId?:string;targetTradeDate?:string}>(bytes);
+ if(doc.generationId!==manifest.generationId||doc.targetTradeDate!==manifest.targetTradeDate)
+  throw new NasReaderError('R2_EXPORT_GENERATION_MISMATCH',info.path);
+ return doc;
+}
+
 /** Index maps choose the stock shard. Never guess a full-symbol filename. */
 export async function readNasInstitutionalWith(read:(path:string)=>Promise<Uint8Array>,symbol:string,market:string){
  const m=market==='上市'?'TWSE':market==='上櫃'?'TPEx':null;
  if(!m||!/^\d{4}$/.test(symbol))throw new NasReaderError('R2_STOCK_IDENTITY_INVALID','');
  const prefix=symbol.slice(0,2),attempts:NasReadAttempt[]=[];
- const diagnostic=(error:unknown,path:string)=>error instanceof NasReaderError?error:new NasReaderError(error instanceof Error&&/^(?:AbortError|TimeoutError)$/.test(error.name)?'R2_TIMEOUT':error instanceof Error&&/^[A-Z][A-Z0-9_]+$/.test(error.message)?error.message:'R2_NETWORK_OR_PARSE_ERROR',path);
+ const diagnostic=(error:unknown,path:string)=>error instanceof NasReaderError?error:new NasReaderError(error instanceof Error&&/^(?:AbortError|TimeoutError)$/.test(error.name)?'R2_TIMEOUT':error instanceof Error&&/^[A-Z][A-Z0-9_]+$/.test(error.message)?error.message:'R2_NETWORK_OR_PARSE_ERROR',path,(error as {httpStatus?:number})?.httpStatus??null);
  const readBytes=async(path:string)=>{if(!safePath(path))throw new NasReaderError('R2_PATH_INVALID','');try{const value=await read(path);attempts.push({path,errorCode:null,httpStatus:200});return value;}catch(error){const failure=diagnostic(error,path);attempts.push({path,errorCode:failure.code,httpStatus:failure.httpStatus});throw failure;}};
  const checked=async<T>(path:string,hash?:string,bytes?:number)=>{
   const body=await readBytes(path);
@@ -99,11 +127,20 @@ export async function readNasInstitutionalWith(read:(path:string)=>Promise<Uint8
  const verifyShard=(index:NasIndex,entry:FileInfo,generation:string)=>{const suffix=`institutional/${m}/${prefix}.json`;if(![suffix,`generations/${generation}/${suffix}`,`nas-v036/generations/${generation}/${suffix}`].includes(entry.path))throw new NasReaderError('R2_SHARD_IDENTITY_PATH_MISMATCH',entry.path,200);};
  const finish=(index:NasIndex,shard:NasShard,generation:string,path:string)=>{try{return {...normalizeNasInstitutional(index,shard,symbol,market,generation),r2Diagnostic:{symbol,market:m,path,errorCode:null,httpStatus:200,attempts:[...attempts],generationId:generation}};}catch(error){throw diagnostic(error,path);}};
  const readRoot=async()=>{
+  const committed=await readNasCommit(readBytes);
+  if(committed){
+   const index=await readNasCommitFile<NasIndex>(readBytes,committed,'institutional_latest.json');
+   const entry=entryFor(index),name=`institutional/${m}/${prefix}.json`,info=committed.files[name];
+   if(!info||info.path!==entry.path||info.sha256!==entry.sha256||info.bytes!==entry.bytes)
+    throw new NasReaderError('R2_SHARD_MANIFEST_MISMATCH',name);
+   return finish(index,await readNasCommitFile<NasShard>(readBytes,committed,name),committed.generationId,info.path);
+  }
   const index=await checked<NasIndex>('institutional_latest.json'),gen=index.generationId;
   if(!/^[A-Za-z0-9_-]{1,64}$/.test(gen))throw new NasReaderError('R2_GENERATION_INVALID','institutional_latest.json',200);
   const entry=entryFor(index);verifyShard(index,entry,gen);
   // Prefer the NAS root shard; every alias must match this index's SHA and generation.
-  const aliases=[...new Set([`institutional/${m}/${prefix}.json`,entry.path])];let failure:NasReaderError|undefined;
+  const alias=`institutional/${m}/${prefix}.json`,relative=`generations/${gen}/${alias}`;
+  const aliases=[...new Set([entry.path,relative,'nas-v036/'+relative,alias])];let failure:NasReaderError|undefined;
   for(const path of aliases)try{return finish(index,await checked<NasShard>(path,entry.sha256,entry.bytes),gen,path);}catch(error){const e=diagnostic(error,path);if(e.httpStatus===403||e.httpStatus===429)throw e;if(!failure||failure.httpStatus===404&&e.httpStatus!==404)failure=e;}
   throw failure||new NasReaderError('R2_NOT_FOUND',entry.path,404);
  };

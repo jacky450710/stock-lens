@@ -10,7 +10,7 @@ import {InstitutionalPeriods} from './fund-health-beta';
 import {StockEtfEvidence} from './stock-research-panels';
 import {PremiumInstitutionalChart} from '@/preview/premium-institutional';
 
-type ChipsData={id?:string;market?:string;marginEstimate?:StockMarginEstimate;sharedInstitutional?:boolean;flowAnalysis?:FlowAnalysis;institutionalAnomaly?:unknown;resolvedEtfData?:unknown;etfHoldings?:unknown;etfHoldingCoverage?:unknown};
+type ChipsData={id?:string;market?:string;marginEstimate?:StockMarginEstimate;resolvedInstitutionalData?:{value?:{generationId?:string}};sharedInstitutional?:boolean;flowAnalysis?:FlowAnalysis;institutionalAnomaly?:unknown;resolvedEtfData?:unknown;etfHoldings?:unknown;etfHoldingCoverage?:unknown};
 /** Both markets render the same resolved data with the same existing charts/cards. */
 export function StockChips({data,institutionalDate}:{data?:ChipsData|null;institutionalDate?:string|null}){
  const flow=data?.flowAnalysis;
@@ -20,7 +20,7 @@ export function StockChips({data,institutionalDate}:{data?:ChipsData|null;instit
   {data?.id&&/^[1-9]\d{3}$/.test(data.id)&&<StockMarginEstimateCard key={data.id} data={data.marginEstimate} market={data.market}/>}
   {flow&&<details className="chips-observation"><summary>籌碼判讀與5日累計</summary><p>{flow.headline} · {flow.advice}</p><InstitutionalAnomalyPanel anomaly={data?.institutionalAnomaly}/><p>近5日累計：{flow.rolling===null?'部分期間':(flow.rolling/1000).toLocaleString('zh-TW')+' 張'} · 行情 {flow.quoteDate}／法人 {flow.displayDate}</p></details>}
   <details className="chips-observation"><summary>原張數分組趨勢圖</summary><div className="midnight-institutional"><PremiumInstitutionalChart data={data}/></div></details>
-  {flow&&<><p className="dataset-date">法人資料 {flow.displayDate}</p><InstitutionalPeriods symbol={data?.id} flow={flow} cacheManaged/></>}
+  {flow&&<><p className="dataset-date">法人資料 {flow.displayDate}</p><InstitutionalPeriods symbol={data?.id} flow={flow} publication={data?.resolvedInstitutionalData?.value?.generationId} cacheManaged/></>}
   <StockEtfEvidence data={data?.resolvedEtfData} holdings={data?.etfHoldings} coverage={data?.etfHoldingCoverage}/>
  </>;
 }

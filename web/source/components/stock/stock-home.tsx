@@ -189,7 +189,10 @@ function StockWorkspace({memberNavigation}:{memberNavigation:boolean}){const [in
       if(dataset==='institutional'){
        const marginEstimate=(fields.marginEstimate?.tradeDate||'')>=(old.marginEstimate?.tradeDate||'')?
         fields.marginEstimate??old.marginEstimate:old.marginEstimate;
-       if((old.institutionalDataDate||'')>(fields.institutionalDataDate||''))return {...old,marginEstimate};
+       const prior=old.datasets?.institutional?.value,current=added?.institutional?.value;
+       if((old.institutionalDataDate||'')>(fields.institutionalDataDate||'')||
+        prior?.generationId&&(!current?.generationId||(old.institutionalDataDate===fields.institutionalDataDate&&prior.generationId>current.generationId)))
+        return {...old,marginEstimate};
        fields.marginEstimate=marginEstimate;
       }
       if(dataset==='valuation'){

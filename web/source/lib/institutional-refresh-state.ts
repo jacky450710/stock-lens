@@ -18,7 +18,7 @@ export function applyInstitutionalContinuation(previous:RecordValue,incoming:Rec
  if(previous.id!==incoming.symbol||previous.market!==incoming.market||incoming.verified!==true||!Array.isArray(incoming.calendarDates)||!Array.isArray(incoming.days))return previous;
  const calendar=incoming.calendarDates,anchor=String(incoming.date||'');
  if(calendar.length!==60||new Set(calendar).size!==60||calendar.at(-1)!==anchor||!validDate(anchor)||calendar.some((d,i)=>typeof d!=='string'||!validDate(d)||i>0&&d<=String(calendar[i-1])))return previous;
- const old=evidence(previous);if(old.date>anchor)return previous;
+ const old=evidence(previous);if(old.date>anchor||old.value.generationId)return previous;
  const days=new Map<string,RecordValue>();
  try{
   for(const value of [...(Array.isArray(previous.institutionalHistory)?previous.institutionalHistory.filter(v=>record(v).id===previous.id&&record(v).market===previous.market):[]),...incoming.days]){

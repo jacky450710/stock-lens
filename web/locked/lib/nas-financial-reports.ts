@@ -88,7 +88,8 @@ type RevenueMetrics={revenueMonth?:string;revenue?:number|null;mom?:number|null;
 export type PublishedFinancialMetric=Omit<import('./financial-report').FinancialScreenMetric,'period'>&{period:number|null;cashFlow?:CashFlowSummary}&RevenueMetrics;
 
 function publicationIdentity(doc:any,type:string){
- return doc?.documentType===type&&doc.schemaVersion===2&&/^fundamentals-[\da-f]{32}$/.test(doc.generationId)&&
+ return doc?.documentType===type&&doc.schemaVersion===2&&(/^fundamentals-[\da-f]{32}$/.test(doc.generationId)||
+  /^\d{8}T\d{12}$/.test(doc.generationId)&&/^fundamentals-[\da-f]{32}$/.test(doc.fundamentalsGenerationId))&&
   Number.isFinite(Date.parse(doc.generatedAt))&&Array.isArray(doc.records);
 }
 

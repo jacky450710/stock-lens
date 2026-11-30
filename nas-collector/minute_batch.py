@@ -1217,6 +1217,222 @@ def premarket(cfg, base, api):
 
 
 
+INSTITUTIONAL_AUDIT_WINDOWS = (1, 3, 5, 10, 20, 30, 60)
+INSTITUTIONAL_GROUPS = ('foreign', 'trust', 'dealer', 'total')
+CORE_EXPORT_FILES = {'market_latest.json', 'sectors_latest.json', 'institutional_latest.json',
+                     'market_chips_latest.json', 'minutes_latest.json', 'etfs_latest.json'}
+EXPORT_NAME = re.compile(
+    r'(?:institutional|fundamentals|minutes)/(?:TWSE|TPEx)/[1-9]\d\.json'
+    r'|daily/(?:TWSE|TPEx)/(?:00|[1-9]\d)\.json'
+    r'|fundamentals_summary\.json'
+)
+
+
+def include_export_fundamentals(root, meta, paths, api):
+    summary_path = root/'fundamentals_summary.json'
+    if not summary_path.is_file():
+        return
+    summary = json.loads(summary_path.read_bytes())
+    source_generation = summary.get('generationId')
+    shards = summary.get('shards')
+    if (summary.get('documentType') != 'fundamentals-summary' or
+            not re.fullmatch(r'fundamentals-[0-9a-f]{32}', str(source_generation)) or
+            not isinstance(shards, list) or not shards or len(set(shards)) != len(shards)):
+        raise ValueError('FUNDAMENTALS_EXPORT_INDEX_INVALID')
+    for name in [*shards, 'fundamentals_summary.json']:
+        if not (name == 'fundamentals_summary.json' or re.fullmatch(r'fundamentals/(TWSE|TPEx)/[1-9]\d\.json', name)):
+            raise ValueError('FUNDAMENTALS_EXPORT_PATH_INVALID')
+        doc = summary if name == 'fundamentals_summary.json' else json.loads((root/name).read_bytes())
+        if doc.get('generationId') != source_generation or (
+                name != 'fundamentals_summary.json' and doc.get('documentType') != 'fundamentals-shard'):
+            raise ValueError('FUNDAMENTALS_EXPORT_GENERATION_MISMATCH: '+name)
+        target = root/'generations'/meta['generationId']/name
+        api['write'](target, api['encoded']({**doc, 'generationId':meta['generationId'],
+                   'targetTradeDate':meta['targetTradeDate'], 'fundamentalsGenerationId':source_generation}))
+        paths[name] = target
+
+
+def audit_institutional_export(db, root, index, masters):
+    """Cross-check every published symbol and daily row against the existing SQLite ledger."""
+    calendars = index['expectedDatesByMarket']
+    raw = {}
+    for market, dates in calendars.items():
+        if not dates or dates != sorted(set(dates)):
+            raise ValueError('INSTITUTIONAL_AUDIT_CALENDAR_INVALID: '+market)
+        known = set(dates)
+        for symbol, date, payload in db.execute(
+            'SELECT symbol,date,data FROM institutions WHERE market=? AND date BETWEEN ? AND ?',
+            (market, dates[0], dates[-1])
+        ):
+            if date in known and symbol in masters[market]:
+                row = json.loads(payload)
+                numbers = tuple(row.get(key) for key in INSTITUTIONAL_GROUPS)
+                if (row.get('symbol') != symbol or row.get('date', date) != date or row.get('unit') != 'shares'
+                        or any(type(n) is not int for n in numbers) or sum(numbers[:3]) != numbers[3]):
+                    raise ValueError(f'INSTITUTIONAL_AUDIT_SQLITE_ROW_INVALID: {market}/{symbol} {date}')
+                raw.setdefault((market, symbol), {})[date] = numbers
+
+    seen, checked_windows = set(), 0
+    for entry in index['shards']:
+        market, prefix = entry['market'], entry['prefix']
+        name = f'institutional/{market}/{prefix}.json'
+        relative = f"generations/{index['generationId']}/{name}"
+        if entry['path'] != relative or market not in calendars:
+            raise ValueError('INSTITUTIONAL_AUDIT_SHARD_PATH_INVALID: '+name)
+        shard = json.loads((root/relative).read_bytes())
+        if (shard.get('generationId') != index['generationId'] or shard.get('targetTradeDate') != index['targetTradeDate']
+                or shard.get('market') != market or shard.get('prefix') != prefix or shard.get('unit') != 'shares'
+                or shard.get('count') != entry['count'] or len(shard['stocks']) != entry['count']):
+            raise ValueError('INSTITUTIONAL_AUDIT_SHARD_IDENTITY_INVALID: '+name)
+        for stock in shard['stocks']:
+            symbol = stock['symbol']
+            key = market, symbol
+            if (key in seen or stock.get('market') != market or symbol not in masters[market]
+                    or symbol[:2] != prefix):
+                raise ValueError(f'INSTITUTIONAL_AUDIT_STOCK_IDENTITY_INVALID: {market}/{symbol} {name}')
+            seen.add(key)
+            official = raw.get(key, {})
+            daily = stock['daily']
+            observed_dates = [row['date'] for row in daily]
+            if observed_dates != sorted(official):
+                raise ValueError(f'INSTITUTIONAL_AUDIT_DATES_MISMATCH: {market}/{symbol} SQLite={sorted(official)} export={observed_dates}')
+            observed = {}
+            for row in daily:
+                date = row['date']
+                numbers = tuple(row.get(group) for group in INSTITUTIONAL_GROUPS)
+                if (row.get('symbol') != symbol or row.get('unit') != 'shares' or
+                        any(type(n) is not int for n in numbers) or numbers != official[date]):
+                    raise ValueError(f'INSTITUTIONAL_AUDIT_DAILY_MISMATCH: {market}/{symbol} {date} SQLite={official[date]} export={numbers}')
+                observed[date] = numbers
+            periods = {record['period']: record for record in stock['periods']}
+            if len(stock['periods']) != len(INSTITUTIONAL_AUDIT_WINDOWS) or set(periods) != set(INSTITUTIONAL_AUDIT_WINDOWS):
+                raise ValueError(f'INSTITUTIONAL_AUDIT_PERIOD_SET_INVALID: {market}/{symbol}')
+            for window in INSTITUTIONAL_AUDIT_WINDOWS:
+                dates = calendars[market][-window:]
+                covered = [date for date in dates if date in official]
+                period = periods[window]
+                if (period.get('expectedDates') != dates or period.get('actualDates') != covered
+                        or period.get('availableDays') != len(covered) or period.get('unit') != 'shares'):
+                    raise ValueError(f'INSTITUTIONAL_AUDIT_PERIOD_DATES_INVALID: {market}/{symbol} {window}d {dates}')
+                for i, group in enumerate(INSTITUTIONAL_GROUPS):
+                    expected = sum(official[date][i] for date in covered) if covered else None
+                    summed = sum(observed[date][i] for date in covered) if covered else None
+                    reported = period.get(group)
+                    if expected != summed or reported != expected or (reported is not None and type(reported) is not int):
+                        raise ValueError(f'INSTITUTIONAL_AUDIT_TOTAL_MISMATCH: {market}/{symbol} {window}d {group} SQLite={expected} daily={summed} period={reported}')
+                checked_windows += 1
+    expected = {(market, symbol) for market, symbols in masters.items() for symbol in symbols}
+    if seen != expected or index['count'] != len(seen):
+        raise ValueError(f'INSTITUTIONAL_AUDIT_COVERAGE_MISMATCH: missing={sorted(expected-seen)[:12]} expected={len(expected)} actual={len(seen)}')
+    return {'version':1, 'generationId':index['generationId'], 'stocks':len(seen), 'windows':checked_windows, 'status':'PASS'}
+
+
+def handoff_export(config_path):
+    """Stage verified immutable bytes and aliases, then advance the local Cloud Sync pointer."""
+    import fcntl
+    import hashlib
+    import os
+    import tempfile
+    base = pathlib.Path(config_path).resolve().parent
+    cfg = json.loads((base/pathlib.Path(config_path).name).read_bytes())
+    root, sync = base/cfg['output_directory'], base/'r2-sync'
+    if not sync.is_dir():
+        raise ValueError('EXISTING_CLOUD_SYNC_DIRECTORY_REQUIRED')
+
+    def matches(path, info):
+        if not path.is_file() or path.is_symlink() or path.stat().st_size != info['bytes']:
+            return False
+        digest = hashlib.sha256()
+        with path.open('rb') as stream:
+            for chunk in iter(lambda:stream.read(1024*1024), b''):
+                digest.update(chunk)
+        return digest.hexdigest() == info['sha256']
+
+    def copy(src, dest):
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        staged = None
+        try:
+            with tempfile.NamedTemporaryFile(dir=dest.parent, prefix='.stock-lens-export-', delete=False) as out:
+                staged = pathlib.Path(out.name)
+                with src.open('rb') as incoming:
+                    for chunk in iter(lambda:incoming.read(1024*1024), b''):
+                        out.write(chunk)
+                out.flush()
+                os.fsync(out.fileno())
+            os.replace(staged, dest)
+        finally:
+            if staged is not None and staged.exists():
+                staged.unlink()
+
+    with (root/'.export-handoff.lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        pointer = root/'latest.json'
+        payload = pointer.read_bytes()
+        manifest = json.loads(payload)
+        gen, target = manifest['generationId'], manifest['targetTradeDate']
+        files, audit = manifest['files'], manifest.get('institutionalAudit', {})
+        if (not re.fullmatch(r'\d{8}T\d{12}', gen) or not CORE_EXPORT_FILES <= files.keys()
+                or len(files) > 750 or audit.get('status') != 'PASS' or audit.get('version') != 1
+                or audit.get('generationId') != gen):
+            raise ValueError('EXPORT_HANDOFF_INVALID_MANIFEST_OR_AUDIT')
+        old_path = sync/'latest.json'
+        if old_path.is_file():
+            old = json.loads(old_path.read_bytes())
+            if (old.get('targetTradeDate', ''), old.get('generationId', '')) > (target, gen):
+                raise ValueError('EXPORT_HANDOFF_OLDER_GENERATION')
+        documents = {}
+        for name, info in files.items():
+            relative = f'generations/{gen}/{name}'
+            if (name not in CORE_EXPORT_FILES and not EXPORT_NAME.fullmatch(name)) or info['path'] != relative:
+                raise ValueError('EXPORT_HANDOFF_INVALID_PATH: '+name)
+            source = root/relative
+            if not matches(source, info):
+                raise ValueError('EXPORT_HANDOFF_HASH_MISMATCH: '+name)
+            doc = json.loads(source.read_bytes())
+            if doc.get('generationId') != gen or doc.get('targetTradeDate') != target:
+                raise ValueError('EXPORT_HANDOFF_MIXED_GENERATION: '+name)
+            if name in ('institutional_latest.json', 'minutes_latest.json', 'fundamentals_summary.json'):
+                documents[name] = doc
+        index = documents['institutional_latest.json']
+        indexed = {f"institutional/{entry['market']}/{entry['prefix']}.json":entry for entry in index['shards']}
+        if (not indexed or set(indexed) != {name for name in files if name.startswith('institutional/')}
+                or audit.get('stocks') != index['count'] or audit.get('windows') != index['count']*len(INSTITUTIONAL_AUDIT_WINDOWS)
+                or any(any(entry[key] != files[name][key] for key in ('path','sha256','bytes'))
+                       for name,entry in indexed.items())):
+            raise ValueError('EXPORT_HANDOFF_INSTITUTIONAL_INDEX_MISMATCH')
+        for index_name, prefix in [('minutes_latest.json', 'minutes/'), ('fundamentals_summary.json', 'fundamentals/')]:
+            doc = documents.get(index_name, {})
+            listed = {entry if isinstance(entry, str) else entry['path'].split(f'generations/{gen}/')[-1]
+                      for entry in doc.get('shards', [])}
+            if listed != {name for name in files if name.startswith(prefix)}:
+                raise ValueError('EXPORT_HANDOFF_SHARD_INDEX_MISMATCH: '+index_name)
+        for name, info in files.items():
+            immutable = sync/info['path']
+            if immutable.exists() and not matches(immutable, info):
+                raise ValueError('EXPORT_HANDOFF_IMMUTABLE_CONFLICT: '+info['path'])
+            if not immutable.exists():
+                copy(root/info['path'], immutable)
+            if not matches(immutable, info):
+                raise ValueError('EXPORT_HANDOFF_COPY_MISMATCH: '+info['path'])
+        # Each alias is verified before committing the pointer; old immutable releases stay usable.
+        for name, info in files.items():
+            alias = sync/name
+            if not matches(alias, info):
+                copy(sync/info['path'], alias)
+            if not matches(alias, info):
+                raise ValueError('EXPORT_HANDOFF_ALIAS_MISMATCH: '+name)
+        if pointer.read_bytes() != payload:
+            raise ValueError('EXPORT_HANDOFF_SOURCE_POINTER_CHANGED')
+        with tempfile.TemporaryDirectory(dir=root) as directory:
+            staged_pointer = pathlib.Path(directory)/'latest.json'
+            staged_pointer.write_bytes(payload)
+            copy(staged_pointer, old_path)
+        if old_path.read_bytes() != payload:
+            raise ValueError('EXPORT_HANDOFF_POINTER_MISMATCH')
+    print(json.dumps({'state':'CLOUD_SYNC_HANDOFF_VERIFIED_LOCAL', 'generationId':gen,
+                      'objects':len(files), 'stocksAudited':audit['stocks'], 'remoteVerified':False}))
+
+
 def handoff_cloud_sync(config_path, fundamentals=False, chips=False):
     """Host-side handoff to the existing Cloud Sync source; never mounts SQLite or credentials elsewhere."""
     import hashlib
@@ -2854,6 +3070,9 @@ def export_market_chips(store, root, meta, dates, api, market_dates=None, stock_
 
 if __name__ == '__main__':
     import sys
-    if len(sys.argv) != 3 or sys.argv[1] not in {'--premarket-handoff', '--fundamentals-handoff', '--market-chips-handoff'}:
-        raise SystemExit('Use --premarket-handoff or --fundamentals-handoff /path/to/config.json')
+    if len(sys.argv) != 3 or sys.argv[1] not in {'--premarket-handoff', '--fundamentals-handoff', '--market-chips-handoff', '--export-handoff'}:
+        raise SystemExit('Use a supported --*-handoff command followed by /path/to/config.json')
+    if sys.argv[1] == '--export-handoff':
+        handoff_export(sys.argv[2])
+        raise SystemExit(0)
     handoff_cloud_sync(sys.argv[2], fundamentals=sys.argv[1] == '--fundamentals-handoff', chips=sys.argv[1] == '--market-chips-handoff')

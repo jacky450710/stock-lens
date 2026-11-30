@@ -36,7 +36,10 @@ export function refreshNasAnalytics(force=false):Promise<void>{
  const settled=await Promise.allSettled(selected.map(cursor=>nasPageJson('/api/today-dashboard?'+new URLSearchParams({cursor:String(cursor),generation:p.generation,lean:'1'}))));
  for(let i=0;i<settled.length;i++){const result=settled[i],cursor=selected[i];try{if(result.status==='rejected')throw result.reason;const batch=result.value as TodayBatch&{upstreamStopped?:boolean};
  if(batch.generationId!==p.generation)throw Error('NAS_ANALYTICS_GENERATION_MISMATCH');if(!Array.isArray(batch.stocks))throw Error('NAS_ANALYTICS_BATCH_INVALID');
- const members=p.stocks.get(cursor)||new Map<string,TodayStock>();for(const s of batch.stocks)members.set(s.market+':'+s.symbol,s);p.stocks.set(cursor,members);
+ const members=p.stocks.get(cursor)||new Map<string,TodayStock>();for(const s of batch.stocks){
+  if(s.sourceGeneration!==p.generation)throw Error('NAS_ANALYTICS_SHARD_GENERATION_MISMATCH');
+  members.set(s.market+':'+s.symbol,s);
+ }p.stocks.set(cursor,members);
  const failed=batch.diagnostics?.filter(d=>d.records===0&&!d.contentSha256).length??0,expected=Math.min(NAS_ANALYTICS_BATCH_SIZE,p.total-cursor),success=expected-failed,seen=p.shards.get(cursor)||new Set<string>();for(const d of batch.diagnostics||[])if(d.records>0||d.contentSha256)seen.add(d.path.match(/institutional\/(TWSE|TPEx)\/(\d{2})\.json/)?.[0]||d.path);p.shards.set(cursor,seen);p.counts.set(cursor,Math.min(expected,seen.size||success));
  p.parts.set(cursor,failed&&p.parts.has(cursor)||!batch.analytics?buildNasAnalytics(p.root,[...members.values()]):batch.analytics);if(p.counts.get(cursor)===expected)p.completed.add(cursor);
  // Unread shard paths are already reflected by total-loaded. Row errors and

@@ -241,3 +241,9 @@ BFI82U 與 MI_MARGN 的金額統一存為元，融券變動為張。指數成交
 更新 `minute_batch.py` 與 `install-minute-batch.py`，沿用既有安裝與建置流程。下一次 `sh run.sh export` 會從原本的兩市資券報表補齊最多 60 個交易日的個股明細，按市場、日期與代號存入 SQLite 的 `stock_margin_daily`。已保存的日期可續用，來源暫缺時由後續匯出補抓。
 
 推估依同日個股日 K 及近 60 個交易日融資進出計算，融資成數為上市 60%、上櫃 50%。融資餘額歸零時重置成本。缺少可用資料的日期留空。最新數值與近 30 個交易日序列存於同一世代的 `institutional/{market}/{prefix}.json`，沿用既有分片雜湊與同步流程。
+
+### 法人全市場核對與 Cloud Sync 同世代交接
+
+更新 `minute_batch.py`、`install-minute-batch.py` 後重跑安裝器並重建既有 collector 映像。正常的 `sh run.sh export`／`run` 先從 SQLite 核對所有個股的逐日原始股數與 1、3、5、10、20、30、60 日區間；遇到代號、日期、股數或區間不符時以非零碼結束，錯誤包含市場、代號及比對值，詳情見 `data/collector.log`。
+
+通過後，既有 `r2-sync/` 同步目錄接收該世代的核心檔與完整分片。有可用基本面快照時也納入同一世代，並保留基本面原發布識別與資料時間。交接驗證每個檔案的雜湊，最後更新 `r2-sync/latest.json`。使用 `--local-only-export` 時，仍只在 `data/` 產出，供原本的品質驗證排程使用。交接成功只代表本機同步目錄已就緒，R2 收到檔案的順序由既有 Cloud Sync 決定，網站依發布清單與雜湊驗證。

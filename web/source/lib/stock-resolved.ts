@@ -120,7 +120,11 @@ export function resolveStockData(input:any,overrides:{history?:any;news?:any;quo
  const adjustedValidation=adjustedValue?.validation||validateDataset('adjustedPrice',null,context),adjustedBars=adjustedValue?.adjusted||null;
  const resolvedAdjustedData=quality('adjustedPrice',adjustedValue,!!adjustedBars?.length,adjustedValidation,adjustedBars?.at(-1)?.date||null);
  const instCandidates=[ds.institutional?.value?.days,ds.institutional?.value?.canonicalDays,data.institutionalHistory].filter(Array.isArray);
- const days=instCandidates.map(rows=>rows.map((r:any)=>({...r,date:r.date||r.tradeDate,foreign:numberOrNull(r.foreign),trust:numberOrNull(r.trust??r.investmentTrust),dealer:numberOrNull(r.dealer),total:numberOrNull(r.total??r.totalInstitutional)}))).sort((a,b)=>b.length-a.length)[0]||[];
+ const normalized=instCandidates.map(rows=>rows.map((r:any)=>({...r,date:r.date||r.tradeDate,
+  foreign:numberOrNull(r.foreign),trust:numberOrNull(r.trust??r.investmentTrust),dealer:numberOrNull(r.dealer),
+  total:numberOrNull(r.total??r.totalInstitutional)})).sort((a,b)=>String(a.date).localeCompare(String(b.date))));
+ const days=(ds.institutional?.value?.generationId?normalized[0]:
+  normalized.sort((a,b)=>String(b.at(-1)?.date||'').localeCompare(String(a.at(-1)?.date||''))||b.length-a.length)[0])||[];
  const flow=data.flowAnalysis||ds.institutional?.value?.flowAnalysis;
  // Rendered legacy FlowPanel is a dated, share-unit source too. Never invent missing groups.
  if(!days.length&&validDate(flow?.displayDate)&&flow.displayDate<=latestCompletedDate()){
