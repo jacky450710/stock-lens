@@ -2247,13 +2247,30 @@ def chip_date(value):
 
 
 def twse_chip_tables(doc, date):
-    if not isinstance(doc, dict) or doc.get('stat') != 'OK' or chip_date(doc.get('date')) != date:
+    if not isinstance(doc, dict) or str(doc.get('stat', '')).upper() != 'OK':
         return []
-    tables = doc.get('tables') or [doc]
+    reported_date = doc.get('date') or doc.get('Date')
+    if reported_date and chip_date(reported_date) != date:
+        return []
+    tables = [*(doc.get('tables') or []), doc]
     if isinstance(doc.get('creditList'), list):
         tables = [*tables, {'fields':doc.get('creditFields', doc.get('fields', [])), 'data':doc['creditList']}]
-    return [table for table in tables if isinstance(table, dict)
-            and (not table.get('date') or chip_date(table['date']) == date)]
+    # Date-specific MI_MARGN has also used numbered field/data pairs.
+    tables.extend({'fields': doc[key], 'data': doc.get('data'+key[6:]), 'title': doc.get('title'+key[6:])}
+                  for key in doc if re.fullmatch(r'fields\d+', key) and isinstance(doc.get('data'+key[6:]), list))
+    selected = []
+    for table in tables:
+        if not isinstance(table, dict) or not isinstance(table.get('data'), list):
+            continue
+        table_date = table.get('date') or table.get('Date')
+        if not table_date:
+            title = re.search(r'(\d{3,4})年\s*(\d{1,2})月\s*(\d{1,2})日', str(table.get('title', '')))
+            if title:
+                year, month, day = map(int, title.groups())
+                table_date = f'{year + 1911 if year < 1911 else year:04d}-{month:02d}-{day:02d}'
+        if chip_date(table_date or reported_date) == date:
+            selected.append(table)
+    return selected
 
 
 def chip_table(doc, date):
@@ -2470,7 +2487,8 @@ STOCK_MARGIN_LOAN_RATIO = {'TWSE': .60, 'TPEx': .50}
 def stock_margin_rows(market, report, date, symbols):
     tables = twse_chip_tables(report, date) if market == 'TWSE' else [tpex_chip_table(report, date)]
     for table in tables:
-        fields = [chip_label(field).removesuffix('張數').removesuffix('張') for field in table.get('fields') or []]
+        fields = [chip_label(field).removesuffix('交易單位').removesuffix('張數').removesuffix('張')
+                  for field in table.get('fields') or []]
 
         def field(*names):
             return next((i for i, label in enumerate(fields) if label in names), None)
@@ -2480,8 +2498,8 @@ def stock_margin_rows(market, report, date, symbols):
         buy = field('資買', '融資買進', '買進')
         sell = field('資賣', '融資賣出', '賣出')
         repay = field('現償', '資償', '融資現金償還', '現金償還', '現金券償還')
-        balance = field('資餘額', '融資今日餘額', '融資餘額', '今日餘額', '本日餘額')
-        short = field('券餘額', '融券今日餘額', '融券餘額')
+        balance = field('資餘額', '融資今日餘額', '融資本日餘額', '融資餘額', '今日餘額', '本日餘額')
+        short = field('券餘額', '融券今日餘額', '融券本日餘額', '融券餘額')
         if short is None and market == 'TWSE':
             daily_balance = [i for i, label in enumerate(fields) if label in ('今日餘額', '本日餘額')]
             if len(daily_balance) == 2:
@@ -2741,7 +2759,11 @@ def collect_chip_history(db, sessions, today, read, stock_universe=None):
                     continue
                 if kind == 'spot' and market == 'TWSE' and date == days[-1] and today.get(market):
                     continue  # fetched with the current TWSE cash report
-                jobs.append((market, date, kind, in_summary and available.get('maintenance') is None))
+                jobs.append((market, date, kind, need_details,
+                             kind == 'margin' and in_summary and available.get('maintenance') is None))
+    # Prioritize both markets' latest margin report, then missing stock reports.
+    jobs.sort(key=lambda job: (0 if job[2] == 'margin' and job[1] == windows[job[0]][-1]
+                               else 1 if job[3] else 2))
     deadline = time.monotonic()+105
     pace = {market: Lock() for market in sessions}
     next_request = dict.fromkeys(sessions, time.monotonic())
@@ -2765,31 +2787,43 @@ def collect_chip_history(db, sessions, today, read, stock_universe=None):
         return doc
 
     def fetch(job):
-        market, date, kind, need_maintenance = job
+        market, date, kind, need_details, need_maintenance = job
         doc = read_dated(market, date, kind) or {}
         values = parsers[market][kind](doc, date) if date in windows[market] else {}
-        stock_rows = (stock_margin_rows(market, doc, date, stock_universe[market])
-                      if kind == 'margin' and stock_universe is not None else {})
-        if kind == 'margin':
-            values.pop('maintenance', None)
-            balance = values.get('financingBalance')
-            if need_maintenance and balance is not None and math.isfinite(balance) and balance > 0:
-                positions = financing_positions(market, doc, date)
-                if positions:
-                    prices = read_dated(market, date, 'prices')
-                    ratio = financing_maintenance(balance, positions, market_chip_closes(market, prices, date))
-                    if ratio is not None:
-                        values['maintenance'] = ratio
-        return market, date, values, stock_rows
+        stock_rows = stock_margin_rows(market, doc, date, stock_universe[market]) if need_details else {}
+        values.pop('maintenance', None)
+        balance = values.get('financingBalance')
+        positions = (financing_positions(market, doc, date)
+                     if need_maintenance and balance is not None and math.isfinite(balance) and balance > 0 else None)
+        return market, date, values, stock_rows, positions
 
+    def fetch_maintenance(job):
+        market, date, balance, positions = job
+        prices = read_dated(market, date, 'prices')
+        return market, date, financing_maintenance(balance, positions, market_chip_closes(market, prices, date))
+
+    maintenance_jobs = []
     with ThreadPoolExecutor(max_workers=3) as pool:
         for task in as_completed(pool.submit(fetch,job) for job in jobs):
-            market,date,values,stock_rows = task.result()
+            market,date,values,stock_rows,positions = task.result()
             save(market,date,values)
             if stock_rows:
                 with db:
-                    db.executemany('INSERT OR REPLACE INTO stock_margin_daily VALUES(?,?,?,?,?,?,?,?,?)',
+                    db.executemany('INSERT INTO stock_margin_daily VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING',
                                    [(market,date,symbol,*amounts) for symbol,amounts in stock_rows.items()])
+                detail_ready.add((market,date))
+            if positions:
+                maintenance_jobs.append((market,date,values['financingBalance'],positions))
+        # Save individual margin rows before spending network time on index-wide maintenance.
+        maintenance_jobs.sort(key=lambda job: (job[1], job[0]), reverse=True)
+        for task in as_completed(pool.submit(fetch_maintenance,job) for job in maintenance_jobs):
+            market,date,ratio = task.result()
+            if ratio is not None:
+                save(market,date,{'maintenance':ratio})
+    for market, days in detail_windows.items():
+        remaining = [date for date in days if (market,date) not in detail_ready]
+        if remaining:
+            print(f'Stock margin {market}: missing sessions {", ".join(remaining)}')
     return {m:[{'date':d, **saved.get((m,d), {})} for d in days[-30:]] for m,days in sessions.items()}
 
 
@@ -3138,12 +3172,21 @@ def export_market_chips(store, root, meta, dates, api, market_dates=None, stock_
     http.allowed = set(http.allowed) | {'www.taifex.com.tw'}
     def read(pair, form=None):
         key, url = pair
-        try:
-            raw, receipt = http.read(url, form_body=form) if form is not None else http.read(url)
-            return key, api['official_json'](raw, receipt)
-        except (OSError, ValueError, api['Invalid']) as error:
-            print('Market chips:', key, type(error).__name__)
-            return key, None
+        attempts = 2 if key == 'margin' else 1
+        for attempt in range(attempts):
+            try:
+                raw, receipt = http.read(url, form_body=form) if form is not None else http.read(url)
+                return key, api['official_json'](raw, receipt)
+            except (OSError, ValueError, api['Invalid']) as error:
+                transient = isinstance(error, TimeoutError) or str(error) in (
+                    'HTTP_500', 'HTTP_502', 'HTTP_503', 'HTTP_504', 'HTTP_BODY_TIMEOUT')
+                if attempt + 1 < attempts and transient:
+                    time.sleep(0.5)
+                    continue
+                day = (form or {}).get('date') or urllib.parse.parse_qs(urllib.parse.urlsplit(url).query).get('date', [''])[0]
+                print('Market chips:', key, urllib.parse.urlsplit(url).hostname, day,
+                      str(error) if isinstance(error, api['Invalid']) else type(error).__name__)
+                return key, None
     def read_csv(endpoint, params):
         try:
             raw, _ = http.read(TAIFEX_CSV_BASE + endpoint, form_body=params)

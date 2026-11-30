@@ -1,6 +1,13 @@
 import {analyze,type Bar} from './analysis';
 import {aggregateBars,type Timeframe} from './timeframes';
 const cache=new WeakMap<Bar[],{signature:string;views:Map<string,any>}>();
+type MacdSeries=Record<'dif'|'dea'|'hist',readonly (number|null|undefined)[]>;
+
+export function macdPlotWindow({dif,dea,hist}:MacdSeries,start=Math.max(0,hist.length-60),end=hist.length){
+ while(start<end&&!(Number.isFinite(dif[start])&&Number.isFinite(dea[start])&&Number.isFinite(hist[start])))start++;
+ return {dif:dif.slice(start,end),dea:dea.slice(start,end),hist:hist.slice(start,end)};
+}
+
 export function chartView(bars:Bar[],symbol:string,timeframe:Timeframe,priceMode:'raw'|'adjusted',adjustmentVersion='raw'){
  // Date/count alone miss same-date OHLC corrections. This is cache identity,
  // not a publication checksum or evidence of market completeness.

@@ -10,6 +10,7 @@ const cost=(value:number|null|undefined)=>value==null?'—':value.toLocaleString
 export function StockMarginEstimateCard({data,market}:{data?:StockMarginEstimate;market?:string}){
  const [selected,setSelected]=useState<string|null>(null);
  const rows=data?.history??[],values=rows.flatMap(row=>row[2]===null?[]:[row[2]]);
+ const unavailable=rows.flatMap(([date,,rate])=>rate===null?[date.slice(5).replace('-','/')]:[]);
  const active=Math.max(0,rows.findIndex(row=>row[0]===(selected??data?.tradeDate)));
  const focus=rows[active];
  const risk=data?.estMaintenance??null;
@@ -52,7 +53,10 @@ export function StockMarginEstimateCard({data,market}:{data?:StockMarginEstimate
     {chartTicks(rows.length).map(i=><text key={rows[i][0]} x={x(i)} y="145" textAnchor={i===0?'start':i===rows.length-1?'end':'middle'}
      className="stock-margin-axis">{rows[i][0].slice(5).replace('-','/')}</text>)}
    </svg>
-   {focus&&<div className="stock-margin-reading" role="status"><time>{focus[0]}</time><b>{percent(focus[2])}</b><span>成本 {cost(focus[1])}</span></div>}
+   {focus&&<div className="stock-margin-reading" role="status"><time>{focus[0]}</time>
+    {focus[2]===null?<span>當日無可用推估</span>:<><b>{percent(focus[2])}</b><span>成本 {cost(focus[1])}</span></>}
+   </div>}
+   {unavailable.length>0&&<p className="stock-margin-note">無可用推估 · {unavailable.join('、')}</p>}
   </>}
   <p className="stock-margin-note">依近期融資進出與預設成數推估</p>
  </ChartFrame>;

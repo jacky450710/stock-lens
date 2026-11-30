@@ -238,7 +238,7 @@ BFI82U 與 MI_MARGN 的金額統一存為元，融券變動為張。指數成交
 
 ### 個股融資成本與維持率推估
 
-更新 `minute_batch.py` 與 `install-minute-batch.py`，沿用既有安裝與建置流程。下一次 `sh run.sh export` 會從原本的兩市資券報表補齊最多 60 個交易日的個股明細，按市場、日期與代號存入 SQLite 的 `stock_margin_daily`。已保存的日期可續用，來源暫缺時由後續匯出補抓。
+更新 `minute_batch.py` 與 `install-minute-batch.py`，沿用既有安裝與建置流程。下一次 `sh run.sh export` 會按市場各自檢查最近 60 個交易日，使用 TWSE `MI_MARGN` 與 TPEx `margin/balance` 優先回補缺漏明細，再處理市場維持率。已保存的日期可續用；若當次匯出仍缺資料，`data/collector.log` 中的 `Stock margin TWSE`／`Stock margin TPEx` 會列出日期，後續匯出續抓。
 
 推估依同日個股日 K 及近 60 個交易日融資進出計算，融資成數為上市 60%、上櫃 50%。融資餘額歸零時重置成本。缺少可用資料的日期留空。最新數值與近 30 個交易日序列存於同一世代的 `institutional/{market}/{prefix}.json`，沿用既有分片雜湊與同步流程。
 

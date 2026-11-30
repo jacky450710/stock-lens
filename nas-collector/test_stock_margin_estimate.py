@@ -120,6 +120,56 @@ class StockMarginEstimateTest(unittest.TestCase):
             collector.collect_chip_history(db, sessions, {}, read, universe)
             self.assertEqual(len(calls), 62)
 
+    def test_twse_numbered_report_preserves_date_and_distinguishes_margin_from_short(self):
+        date = '2026-11-30'
+        report = margin_report('TWSE', date)['tables'][1]
+        raw = {'stat': 'OK', 'title2': '115年11月30日 融資融券彙總',
+               'fields2': report['fields'], 'data2': report['data']}
+        self.assertEqual(collector.stock_margin_rows('TWSE', raw, date, {'2330'}),
+                         {'2330': (100,40,20,10,110,3)})
+        self.assertEqual(collector.stock_margin_rows('TWSE', raw, '2026-11-27', {'2330'}), {})
+        self.assertEqual(collector.stock_margin_rows('TWSE', {**raw, 'date': '20261127'}, date, {'2330'}), {})
+
+    def test_repairs_twse_historical_and_latest_gaps_even_when_tpex_has_both_days(self):
+        dates = ['2026-11-12', '2026-11-13', '2026-11-16', '2026-11-27', '2026-11-30']
+        sessions = {'TWSE': dates, 'TPEx': dates}
+        universe = {'TWSE': {'2330'}, 'TPEx': {'6488'}}
+        summary = dict.fromkeys(('foreign','dealer','trust','total','financingBalance',
+                                 'financingChange','shortBalance','shortChange','maintenance'), 100)
+        calls = []
+
+        def read(pair, form):
+            kind, url = pair
+            market = 'TPEx' if form else 'TWSE'
+            date = form['date'].replace('/', '-') if form else collector.chip_date(url.split('date=')[-1])
+            self.assertEqual(kind, 'margin')
+            calls.append((market,date))
+            return kind, margin_report(market, date)
+
+        with closing(sqlite3.connect(':memory:')) as db, patch.object(collector.time, 'sleep'):
+            db.execute('CREATE TABLE market_chip_sessions (market,date,data,PRIMARY KEY(market,date))')
+            db.executemany('INSERT INTO market_chip_sessions VALUES(?,?,?)',
+                           [(market,date,json.dumps(summary)) for market in universe for date in dates])
+            db.execute('CREATE TABLE quotes (market,date,symbol,data,PRIMARY KEY(market,date,symbol))')
+            db.executemany('INSERT INTO quotes VALUES(?,?,?,?)',
+                           [(market,date,symbol,json.dumps({'close':100}))
+                            for market, symbols in universe.items() for symbol in symbols for date in dates])
+            collector.collect_chip_history(db, sessions, {}, read, universe)
+            db.execute("DELETE FROM stock_margin_daily WHERE market='TWSE' AND date IN (?,?)", (dates[1],dates[-1]))
+            previous = collector.export_stock_margin_estimates(db, sessions)['TWSE','2330']
+            self.assertEqual(previous['tradeDate'], dates[-2])
+            self.assertIsNone(previous['history'][1][2])
+            calls.clear()
+
+            collector.collect_chip_history(db, sessions, {}, read, universe)
+
+            self.assertCountEqual(calls, [('TWSE', dates[-1]), ('TWSE', dates[1])])
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM stock_margin_daily WHERE market='TPEx'").fetchone()[0], 5)
+            current = collector.export_stock_margin_estimates(db, sessions)['TWSE','2330']
+            self.assertEqual(current['tradeDate'], dates[-1])
+            self.assertEqual([row[0] for row in current['history']], dates)
+            self.assertTrue(all(row[2] is not None for row in current['history']))
+
 
 if __name__ == '__main__':
     unittest.main()

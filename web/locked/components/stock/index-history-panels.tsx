@@ -1,6 +1,7 @@
 import {useMemo,useRef,useState,type PointerEvent,type KeyboardEvent} from 'react';
 import {KDIndicator} from './kd-indicator';
 import type {Bar} from '@/lib/analysis';
+import {macdPlotWindow} from '@/lib/chart-view';
 import {panViewport,resetViewport,type ChartViewport} from '@/lib/chart-viewport';
 import {chartGestureAxis} from '@/lib/chart-touch';
 import type {ChipDay} from '@/lib/index-tape';
@@ -43,8 +44,9 @@ export function IndexIndicators({chart,view}:{chart:any;view:ChartViewport|null}
  const a=chart.analysis,start=view?.start??Math.max(0,chart.bars.length-60),end=start+(view?.count??60);
  const series=(key:string):Value[]=>a[key].slice(start,end);
  const last=(key:string)=>fmt(series(key).at(-1));
+ const macd=macdPlotWindow(a,start,end);
  return <div className="ix-panels"><section><h3>KD <small>9, 3, 3</small></h3><KDIndicator points={a.kd.slice(start,end)} dates={chart.bars.slice(start,end).map((b:Bar)=>b.date)} modeLabel={a.modeLabel} maxPoints={view?.count}/></section>
- <section><h3>MACD <small>12, 26, 9</small></h3><div className="ix-legend"><span>DIF {last('dif')}</span><span>DEM {last('dea')}</span><b className={colour(series('hist').at(-1))}>OSC {last('hist')}</b></div><MiniPlot label="MACD 快慢線與振盪柱" lines={[{values:series('dif'),color:gold},{values:series('dea'),color:blue}]} bars={series('hist')}/></section>
+ <section><h3>MACD <small>12, 26, 9</small></h3><div className="ix-legend"><span>DIF {fmt(macd.dif.at(-1))}</span><span>DEM {fmt(macd.dea.at(-1))}</span><b className={colour(macd.hist.at(-1))}>OSC {fmt(macd.hist.at(-1))}</b></div><MiniPlot label="MACD 快慢線與振盪柱" lines={[{values:macd.dif,color:gold},{values:macd.dea,color:blue}]} bars={macd.hist}/></section>
  <section><h3>RSI <small>6, 12</small></h3><div className="ix-legend"><span>RSI6 {last('rsi6')}</span><span>RSI12 {last('rsi12')}</span></div><MiniPlot label="RSI 6 與 12" lines={[{values:series('rsi6'),color:gold},{values:series('rsi12'),color:blue}]} domain={[0,100]}/></section></div>;
 }
 type Column={key:Exclude<keyof ChipDay,'date'>;label:string;unit:string;scale:number};

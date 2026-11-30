@@ -24,6 +24,7 @@ import {StockChips} from './stock-chips';
 import {MidnightF1} from '@/preview/midnight-f1';
 import {MidnightPeerPe} from '@/preview/midnight-pe';
 import {formatPrice,formatVolume} from '@/lib/price-format';
+import {macdPlotWindow} from '@/lib/chart-view';
 import {provisionalSeries,nasStockQuote} from '@/lib/live-market';
 import {resolveStockData} from '@/lib/stock-resolved';
 import {SevenAspects} from '@/components/stock/visuals/seven-aspects';
@@ -449,6 +450,7 @@ function StockWorkspace({memberNavigation}:{memberNavigation:boolean}){const [in
 
  const a=data?.analysis,n=(data?.bars.length||0)-1,selected=hoverIndex===null?n:Math.max(0,Math.min(n,hoverIndex)),k=a?.kd[n],bull=a?.up;
  const kdStatus=kdSignal(k,a?.kd[n-1]),macdStatus=momentumSignal(a?.hist[n]);
+ const macdHistory=a&&detailTab==='technical'?macdPlotWindow(a).hist:[];
  const shortStructure=isIntraday&&a&&'shortStructure' in a?a.shortStructure:null;
  const maStatus:TechnicalStatus=shortStructure==='bullish'?{label:'短均多排',tone:'bullish'}
   :shortStructure==='bearish'?{label:'短均空排',tone:'bearish'}
@@ -507,7 +509,7 @@ function StockWorkspace({memberNavigation}:{memberNavigation:boolean}){const [in
     {([['DIF',a?.dif[n]],['DEM',a?.dea[n]],['OSC',a?.hist[n]]] as const).map(([label,value])=>
      <div key={label}><dt>{label}</dt><dd data-tone={value>0?'bullish':value<0?'bearish':'muted'}>{fmt(value)}</dd></div>)}
    </dl>
-   {a?.hist[n]!=null&&<Lines series={[a.hist.slice(-60)]} bars/>}
+   {macdHistory.length>0&&<Lines series={[macdHistory]} bars/>}
   </Panel>
  </div>
 
