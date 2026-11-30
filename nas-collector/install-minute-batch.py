@@ -169,6 +169,46 @@ def install(base):
         replace(tpex_quotes_post + ")", tpex_quotes_post + ",\n"
                 "                                 " + tpex_index_post + ")")
 
+    if 'minute_batch.collect_official_quotes(' not in text:
+        replace(
+            "                if date!=through:raise Invalid('LATEST_OPENAPI_CANNOT_FETCH_HISTORICAL_QUOTES')",
+            "                if date>through:raise Invalid('FUTURE_OR_UNPUBLISHED_TARGET')\n"
+            "                if not calendar.is_open(date):raise Invalid('NOT_A_MARKET_SESSION')\n"
+            "                import minute_batch")
+        replace(
+            """                    url='https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes' if market=='TPEx' else 'https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?'+urllib.parse.urlencode({'date':date.replace('-',''),'type':'ALLBUT0999','response':'json'})
+                    try:
+                        body,receipt=http.read(url);parser=tpex_quotes if market=='TPEx' else twse_quotes
+                        rows,coverage=parser(official_json(body,receipt),masters[market],date);saved=store.save_quotes(market,rows,url,receipt['sha256'],len(masters[market]),float(cfg.get('minimum_quote_coverage',0.8)));results[market]={**coverage,'source':url,'rawHash':receipt['sha256'],'saveResult':saved}
+                        if saved=='REJECTED_SMALLER_SNAPSHOT':results[market]['error']='LATEST_SNAPSHOT_REGRESSED_PREVIOUS_SQL_PRESERVED'""",
+            """                    try:
+                        results[market]=minute_batch.collect_official_quotes(
+                            store,market,date,masters[market],http.read,float(cfg.get('minimum_quote_coverage',0.8)),
+                            globals(),historical=date<through)""")
+        replace(
+            "                write(path('output_directory')/'quote_attempts.json',encoded(",
+            "                attempts_file='quote_attempts.json' if date==through else f'quote_attempts_{date}.json'\n"
+            "                write(path('output_directory')/attempts_file,encoded(")
+        replace(
+            "                result=backfill(store,calendar,masters,target,http.read,args.max_days,min_coverage=float(cfg.get('institutional_minimum_coverage',0.8)))",
+            """                import minute_batch
+                started=time.monotonic()
+                quote_backfill=minute_batch.backfill_official_quotes(
+                    store,calendar,masters,target,http.read,args.max_days,float(cfg.get('minimum_quote_coverage',0.8)),globals())
+                result=backfill(store,calendar,masters,target,http.read,args.max_days,
+                                deadline_seconds=max(0,100-(time.monotonic()-started)),
+                                min_coverage=float(cfg.get('institutional_minimum_coverage',0.8)))
+                result['quotes']=quote_backfill
+                result['errors'].extend({**error,'kind':'quotes'} for error in quote_backfill['errors'])""")
+        replace(
+            """            expected_url='https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes' if market=='TPEx' else 'https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?'+urllib.parse.urlencode({'date':expected.replace('-',''),'type':'ALLBUT0999','response':'json'})
+            if url!=expected_url or not isinstance(h,str) or not re.fullmatch('[a-f0-9]{64}',h):raise Invalid('PUBLISH_QUOTE_PROVENANCE')""",
+            """            import minute_batch
+            if url not in minute_batch.official_quote_sources(market,expected) or not isinstance(h,str) or not re.fullmatch('[a-f0-9]{64}',h):raise Invalid('PUBLISH_QUOTE_PROVENANCE')""")
+        replace(
+            "            parsed,coverage=(tpex_quotes if market=='TPEx' else twse_quotes)(official_json(body,{}),masters[market],expected);",
+            "            parsed,coverage=minute_batch.official_quote_rows(official_json(body,{}),market,expected,url,masters[market],globals());")
+
     old_daily_call = 'minute_batch.export_daily_technicals(store,meta,globals())'
     if old_daily_call in text:
         replace(old_daily_call, 'minute_batch.export_daily_technicals(store,meta,globals(),market_dates)')

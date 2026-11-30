@@ -247,3 +247,9 @@ BFI82U 與 MI_MARGN 的金額統一存為元，融券變動為張。指數成交
 更新 `minute_batch.py`、`install-minute-batch.py` 後重跑安裝器並重建既有 collector 映像。正常的 `sh run.sh export`／`run` 先從 SQLite 核對所有個股的逐日原始股數與 1、3、5、10、20、30、60 日區間；遇到代號、日期、股數或區間不符時以非零碼結束，錯誤包含市場、代號及比對值，詳情見 `data/collector.log`。
 
 通過後，既有 `r2-sync/` 同步目錄接收該世代的核心檔與完整分片。有可用基本面快照時也納入同一世代，並保留基本面原發布識別與資料時間。交接驗證每個檔案的雜湊，最後更新 `r2-sync/latest.json`。使用 `--local-only-export` 時，仍只在 `data/` 產出，供原本的品質驗證排程使用。交接成功只代表本機同步目錄已就緒，R2 收到檔案的順序由既有 Cloud Sync 決定，網站依發布清單與雜湊驗證。
+
+### 官方歷史日 K 回補
+
+從 `deploy/pages` 更新 `minute_batch.py` 與 `install-minute-batch.py`，執行 `python3 install-minute-batch.py .`、`docker compose build collector`。例如執行 `sh run.sh backfill --max-days 8`，會按各市場最近 8 個交易日檢查官方報價報表與實際列數，並沿用原法人回補。也可指定單日，例如 `sh run.sh quotes --date 2026-11-19`。
+
+上市用帶日期的 TWSE `MI_INDEX`；上櫃的歷史日期用 TPEx `afterTrading/dailyQuotes`，最新日 OpenAPI 回傳錯日或讀取失敗時也可走同一備援。既有官方歷史遇到內容衝突會保留並記錄原因。查看 `data/backfill_status.json` 的 `quotes.remaining` 確認尚缺日期，補齊後執行 `sh run.sh export`。

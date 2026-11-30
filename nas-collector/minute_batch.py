@@ -7,6 +7,7 @@ import math
 import pathlib
 import re
 import time
+import urllib.error
 import urllib.parse
 from collections import defaultdict
 
@@ -14,6 +15,145 @@ from collections import defaultdict
 DEFAULT_BATCH_SECONDS = 3600
 SHARD_BYTES = 4_000_000
 MARKETS = {'TWSE': '.TW', 'TPEx': '.TWO'}
+TPEX_LATEST_QUOTES = 'https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes'
+TPEX_DATED_QUOTES = 'https://www.tpex.org.tw/www/zh-tw/afterTrading/dailyQuotes'
+
+
+def official_quote_sources(market, date):
+    if market == 'TPEx':
+        return TPEX_DATED_QUOTES, TPEX_LATEST_QUOTES
+    query = urllib.parse.urlencode({'date': date.replace('-', ''), 'type': 'ALLBUT0999', 'response': 'json'})
+    return ('https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?' + query,)
+
+
+def tpex_dated_quote_rows(raw, date, api):
+    """Convert the dated table into the existing TPEx OpenAPI row layout."""
+    invalid = api['Invalid']
+    if not isinstance(raw, dict) or str(raw.get('stat', '')).lower() != 'ok':
+        raise invalid('TPEX_QUOTES_STATUS')
+    aliases = {
+        'SecuritiesCompanyCode': ('代號', '證券代號', '股票代號'),
+        'CompanyName': ('名稱', '證券名稱', '股票名稱'),
+        'Open': ('開盤', '開盤價'), 'High': ('最高', '最高價'),
+        'Low': ('最低', '最低價'), 'Close': ('收盤', '收盤價'),
+        'TradingShares': ('成交股數', '成交股數股'),
+        'TransactionAmount': ('成交金額', '成交金額元'),
+        'Change': ('漲跌', '漲跌價差', '漲跌點數'),
+    }
+    tables = raw.get('tables')
+    for table in tables if isinstance(tables, list) else []:
+        if not isinstance(table, dict):
+            continue
+        fields = [chip_label(field) for field in table.get('fields') or []]
+        columns = {key: next((fields.index(field) for field in labels if field in fields), None)
+                   for key, labels in aliases.items()}
+        if any(column is None for column in columns.values()):
+            continue
+        declared_dates = [doc[key] for doc in (raw, table) for key in ('date', 'Date') if doc.get(key)]
+        if not declared_dates or any(api['iso'](value) != date for value in declared_dates):
+            raise invalid('QUOTE_DATE_MISMATCH')
+        rows = table.get('data')
+        if not isinstance(rows, list) or any(not isinstance(row, list) or len(row) != len(fields) for row in rows):
+            raise invalid('TPEX_QUOTE_WIDTH')
+        if table.get('totalCount') is not None and api['num'](table['totalCount'], True) != len(rows):
+            raise invalid('TPEX_QUOTE_PAGINATION')
+        return [{**{key: row[column] for key, column in columns.items()}, 'Date': date} for row in rows]
+    raise invalid('TPEX_QUOTE_FIELDS')
+
+
+def official_quote_rows(raw, market, date, source, master, api):
+    if market == 'TWSE':
+        return api['twse_quotes'](raw, master, date)
+    if source == TPEX_DATED_QUOTES:
+        raw = tpex_dated_quote_rows(raw, date, api)
+    return api['tpex_quotes'](raw, master, date)
+
+
+def collect_official_quotes(store, market, date, master, reader, min_coverage, api, *,
+                            historical=False, backfill=False):
+    sources = official_quote_sources(market, date)
+    if market == 'TPEx' and not historical:
+        sources = sources[::-1]
+    else:
+        sources = sources[:1]
+    invalid = api['Invalid']
+    for source in sources:
+        try:
+            query = {'form_body': {'date': date.replace('-', '/'), 'response': 'json'}} if source == TPEX_DATED_QUOTES else {}
+            body, receipt = reader(source, **query)
+            raw_hash = receipt.get('sha256')
+            if api['digest'](body) != raw_hash:
+                raise invalid('PUBLISH_QUOTE_RAW_HASH')
+            raw = api['official_json'](body, receipt)
+            rows, coverage = official_quote_rows(raw, market, date, source, master, api)
+        except (invalid, ValueError, urllib.error.URLError, TimeoutError) as error:
+            if source != TPEX_LATEST_QUOTES or str(error) in ('HTTP_429', 'PUBLISH_QUOTE_RAW_HASH'):
+                raise
+            continue
+        if backfill and len(rows) < len(master) * min_coverage:
+            raise invalid('QUOTE_MARKET_COVERAGE_LOW')
+        if backfill:
+            stored = store.db.execute('SELECT symbol,source FROM quotes WHERE market=? AND date=?',
+                                      (market, date))
+            existing = {symbol for symbol, url in stored if url in official_quote_sources(market, date)}
+            if not existing.issubset({row['symbol'] for row in rows}):
+                raise invalid('QUOTE_BACKFILL_WOULD_DROP_OFFICIAL_ROWS')
+        api['write'](store.raw_dir/(raw_hash+'.body'), body)
+        saved = store.save_quotes(market, rows, source, raw_hash, len(master), min_coverage)
+        result = {**coverage, 'source': source, 'rawHash': raw_hash, 'saveResult': saved}
+        if saved == 'REJECTED_SMALLER_SNAPSHOT':
+            result['error'] = 'LATEST_SNAPSHOT_REGRESSED_PREVIOUS_SQL_PRESERVED'
+        return result
+
+
+def has_official_quote_day(store, market, date):
+    report = store.db.execute('SELECT row_count,publishable FROM quote_reports WHERE market=? AND date=?',
+                              (market, date)).fetchone()
+    if not report or not report[1]:
+        return False
+    actual = store.db.execute('SELECT source,raw_hash,COUNT(*) FROM quotes WHERE market=? AND date=? '
+                              'GROUP BY source,raw_hash', (market, date))
+    counts = [count for source, raw_hash, count in actual if source in official_quote_sources(market, date)]
+    return report[0] > 0 and counts == [report[0]]
+
+
+def backfill_official_quotes(store, calendar, masters, through, reader, max_days, min_coverage, api,
+                              *, deadline_seconds=50, now=time.time):
+    dates = {market: calendar.sessions(through, max_days, market) for market in masters}
+    missing = {market: {date for date in days if not has_official_quote_day(store, market, date)}
+               for market, days in dates.items()}
+    unresolved = {(item['market'], item['date']) for item in calendar.doc.get('unresolvedClosures', [])}
+    result = {'targetDates': dates, 'attempted': [], 'errors': []}
+    started = time.monotonic()
+    for date in sorted(set().union(*missing.values()), reverse=True):
+        for market, days in missing.items():
+            if date not in days or time.monotonic() - started >= deadline_seconds:
+                continue
+            if (market, date) in unresolved:
+                result['errors'].append({'market': market, 'date': date, 'reason': 'OFFICIAL_CLOSURE_EVIDENCE_PENDING'})
+                continue
+            checkpoint = '__QUOTES__:' + date
+            retry, = store.db.execute('SELECT MAX(next_retry) FROM checkpoints WHERE market=? AND date IN (?,?)',
+                                      (market, '__HOST__', checkpoint)).fetchone()
+            if retry is not None and retry > now():
+                continue
+            result['attempted'].append([market, date])
+            try:
+                outcome = collect_official_quotes(store, market, date, masters[market], reader, min_coverage, api,
+                                                  historical=True, backfill=True)
+                if outcome.get('error'):
+                    raise api['Invalid'](outcome['error'])
+                if not has_official_quote_day(store, market, date):
+                    raise api['Invalid']('QUOTE_REPORT_ROW_COUNT_MISMATCH')
+                days.remove(date)
+            except (api['Invalid'], ValueError, urllib.error.URLError, TimeoutError) as error:
+                code = str(error) if isinstance(error, api['Invalid']) else type(error).__name__
+                result['errors'].append({'market': market, 'date': date, 'reason': code})
+                store.failure(market, checkpoint, code, now())
+                if code in ('HTTP_401', 'HTTP_403', 'HTTP_429'):
+                    store.failure(market, '__HOST__', code, now() + 3540)
+    result['remaining'] = {market: sorted(days) for market, days in missing.items()}
+    return result
 
 
 def strategy(rows):
@@ -370,6 +510,8 @@ def store_etf_report(store, kind, market, date, raw, source, raw_hash, api):
     """Replay the existing official report with an ETF-only master, separately from common stock."""
     import sys
     if kind == 'quotes':
+        if market == 'TPEx' and source == TPEX_DATED_QUOTES:
+            raw = tpex_dated_quote_rows(raw, date, api)
         table = next((t for t in raw.get('tables', []) if '證券代號' in t.get('fields', [])
                       and '收盤價' in t.get('fields', [])), {}) if market == 'TWSE' else None
         symbols = (str(row[table['fields'].index('證券代號')]).strip() for row in table.get('data', [])
@@ -2182,7 +2324,7 @@ def margin_chip_values(doc, date):
 TPEX_CHIP_URLS = {
     'spot': 'https://www.tpex.org.tw/www/zh-tw/insti/summary',
     'margin': 'https://www.tpex.org.tw/www/zh-tw/margin/balance',
-    'prices': 'https://www.tpex.org.tw/www/zh-tw/afterTrading/dailyQuotes',
+    'prices': TPEX_DATED_QUOTES,
 }
 
 
