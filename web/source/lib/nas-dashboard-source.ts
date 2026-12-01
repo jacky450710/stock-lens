@@ -19,7 +19,7 @@ export function normalizeDashboardRoots(market:unknown,sectors:unknown,index:Nas
  const names=new Set<string>();const parsed:TodaySector[]=s.sectors.map(value=>{const r=object(value),name=String(r.name||'');if(!name||names.has(name)||!Array.isArray(r.members)||!Array.isArray(r.daily))fail('DASHBOARD_SECTOR_INVALID');names.add(name);const members=r.members.map(value=>{const row=object(value),symbol=String(row.symbol||'');if(!/^\d{4,6}$/.test(symbol))fail('DASHBOARD_MEMBER_INVALID');return {symbol,market:identity(row.market)};});if(new Set(members.map(m=>m.market+':'+m.symbol)).size!==members.length)fail('DASHBOARD_MEMBER_DUPLICATED');const daily=r.daily.map(value=>{const d=object(value),date=String(d.date||''),amount=num(d.amount),covered=num(d.covered),total=num(d.total);if(!validDate(date)||date>String(s.targetTradeDate)||covered===null||total===null||!Number.isInteger(covered)||!Number.isInteger(total)||covered<0||covered>total||d.complete===true&&(covered!==total||amount===null))fail('DASHBOARD_SECTOR_DAY_INVALID');return {date,amount,covered,total,complete:d.complete===true};}).sort((a,b)=>a.date.localeCompare(b.date));if(new Set(daily.map(d=>d.date)).size!==daily.length||daily.length>120)fail('DASHBOARD_SECTOR_DATE_DUPLICATED');return {name,members,daily,netAmount:num(r.netAmount),acceleration:num(r.acceleration)};});
  const sourceCalendars=Object.values(index.expectedDatesByMarket||{});if(!sourceCalendars.length||sourceCalendars.some(dates=>!Array.isArray(dates)||!dates.length||dates.length>60||dates.some((d,i)=>!validDate(d)||i>0&&d<=dates[i-1])))fail('DASHBOARD_CALENDAR_INVALID');const calendars=sourceCalendars.flat(),calendar=[...new Set(calendars)].sort();if(!calendar.length||calendar.some(d=>!validDate(d)||d>index.targetTradeDate))fail('DASHBOARD_CALENDAR_INVALID');return {quoteReferenceVersion:DAILY_CHANGE_REVISION,generationId:gen,date,generatedAt:String(m.generatedAt||''),quotes,sectors:parsed,calendar,calendarByMarket:index.expectedDatesByMarket,quoteCount:quotes.length,masterCount:index.count??quotes.length,shardCount:index.shards.length};
 }
-type Root={snapshot:TodaySnapshot;index:NasIndex;at:number};const roots=new Map<string,Root>();let opening:Promise<Root>|undefined;
+type Root={snapshot:TodaySnapshot;index:NasIndex;at:number;edgeAt?:number};const roots=new Map<string,Root>();let opening:Promise<Root>|undefined;
 function reader(){const env=marketReaderEnvironment();if(!nasR2Configured(env))fail('R2_CREDENTIALS_MISSING');return createNasObjectReader({account:'f3daff96c8ef17ca3dc70c3ef051546e',bucket:'stock-lens-private',accessKey:String(env.R2_ACCESS_KEY_ID),secretKey:String(env.R2_SECRET_ACCESS_KEY)});}
 export async function readDashboardRoot(read:(path:string)=>Promise<Uint8Array>){
  const parse=(b:Uint8Array):unknown=>JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(b));
@@ -47,14 +47,27 @@ export async function readDashboardRoot(read:(path:string)=>Promise<Uint8Array>)
  }catch(e){if([403,429].includes((e as {httpStatus?:number}).httpStatus||0))throw e;last=e;}
  throw last||Error('DASHBOARD_NO_VERIFIED_GENERATION');
 }
-async function openRoot(read:(path:string)=>Promise<Uint8Array>){const root=await readDashboardRoot(read);roots.set(root.snapshot.generationId,root);try{const cache=(globalThis as any).caches?.default;if(cache)await cache.put(rootCacheKey(root.snapshot.generationId),new Response(JSON.stringify(root),{headers:{'Content-Type':'application/json','Cache-Control':'max-age=60'}}));}catch{}while(roots.size>2)roots.delete(roots.keys().next().value!);return root;}
+async function openRoot(read:(path:string)=>Promise<Uint8Array>){
+ const root=await readDashboardRoot(read),generation=root.snapshot.generationId,prior=roots.get(generation);
+ roots.set(generation,root);
+ while(roots.size>2)roots.delete(roots.keys().next().value!);
+ root.edgeAt=prior?.edgeAt;
+ if(root.at-(root.edgeAt||0)>=60_000)try{
+  const cache=(globalThis.caches as CacheStorage&{default?:Cache}|undefined)?.default;
+  if(cache){
+   await cache.put(rootCacheKey(generation),new Response(JSON.stringify(root),{headers:{'Content-Type':'application/json','Cache-Control':'max-age=60'}}));
+   root.edgeAt=root.at;
+  }
+ }catch{}
+ return root;
+}
 
 export async function dashboardBatch(cursor=0,generation='',fresh=false,lean=false):Promise<TodayBatch>{
  if(!Number.isInteger(cursor)||cursor<0||cursor>200||generation&&!/^[A-Za-z0-9_-]{1,64}$/.test(generation))fail('DASHBOARD_CURSOR_INVALID');const read=reader();let root=generation?roots.get(generation)||await cachedRoot(generation):[...roots.values()].at(-1);
- if(!root||!generation&&(fresh||Date.now()-root.at>60000)){if(!opening)opening=openRoot(read).finally(()=>{opening=undefined;});root=await opening;}
+ if(!root||!generation&&(fresh||Date.now()-root.at>60000)){root=await openDashboardRoot(read);}
  if(generation&&root.snapshot.generationId!==generation)fail('DASHBOARD_GENERATION_CHANGED');const {snapshot,index}=root,entries=[...index.shards].sort((a,b)=>(a.market+':'+a.prefix).localeCompare(b.market+':'+b.prefix));if(cursor>entries.length)fail('DASHBOARD_CURSOR_INVALID');const selected=entries.slice(cursor,cursor+(lean?1:6)),stocks:TodayBatch['stocks']=[],errors:TodayBatch['errors']=[];let next=0,fatal:Error|undefined;
  const diagnostics:{path:string;indexHashMatched:boolean;contentSha256?:string;sourceGeneration:string|null;records:number;attempts:{path:string;errorCode:string;httpStatus:number|null}[]}[]=[];
- const settled=await Promise.allSettled(Array.from({length:6},async()=>{while(next<selected.length&&!fatal){
+ const settled=await Promise.allSettled(Array.from({length:Math.min(2,selected.length)},async()=>{while(next<selected.length&&!fatal){
   const entry=selected[next++],market=identity(entry.market),alias=`institutional/${market}/${entry.prefix}.json`;let path=alias;const attempts:{path:string;errorCode:string;httpStatus:number|null}[]=[];
   try{
    if(!/^[1-9]\d$/.test(entry.prefix))fail('DASHBOARD_SHARD_MAPPING_INVALID');
@@ -87,7 +100,11 @@ export async function dashboardGeneration(){const read=reader();try{const commit
 
 async function retryShardRead(read:(path:string)=>Promise<Uint8Array>,path:string){for(let attempt=0;;attempt++)try{return await read(path);}catch(e){const status=(e as any)?.httpStatus,transient=status?[408,500,502,503,504].includes(status):/TIMEOUT|NETWORK|FETCH|AbortError|TimeoutError/i.test(String((e as any)?.code||'')+' '+String((e as any)?.message||'')+' '+String((e as any)?.name||''));if(attempt>=2||!transient)throw e;await new Promise(r=>setTimeout(r,250*(attempt+1)));}}
 /** Root documents seed the UI independently of the121-shard analytics job. */
-export async function dashboardRoots(){const root=await openRoot(reader());return {snapshot:root.snapshot,generationId:root.snapshot.generationId,totalShards:root.index.shards.length,batchSize:NAS_ANALYTICS_BATCH_SIZE,rootOnly:true};}
+function openDashboardRoot(read:(path:string)=>Promise<Uint8Array>){
+ opening??=openRoot(read).finally(()=>{opening=undefined;});
+ return opening;
+}
+export async function dashboardRoots(){const root=await openDashboardRoot(reader());return {snapshot:root.snapshot,generationId:root.snapshot.generationId,totalShards:root.index.shards.length,batchSize:NAS_ANALYTICS_BATCH_SIZE,rootOnly:true};}
 
 const rootCacheKey=(generation:string)=>'https://stock-lens-unlocked-jacky.pages.dev/__nas-roots-v2/'+generation;
 async function cachedRoot(generation:string):Promise<Root|undefined>{try{const cache=(globalThis as any).caches?.default;if(!cache)return;const response=await cache.match(rootCacheKey(generation));if(!response)return;const text=await response.text();if(text.length>4000000)return;const value=JSON.parse(text);if(value?.snapshot?.generationId!==generation||value?.index?.generationId!==generation||!Array.isArray(value.snapshot.quotes)||value.snapshot.quotes.length>5000||!Array.isArray(value.index.shards)||value.index.shards.length>180||!Number.isFinite(value.at)||Date.now()-value.at>60000)return;roots.set(generation,value);while(roots.size>2)roots.delete(roots.keys().next().value!);return value;}catch{return;}}

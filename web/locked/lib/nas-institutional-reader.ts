@@ -20,7 +20,8 @@ export function safePath(path:string){return /^(?:(?:nas-v036\/)?generations\/[A
 const groups:Group[]=['foreign','trust','dealer','total'];
 const encoder=new TextEncoder();
 const hex=(b:ArrayBuffer)=>Array.from(new Uint8Array(b),n=>n.toString(16).padStart(2,'0')).join('');
-export const nasHash=async(b:Uint8Array)=>hex(await crypto.subtle.digest('SHA-256',new Uint8Array(b).buffer));
+export const nasHash=async(b:Uint8Array)=>hex(await crypto.subtle.digest('SHA-256',
+ b.buffer instanceof ArrayBuffer?b as Uint8Array<ArrayBuffer>:new Uint8Array(b)));
 async function hmac(key:Uint8Array,text:string){return new Uint8Array(await crypto.subtle.sign('HMAC',await crypto.subtle.importKey('raw',new Uint8Array(key).buffer,{name:'HMAC',hash:'SHA-256'},false,['sign']),encoder.encode(text)));}
 export const nasR2Configured=(e:Record<string,unknown>)=>!!(e.STOCK_LENS_R2&&typeof (e.STOCK_LENS_R2 as any).get==='function')||!!(e.R2_ACCESS_KEY_ID&&e.R2_SECRET_ACCESS_KEY);
 type ObjectReadOptions={method?:'GET'|'HEAD';onResponse?:(path:string,response:Response)=>void;selectBody?:(body:ReadableStream<Uint8Array>)=>Promise<Uint8Array>};
@@ -29,29 +30,109 @@ function maxObjectBytes(path:string){
  if(name==='market_chips_latest.json'||name==='premarket_latest.json')return 256_000;
  return name==='fundamentals_latest.json'?18_000_000:4_000_000;
 }
-async function bindingRead(binding:any,path:string,options:ObjectReadOptions){
- const object=await (options.method==='HEAD'?binding.head(path):binding.get(path));if(!object)throw new NasReaderError('R2_NOT_FOUND',path,404);if(!Number.isSafeInteger(object.size)||object.size<0||object.size>maxObjectBytes(path))throw new NasReaderError('R2_SIZE_LIMIT',path,200);
- const headers=new Headers();if(object.uploaded)headers.set('Last-Modified',new Date(object.uploaded).toUTCString());headers.set('Content-Length',String(object.size));if(object.httpEtag)headers.set('ETag',object.httpEtag);options.onResponse?.(path,new Response(null,{status:200,headers}));if(options.method==='HEAD')return new Uint8Array();if(options.selectBody)return options.selectBody(object.body);const bytes=new Uint8Array(await object.arrayBuffer());if(bytes.length!==object.size)throw new NasReaderError('R2_SIZE_MISMATCH',path,200);return bytes;
+const EDGE_MAX_BYTES=512_000;
+async function bindingResponse(binding:any,path:string,head:boolean){
+ const object=await (head?binding.head(path):binding.get(path));
+ if(!object)throw new NasReaderError('R2_NOT_FOUND',path,404);
+ if(!Number.isSafeInteger(object.size)||object.size<0||object.size>maxObjectBytes(path))throw new NasReaderError('R2_SIZE_LIMIT',path,200);
+ const headers=new Headers({'Content-Type':'application/json','Content-Length':String(object.size)});
+ if(object.uploaded)headers.set('Last-Modified',new Date(object.uploaded).toUTCString());
+ if(object.httpEtag)headers.set('ETag',object.httpEtag);
+ return new Response(head?null:object.body,{headers});
+}
+function edgeObject(path:string,config:{account:string;bucket:string},mode:unknown,cacheAlias:boolean){
+ const immutable=/^(?:nas-v036\/)?generations\//.test(path)||path.startsWith('nas-v036/manifests/');
+ const alias=/^(?:fundamentals|minutes)\//.test(path);
+ if(!immutable&&!(cacheAlias&&alias))return;
+ if(mode!=='locked'&&mode!=='unlocked')return;
+ const cache=(globalThis.caches as CacheStorage&{default?:Cache}|undefined)?.default;
+ if(cache)return {cache,ttl:immutable?120:60,key:`https://stock-lens-${mode}-jacky.pages.dev/__nas-object-v1/${config.account}/${config.bucket}/${path}`};
+}
+async function readObjectBody(path:string,response:Response,options:ObjectReadOptions){
+ const body=response.body;
+ if(!body)throw new NasReaderError('R2_BODY_EMPTY',path,response.status);
+ const limit=maxObjectBytes(path),header=response.headers.get('Content-Length');
+ const length=header!==null&&!response.headers.has('Content-Encoding')?Number(header):null;
+ if(length!==null&&(!Number.isSafeInteger(length)||length<0||length>limit)){
+  await body.cancel().catch(()=>{});
+  throw new NasReaderError('R2_SIZE_LIMIT',path,response.status);
+ }
+ if(options.selectBody){
+  if(length!==null)return options.selectBody(body);
+  let read=0;
+  return options.selectBody(body.pipeThrough(new TransformStream<Uint8Array,Uint8Array>({
+   transform(chunk,stream){
+    read+=chunk.length;
+    if(read>limit)throw new NasReaderError('R2_SIZE_LIMIT',path,response.status);
+    stream.enqueue(chunk);
+   },
+  })));
+ }
+ const reader=body.getReader(),buffer=length===null?null:new Uint8Array(length);
+ const chunks:Uint8Array[]=[];
+ let size=0;
+ try{
+  for(;;){
+   const {done,value}=await reader.read();
+   if(done)break;
+   const offset=size;
+   size+=value.length;
+   if(size>limit)throw new NasReaderError('R2_SIZE_LIMIT',path,response.status);
+   if(buffer){
+    if(size>buffer.length)throw new NasReaderError('R2_SIZE_MISMATCH',path,response.status);
+    buffer.set(value,offset);
+   }else chunks.push(value);
+  }
+ }finally{await reader.cancel().catch(()=>{});}
+ if(buffer){
+  if(size!==buffer.length)throw new NasReaderError('R2_SIZE_MISMATCH',path,response.status);
+  return buffer;
+ }
+ const bytes=new Uint8Array(size);
+ let offset=0;
+ for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.length;}
+ return bytes;
+}
+async function consumeObject(path:string,response:Response,options:ObjectReadOptions,edge?:ReturnType<typeof edgeObject>){
+ options.onResponse?.(path,response);
+ if(options.method==='HEAD')return new Uint8Array();
+ // Keep the stream tee bounded even if the edge cache drains more slowly.
+ const length=Number(response.headers.get('Content-Length'));
+ if(edge&&length>0&&length<=EDGE_MAX_BYTES&&!response.headers.has('Content-Encoding')){
+  const copy=response.clone(),headers=new Headers(copy.headers);
+  headers.set('Cache-Control',`public, max-age=${edge.ttl}`);
+  const write=edge.cache.put(edge.key,new Response(copy.body,{headers})).catch(()=>{});
+  const bytes=await readObjectBody(path,response,options);
+  await write;
+  return bytes;
+ }
+ return readObjectBody(path,response,options);
 }
 /** Server-only S3 GET: no public bucket, redirects, query credentials or writes. */
-export function createNasObjectReader(config:{account:string;bucket:string;accessKey:string;secretKey:string},transport:typeof fetch=fetch,options:ObjectReadOptions&{timeoutMs?:number;listManifests?:boolean}={}){
+export function createNasObjectReader(config:{account:string;bucket:string;accessKey:string;secretKey:string},transport:typeof fetch=fetch,options:ObjectReadOptions&{timeoutMs?:number;listManifests?:boolean;cacheAlias?:boolean}={}){
  if(!/^[a-f0-9]{32}$/.test(config.account)||!/^[a-z0-9-]{3,63}$/.test(config.bucket))throw Error('NAS_R2_CONFIG_INVALID');
  return async(path:string)=>{
   if(options.listManifests?path!=='':!safePath(path))throw new NasReaderError('R2_PATH_INVALID','');
-  const binding=marketReaderEnvironment().STOCK_LENS_R2 as any;if(binding&&typeof binding.get==='function'){if(options.listManifests){const listing=await binding.list({prefix:'nas-v036/manifests/',limit:1000});return encoder.encode('<ListBucketResult>'+listing.objects.filter((o:any)=>/^nas-v036\/manifests\/[A-Za-z0-9_-]{1,64}\.json$/.test(o.key)).map((o:any)=>'<Contents><Key>'+o.key+'</Key><LastModified>'+new Date(o.uploaded).toISOString()+'</LastModified></Contents>').join('')+'</ListBucketResult>');}let timer:ReturnType<typeof setTimeout>;try{return await Promise.race([bindingRead(binding,path,options),new Promise<Uint8Array>((_,reject)=>{timer=setTimeout(()=>reject(new NasReaderError('R2_TIMEOUT',path)),options.timeoutMs??6000);})]);}finally{clearTimeout(timer!);}}
+  const env=marketReaderEnvironment(),binding=env.STOCK_LENS_R2 as any,head=options.method==='HEAD';
+  const edge=head||options.selectBody||options.listManifests?undefined:
+   edgeObject(path,config,env.STOCK_LENS_MODE,options.cacheAlias===true);
+  const cached=await edge?.cache.match(edge.key).catch(()=>undefined);
+  if(cached)return consumeObject(path,cached,options);
+  if(binding&&typeof binding.get==='function'){
+   if(options.listManifests){const listing=await binding.list({prefix:'nas-v036/manifests/',limit:1000});return encoder.encode('<ListBucketResult>'+listing.objects.filter((o:any)=>/^nas-v036\/manifests\/[A-Za-z0-9_-]{1,64}\.json$/.test(o.key)).map((o:any)=>'<Contents><Key>'+o.key+'</Key><LastModified>'+new Date(o.uploaded).toISOString()+'</LastModified></Contents>').join('')+'</ListBucketResult>');}
+   let timer:ReturnType<typeof setTimeout>|undefined;
+   const read=async()=>consumeObject(path,await bindingResponse(binding,path,head),options,edge);
+   try{return await Promise.race([read(),new Promise<Uint8Array>((_,reject)=>{timer=setTimeout(()=>reject(new NasReaderError('R2_TIMEOUT',path)),options.timeoutMs??6000);})]);}
+   finally{clearTimeout(timer);}
+  }
   const url=new URL(`https://${config.account}.r2.cloudflarestorage.com/${config.bucket}/${path}`),stamp=new Date().toISOString().replace(/[:-]|\.\d{3}/g,''),date=stamp.slice(0,8),scope=`${date}/auto/s3/aws4_request`,empty=await nasHash(new Uint8Array());
   const query=options.listManifests?'list-type=2&max-keys=1000&prefix=nas-v036%2Fmanifests%2F':'';if(query)url.search=query;
   const method=options.method==='HEAD'?'HEAD':'GET';
   const headers=`host:${url.host}\nx-amz-content-sha256:${empty}\nx-amz-date:${stamp}\n`,signed='host;x-amz-content-sha256;x-amz-date',canonical=`${method}\n${url.pathname}\n${query}\n${headers}\n${signed}\n${empty}`;
   const kd=await hmac(encoder.encode('AWS4'+config.secretKey),date),kr=await hmac(kd,'auto'),ks=await hmac(kr,'s3'),key=await hmac(ks,'aws4_request'),signature=hex((await hmac(key,`AWS4-HMAC-SHA256\n${stamp}\n${scope}\n${await nasHash(encoder.encode(canonical))}`)).buffer as ArrayBuffer);
   const response=await transport(url,{method,cache:'no-store',redirect:'manual',signal:AbortSignal.timeout(options.timeoutMs??5000),headers:{'x-amz-date':stamp,'x-amz-content-sha256':empty,Authorization:`AWS4-HMAC-SHA256 Credential=${config.accessKey}/${scope}, SignedHeaders=${signed}, Signature=${signature}`}});
-  options.onResponse?.(path,response);
-  if(!response.ok){await response.body?.cancel().catch(()=>{});throw new NasReaderError(response.status===404?'R2_NOT_FOUND':response.status===403?'R2_FORBIDDEN':response.status===429?'R2_RATE_LIMITED':'R2_HTTP_'+response.status,path,response.status);}
-  if(method==='HEAD'){await response.body?.cancel().catch(()=>{});return new Uint8Array();}
-  if(options.selectBody&&response.body)return options.selectBody(response.body);
-  const reader=response.body?.getReader();if(!reader)throw new NasReaderError('R2_BODY_EMPTY',path,response.status);const chunks:Uint8Array[]=[];let size=0;
-  try{for(;;){const r=await reader.read();if(r.done)break;size+=r.value.length;if(size>maxObjectBytes(path))throw new NasReaderError('R2_SIZE_LIMIT',path,response.status);chunks.push(r.value);}}finally{await reader.cancel().catch(()=>{});}
-  const bytes=new Uint8Array(size);let offset=0;for(const c of chunks){bytes.set(c,offset);offset+=c.length;}return bytes;
+  if(!response.ok){options.onResponse?.(path,response);await response.body?.cancel().catch(()=>{});throw new NasReaderError(response.status===404?'R2_NOT_FOUND':response.status===403?'R2_FORBIDDEN':response.status===429?'R2_RATE_LIMITED':'R2_HTTP_'+response.status,path,response.status);}
+  return consumeObject(path,response,options,edge);
  };
 }
 const fail=():never=>{throw Error('NAS_INSTITUTIONAL_CONTRACT_INVALID');};

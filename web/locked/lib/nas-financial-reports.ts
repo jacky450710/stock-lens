@@ -188,10 +188,10 @@ function readLight<T>(path:string,parse:(doc:any)=>T,refresh=false):Promise<T|nu
   let value=(previous?.value??null) as T|null;
   if(nasR2Configured(env))try{
    const read=createNasObjectReader({account:'f3daff96c8ef17ca3dc70c3ef051546e',bucket:'stock-lens-private',
-    accessKey:String(env.R2_ACCESS_KEY_ID||''),secretKey:String(env.R2_SECRET_ACCESS_KEY||'')},fetch,{timeoutMs:3500});
+    accessKey:String(env.R2_ACCESS_KEY_ID||''),secretKey:String(env.R2_SECRET_ACCESS_KEY||'')},fetch,{timeoutMs:3500,cacheAlias:!refresh});
    value=parse(JSON.parse(new TextDecoder().decode(await read(path))));
   }catch{}
-  if(lightweight.size>=72&&!lightweight.has(path))lightweight.delete(lightweight.keys().next().value!);
+  if(lightweight.size>=24&&!lightweight.has(path))lightweight.delete(lightweight.keys().next().value!);
   lightweight.set(path,{at:Date.now(),value});
   return value;
  })().finally(()=>lightPending.delete(path));

@@ -50,12 +50,20 @@ async function dailyRelease(refresh=false){
  releaseCache={at:Date.now(),value:latest};
  return latest;
 }
-const documents=new Map<string,Promise<any>>();
+const documents=new Map<string,{bytes:number;task:Promise<any>}>();
+const dailyCacheLimit=3_000_000;
+let dailyCacheBytes=0;
+function removeDocument(key:string){
+ const entry=documents.get(key);if(!entry)return;
+ dailyCacheBytes-=entry.bytes;
+ documents.delete(key);
+}
 async function readDocument(release:Release,name:string){
  const file=release.files[name];if(!file)return null;
  const relative=`generations/${release.generationId}/${name}`,path=release.namespace+relative;
  if(![relative,path].includes(file.path)||!Number.isSafeInteger(file.bytes)||file.bytes<1||!/^[a-f0-9]{64}$/.test(file.sha256))return null;
- let task=documents.get(path+':'+file.sha256);
+ const key=path+':'+file.sha256;
+ let task=documents.get(key)?.task;
  if(!task){
   task=(async()=>{
    const read=reader();if(!read)return null;
@@ -63,9 +71,12 @@ async function readDocument(release:Release,name:string){
    if(raw.length!==file.bytes||await nasHash(raw)!==file.sha256)return null;
    const doc=decode(raw);
    return doc.generationId===release.generationId&&doc.targetTradeDate===release.targetTradeDate?doc:null;
-  })().catch(()=>null).then(doc=>{if(!doc)documents.delete(path+':'+file.sha256);return doc;});
-  if(documents.size>=30)documents.delete(documents.keys().next().value!);
-  documents.set(path+':'+file.sha256,task);
+  })().catch(()=>null).then(doc=>{if(!doc&&documents.get(key)?.task===task)removeDocument(key);return doc;});
+  if(file.bytes<=dailyCacheLimit){
+   while(documents.size&&(documents.size>=30||dailyCacheBytes+file.bytes>dailyCacheLimit))removeDocument(documents.keys().next().value!);
+   documents.set(key,{bytes:file.bytes,task});
+   dailyCacheBytes+=file.bytes;
+  }
  }
  return task;
 }
