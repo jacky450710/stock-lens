@@ -48,7 +48,7 @@ export function parseNasFinancialReports(doc:any){
    rateHistory:history.map(row=>{
     const before=history.find(prior=>prior.period===row.period-1),now=rates(row);
     return {period:row.period,rates:now,cumulativeRates:rates(row,true),pretax:number(row.pretaxMargin),
-     cumulativePretax:number(row.cumPretaxMargin),changes:before?changes(now,rates(before)):null};
+     cumulativePretax:number(row.cumPretaxMargin),netIncome:number(row.netIncome),changes:before?changes(now,rates(before)):null};
    }),
   });
  }
@@ -173,7 +173,9 @@ export function parseNasFinancialShard(doc:any,market:FinancialMarket,prefix:str
     cumGrossMargin,cumOperatingMargin,cumNetMargin,eps,cumEps,netIncome,cumNetIncome,pretaxMargin,cumPretaxMargin}))});
  }
  if(reports.length){
-  const result=parseNasFinancialReports({...doc,documentType:'fundamentals-history',schemaVersion:1,stocks:reports,count:reports.length});
+  // Daily releases wrap this shard in an outer generation. The financial parser validates the original generation.
+  const generationId=doc.generationId.startsWith('fundamentals-')?doc.generationId:doc.fundamentalsGenerationId;
+  const result=parseNasFinancialReports({...doc,generationId,documentType:'fundamentals-history',schemaVersion:1,stocks:reports,count:reports.length});
   for(const report of result.reports.values())stocks.get(report.symbol)!.financialReport=report;
  }
  return {generationId:doc.generationId as string,stocks};

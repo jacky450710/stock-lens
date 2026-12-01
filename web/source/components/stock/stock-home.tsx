@@ -6,7 +6,6 @@ import {loadRevenueHistory} from '@/lib/revenue-history-client';
 import {readApiJson} from '@/lib/client-api-error';
 import {requestIntraday} from '@/lib/intraday-client-cache';
 import type {CashFlowSummary,FinancialReport} from '@/lib/financial-report';
-import {CashFlowPanel,FinancialReportPanel} from './financial-report-panel';
 import {FundamentalsPanel} from './fundamentals-panel';
 import {StockRuleDiagnosis} from './stock-rule-diagnosis';
 import './stock-detail-compact.css';
@@ -569,7 +568,7 @@ function StockWorkspace({memberNavigation}:{memberNavigation:boolean}){const [in
  <div className="stock-tab-panel" role="tabpanel" id="stock-panel-fundamentals" aria-labelledby="stock-tab-fundamentals" hidden={detailTab!=="fundamentals"}>{(visitedTabs.has('fundamentals')||detailTab==='fundamentals')&&<>
  <FundamentalsPanel data={resolved} comparison={peerPe} publishedCompany={publishedCompany}
   forecastActive={detailTab==='fundamentals'} forecastScope={requestScope} forecastQuotes={nasAnalytics.snapshot?.quotes}
-  financials={<><FinancialReportPanel report={financialReport} loading={!!detailSymbol&&financialData?.symbol!==detailSymbol}/><CashFlowPanel cashFlow={cashFlow}/></>}/>
+  report={financialReport} cashFlow={cashFlow} financialLoading={!!detailSymbol&&financialData?.symbol!==detailSymbol}/>
  <StockNewsPanel key={detailSymbol} symbol={detailSymbol} active={detailTab==='fundamentals'} data={resolved?.newsSnapshot}/></>}</div></>}
  </>}
  <footer className="stock-disclaimer">研究參考，不構成投資建議。</footer></main>

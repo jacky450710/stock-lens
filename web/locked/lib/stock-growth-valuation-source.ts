@@ -33,7 +33,7 @@ async function peerForecasts(symbol:string,through:string){
    const company=published?.companyProfile;
    if(!published?.financialReport)return null;
    const forecast=stockProfitForecast({report:published.financialReport,revenue:published.revenueHistory,asOf:through,
-    capital:company?.paidInCapital,shares:company?.issueShares});
+    shares:company?.issueShares});
    const eps=forecast.estimate?.fullYear.mid;
    return typeof eps==='number'&&eps>0?{...candidate,eps,year:forecast.year}:null;
   }));
@@ -54,8 +54,7 @@ export function readStockGrowthValuation(symbol:string,market:'上市'|'上櫃',
   const close=quote?.canonical&&quote.hasTrade!==false&&quote.tradeDate<=through?{date:quote.tradeDate,price:quote.price}:null;
   const bars=(daily?.bars||[]).filter(row=>row.volumeBasis==='official');
   const closes=report?await readNasQuarterClosingPrices(symbol,code,through,report.period,bars).catch(()=>[]):[];
-  return {revenue:published?.revenueHistory||[],report,capital:published?.companyProfile?.paidInCapital??null,
-   shares:published?.companyProfile?.issueShares??null,cashFlow:published?.cashFlow??null,close,closes,bars,...peers};
+  return {close,closes,bars,...peers};
  };
- return refresh?load():batchMemo('growth-valuation-r2-v2:'+code+':'+symbol+':'+through,load,value=>!!value?.report||!!value?.revenue?.length);
+ return refresh?load():batchMemo('growth-valuation-context-v3:'+code+':'+symbol+':'+through,load,value=>!!value.close||value.closes.length>0||value.peers.length>0);
 }

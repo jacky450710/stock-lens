@@ -3,7 +3,8 @@ import {loadRevenueHistory} from '@/lib/revenue-history-client';
 import {PeerPeReference} from './peer-pe-reference';
 import {ValuationMetrics} from './v2-fundamentals';
 
-type RevenueRow={month:string;revenue:number|null;mom:number|null;yoy:number|null};
+type RevenueRow={month:string;revenue:number|null;mom:number|null;yoy:number|null;
+ cumRevenue:number|null;cumYoy:number|null;priorYearRevenue:number|null};
 const finite=(value:unknown):value is number=>typeof value==='number'&&Number.isFinite(value);
 const monthIndex=(month:string)=>Number(month.slice(0,4))*12+Number(month.slice(5,7))-1;
 const monthLabel=(month:string)=>month.replace('-','/');
@@ -14,7 +15,19 @@ export function revenueDisplayRows(data:any):RevenueRow[]{
  for(const row of input){
   const month=row.yearMonth||row.month||`${row.revenue_year}-${String(row.revenue_month).padStart(2,'0')}`;
   if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))continue;
-  rows.set(month,{month,revenue:finite(row.revenue)&&row.revenue>=0?row.revenue:null,mom:row.verified===true&&finite(row.priorMonthRevenue)&&row.priorMonthRevenue>0&&finite(row.revenue)?(row.revenue/row.priorMonthRevenue-1)*100:row.verified===true&&finite(row.reportedMom)?row.reportedMom:null,yoy:row.verified===true&&finite(row.priorYearRevenue)&&row.priorYearRevenue>0&&finite(row.revenue)?(row.revenue/row.priorYearRevenue-1)*100:row.verified===true&&finite(row.reportedYoy)?row.reportedYoy:null});
+  const previous=rows.get(month),revenue=finite(row.revenue)&&row.revenue>=0?row.revenue:null;
+  const sameAmount=previous?.revenue===revenue||revenue===null;
+  const keep=(value:unknown,retained:number|null|undefined)=>finite(value)?value:sameAmount?retained??null:null;
+  const comparable=(amount:unknown,reported:unknown,normalized:unknown)=>{
+   if(row.verified!==true)return null;
+   if(revenue!==null&&finite(amount)&&amount>0)return (revenue/amount-1)*100;
+   return finite(reported)?reported:finite(normalized)?normalized:null;
+  };
+  rows.set(month,{month,revenue:revenue??previous?.revenue??null,
+   mom:keep(comparable(row.priorMonthRevenue,row.reportedMom,row.mom),previous?.mom),
+   yoy:keep(comparable(row.priorYearRevenue,row.reportedYoy,row.yoy),previous?.yoy),
+   cumRevenue:keep(row.cumRevenue??row.cumulativeRevenue,previous?.cumRevenue),cumYoy:keep(row.cumYoy??row.cumulativeYoy,previous?.cumYoy),
+   priorYearRevenue:keep(row.priorYearRevenue,previous?.priorYearRevenue)});
  }
  const sorted=[...rows.values()].sort((a,b)=>a.month.localeCompare(b.month));
  return sorted.map((row,i)=>{const prev=sorted[i-1],prior=rows.get(`${Number(row.month.slice(0,4))-1}-${row.month.slice(5)}`);return {...row,mom:(row.revenue!==null&&prev?.revenue!==null&&prev?.revenue>0&&monthIndex(row.month)-monthIndex(prev.month)===1?(row.revenue/prev.revenue-1)*100:row.mom),yoy:row.revenue!==null&&prior&&prior.revenue!==null&&prior.revenue>0?(row.revenue/prior.revenue-1)*100:row.yoy}});

@@ -1,25 +1,27 @@
 'use client';
 import './fundamentals-panel.css';
-import {useMemo,type ReactNode} from 'react';
+import {useMemo} from 'react';
 import {fundamentalsView} from '../../lib/fundamentals-view';
 import {decodeStockName} from '@/lib/stock-display';
 import {OFFICIAL_INDUSTRIES} from '@/lib/industry-classification';
+import type {CashFlowSummary,FinancialReport} from '@/lib/financial-report';
 import type {PublishedCompanyProfile} from '@/lib/nas-financial-reports';
 import {revenueDisplayRows} from './revenue-trends';
 import {StockProfitForecast} from './stock-profit-forecast';
+import {CashFlowPanel,FinancialReportPanel} from './financial-report-panel';
 import type {PeerClose} from '@/lib/stock-profit-forecast';
 const n=(v:unknown,d=2)=>typeof v==='number'&&Number.isFinite(v)?v.toLocaleString('zh-TW',{maximumFractionDigits:d}):null;
 const money=(v:number)=>v>=1e8?`${n(v/1e8)} 億`:v>=1e4?`${n(v/1e4)} 萬`:`${n(v)} 元`;
 const change=(v:number|null)=>v===null?'未提供同期比較':`${v>0?'+':''}${n(v,1)}%`;
-export function FundamentalsPanel({data,comparison,publishedCompany,financials,forecastQuotes=[],forecastActive=false,forecastScope='public'}:{
- data:any;comparison:any;publishedCompany?:PublishedCompanyProfile|null;financials?:ReactNode;
+export function FundamentalsPanel({data,comparison,publishedCompany,report,cashFlow,financialLoading,forecastQuotes=[],forecastActive=false,forecastScope='public'}:{
+ data:any;comparison:any;publishedCompany?:PublishedCompanyProfile|null;report:FinancialReport|null;cashFlow:CashFlowSummary|null;financialLoading:boolean;
  forecastQuotes?:PeerClose[];forecastActive?:boolean;forecastScope?:string;
 }){
  const model=useMemo(()=>fundamentalsView(data,comparison),[data,comparison]),{industry,valuation,earnings,peer,history,position,profile}=model;
  const revenueData=useMemo(()=>model.latestRevenue?{...data,revenue:[...(data?.revenue||[]),model.latestRevenue],revenueHistory:[...(data?.revenueHistory||[]),model.latestRevenue]}:data,[data,model.latestRevenue]),rows=useMemo(()=>revenueDisplayRows(revenueData),[revenueData]),latest=rows.at(-1),businessSource=profile?.businessEvidence?.sourceUrl||profile?.sourceUrl||industry.source?.split(' | ')[0],officialUrl='https://mopsov.twse.com.tw/mops/web/t05st03?co_id='+encodeURIComponent(data?.id||''),validPeers=peer?.sampleCount>0&&n(peer?.median)!==null;
  const company=profile||data?.company;
- const capital=publishedCompany?.paidInCapital??company?.paidInCapital;
- const shares=publishedCompany?.issueShares??company?.issueShares;
+ const capital=publishedCompany?.paidInCapital??profile?.paidInCapital??data?.company?.paidInCapital;
+ const shares=publishedCompany?.issueShares??profile?.issueShares??data?.company?.issueShares;
  const close=data?.quote&&data.quote.quoteType!=='official-daily'
   ?data?.bars?.at(-1)?.close:data?.daily?.close;
  const institutional=data?.resolvedInstitutionalData?.value;
@@ -41,6 +43,8 @@ export function FundamentalsPanel({data,comparison,publishedCompany,financials,f
   <section className="fund-card fund-company"><div className="fund-heading"><h2>公司業務與產業</h2><span>{data?.name} {data?.id}</span></div><div className="fund-tags"><span className="fund-market">{data?.market}</span>{industry.sector&&<b>{industry.classification.officialSector||industry.sector}</b>}{industry.subSector&&industry.subSector!==industry.sector&&<span>{industry.subSector}</span>}{[...new Set([...industry.secondary,...industry.tags])].slice(0,5).map((tag:string)=><span key={tag}>{tag}</span>)}</div>{industry.business?<p className="fund-business">{industry.business}</p>:<p className="fund-company-link"><a href={officialUrl} target="_blank" rel="noreferrer">查看 {data?.name||data?.id} 的官方營業項目與公司公告 ↗</a></p>}<dl className="fund-company-facts">{companyFacts.map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl><div className="fund-source-line">{businessSource&&/^https:\/\//.test(businessSource)?<a href={businessSource} target="_blank" rel="noreferrer">官方公司資料 ↗</a>:<a href={officialUrl} target="_blank" rel="noreferrer">公開資訊觀測站 ↗</a>}<span>{profile?.businessEvidence?.fetchedAt?`營業項目擷取 ${profile.businessEvidence.fetchedAt.slice(0,10)}`:(publishedCompany?.dataDate||profile?.dataDate)?`公司資料 ${publishedCompany?.dataDate||profile.dataDate}`:industry.date?`分類覆核 ${industry.date}`:''}</span></div></section>
   {/^[1-9]\d{3}$/.test(data?.id||'')&&<StockProfitForecast key={data.id} symbol={data.id} market={data.market}
    active={forecastActive} requestScope={forecastScope} pb={valuation.pb?.value} quotes={forecastQuotes}
+   report={report} revenue={rows} capital={capital} shares={shares} cashFlow={cashFlow} daily={data?.daily}
+   bars={(data?.bars||[]).filter((bar:any)=>bar.provider==='nas-r2'&&bar.volumeBasis==='official')}
    flows={institutional?.generationId||institutional?.cacheGeneration?institutional.days||[]:[]}
    reratingTag={data?.valuationRerating===true}/>}
   <section className="fund-kpis" aria-label="核心估值與營收">
@@ -54,7 +58,7 @@ export function FundamentalsPanel({data,comparison,publishedCompany,financials,f
    {validPeers&&<><p className="fund-peer-range">{peer.comparisonGroup} · 中間 50% <b>{n(peer.q1,1)}～{n(peer.q3,1)} 倍</b><span>{peer.sampleCount} 家有效樣本 · {peer.dataDate}{peer.status!=='complete'?' · 小樣本':''}</span></p>{peer.representatives?.length>0&&<div className="fund-representatives"><h3>同業代表</h3>{peer.representatives.map((r:any)=><a key={r.market+':'+r.symbol} href={'/?stock='+r.symbol+'&detailTab=fundamentals'}><span><b>{r.name}</b> <small>{r.symbol}</small></span><strong>{n(r.pe,1)} 倍</strong></a>)}<small>依同產業實收資本額選取代表，不代表市值排名。</small></div>}</>}
    <div className="fund-history"><div className="fund-history-heading"><h3>自身歷史 PE 水位</h3>{position&&<b className={'fund-position-'+position.state}>{position.label}</b>}</div>{position?<><div className="fund-waterline" role="img" aria-label={`歷史 PE ${history.min} 至 ${history.max} 倍，中位數 ${history.median} 倍，目前 ${valuation.pe.value} 倍，${position.label}`}><span className="fund-low-zone" style={{width:position.q1+'%'}}/><span className="fund-middle-zone" style={{left:position.q1+'%',width:(position.q3-position.q1)+'%'}}/><span className="fund-high-zone" style={{left:position.q3+'%',right:0}}/><i style={{left:position.marker+'%'}}/></div><div className="fund-range-labels"><span>低標 {n(history.q1,1)}x</span><span>中值 {n(history.median,1)}x</span><span>高標 {n(history.q3,1)}x</span></div><p className="fund-source-line">{history.from}～{history.to} · {history.sampleCount} 筆官方觀測值{history.status!=='complete'?' · 部分期間':''}</p></>:<p className="fund-history-explanation">{earnings.kind==='loss'?'目前虧損期不定位 PE 水位；以 PB 與獲利改善觀察。':history?.sampleCount?`目前取得 ${history.sampleCount} 筆官方歷史 PE，滿 20 筆後提供區間定位。`:'歷史 PE 以交易所已公布的觀測值為準；目前先參考上方同業估值與 PB。'}</p>}</div><p className="fund-footnote">Q1～Q3 為觀測值分布，並非保證合理價格；不以目前 EPS 回推歷史 PE。</p>
   </section>
-  {financials}
+  <FinancialReportPanel report={report} loading={financialLoading}/><CashFlowPanel cashFlow={cashFlow}/>
   <section className="fund-card fund-revenue"><div className="fund-heading"><h2>月營收趨勢</h2>{latest&&<span>{latest.month}</span>}</div>{!latest&&<p className="fund-footnote">取得可核對的月營收後會顯示趨勢。</p>}{latest&&<div className="fund-revenue-changes"><span>MoM <b className={latest.mom!=null&&latest.mom<0?'green':latest.mom!=null&&latest.mom>0?'red':''}>{change(latest.mom)}</b></span><span>YoY <b className={latest.yoy!=null&&latest.yoy<0?'green':latest.yoy!=null&&latest.yoy>0?'red':''}>{change(latest.yoy)}</b></span></div>}{rows.some(r=>r.revenue!=null)&&<div className="fund-revenue-bars" role="img" aria-label="近十二個月營收趨勢">{rows.slice(-12).map(r=><div key={r.month} title={`${r.month} ${r.revenue==null?'申報未提供':money(r.revenue)}`}><i style={{height:(r.revenue==null?0:Math.max(2,100*r.revenue/Math.max(1,...rows.slice(-12).map(v=>v.revenue||0))))+'%'}}/><small>{r.month.slice(5)}</small></div>)}</div>}{rows.length>0&&<><table className="fund-revenue-table"><thead><tr><th>月份</th><th>營收</th><th>MoM</th><th>YoY</th></tr></thead><tbody>{rows.slice(-12).reverse().map(r=><tr key={r.month}><th>{r.month.slice(2).replace('-','/')}</th><td>{r.revenue==null?'申報未提供':money(r.revenue)}</td><td className={r.mom!=null&&r.mom<0?'green':r.mom!=null&&r.mom>0?'red':''}>{r.mom==null?'同期未公布':change(r.mom)}</td><td className={r.yoy!=null&&r.yoy<0?'green':r.yoy!=null&&r.yoy>0?'red':''}>{r.yoy==null?'同期未公布':change(r.yoy)}</td></tr>)}</tbody></table>{latest?.yoy!=null&&<p className="fund-footnote">最新月營收較去年同期{latest.yoy>=0?'成長':'減少'} {n(Math.abs(latest.yoy),1)}%；營收變動仍須搭配獲利結構判讀。</p>}</>}</section>
  </div>;
 }

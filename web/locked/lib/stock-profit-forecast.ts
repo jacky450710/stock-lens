@@ -2,7 +2,7 @@ import {fiscalPeriod,fiscalQuarter,fiscalYear,type CashFlowSummary,type Financia
 import type {PublishedRevenue} from './nas-financial-reports';
 import {percentile} from './peer-pe';
 
-export type ForecastRevenue=Pick<PublishedRevenue,'month'|'revenue'> & Partial<Pick<PublishedRevenue,'yoy'|'cumRevenue'|'cumYoy'>> & {priorYearRevenue?:number|null};
+export type ForecastRevenue=Pick<PublishedRevenue,'month'> & {revenue:number|null} & Partial<Pick<PublishedRevenue,'yoy'|'cumRevenue'|'cumYoy'>> & {priorYearRevenue?:number|null};
 export type ForecastRange={low:number;mid:number;high:number};
 export type ForecastBar={date:string;close:number;volume?:number|null;volumeBasis?:string|null};
 type ForecastFlow={date:string;foreign:number;trust:number;dealer:number;total:number};
@@ -10,7 +10,6 @@ export type QuarterClose={month:string;close:number};
 export type ForwardPeer={symbol:string;market:'TWSE'|'TPEx';eps:number;year:number};
 export type PeerClose={symbol:string;market:string;date:string;close:number|null};
 export type GrowthValuationInputs={
- revenue:ForecastRevenue[];report:FinancialReport|null;capital:number|null;shares:number|null;cashFlow:CashFlowSummary|null;
  close:{date:string;price:number}|null;closes:QuarterClose[];bars:ForecastBar[];peerGroup:string|null;peers:ForwardPeer[];
 };
 export const GROWTH_SCENARIOS=['conservative','base','optimistic'] as const;
@@ -30,13 +29,13 @@ const scaled=(range:ForecastRange,factor:number)=>({low:range.low*factor,mid:ran
 export const FORECAST_GROWTH_BOUNDS={min:-30,max:50};
 export const GROWTH_VALUATION_DATASET='growth-valuation';
 
-export function stockProfitForecast({report,revenue,capital,shares,asOf}:{
- report?:FinancialReport|null;revenue:readonly ForecastRevenue[];capital?:number|null;shares?:number|null;asOf:string;
+export function stockProfitForecast({report,revenue,shares,asOf}:{
+ report?:FinancialReport|null;revenue:readonly ForecastRevenue[];shares?:number|null;asOf:string;
 }){
  const year=Number(asOf.slice(0,4)),asOfMonth=monthIndex(asOf.slice(0,7));
- const byMonth=new Map<number,ForecastRevenue>();
+ const byMonth=new Map<number,ForecastRevenue & {revenue:number}>();
  for(const row of revenue){
-  if(monthValid(row.month)&&finite(row.revenue)&&row.revenue>=0&&monthIndex(row.month)<=asOfMonth)byMonth.set(monthIndex(row.month),row);
+  if(monthValid(row.month)&&finite(row.revenue)&&row.revenue>=0&&monthIndex(row.month)<=asOfMonth)byMonth.set(monthIndex(row.month),{...row,revenue:row.revenue});
  }
  const latestMonth=Math.max(...byMonth.keys());
  const contiguous=(last:number,count:number)=>Array.from({length:count},(_,i)=>byMonth.get(last-count+1+i)?.revenue);
@@ -55,14 +54,28 @@ export function stockProfitForecast({report,revenue,capital,shares,asOf}:{
   const index=latestMonth-5+i,row=byMonth.get(index);
   return {month:monthLabel(index),revenue:row?.revenue??null,yoy:finite(row?.yoy)?row.yoy:growth(row?.revenue,previous(index).amount)};
  }):[];
- const cumulativeAt=(month:number)=>{
-  const value=byMonth.get(month)?.cumRevenue;
-  return finite(value)&&value>=0?value:total(month,month%12+1);
+ const cumulativeAnchor=(month:number)=>{
+  const start=Math.floor(month/12)*12;
+  for(let end=month;end>=start;end--){
+   const value=byMonth.get(end)?.cumRevenue;
+   if(finite(value)&&value>=0)return {end,value};
+  }
+  return {end:start-1,value:0};
  };
- // Use a directly reported cumulative amount at December when the trailing window is a fiscal year.
+ const cumulativeAt=(month:number)=>{
+  if(!Number.isFinite(month))return null;
+  const anchor=cumulativeAnchor(month);
+  const remainder=total(month,month-anchor.end);
+  return remainder===null?null:anchor.value+remainder;
+ };
  const trailingAt=(month:number)=>month%12===11?cumulativeAt(month):total(month,12);
  const latest=byMonth.get(latestMonth);
- const cumulativeYoY=finite(latest?.cumYoy)?latest.cumYoy:growth(cumulativeAt(latestMonth),cumulativeAt(latestMonth-12));
+ const priorYtd=Array.from({length:Number.isFinite(latestMonth)?latestMonth%12+1:0},
+  (_,index)=>previous(latestMonth-index));
+ const priorYtdAmounts=priorYtd.map(row=>row.amount),reportedPrior=cumulativeAt(latestMonth-12);
+ const previousYtd=reportedPrior??(priorYtdAmounts.every(finite)?sum(priorYtdAmounts):null);
+ const cumulativeYoY=finite(latest?.cumYoy)?latest.cumYoy:growth(cumulativeAt(latestMonth),previousYtd);
+ const cumulativeYoYApproximate=cumulativeYoY!==null&&!finite(latest?.cumYoy)&&reportedPrior===null&&priorYtd.some(row=>row.approximate);
  const trailingRevenue=trailingAt(latestMonth),baseRevenue=trailingAt(latestMonth-36);
  const cagr=positive(trailingRevenue)&&positive(baseRevenue)?100*((trailingRevenue/baseRevenue)**(1/3)-1):null;
  const priorSix=Array.from({length:6},(_,i)=>previous(latestMonth-i)),priorAmounts=priorSix.map(row=>row.amount);
@@ -76,46 +89,85 @@ export function stockProfitForecast({report,revenue,capital,shares,asOf}:{
  const priorReported=report?.period===prevYearQ4?report.cumulativeEps:report?.epsHistory?.find(row=>row.period===prevYearQ4)?.cumulative;
  const priorEps=Array.from({length:4},(_,i)=>quarterlyEps.get(prevYearQ4-i));
  const priorYearEps=finite(priorReported)?priorReported:priorEps.every(finite)?sum(priorEps):null;
- const recentGross=report?Array.from({length:3},(_,i)=>report.rateHistory?.find(row=>row.period===report.period-i)?.rates.gross):[];
+ const rateHistory=new Map(report?.rateHistory?.map(row=>[row.period,row]));
+ const epsHistory=new Map(report?.epsHistory?.map(row=>[row.period,row]));
+ const recentGross=report?Array.from({length:3},(_,i)=>rateHistory.get(report.period-i)?.rates.gross??(
+  i===0&&report.basis==='quarter'?report.rates.gross:null)):[];
  const grossRising=recentGross.length===3&&recentGross.every(finite)?recentGross[0]>recentGross[1]&&recentGross[1]>recentGross[2]:null;
- const base={year,recent,cumulativeYoY,sixMonthYoY,sixMonthApproximate,cagr,grossRising,redLight:finite(cumulativeYoY)&&cumulativeYoY<0,
-  peWarning:finite(priorYearEps)&&priorYearEps<0||finite(trailingEps)&&trailingEps<1};
- const unavailable={...base,estimate:null};
- if(!report||!Number.isSafeInteger(report.period)||!positive(capital)||!positive(shares)||trailingEps===null||
-  report.period<fiscalPeriod(year-1,3)||report.period>fiscalPeriod(year,4))return unavailable;
- const fourMargins=Array.from({length:4},(_,i)=>report.rateHistory?.find(row=>row.period===report.period-i)?.rates.net);
- if(!fourMargins.every(finite))return unavailable;
- const margins={low:Math.min(...fourMargins),mid:sum(fourMargins)/4,high:Math.max(...fourMargins)};
- const previousYear=fiscalYear(report.period)<year;
- const ytd=previousYear?0:report.cumulativeEps;
- if(!finite(ytd))return unavailable;
 
- const lastReportedMonth=latestMonth>=year*12?latestMonth:year*12-1;
- const reportedRevenue=lastReportedMonth<year*12?0:cumulativeAt(lastReportedMonth);
- const remainingMonths=year*12+11-lastReportedMonth;
- const latestThree=contiguous(latestMonth,3),average=latestThree.every(finite)?sum(latestThree)/3:null;
- const annualRevenue=reportedRevenue!==null&&(remainingMonths===0||average!==null)?reportedRevenue+remainingMonths*(average??0):null;
- const monthsInFiledEps=previousYear?0:fiscalQuarter(report.period)*3;
- const filedRevenue=monthsInFiledEps===0?0:cumulativeAt(year*12+monthsInFiledEps-1);
- // Preserve reported EPS for those quarters. Apply the modeled margin only to revenue outside the filings.
- const remainingRevenue=monthsInFiledEps===12?0:
-  lastReportedMonth>=year*12+monthsInFiledEps-1&&annualRevenue!==null&&filedRevenue!==null&&annualRevenue>=filedRevenue
-   ?annualRevenue-filedRevenue:null;
- if(remainingRevenue===null)return unavailable;
- const fullYear={low:ytd+remainingRevenue*margins.low/100/shares,mid:ytd+remainingRevenue*margins.mid/100/shares,
-  high:ytd+remainingRevenue*margins.high/100/shares};
+ const firstMonth=year*12,lastMonth=firstMonth+11;
+ const monthlySample=[...byMonth.values()].sort((a,b)=>b.month.localeCompare(a.month)).slice(0,3);
+ const average=monthlySample.length&&asOfMonth-latestMonth<=6?sum(monthlySample.map(row=>row.revenue))/monthlySample.length:null;
+ const project=(from:number,to:number)=>{
+  let reported=0,missing=0;
+  for(let month=from;month<=to;month++){
+   const known=byMonth.get(month);
+   if(known)reported+=known.revenue;
+   else missing++;
+  }
+  return {reported,missing,total:!missing||average!==null?reported+missing*(average??0):null};
+ };
+ const anchor=cumulativeAnchor(lastMonth);
+ const balance=project(anchor.end+1,lastMonth);
+ const annualRevenue=balance.total===null?null:anchor.value+balance.total;
+ const revenueForecast={annualRevenue,reportedRevenue:anchor.value+balance.reported,remainingMonths:balance.missing,
+  average,sampleCount:monthlySample.length};
+
+ const quarterMargins=report?Array.from({length:4},(_,i)=>{
+  const period=report.period-i,row=rateHistory.get(period);
+  const printed=row?.rates.net??(i===0&&report.basis==='quarter'?report.rates.net:null);
+  if(finite(printed))return {value:printed,estimated:false};
+  const income=row?.netIncome??(i===0&&report.basis==='quarter'?report.net:null);
+  if(!finite(income))return {value:null,estimated:false};
+  const endMonth=fiscalYear(period)*12+fiscalQuarter(period)*3-1;
+  const cumulative=cumulativeAt(endMonth),before=fiscalQuarter(period)===1?0:cumulativeAt(endMonth-3);
+  const monthlyRevenue=cumulative!==null&&before!==null?cumulative-before:total(endMonth,3);
+  const denominator=positive(row?.revenue)?row.revenue:monthlyRevenue;
+  return {value:positive(denominator)?100*income/denominator:null,estimated:!positive(row?.revenue)&&positive(denominator)};
+ }):[];
+ const values=quarterMargins.map(item=>item.value).filter(finite);
+ const margins=values.length?{low:Math.min(...values),mid:sum(values)/values.length,high:Math.max(...values),
+  count:values.length,estimated:quarterMargins.some(row=>row.estimated)}:null;
+ const base={year,recent,cumulativeYoY,cumulativeYoYApproximate,sixMonthYoY,sixMonthApproximate,cagr,grossRising,revenueForecast,margins,
+  redLight:finite(cumulativeYoY)&&cumulativeYoY<0,peWarning:finite(priorYearEps)&&priorYearEps<0||finite(trailingEps)&&trailingEps<1};
+ const unavailable={...base,estimate:null};
+ if(!report||!Number.isSafeInteger(report.period)||!margins||
+  report.period<fiscalPeriod(year-1,3)||report.period>fiscalPeriod(year,4))return unavailable;
+ const completeFilings=Array.from({length:4},(_,i)=>report.period-i).every(period=>{
+  const rates=rateHistory.get(period),earnings=epsHistory.get(period);
+  return period===report.period&&finite(report.cumulativeEps)||finite(quarterlyEps.get(period))||finite(earnings?.cumulative)||finite(rates?.netIncome)||
+   finite(rates?.revenue)||[rates?.rates,rates?.cumulativeRates].some(value=>value&&Object.values(value).some(finite));
+ });
+ if(!completeFilings)return unavailable;
+
+ const previousYear=fiscalYear(report.period)<year,monthsInFiledEps=previousYear?0:fiscalQuarter(report.period)*3;
+ const reportedEps=report.cumulativeEps??epsHistory.get(report.period)?.cumulative;
+ const parts=Array.from({length:fiscalQuarter(report.period)},(_,i)=>quarterlyEps.get(report.period-i));
+ const ytd=previousYear?0:finite(reportedEps)?reportedEps:parts.every(finite)?sum(parts):null;
+ if(!finite(ytd))return unavailable;
+ const filedMonth=firstMonth+monthsInFiledEps-1;
+ const filedRevenue=monthsInFiledEps===0?0:cumulativeAt(filedMonth);
+ // Use exact fiscal-to-date revenue when available; otherwise estimate only the months not in reported EPS.
+ const projected=project(filedMonth+1,lastMonth).total;
+ const remainingRevenue=monthsInFiledEps===12?0:annualRevenue!==null&&filedRevenue!==null&&annualRevenue>=filedRevenue
+  ?annualRevenue-filedRevenue:projected;
+ if(remainingRevenue===null||remainingRevenue!==0&&!positive(shares))return unavailable;
+ const eps=(margin:number)=>ytd+(remainingRevenue===0?0:remainingRevenue*margin/100/shares!);
+ const fullYear={low:eps(margins.low),mid:eps(margins.mid),high:eps(margins.high)};
  if(!Object.values(fullYear).every(finite))return unavailable;
- return {...base,estimate:{fullYear,margins,ytd,reportedRevenue,remainingMonths,average,annualRevenue,remainingRevenue,shares}};
+ return {...base,estimate:{fullYear,margins,ytd,annualRevenue,shares:positive(shares)?shares:null}};
 }
 
 export function capitalExpansion(cashFlow:CashFlowSummary|null|undefined,capital:number|null|undefined,asOf:string){
  if(!positive(capital))return null;
  const [year,month]=asOf.split('-').map(Number),lastCompleted=fiscalPeriod(year,Math.ceil(month/3))-1;
- const row=(cashFlow?.history||[]).filter(row=>row.period<=lastCompleted&&finite(row.capexThousands))
+ const row=(cashFlow?.history||[]).filter(row=>row.period<=lastCompleted&&(finite(row.capexThousands)||finite(row.investingThousands)))
   .sort((a,b)=>b.period-a.period)[0];
- if(!row||row.capexThousands===undefined)return null;
- const amount=Math.abs(row.capexThousands)*1000,ratio=100*amount/capital;
- return {period:row.period,amount,ratio,signal:ratio>=50?'高強度擴產':ratio>=30?'明顯擴產':null};
+ if(!row)return null;
+ const proxy=!finite(row.capexThousands);
+ // The cash-flow table already exposes net investing cash flow in thousand TWD.
+ const amount=Math.abs(row.capexThousands??row.investingThousands)*1000,ratio=100*amount/capital;
+ return {period:row.period,amount,ratio,proxy,signal:ratio>=50?'高強度擴產':ratio>=30?'明顯擴產':null};
 }
 
 function historicalRange(report:FinancialReport|null|undefined,closes:readonly QuarterClose[]){
@@ -162,7 +214,7 @@ export function growthValuation({base,report,close,asOf,external,quotes,group,sc
  const scenarios=GROWTH_SCENARIOS.map((id,i)=>{
   const revenueGrowth=group==='preset'?PRESET_GROWTH[i]:momentum===null?null:bound(momentum+(i-1)*SCENARIO_SPREAD);
   const revenue=estimate?.annualRevenue!=null&&revenueGrowth!==null?estimate.annualRevenue*(1+revenueGrowth/100):null;
-  const nextEps=revenue!==null&&estimate?revenue*estimate.margins.mid/100/estimate.shares:null;
+  const nextEps=revenue!==null&&estimate?.shares?revenue*estimate.margins.mid/100/estimate.shares:null;
   return {id,revenueGrowth,revenue,eps:nextEps};
  });
  const next=scenarios.find(row=>row.id===scenario)?.eps??null;
