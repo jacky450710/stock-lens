@@ -3168,7 +3168,7 @@ def export_market_chips(store, root, meta, dates, api, market_dates=None, stock_
             'taiexIndex':'https://www.twse.com.tw/rwd/zh/afterTrading/FMTQIK?response=json&date='+compact,
             'twseIndexTape':'https://www.twse.com.tw/rwd/zh/TAIEX/MI_5MINS_INDEX?response=json&date='+tape_date,
             'twseAmountTape':'https://www.twse.com.tw/rwd/zh/afterTrading/MI_5MINS?response=json&date='+tape_date}
-    http = api['HTTP'](store.raw_dir, timeout=7)
+    http = api['HTTP'](store.raw_dir, timeout=25)
     http.allowed = set(http.allowed) | {'www.taifex.com.tw'}
     def read(pair, form=None):
         key, url = pair
