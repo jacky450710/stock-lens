@@ -2,7 +2,7 @@ export const threeRatesStrategyName='🔥 三級火箭';
 export const threeRatesStrategyDescription='三率三升 · 毛利／營益／淨利率同升';
 export const cashFountainName='💰 現金噴泉';
 export const cashFountainDescription='每股自由現金流連年或大幅成長';
-export type CashFlowPeriod={period:number;perShare:number|null;operatingThousands:number;investingThousands:number};
+export type CashFlowPeriod={period:number;perShare:number|null;operatingThousands:number;investingThousands:number;capexThousands?:number};
 export type CashFlowSummary={cashFountain:boolean|null;changePerShare:number|null;history:CashFlowPeriod[]};
 
 export type FinancialMarket = 'TWSE' | 'TPEx';

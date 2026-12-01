@@ -100,10 +100,13 @@ function parseCashFlow(value:unknown):CashFlowSummary|null{
  const history:CashFlowSummary['history']=[];
  for(const row of rows){
   if(!Array.isArray(row))continue;
-  const [period,perShare,operating,investing]=row;
+  const [period,perShare,operating,investing,ppePurchase]=row;
   const operatingThousands=number(operating),investingThousands=number(investing);
   if(!Number.isSafeInteger(period)||operatingThousands===null||investingThousands===null)continue;
-  history.push({period,perShare:number(perShare),operatingThousands,investingThousands});
+  // Optional fifth field is the separately disclosed PPE purchase cash flow, in thousand TWD.
+  const capexThousands=number(ppePurchase);
+  history.push({period,perShare:number(perShare),operatingThousands,investingThousands,
+   ...(capexThousands===null?{}:{capexThousands})});
  }
  if(!history.length)return null;
  history.sort((a,b)=>a.period-b.period);
@@ -154,7 +157,7 @@ export function parseNasFinancialShard(doc:any,market:FinancialMarket,prefix:str
   if(!Array.isArray(row))continue;
   const [symbol,name,financial,history,revenue,company,cash]=row;
   if(!/^[1-9]\d{3}$/.test(symbol)||!symbol.startsWith(prefix)||!Array.isArray(financial)||!Array.isArray(revenue)||!Array.isArray(history)||
-   revenue.length>15||history.length>12)continue;
+   revenue.length>60||history.length>12)continue;
   const revenueHistory:PublishedRevenue[]=revenue.flatMap((v:unknown)=>{
    if(!Array.isArray(v))return [];
    const [month,amount,mom,yoy,cumulative,cumYoy]=v;
@@ -199,10 +202,10 @@ function readLight<T>(path:string,parse:(doc:any)=>T,refresh=false):Promise<T|nu
  return task;
 }
 export const readNasFinancialSummary=(refresh=false)=>readLight('fundamentals_summary.json',parseNasFinancialSummary,refresh);
-export async function readNasFinancialStock(symbol:string,market:FinancialMarket,refresh=false){
+export async function readNasFinancialStock(symbol:string,market:FinancialMarket,refresh=false,revenueLimit=15){
  if(!/^[1-9]\d{3}$/.test(symbol))return null;
  const prefix=symbol.slice(0,2);
  const shard=await readLight('fundamentals/'+market+'/'+prefix+'.json',doc=>parseNasFinancialShard(doc,market,prefix),refresh);
  const stock=shard?.stocks.get(symbol);
- return stock&&shard?{...stock,generationId:shard.generationId}:null;
+ return stock&&shard?{...stock,revenueHistory:stock.revenueHistory.slice(-revenueLimit),generationId:shard.generationId}:null;
 }

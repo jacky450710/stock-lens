@@ -131,7 +131,7 @@ async function pagesStockSecondary(symbol:string,market:'上市'|'上櫃',reques
    institutionalCalendar:institutional.calendarDates,officialInstitutionalReconciledDate:'officialReconciledDate' in institutional?institutional.officialReconciledDate:null,
    datasets:{institutional:dataset(institutional,institutional.source,last)}}:{})};
  }else if(requested==='growth-valuation'){
-  fields={growthValuation:await readStockGrowthValuation(symbol,market,date)};
+  fields={growthValuation:await readStockGrowthValuation(symbol,market,date,refresh)};
  }else if(requested==='financials'){
   const code=market==='上櫃'?'TPEx':'TWSE';
   const published=await readNasFinancialStock(symbol,code,refresh).catch(()=>null);

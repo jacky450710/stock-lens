@@ -569,7 +569,6 @@ function StockWorkspace({memberNavigation}:{memberNavigation:boolean}){const [in
  <div className="stock-tab-panel" role="tabpanel" id="stock-panel-fundamentals" aria-labelledby="stock-tab-fundamentals" hidden={detailTab!=="fundamentals"}>{(visitedTabs.has('fundamentals')||detailTab==='fundamentals')&&<>
  <FundamentalsPanel data={resolved} comparison={peerPe} publishedCompany={publishedCompany}
   forecastActive={detailTab==='fundamentals'} forecastScope={requestScope} forecastQuotes={nasAnalytics.snapshot?.quotes}
-  forecastReport={financialReport} forecastRevenue={financialData?.symbol===detailSymbol?financialData.revenueHistory:undefined}
   financials={<><FinancialReportPanel report={financialReport} loading={!!detailSymbol&&financialData?.symbol!==detailSymbol}/><CashFlowPanel cashFlow={cashFlow}/></>}/>
  <StockNewsPanel key={detailSymbol} symbol={detailSymbol} active={detailTab==='fundamentals'} data={resolved?.newsSnapshot}/></>}</div></>}
  </>}

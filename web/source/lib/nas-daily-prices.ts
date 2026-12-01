@@ -140,3 +140,47 @@ export async function readMarketChips(refresh=false){
  const report=doc?.documentType==='market-chips'&&validDate(doc.targetTradeDate)&&doc.values?doc:null;
  return {asOf:report?.targetTradeDate??null,report};
 }
+
+/** Select the last official stock close of each quarter from verified R2 shards. */
+export async function readNasQuarterClosingPrices(symbol:string,market:Market,through:string,latestPeriod:number,known:readonly {date:string;close:number}[]){
+ const quarters=Array.from({length:12},(_,i)=>{
+  const period=latestPeriod-i,year=Math.floor(period/4),number=period%4+1,month=number*3;
+  const end=new Date(Date.UTC(year,month,0)).toISOString().slice(0,10);
+  const publishedThrough=new Date(Date.UTC(year,month,10)).toISOString().slice(0,10);
+  return {month:end.slice(0,7),end,publishedThrough};
+ }).filter(q=>q.end<through);
+ const closes=new Map<string,{date:string;close:number}>();
+ function collect(quarter:typeof quarters[number],rows:readonly {date:string;close:number}[]){
+  const cutoff=Date.parse(quarter.end)-10*86400_000;
+  for(const row of rows){
+   if(row.date.slice(0,7)!==quarter.month||Date.parse(row.date)<cutoff||!Number.isFinite(row.close)||row.close<=0)continue;
+   if(row.date>(closes.get(quarter.month)?.date||''))closes.set(quarter.month,row);
+  }
+ }
+ for(const quarter of quarters)collect(quarter,known);
+ const read=reader(),missing=quarters.filter(q=>!closes.has(q.month));
+ if(!read||!missing.length)return [...closes].map(([month,row])=>({month,close:row.close}));
+ const catalog=await read('nas-v036/latest.json').then(decode).catch(()=>null);
+ if(catalog?.schemaVersion!=='nas-cloud-sync-v1'||catalog.namespace!=='nas-v036'||!Array.isArray(catalog.releases))
+  return [...closes].map(([month,row])=>({month,close:row.close}));
+ const refs=catalog.releases.filter((ref:any)=>isGeneration(ref?.generationId)&&validDate(ref?.targetTradeDate)&&
+  ref.path===`nas-v036/manifests/${ref.generationId}.json`&&/^[a-f0-9]{64}$/.test(ref.sha256))
+  .sort((a:any,b:any)=>a.targetTradeDate.localeCompare(b.targetTradeDate)||b.generationId.localeCompare(a.generationId));
+ const path=`daily/${market}/${symbol.slice(0,2)}.json`;
+ for(let index=0;index<missing.length;index+=2)await Promise.all(missing.slice(index,index+2).map(async quarter=>{
+  const ref=refs.find((row:any)=>row.targetTradeDate>=quarter.end&&row.targetTradeDate<=quarter.publishedThrough&&row.targetTradeDate<=through);
+  if(!ref)return;
+  try{
+   const bytes=await read(ref.path);if(await nasHash(bytes)!==ref.sha256)return;
+   const doc=decode(bytes);
+   if(doc.generationId!==ref.generationId||doc.targetTradeDate!==ref.targetTradeDate||doc.quality?.dailyMarketPublishable!==true)return;
+   const shard=await readDocument({...doc,namespace:'nas-v036/'},path);
+   if(shard?.documentType!=='daily-price-shard'||shard.market!==market||shard.prefix!==symbol.slice(0,2)||shard.unit!=='shares')return;
+   const rows=shard.stocks?.[symbol]?.bars;
+   if(!Array.isArray(rows))return;
+   collect(quarter,rows.flatMap((row:unknown)=>Array.isArray(row)&&row.length===7&&row[6]===0&&validDate(row[0])&&
+    typeof row[4]==='number'&&Number.isFinite(row[4])&&row[4]>0?[{date:row[0],close:row[4]}]:[]));
+  }catch{}
+ }));
+ return [...closes].map(([month,row])=>({month,close:row.close}));
+}
