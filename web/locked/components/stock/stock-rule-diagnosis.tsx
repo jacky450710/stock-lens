@@ -22,7 +22,7 @@ export function StockRuleDiagnosis({symbol,bars=empty,quotePrice,quoteDate}:{
  const plan=result?.plan;
  return <section className="stock-rule-card" aria-labelledby="stock-rule-title">
   <header className="stock-rule-head">
-   <div><h2 id="stock-rule-title">朱家泓技術面規則診斷</h2>{result&&<small>日 K · {result.date}{result.spotDate!==result.date&&` · 現價 ${result.spotDate}`}</small>}</div>
+   <div><h2 id="stock-rule-title">技術面攻防評析</h2>{result&&<small>日 K · {result.date}{result.spotDate!==result.date&&` · 現價 ${result.spotDate}`}</small>}</div>
    <div className="stock-rule-status" role="group" aria-label="我目前的持有狀態">
     <span>我目前</span>
     <button type="button" aria-pressed={!held} onClick={()=>setHeld(false)}>沒有持有</button>
@@ -70,7 +70,7 @@ export function StockRuleDiagnosis({symbol,bars=empty,quotePrice,quoteDate}:{
      <p>{rule.reason}</p>
     </li>)}</ul>
    </details>}
-   <p className="stock-rule-note">參考《抓住飆股輕鬆賺》與《抓住K線獲利無限》的觀念，分數與門檻為本站規則設定。</p>
+   <p className="stock-rule-note">依量價、均線與 K 線規則自動計算，僅供操作參考。</p>
   </>}
  </section>;
 }
