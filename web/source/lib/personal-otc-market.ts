@@ -86,3 +86,30 @@ export async function pagesYahooDailyHistory(symbol:string,market:'上市'|'上�
  return request('Yahoo',url,'pages-yahoo:'+ticker+':'+latestCompletedDate(),1_800_000,
   raw=>parseYahooWithAdjusted(raw,symbol,market,'Yahoo Finance Chart'),refresh,true);
 }
+
+/** Monthly observations keep the three-year valuation read small. */
+export function pagesYahooQuarterCloses(symbol:string,market:'上市'|'上櫃'){
+ if(!/^[1-9]\d{3}$/.test(symbol)||stockIdentity(symbol)?.market!==market)throw Error('YAHOO_CHART_IDENTITY_INVALID');
+ const ticker=symbol+(market==='上櫃'?'.TWO':'.TW');
+ const url=new URL('https://query1.finance.yahoo.com/v8/finance/chart/'+ticker);
+ url.search=new URLSearchParams({interval:'1mo',range:'5y',includeAdjustedClose:'false',events:'splits'}).toString();
+ const through=latestCompletedDate();
+ return request('Yahoo',url,'valuation-quarter-close:'+ticker+':'+through,3600_000,raw=>{
+  const chart=object(object(raw).chart);
+  if(chart.error||!Array.isArray(chart.result)||chart.result.length!==1)throw Error('YAHOO_CHART_ENVELOPE_INVALID');
+  const result=object(chart.result[0]),meta=object(result.meta),series=object(result.indicators).quote,stamps=result.timestamp;
+  const close=Array.isArray(series)&&series.length===1?object(series[0]).close:null;
+  if(meta.symbol!==ticker||meta.currency!=='TWD'||meta.exchangeTimezoneName!=='Asia/Taipei'||!Array.isArray(stamps)||
+   stamps.length>65||!Array.isArray(close)||close.length!==stamps.length)throw Error('YAHOO_CHART_IDENTITY_INVALID');
+  const month=(stamp:number)=>new Date(stamp*1000+8*3600000).toISOString().slice(0,7);
+  const splitMonths=Object.values(object(object(result.events).splits)).map(row=>object(row).date)
+   .filter((date):date is number=>typeof date==='number'&&Number.isSafeInteger(date)&&date>0).map(month).sort();
+  const lastSplit=splitMonths.at(-1)||'';
+  return stamps.flatMap((stamp,i)=>{
+   if(!Number.isSafeInteger(stamp)||stamp<=0||!Number.isFinite(close[i])||close[i]<=0)return [];
+   const key=month(stamp);
+   // Yahoo may split-adjust old prices while past filings use their original EPS basis.
+   return key<through.slice(0,7)&&key>lastSplit&&+key.slice(5)%3===0?[{month:key,close:close[i] as number}]:[];
+  }).slice(-12);
+ },false,true);
+}

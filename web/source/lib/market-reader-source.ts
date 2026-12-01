@@ -1,3 +1,4 @@
+import {readStockGrowthValuation} from './stock-growth-valuation-source';
 import {isEtfSymbol} from './catalog';
 import {readNasDailyPublication,registerNasEtfs} from './nas-daily-prices';
 import {readNasFinancialStock} from './nas-financial-reports';
@@ -129,6 +130,8 @@ async function pagesStockSecondary(symbol:string,market:'上市'|'上櫃',reques
   fields={marginEstimate,...(last?{institutionalHistory:institutional.days,institutionalDataDate:last,
    institutionalCalendar:institutional.calendarDates,officialInstitutionalReconciledDate:'officialReconciledDate' in institutional?institutional.officialReconciledDate:null,
    datasets:{institutional:dataset(institutional,institutional.source,last)}}:{})};
+ }else if(requested==='growth-valuation'){
+  fields={growthValuation:await readStockGrowthValuation(symbol,market,date)};
  }else if(requested==='financials'){
   const code=market==='上櫃'?'TPEx':'TWSE';
   const published=await readNasFinancialStock(symbol,code,refresh).catch(()=>null);

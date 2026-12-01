@@ -52,3 +52,15 @@ html[data-theme=dark] :is(.three-rates-badge,.stock-signal-tags .three-rates-bad
 .fund-forecast-metrics dd{margin:1px 0;font-size:clamp(14px,4vw,18px);font-weight:750}
 .fund-forecast-table caption{text-align:left;font-weight:700;padding:6px 0}
 @media(min-width:620px){.fund-forecast-metrics{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.fund-forecast{display:grid;gap:10px}
+.growth-step{min-width:0;border-top:1px solid color-mix(in srgb,currentColor 12%,transparent);padding-top:9px}
+.growth-step h3{display:flex;align-items:center;gap:7px;font-size:14px;margin:0 0 7px}
+.growth-step h3>span,.growth-pill{background:color-mix(in srgb,var(--mm-blue) 15%,var(--card));border-radius:999px;padding:2px 8px;font-size:11px;font-weight:700}
+.growth-step .fund-footnote{margin:5px 0 0;line-height:1.5}
+.growth-alert{font-size:13px;font-weight:700;border-left:3px solid var(--growth-alert-color);background:color-mix(in srgb,var(--growth-alert-color) 13%,var(--card));padding:7px 9px;margin:0 0 7px;border-radius:6px}
+.growth-alert[data-alert=red]{--growth-alert-color:#ea5860}
+.growth-alert[data-alert=amber]{--growth-alert-color:#d99429}
+.growth-override,.growth-rerating,.growth-result{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;font-size:12px;margin:5px 0}
+.growth-override small{color:var(--muted-foreground)}
+.growth-override input{width:9em;max-width:100%;font:inherit;font-size:16px;color:inherit;background:var(--card);border:1px solid color-mix(in srgb,currentColor 25%,transparent);border-radius:6px;padding:4px 6px}
+.growth-override input:focus-visible,.growth-rerating input:focus-visible{outline:2px solid var(--mm-blue);outline-offset:2px}

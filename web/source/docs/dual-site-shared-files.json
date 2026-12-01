@@ -297,6 +297,7 @@
     "lib/stock-news.ts",
     "lib/stock-price-limit.ts",
     "lib/stock-resolved.ts",
+    "lib/stock-growth-valuation-source.ts",
     "lib/stock-profit-forecast.ts",
     "lib/stock-rule-diagnosis.ts",
     "lib/stock-universe.ts",
