@@ -19,6 +19,8 @@ import {aggregateDashboardSectors} from '@/lib/today-sector-aggregation';
 const money=(n:number|null)=>n===null?'續讀中':`${n>0?'+':''}${(n/1e8).toFixed(2)}億`;
 const EMPTY:TodaySnapshot={generationId:'pending',date:'',generatedAt:'',quotes:[],sectors:[],calendar:[],masterCount:0,shardCount:0};
 const signed=(n:number|null)=>n===null?'續讀中':`${n>0?'+':''}${n.toFixed(2)}%`;
+const indexNumber=new Intl.NumberFormat('zh-TW',{minimumFractionDigits:2,maximumFractionDigits:2});
+const signedIndexPoints=new Intl.NumberFormat('zh-TW',{minimumFractionDigits:2,maximumFractionDigits:2,signDisplay:'exceptZero'});
 export function TodayDashboard({onAnalyze,onRanking,marketSnapshot,sourceNotice}:{sourceNotice?:ReactNode;onAnalyze:(symbol:string)=>void;onRanking:()=>void;marketSnapshot?:unknown}){
  const [cached,setCached]=useState<{snapshot:TodaySnapshot;stocks:TodayStock[]}|null>(null);
  const analytics=useNasAnalytics(),{snapshot,stocks,loading,loaded,total,error:failure}=analytics;
@@ -94,7 +96,14 @@ export function TodayDashboard({onAnalyze,onRanking,marketSnapshot,sourceNotice}
       <span className="td-sync-tip" aria-hidden="true">{syncHint}</span>
      </span></div>
     <div className="td-market-layout">
-     <div className="td-market-primary"><strong className={'td-headline '+((indexReading?.changePercent||0)>=0?'td-up':'td-down')}>{indexReading?signed(indexReading.changePercent):'指數資料待更新'}</strong><small>大盤{indexReading?` · ${indexReading.date.slice(5).replace('-','/')}`:''}</small>{indexReading&&<div className="td-index-points"><b>{indexReading.close.toLocaleString('zh-TW',{minimumFractionDigits:2,maximumFractionDigits:2})}</b>{typeof indexReading.changePoints==='number'&&<span className={indexReading.changePoints>=0?'td-up':'td-down'}>（{indexReading.changePoints>0?'+':''}{indexReading.changePoints.toFixed(2)}）</span>}</div>}<p className="td-foreign-value">{officialForeign?'外資（上市官方）':'全市場外資估算'} <b className={(displayForeign||0)>=0?'td-up':'td-down'}>{money(displayForeign)}</b></p>
+     <div className="td-market-primary">
+      <strong className="td-headline">{indexReading?indexNumber.format(indexReading.close):'指數資料待更新'}</strong>
+      <small>大盤{indexReading?` · ${indexReading.date.slice(5).replace('-','/')}`:''}</small>
+      {indexReading&&<div className={`td-index-change ${indexReading.changePercent>0?'td-up':indexReading.changePercent<0?'td-down':''}`}>
+       {indexReading.changePoints==null?signed(indexReading.changePercent):
+        `${signedIndexPoints.format(indexReading.changePoints)} (${signed(indexReading.changePercent)})`}
+      </div>}
+      <p className="td-foreign-value">{officialForeign?'外資（上市官方）':'全市場外資估算'} <b className={(displayForeign||0)>=0?'td-up':'td-down'}>{money(displayForeign)}</b></p>
       <svg className="td-foreign-spark" viewBox="0 0 200 56" role="img" aria-label="近十日外資淨額估算"><line x1="0" x2="200" y1="28" y2="28" stroke="currentColor" opacity=".15"/>{history.map((h,i)=>h.amount===null?<text key={h.date} x={i*20+4} y="32" fill="currentColor" fontSize="8">—</text>:<rect key={h.date} x={i*20+3} y={h.amount>=0?28-Math.abs(h.amount)/maxForeign*24:28} width="12" height={Math.max(1,Math.abs(h.amount)/maxForeign*24)} rx="1" fill={h.amount>=0?'#eb754c':'#248c74'}/>)}</svg><div className="td-timeline-labels"><span>近 10 日</span><span>今日</span></div>
      </div>
      <div className="td-market-secondary"><div className="td-sentiment"><div><b>今日情緒</b><strong>{fear===null?'續讀中':fear} <span>{fear===null?'依來源更新':fear<35?'樂觀':fear>=75?'恐慌':fear>65?'偏恐慌':'觀望'}</span></strong></div><div className="td-sentiment-track">{fear!==null&&<i style={{left:`${fear}%`}}/>}</div><div className="td-timeline-labels"><span>樂觀</span><span>恐慌</span></div></div><p className="td-breadth">約 <b>{breadth.known?(breadth.up/breadth.known*10).toFixed(1):'計算中'} 成</b>股票上漲<br/><span>上漲 {breadth.up.toLocaleString()} · 下跌 {breadth.down.toLocaleString()} 家</span></p></div>
