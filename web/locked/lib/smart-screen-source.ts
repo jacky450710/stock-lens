@@ -54,8 +54,8 @@ async function smartScreenFinancials(market:'TWSE'|'TPEx',refresh:boolean){
  ));
  return {asOf:published.length?publication!.generatedAt.slice(0,10):null,market,records,generationId:published.length?publication!.generationId:null};
 }
-export function smartScreenRead(screen:string,dates='',months='',window:5|21|60=21,fresh=false,cursor?:string,generation='',financialMarket=''){if(isIndexScreen(screen))return readIndexChart(screen);
- if(screen==='market-chips')return dashboardMemo(screen,120,()=>readMarketChips(fresh),value=>!!value.report);
+export function smartScreenRead(screen:string,dates='',months='',window:5|21|60=21,fresh=false,cursor?:string,generation='',financialMarket=''){if(isIndexScreen(screen))return readIndexChart(screen,fresh&&screen.endsWith('-tape'));
+ if(screen==='market-chips')return dashboardMemo(screen,120,()=>readMarketChips(fresh),value=>!!value.report,fresh);
  if(screen==='premarket')return dashboardMemo(screen,60,()=>readNasPremarket(fresh),value=>!!value.report);
  if(screen==='premarket-live')return dashboardMemo(screen,90,refreshPremarket,value=>!!value.report&&(value.r2Available||value.report.updatedQuotes>0||!!value.report.night));
  if(screen==='benchmark')return dashboardMemo('benchmark:'+dates,180,async()=>{

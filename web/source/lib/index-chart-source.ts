@@ -13,10 +13,10 @@ const queries:Record<IndexInterval,string> = {
  daily:'interval=1d&range=10y',
 };
 
-export async function readIndexChart(screen:string):Promise<IndexTape> {
+export async function readIndexChart(screen:string,refresh=false):Promise<IndexTape> {
  const [, market, interval] = screen.split('-') as [string,MarketName,IndexInterval];
  if(interval==='tape'){
-  const chips=await dashboardMemo('market-chips',120,()=>readMarketChips(),value=>!!value.report).catch(()=>null);
+  const chips=await dashboardMemo('market-chips',120,()=>readMarketChips(refresh),value=>!!value.report,refresh).catch(()=>null);
   const official=publishedIndexTape(chips?.report,market);
   if(official)return official;
  }
@@ -69,7 +69,7 @@ export async function readIndexChart(screen:string):Promise<IndexTape> {
   const reference=meta.previousClose??meta.chartPreviousClose;
   return {asOf,time:time.slice(11,16),previous:interval==='tape'&&Number.isFinite(reference)&&reference>0?reference:null,
    bars:interval==='tape'?bars.filter(b=>b.date.startsWith(asOf)):bars};
- },v=>v?.bars?.length>0);
+ },v=>v?.bars?.length>0,refresh);
 }
 
 async function fiveMinuteVolume(symbol:string,day:string,deadline:AbortSignal){

@@ -7,7 +7,8 @@ import {IndexTrend} from './index-trend';
 import {indexNames,indexSymbols,indexScreen,mergeIndexDays,publishedIndexTape,type ChipsReport,type ChipDay,type IndexInterval,type IndexTape} from '@/lib/index-tape';
 import {marketBreadth,type MarketName,type TodaySnapshot} from '@/lib/today-dashboard-model';
 import {stockPriceLimit} from '@/lib/stock-price-limit';
-import type {IndexReading} from '@/lib/today-market-summary';
+import type {ForeignReading,IndexReading} from '@/lib/today-market-summary';
+import {validDate} from '@/lib/data-integrity';
 import {chartView} from '@/lib/chart-view';
 import './index-market.css';
 
@@ -16,39 +17,70 @@ const signed=(n:number|null|undefined,digits=2)=>n==null?'—':(n>0?'+':'')+numb
 const tone=(n:number|null|undefined)=>!n?'':n>0?'ix-up':'ix-down';
 const pending=new Map<string,Promise<unknown>>();
 const cache=new Map<string,{at:number;value:unknown}>();
-function useMarketData<T>(key:string|null,refresh:number){
- const [entry,setEntry]=useState<{key:string;value:T}|null>(null);
+function useMarketResponse<T>(key:string|null,refresh:number){
+ const [entry,setEntry]=useState<{key:string;refresh:number;value:T|undefined}|null>(null);
  useEffect(()=>{
   if(!key)return;
   const saved=cache.get(key);
-  if(saved){setEntry({key,value:saved.value as T});if(Date.now()-saved.at<60000&&!refresh)return;}
+  if(saved&&Date.now()-saved.at<60000&&!refresh){setEntry({key,refresh,value:saved.value as T});return;}
   let active=true;
-  if(!pending.has(key)){
-   const task=fetch('/api/today-dashboard?screen='+key+(refresh?'&refresh=1':''),{signal:AbortSignal.timeout(12000)})
-    .then(async r=>{if(!r.ok)throw Error('INDEX_READ_FAILED');const value=await r.json();cache.set(key,{at:Date.now(),value});return value;})
-    .finally(()=>pending.delete(key));
-   pending.set(key,task);
+  const freshKey=key+':refresh',requestKey=refresh?freshKey:key;
+  let task=pending.get(freshKey)??pending.get(requestKey);
+  if(!task){
+   task=fetch('/api/today-dashboard?screen='+key+(refresh?'&refresh=1':''),{cache:'no-store',signal:AbortSignal.timeout(12000)})
+    .then(async r=>{
+     if(!r.ok)throw Error('INDEX_READ_FAILED');
+     const value=await r.json();
+     if(key==='market-chips'){
+      if(!value.report)throw Error('MARKET_CHIPS_UNAVAILABLE');
+      const retained=cache.get(key)?.value as {report:ChipsReport}|undefined;
+      if(retained&&retained.report.targetTradeDate>value.report.targetTradeDate)return retained;
+     }
+     if(refresh||(!pending.has(freshKey)&&cache.get(key)===saved))cache.set(key,{at:Date.now(),value});
+     return value;
+    }).finally(()=>pending.delete(requestKey));
+   pending.set(requestKey,task);
   }
-  void pending.get(key)!.then(value=>{if(active)setEntry({key,value:value as T});}).catch(()=>{});
+  void task.catch(()=>cache.get(key)?.value).then(value=>{if(active)setEntry({key,refresh,value:value as T|undefined});});
   return ()=>{active=false;};
  },[key,refresh]);
- return key?(entry?.key===key?entry.value:cache.get(key)?.value as T|undefined):undefined;
+ const current=key&&entry?.key===key?entry:null;
+ return {value:key?(current?.value??cache.get(key)?.value as T|undefined):undefined,settled:!!current&&current.refresh===refresh};
+}
+const useMarketData=<T,>(key:string|null,refresh:number)=>useMarketResponse<T>(key,refresh).value;
+
+export function useHomeIndexData(refresh:number){
+ const chips=useMarketResponse<{report:ChipsReport}>('market-chips',refresh);
+ const tape=useMarketResponse<IndexTape>(indexScreen('TWSE','tape'),refresh);
+ return {chips:chips.value?.report,chipChecked:chips.settled,tape:tape.value,tapeChecked:tape.settled};
+}
+
+export function homeOfficialForeign(chips?:ChipsReport,fallback?:ForeignReading|null):ForeignReading|null{
+ const amount=chips?.values?.foreign,date=chips?.targetTradeDate;
+ if(date&&validDate(date)&&typeof amount==='number'&&Number.isFinite(amount)&&(!fallback||date>=fallback.date)){
+  return {amount,date,scope:'上市',source:'NAS R2 / TWSE BFI82U'};
+ }
+ return fallback??null;
 }
 function indexQuote(market:MarketName, tape:IndexTape|undefined, official:IndexReading|null,
  snapshot:TodaySnapshot, chips?:ChipsReport, dailyTape?:IndexTape){
- const cash=chips?.indices?.[market],r2=market==='TWSE'?official:null,otc=market==='TPEx';
+ const candidate=chips?.indices?.[market],r2=market==='TWSE'?official:null,otc=market==='TPEx';
+ const cash=candidate&&validDate(candidate.date)&&candidate.date<=chips!.targetTradeDate&&
+  typeof candidate.close==='number'&&Number.isFinite(candidate.close)&&candidate.close>0?candidate:null;
  const date=[cash?.date,r2?.date,tape?.asOf,dailyTape?.asOf].filter((value):value is string=>!!value).sort().at(-1)??'';
  const matchedTape=tape?.asOf===date?tape:undefined,tapeBars=matchedTape?.bars??[];
  const daily=dailyTape?.asOf===date?dailyTape:undefined;
  const closing=cash?.date===date?cash:null,reading=r2?.date===date?r2:null;
  const last=tapeBars.at(-1),dailyBar=daily?.bars.at(-1),live=dailyBar?.provisional===true;
- const confirmedClose=reading?.close??matchedTape?.closingPrice??(live?null:dailyBar?.close)??closing?.close;
+ const confirmedClose=closing?.close??reading?.close??matchedTape?.closingPrice??(live?null:dailyBar?.close);
  const close=confirmedClose??dailyBar?.close??last?.close??null;
  const bars=last&&last.date.slice(11,16)==='13:30'&&confirmedClose!=null&&last.close!==confirmedClose?
   [...tapeBars.slice(0,-1),{...last,close:confirmedClose,high:Math.max(last.high,confirmedClose),low:Math.min(last.low,confirmedClose)}]:tapeBars;
  const cashReference=closing?.previousClose??(closing?.close&&closing.change!=null?closing.close-closing.change:null);
- const prev=reading?.close&&reading.changePoints!=null?reading.close-reading.changePoints:
-  matchedTape?.previous??daily?.previous??cashReference;
+ const reference=Number.isFinite(cashReference)&&cashReference!>0?cashReference:null;
+ const readingReference=reading?.changePoints!=null?reading.close-reading.changePoints:
+  reading?reading.close/(1+reading.changePercent/100):null;
+ const prev=reference??(Number.isFinite(readingReference)&&readingReference!>0?readingReference:null)??matchedTape?.previous??daily?.previous??null;
  const change=close!==null&&prev!==null?close-prev:null;
  const ordinary=snapshot.quotes.filter(q=>q.market===market&&/^[1-9]\d{3}$/.test(q.symbol));
  const rows=ordinary.filter(q=>q.date===date);
@@ -66,6 +98,7 @@ function indexQuote(market:MarketName, tape:IndexTape|undefined, official:IndexR
   return [stockPriceLimit({...q,previousClose})];
  });
  return {date,bars,close,prev,change,pct:prev&&change!==null?change/prev*100:null,
+  source:closing?'NAS R2 / '+market:reading?.source??(matchedTape?.volumeBasis==='official'?'NAS R2 分時指數':last||dailyBar?'分時指數':null),
   open:dailyBar?.open??closing?.open??bars[0]?.open,
   high:bars.length?Math.max(...bars.map(bar=>bar.high)):dailyBar?.high??closing?.high??null,
   low:bars.length?Math.min(...bars.map(bar=>bar.low)):dailyBar?.low??closing?.low??null,
@@ -78,6 +111,11 @@ function indexQuote(market:MarketName, tape:IndexTape|undefined, official:IndexR
   limitUp:limits.length?limits.filter(limit=>limit==='up').length:null,limitDown:limits.length?limits.filter(limit=>limit==='down').length:null};
 }
 type Quote=ReturnType<typeof indexQuote>;
+export function listedIndexQuote(snapshot:TodaySnapshot,official:IndexReading|null,chips?:ChipsReport,tape?:IndexTape){
+ const published=publishedIndexTape(chips,'TWSE');
+ const effectiveTape=published&&(!tape||published.asOf>=tape.asOf)?published:tape;
+ return indexQuote('TWSE',effectiveTape,official,snapshot,chips);
+}
 function Change({q}:{q:Quote}){
  return <span className={tone(q.change)}>{signed(q.change)} <span>（{q.pct==null?'—':signed(q.pct)+'%'}）</span></span>;
 }
@@ -144,7 +182,7 @@ function indexInUrl(){
  const value=new URLSearchParams(location.search).get('index');
  return value==='TWSE'||value==='TPEx'?value:null;
 }
-export function IndexMarket({snapshot,official,refresh}:{snapshot:TodaySnapshot;official:IndexReading|null;refresh:number}){
+export function IndexMarket({snapshot,listed,chips,refresh}:{snapshot:TodaySnapshot;listed:Quote;chips?:ChipsReport;refresh:number}){
  const [detail,setDetail]=useState<MarketName|null>(null);
  useEffect(()=>{const sync=()=>setDetail(indexInUrl());sync();window.addEventListener('popstate',sync);return ()=>window.removeEventListener('popstate',sync);},[]);
  function open(market:MarketName){
@@ -155,14 +193,7 @@ export function IndexMarket({snapshot,official,refresh}:{snapshot:TodaySnapshot;
   if(history.state?.indexMarket){history.back();return;}
   const u=new URL(location.href);u.searchParams.delete('index');history.replaceState({},'',u);setDetail(null);
  }
- const tape=useMarketData<IndexTape>(indexScreen('TWSE','tape'),refresh);
  const otc=useMarketData<IndexTape>(indexScreen('TPEx','daily'),refresh);
- const chips=useMarketData<{report:ChipsReport}>('market-chips',refresh)?.report;
- const listed=useMemo(()=>{
-  const published=publishedIndexTape(chips,'TWSE');
-  const sameOrNewer=published&&(!tape||published.asOf>=tape.asOf);
-  return indexQuote('TWSE',sameOrNewer?published:tape,official,snapshot,chips);
- },[tape,official,snapshot,chips]);
  const storedOtc=chips?.indexDaily?.TPEx;
  const otcDaily=useMemo(()=>{
   const bars=mergeIndexDays(storedOtc??[],otc?.bars??[]),last=bars.at(-1);

@@ -11,37 +11,40 @@ const pending=new Map<string,Promise<any>>(),memory=new Map<string,{at:number;va
 const base='https://stock-lens-v2-premium-preview-jacky.jacky-peggy-6679.chatgpt.site/__screen_batch/v3/';
 export async function batchMemo<T>(key:string,read:()=>Promise<T>,valid:(v:any)=>boolean=()=>true):Promise<T>{const hit=memory.get(key);if(hit&&Date.now()-hit.at<900000)return hit.value;if(pending.has(key))return pending.get(key)!;const task=(async()=>{let disk:any;try{const r=await(globalThis as any).caches?.default?.match(base+encodeURIComponent(key));if(r){disk=await r.json();if(valid(disk.value)&&Date.now()-disk.at<900000){memory.set(key,disk);return disk.value;}}}catch{}try{const value=await read();if(!valid(value))throw Error('SCREEN_BATCH_EMPTY');const saved={at:Date.now(),value};memory.set(key,saved);while(memory.size>48)memory.delete(memory.keys().next().value!);try{await(globalThis as any).caches?.default?.put(base+encodeURIComponent(key),Response.json(saved,{headers:{'cache-control':'max-age=259200'}}));}catch{}return value;}catch(e){if(disk&&valid(disk.value)&&Date.now()-disk.at<259200000)return disk.value;throw e;}})().finally(()=>pending.delete(key));pending.set(key,task);return task;}
 /** Cache only validated, site-wide dashboard data after the route's admission checks. */
-export async function dashboardMemo<T>(screen:string,ttl:number,load:()=>Promise<T>,usable:(value:T)=>boolean):Promise<T>{
+export async function dashboardMemo<T>(screen:string,ttl:number,load:()=>Promise<T>,usable:(value:T)=>boolean,refresh=false):Promise<T>{
  const site=marketReaderEnvironment().STOCK_LENS_MODE==='locked'?'locked':'unlocked';
  const url=`https://stock-lens-${site}-jacky.pages.dev/__dashboard_data/v1/${encodeURIComponent(screen)}`;
+ const freshKey=url+'#refresh',requestKey=refresh?freshKey:url;
+ if(pending.has(freshKey))return pending.get(freshKey)!;
  const hit=memory.get(url);
- if(hit&&Date.now()-hit.at<ttl*1000)return hit.value;
- if(pending.has(url))return pending.get(url)!;
+ if(!refresh&&hit&&Date.now()-hit.at<ttl*1000)return hit.value;
+ if(pending.has(requestKey))return pending.get(requestKey)!;
  const edge=(globalThis.caches as CacheStorage&{default?:Cache}|undefined)?.default;
+ const canStore=()=>refresh||!pending.has(freshKey)&&memory.get(url)===hit;
  const task=(async()=>{
-  try{
+  if(!refresh)try{
    const response=await edge?.match(url);
    if(response){
     const entry=await response.json() as {at:number;value:T};
     if(Date.now()-entry.at<ttl*1000&&usable(entry.value)){
-     memory.set(url,entry);
+     if(canStore())memory.set(url,entry);
      return entry.value;
     }
    }
   }catch{}
   const value=await load();
-  if(!usable(value))return value;
+  if(!usable(value)||!canStore())return value;
   const entry={at:Date.now(),value};
   memory.set(url,entry);
   while(memory.size>48)memory.delete(memory.keys().next().value!);
   try{await edge?.put(url,Response.json(entry,{headers:{'Cache-Control':`public, max-age=${ttl}`}}));}catch{}
   return value;
- })().finally(()=>pending.delete(url));
- pending.set(url,task);
+ })().finally(()=>pending.delete(requestKey));
+ pending.set(requestKey,task);
  return task;
 }
-export const readCachedTodayMarketSummary=(date:string)=>dashboardMemo('market-summary:'+date,120,
- ()=>readTodayMarketSummary(date),value=>value.index!==null||value.foreign!==null);
+export const readCachedTodayMarketSummary=(date:string,refresh=false)=>dashboardMemo('market-summary:'+date,120,
+ ()=>readTodayMarketSummary(date),value=>value.index!==null||value.foreign!==null,refresh);
 
 /** Whole-market tables can include30k warrants. Bound bytes first, then filter ordinary4-digit shares. */
 export async function readBatchJson(url:string,maxBytes=8_000_000,deadline?:AbortSignal){const u=new URL(url);if(u.protocol!=='https:'||!['www.twse.com.tw','openapi.twse.com.tw','www.tpex.org.tw'].includes(u.hostname))throw Error('SCREEN_BATCH_HOST_INVALID');const response=await fetchOfficialJsonForHost(url,{cache:'no-store',redirect:'manual',signal:deadline?AbortSignal.any([deadline,AbortSignal.timeout(3000)]):AbortSignal.timeout(3000),headers:{Accept:'application/json'}});if(!response.ok)throw Error('SCREEN_BATCH_HTTP_'+response.status);const reader=response.body?.getReader();if(!reader)throw Error('SCREEN_BATCH_BODY_EMPTY');const chunks:Uint8Array[]=[];let bytes=0;try{for(;;){const r=await reader.read();if(r.done)break;bytes+=r.value.length;if(bytes>maxBytes)throw Error('SCREEN_BATCH_SIZE_LIMIT');chunks.push(r.value);}}finally{await reader.cancel().catch(()=>{});}const all=new Uint8Array(bytes);let at=0;for(const chunk of chunks){all.set(chunk,at);at+=chunk.length;}const raw=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(all));if(Array.isArray(raw)&&raw.length>60000)throw Error('SCREEN_BATCH_ROW_LIMIT');return raw;}
