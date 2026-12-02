@@ -6,6 +6,7 @@ import json
 import os
 import re
 import tempfile
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -31,6 +32,10 @@ SOURCES = {
 PUBLICATIONS = {'news_latest.json': 'stock-news-verification', 'briefing_latest.json': 'daily-news-briefing'}
 OFFICIAL = {'TWSE': '臺灣證券交易所', 'TPEx': '櫃買中心'}
 GEMINI_MODELS = 'https://generativelanguage.googleapis.com/v1beta/models'
+GEMINI_PREFERRED_MODELS = ('models/gemini-3.5-flash-lite', 'models/gemini-3.8-flash', 'models/gemini-4-hydrogen')
+GEMINI_RETIRED_MODELS = {'models/gemini-2.5-flash'}
+GEMINI_RETRY_STATUS = {429, 503}
+GEMINI_RETRY_DELAY = 2.5
 AUTHORITATIVE = ('鉅亨網', '經濟日報', '工商時報', '中央社', 'MoneyDJ')
 CNYES_EXTRAS = {'鉅亨網頭條', '鉅亨網美股／國際'}
 GEMINI_ERRORS = (OSError, ValueError, KeyError, IndexError, TypeError, AttributeError)
@@ -317,18 +322,20 @@ def discover_models(key):
         for item in listing.get('models', []):
             name = item.get('name', '')
             if ('generateContent' in item.get('supportedGenerationMethods', []) and
-                    re.fullmatch(r'models/[A-Za-z0-9._-]+', name) and re.search('flash|hydrogen', name, re.I) and
-                    not re.search('image|audio|speech|tts|embed|native-audio|live', name, re.I)):
+                    re.fullmatch(r'models/[A-Za-z0-9._-]+', name) and name not in GEMINI_RETIRED_MODELS and
+                    re.search('flash|lite|hydrogen', name, re.I) and not re.search('image|audio|speech|tts|embed|native-audio|live', name, re.I)):
                 models.add(name)
         page = listing.get('nextPageToken')
         if not page:
             break
     if not models:
-        raise ValueError('此金鑰未列出支援 generateContent 的 Flash / Hydrogen 文字模型')
-    return sorted(models, key=lambda name: (
-        name != 'models/gemini-2.5-flash', bool(re.search('preview|exp|latest', name)),
-        tuple(-int(n) for n in re.findall(r'\d+', name.split('flash', 1)[0])), name,
+        raise ValueError('此金鑰未列出支援 generateContent 的 Flash / Lite / Hydrogen 文字模型')
+    preferred = [name for name in GEMINI_PREFERRED_MODELS if name in models]
+    fallback = sorted(models.difference(preferred), key=lambda name: (
+        bool(re.search('preview|exp|latest', name)),
+        tuple(-int(n) for n in re.findall(r'\d+', re.split('flash|lite|hydrogen', name, maxsplit=1)[0])), name,
     ))
+    return preferred + fallback
 
 
 def gemini_log(stage, error, key):
@@ -360,38 +367,42 @@ class Gemini:
             gemini_log('模型探索', error, key)
 
     def generate(self, stage, prompt, evidence):
-        # Try one additional advertised model if the first rejects this text request.
-        for model in self.models[:2]:
-            config = {'temperature': .1, 'maxOutputTokens': 8192, 'responseMimeType': 'application/json'}
-            if model.startswith('models/gemini-2.5-flash'):
-                config['thinkingConfig'] = {'thinkingBudget': 0}
-            request = {'systemInstruction': {'parts': [{'text': prompt}]},
-                       'contents': [{'parts': [{'text': json.dumps(evidence, ensure_ascii=False)}]}],
-                       'generationConfig': config}
-            try:
-                response = json.loads(fetch_bytes(
-                    GEMINI_MODELS.removesuffix('/models') + f'/{model}:generateContent', timeout=45,
-                    data=encode(request), headers={'Content-Type': 'application/json', 'x-goog-api-key': self.key}))
-                candidates = response.get('candidates') or []
-                if not candidates:
-                    reason = response.get('promptFeedback', {}).get('blockReason', 'NO_CANDIDATES')
-                    raise ValueError(f'沒有摘要候選 ({reason})')
-                candidate = candidates[0]
-                if candidate.get('finishReason', 'STOP') != 'STOP':
-                    raise ValueError(f"摘要未完成 ({candidate['finishReason']})")
-                parts = candidate['content']['parts']
-                document = json.loads(''.join(part['text'] for part in parts if 'text' in part and not part.get('thought')))
-                if not isinstance(document, dict):
-                    raise ValueError('回傳 JSON 不是物件')
-                return document
-            except GEMINI_ERRORS as error:
-                gemini_log(f'{stage} [{model}]', error, self.key)
-                if not isinstance(error, urllib.error.HTTPError) or error.code not in (400, 404):
-                    # Limit requests after auth, quota, timeout or malformed output failures.
-                    self.models = []
-                    break
-                self.models.remove(model)
+        request = encode({
+            'systemInstruction': {'parts': [{'text': prompt}]},
+            'contents': [{'parts': [{'text': json.dumps(evidence, ensure_ascii=False)}]}],
+            'generationConfig': {'temperature': .1, 'maxOutputTokens': 8192, 'responseMimeType': 'application/json'},
+        })
+        headers = {'Content-Type': 'application/json', 'x-goog-api-key': self.key}
+        for model in self.models.copy():
+            for attempt in (1, 2):
+                try:
+                    return self.generate_once(model, request, headers)
+                except GEMINI_ERRORS as error:
+                    gemini_log(f'{stage} [{model}]（第 {attempt} 次）', error, self.key)
+                    if attempt == 1 and isinstance(error, urllib.error.HTTPError) and error.code in GEMINI_RETRY_STATUS:
+                        time.sleep(GEMINI_RETRY_DELAY)
+                    else:
+                        break
+            # Skip failed models for the remaining batches of this briefing.
+            self.models.remove(model)
         return None
+
+    def generate_once(self, model, request, headers):
+        response = json.loads(fetch_bytes(
+            GEMINI_MODELS.removesuffix('/models') + f'/{model}:generateContent', timeout=45,
+            data=request, headers=headers))
+        candidates = response.get('candidates') or []
+        if not candidates:
+            reason = response.get('promptFeedback', {}).get('blockReason', 'NO_CANDIDATES')
+            raise ValueError(f'沒有摘要候選 ({reason})')
+        candidate = candidates[0]
+        if candidate.get('finishReason', 'STOP') != 'STOP':
+            raise ValueError(f"摘要未完成 ({candidate['finishReason']})")
+        parts = candidate['content']['parts']
+        document = json.loads(''.join(part['text'] for part in parts if 'text' in part and not part.get('thought')))
+        if not isinstance(document, dict):
+            raise ValueError('回傳 JSON 不是物件')
+        return document
 
 
 def gemini_batch(events, gemini):
