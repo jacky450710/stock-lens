@@ -74,6 +74,8 @@
     "components/stock/stock-news-panel.tsx",
     "components/stock/stock-research-panels.tsx",
     "components/stock/stock-search.tsx",
+    "components/stock/strategy-selection.css",
+    "components/stock/strategy-selection.tsx",
     "components/stock/structure-panel.tsx",
     "components/stock/today-dashboard.css",
     "components/stock/today-dashboard.tsx",

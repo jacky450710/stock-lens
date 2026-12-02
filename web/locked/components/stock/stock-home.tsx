@@ -120,7 +120,7 @@ function StockWorkspace({memberNavigation}:{memberNavigation:boolean}){const [in
  const [visitedTabs,setVisitedTabs]=useState(()=>new Set<StockDetailTab>(['chips']));
  const [detailTab,setDetailTab]=useState<StockDetailTab>('chips');
  const needsAssessment=visitedTabs.has('overview')||visitedTabs.has('decision')||detailTab==='overview'||detailTab==='decision';
- useEffect(()=>{setDetailTab(stockTabFromSearch(location.search,(()=>{try{return localStorage.getItem(STOCK_TAB_STORAGE)}catch{return null}})()));},[selectedId]);
+ useEffect(()=>{if(detailOpen)setDetailTab(stockTabFromSearch(location.search,(()=>{try{return localStorage.getItem(STOCK_TAB_STORAGE)}catch{return null}})()));},[selectedId,detailOpen]);
  function switchDetailTab(tab:StockDetailTab){setVisitedTabs(old=>old.has(tab)?old:new Set([...old,tab]));setDetailTab(tab);try{localStorage.setItem(STOCK_TAB_STORAGE,tab)}catch{}const url=new URL(location.href);url.searchParams.set('detailTab',tab);history.replaceState(history.state,'',url);const anchor=document.getElementById('stock-tabs-anchor');if(anchor&&anchor.getBoundingClientRect().top<0)anchor.scrollIntoView({block:'start',behavior:'auto'})}
  function openDecisionSection(key=''){switchDetailTab('decision');requestAnimationFrame(()=>{const target=document.getElementById('premium-decision-'+key)||document.getElementById('premium-decision-analysis');if(target instanceof HTMLDetailsElement)target.open=true;target?.scrollIntoView({block:'start',behavior:'auto'})})}
 

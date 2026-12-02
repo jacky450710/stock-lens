@@ -281,10 +281,12 @@ export function MarketHub({
       ?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
   function toggle() {
-    if (!data?.id) return;
-    const next = watch.includes(data.id)
-      ? watch.filter((v) => v !== data.id)
-      : [...watch, data.id];
+    if (data?.id) toggleWatch(data.id);
+  }
+  function toggleWatch(symbol: string) {
+    const next = watch.includes(symbol)
+      ? watch.filter((v) => v !== symbol)
+      : [...watch, symbol];
     setWatch(next);
     localStorage.setItem("stock-lens-watch", JSON.stringify(next));
   }
@@ -340,7 +342,7 @@ export function MarketHub({
         )}{" "}
         {tab === "waterfall" && <NasFundFlowMap onPick={onAnalyze}/>}
         {tab === "ranking" && (
-          <InstitutionalScreener key={rankingIntent} initialView={rankingIntent} onPick={onAnalyze}/>
+          <InstitutionalScreener key={rankingIntent} initialView={rankingIntent} onPick={onAnalyze} watch={watch} onToggleWatch={toggleWatch}/>
 
         )}{" "}
         {tab === "watch" && (
