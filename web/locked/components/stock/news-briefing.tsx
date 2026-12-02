@@ -4,7 +4,7 @@ import {useEffect,useState} from 'react';
 import {chineseStockName} from '@/lib/stock-display';
 import './news-briefing.css';
 
-type Verification='官方'|'多方報導'|'未證實';
+type Verification='官方'|'多方報導'|'未證實'|'單一報導';
 type BriefItem={id:string;title:string;summary:string;verification:Verification;publishedAt:string;
  importance:'高'|'中'|'低';reportCount:number;sources:{name:string;url:string}[]};
 type NewsEvent=BriefItem&{sentiment:'利多'|'利空'|'中性'};
@@ -115,7 +115,7 @@ export function DailyNewsBriefing({watch,onPick}:{watch:string[];onPick:(symbol:
  const popular=stockRows.filter(([symbol])=>!watchSet.has(symbol)).sort((a,b)=>
   b[1].reduce((sum,item)=>sum+item.reportCount,0)-a[1].reduce((sum,item)=>sum+item.reportCount,0)).slice(0,5);
  const sections=[
-  ['今日重點',report.highlights,'本期暫無官方或多方報導重點。'],
+  ['今日重點',report.highlights,'本期暫無可引用的台股重點。'],
   ['產業與國際',report.industryMacro,'本期暫無產業與國際重點。'],
   ['待查證',report.unverified,'本期沒有列入待查證的消息。'],
  ] as const;
