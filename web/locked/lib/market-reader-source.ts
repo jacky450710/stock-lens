@@ -12,7 +12,7 @@ import {dashboardBatch,dashboardGeneration,dashboardRoots} from './nas-dashboard
 import {readCachedTodayMarketSummary} from './screen-market-source';
 import {readNasMarketSnapshot,readNasStockPublication} from './nas-market-snapshot';
 import {nasReadDiagnostic} from './nas-read-context';
-import {nasInstitutionalReadiness,nasInstitutional} from './nas-institutional-reader';
+import {isNewsScreen,publishedNewsResponse,nasInstitutionalReadiness,nasInstitutional} from './nas-institutional-reader';
 import {institutionalHistoryAnchor} from './institutional-history-anchor';
 import {adjustedWindow,inspectAdjustedWindow} from './adjusted-window';
 import {personalOtcResource} from './personal-otc-stock';
@@ -282,7 +282,12 @@ export async function pagesStockResource(resource:MarketResource,symbol:string,o
  return {data,effectiveDate:quote.tradeDate,snapshotUpdatedAt:Date.parse(quote.fetchedAt||'')||updatedAt};
 }
 export async function publishedMarketResource(resource:MarketResource,symbol:string,options:URLSearchParams=new URLSearchParams()){
- if(resource==='dashboard'){const parsed=analyticsReaderOptions(resource,options);if(parsed.screen){const data=await smartScreenRead(parsed.screen,parsed.dates,parsed.months,parsed.window==='5'?5:parsed.window==='60'?60:21,parsed.refresh==='1',parsed.cursor,parsed.generation,parsed.financialMarket);return {data,effectiveDate:data.asOf,snapshotUpdatedAt:null};}if(parsed.roots==='1'){const data=await dashboardRoots();return {data,effectiveDate:data.snapshot.date,snapshotUpdatedAt:null};}if(parsed.meta==='1'){const data=await dashboardGeneration();return {data,effectiveDate:data.tradeDate,snapshotUpdatedAt:null};}const data=await dashboardBatch(Number(parsed.cursor||0),parsed.generation||'',parsed.refresh==='1',parsed.lean==='1').catch(error=>{if(error instanceof Error&&error.message==='DASHBOARD_GENERATION_CHANGED')throw new MarketReaderError('DASHBOARD_GENERATION_CHANGED',409);throw error;});return {data,effectiveDate:data.analytics?.tradeDate||data.snapshot?.date||null,snapshotUpdatedAt:null};}
+ if(resource==='dashboard'){const parsed=analyticsReaderOptions(resource,options);if(isNewsScreen(parsed.screen)){
+  const response=await publishedNewsResponse(parsed.screen);
+  if(!response.ok)throw new MarketReaderError('NEWS_NOT_AVAILABLE',response.status);
+  const data=await response.json();
+  return {data,effectiveDate:data.targetTradeDate,snapshotUpdatedAt:Date.parse(data.generatedAt)};
+ }if(parsed.screen){const data=await smartScreenRead(parsed.screen,parsed.dates,parsed.months,parsed.window==='5'?5:parsed.window==='60'?60:21,parsed.refresh==='1',parsed.cursor,parsed.generation,parsed.financialMarket);return {data,effectiveDate:data.asOf,snapshotUpdatedAt:null};}if(parsed.roots==='1'){const data=await dashboardRoots();return {data,effectiveDate:data.snapshot.date,snapshotUpdatedAt:null};}if(parsed.meta==='1'){const data=await dashboardGeneration();return {data,effectiveDate:data.tradeDate,snapshotUpdatedAt:null};}const data=await dashboardBatch(Number(parsed.cursor||0),parsed.generation||'',parsed.refresh==='1',parsed.lean==='1').catch(error=>{if(error instanceof Error&&error.message==='DASHBOARD_GENERATION_CHANGED')throw new MarketReaderError('DASHBOARD_GENERATION_CHANGED',409);throw error;});return {data,effectiveDate:data.analytics?.tradeDate||data.snapshot?.date||null,snapshotUpdatedAt:null};}
  if(resource==='market-summary'){const parsed=analyticsReaderOptions(resource,options),data=await readCachedTodayMarketSummary(parsed.date||latestCompletedDate(),parsed.refresh==='1');return {data,effectiveDate:data.index?.date||null,snapshotUpdatedAt:null};}
  if(resource==='heatmap')try{const data=await readNasMarketSnapshot(options.get('refresh')==='1');return {data,effectiveDate:data.dataDate,snapshotUpdatedAt:Date.parse(data.fetchedAt)};}catch{}
  if(options.has('timeframe')&&(resource!=='intraday'||!['15','60'].includes(options.get('timeframe')!)))throw new MarketReaderError('MARKET_READER_REQUEST_INVALID',400);

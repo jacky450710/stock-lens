@@ -1,3 +1,4 @@
+import {isNewsScreen,publishedNewsResponse} from './nas-institutional-reader';
 import {isStockSymbol} from './catalog';
 import {readDirectR2} from './locked-r2-reader';
 import {readerTransportHeaders} from './market-reader-transport';
@@ -82,6 +83,11 @@ export async function lockedMarketResponse(request:Request,member:any){try{
  }
  if(direct&&resource==='history')for(const key of ['extend','adjusted'])if(url.searchParams.get(key)==='1')Object.assign(options,{[key]:'1'});
  if(direct&&resource==='history'&&request.method==='POST')Object.assign(options,{recordHistory:'1'});
+ const screen=(options as Record<string,string>).screen;
+ if(direct&&resource==='dashboard'&&isNewsScreen(screen)){
+  assertMarketReaderConfigured();
+  return publishedNewsResponse(screen);
+ }
  const result=await readLockedMarket(resource,symbol,options),data=result.data;
  let receipt:{tradeDate:string;remaining:number|null}|undefined;
  if(symbolResource(resource)||resource==='etf'&&symbol){

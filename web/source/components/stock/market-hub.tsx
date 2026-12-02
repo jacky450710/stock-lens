@@ -324,7 +324,7 @@ export function MarketHub({
         )}
         {tab==='ranking'&&<div className="ranking-info-line"><span>法人 {analytics.anomalies?.tradeDate||analytics.snapshot?.date||'讀取中'} · 行情 {analytics.snapshot?.quoteDate||analytics.snapshot?.date||'讀取中'}</span><button aria-label="重新讀取籌碼資料" title="重新讀取 R2" disabled={analytics.loading} onClick={()=>void refreshNasAnalytics(true)}><RefreshCw size={16}/></button></div>}
         {!["dashboard","today","waterfall","ranking"].includes(tab)&&sourceNotice}
-        {tab === "dashboard" && !detailOpen && <TodayDashboard sourceNotice={sourceNotice} marketSnapshot={heatmap} onAnalyze={onAnalyze} onRanking={()=>{setRankingIntent('anomaly');onTabChange('ranking');document.getElementById('market-hub')?.scrollIntoView({block:'start'});}}/>}
+        {tab === "dashboard" && !detailOpen && <TodayDashboard watch={watch} sourceNotice={sourceNotice} marketSnapshot={heatmap} onAnalyze={onAnalyze} onRanking={()=>{setRankingIntent('anomaly');onTabChange('ranking');document.getElementById('market-hub')?.scrollIntoView({block:'start'});}}/>}
         {tab === "today" && !heatmap && (
           <div className="hub-empty">
             <Activity className="spin" />

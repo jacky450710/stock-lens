@@ -1,0 +1,138 @@
+'use client';
+
+import {useEffect,useState} from 'react';
+import {chineseStockName} from '@/lib/stock-display';
+import './news-briefing.css';
+
+type Verification='官方'|'多方報導'|'未證實';
+type BriefItem={id:string;title:string;summary:string;verification:Verification;publishedAt:string;
+ importance:'高'|'中'|'低';reportCount:number;sources:{name:string;url:string}[]};
+type NewsEvent=BriefItem&{sentiment:'利多'|'利空'|'中性'};
+type NewsIndex={documentType:'stock-news-verification';events:Record<string,NewsEvent>;bySymbol:Record<string,string[]>};
+type Briefing={documentType:'daily-news-briefing';generatedAt:string;targetTradeDate:string;briefingDate:string;
+ highlights:BriefItem[];stockUpdates:Record<string,BriefItem[]>;industryMacro:BriefItem[];unverified:BriefItem[];
+ tomorrowWatch:string[];aiAssisted:boolean};
+type Publications={news:NewsIndex;briefing:Briefing};
+const documentTypes={news:'stock-news-verification',briefing:'daily-news-briefing'};
+type Publication=Publications[keyof Publications];
+const stored=new Map<keyof Publications,{value:Publication;at:number}>();
+const pending=new Map<keyof Publications,Promise<Publication>>();
+const ttl=120_000;
+const ageLimit=7*86_400_000;
+const dateFormat=new Intl.DateTimeFormat('zh-TW',{timeZone:'Asia/Taipei',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+
+function usePublication<K extends keyof Publications>(screen:K,active=true){
+ const [value,setValue]=useState<Publication|undefined>(()=>stored.get(screen)?.value);
+ useEffect(()=>{
+  if(!active)return;
+  let mounted=true;
+  const cached=stored.get(screen);
+  if(cached){setValue(cached.value);if(Date.now()-cached.at<ttl)return;}
+  let request=pending.get(screen);
+  if(!request){
+   request=fetch('/api/today-dashboard?screen='+screen,{signal:AbortSignal.timeout(12000),cache:'no-store'})
+    .then(async response=>{
+     if(!response.ok)throw Error('NEWS_NOT_AVAILABLE');
+     const data=await response.json() as Publication;
+     if(data?.documentType!==documentTypes[screen])throw Error('NEWS_DOCUMENT_INVALID');
+     stored.set(screen,{value:data,at:Date.now()});
+     return data;
+    }).finally(()=>{pending.delete(screen);});
+   pending.set(screen,request);
+  }
+  void request.then(data=>{if(mounted)setValue(data);}).catch(()=>{});
+  return()=>{mounted=false;};
+ },[screen,active]);
+ return value as Publications[K]|undefined;
+}
+
+function recent(stamp:string){
+ const age=Date.now()-Date.parse(stamp);
+ return age>=0&&age<=ageLimit;
+}
+const neutralText=(text:string)=>text.replace(/買進/g,'購入').replace(/賣出/g,'出售').replace(/停損/g,'風險界線')
+ .replace(/停利/g,'獲利風險').replace(/目標價/g,'估值預期');
+function stampText(stamp:string){
+ const date=new Date(stamp);
+ return Number.isFinite(date.getTime())?dateFormat.format(date):'';
+}
+function sourceLink(value:string){
+ try{
+  const url=new URL(value);
+  return url.protocol==='https:'&&!url.username&&!url.password?url.href:null;
+ }catch{return null;}
+}
+
+function Sources({item,all=false}:{item:BriefItem;all?:boolean}){
+ const sources=(item.sources||[]).slice(0,all?6:1);
+ return <div className="news-brief-sources">{sources.map((source,i)=>{
+  const href=sourceLink(source.url);
+  return href?<a key={i} href={href} target="_blank" rel="noopener noreferrer">{neutralText(source.name)} ↗</a>:null;
+ })}</div>;
+}
+
+export function StockNewsVerification({symbol,active=true}:{symbol:string;active?:boolean}){
+ const data=usePublication('news',active);
+ const events=(data?.bySymbol?.[symbol]||[]).flatMap(id=>{
+  const event=data?.events?.[id];
+  return event&&recent(event.publishedAt)?[event]:[];
+ });
+ const reportCount=events.reduce((sum,event)=>sum+event.reportCount,0);
+ return <section className="panel news-brief-panel" aria-label="近 7 日消息查證">
+  <div className="panel-head"><h2>近 7 日消息查證</h2>{events.length>0&&<span>{events.length} 件 · {reportCount} 則報導</span>}</div>
+  {events.length?<ul className="news-brief-list">{events.map(item=><li key={item.id}>
+   <div className="news-brief-meta"><time dateTime={item.publishedAt}>{stampText(item.publishedAt)}</time>
+    <span className="news-brief-tag" data-tone={item.importance==='高'?'warm':'muted'}>{item.importance}</span>
+    <span className="news-brief-tag" data-tone={item.verification==='官方'?'positive':item.verification==='未證實'?'warm':'neutral'}>{item.verification}</span>
+    {item.sentiment!=='中性'&&<span className="news-brief-tag" data-tone={item.sentiment==='利多'?'warm':'cool'}>{item.sentiment}</span>}
+   </div>
+   <strong>{neutralText(item.title)}</strong>
+   {item.summary!==item.title&&<p>{neutralText(item.summary)}</p>}
+   <Sources item={item}/>
+   {item.reportCount>1&&<details className="news-brief-more"><summary>（另 {item.reportCount-1} 則報導）</summary><Sources item={{...item,sources:item.sources.slice(1)}} all/></details>}
+  </li>)}</ul>:<p className="news-brief-empty">近 7 日暫無相關新聞與重訊</p>}
+ </section>;
+}
+
+function BriefLines({items,empty}:{items:BriefItem[];empty:string}){
+ return items.length?<ul className="news-brief-list">{items.map(item=><li key={item.id}>
+  <div className="news-brief-meta"><span className="news-brief-tag" data-tone={item.verification==='未證實'?'warm':'neutral'}>{item.verification}</span>
+   <time dateTime={item.publishedAt}>{stampText(item.publishedAt)}</time>
+  </div>
+  <p>{neutralText(item.summary)}</p><Sources item={item}/>
+ </li>)}</ul>:<p className="news-brief-empty">{empty}</p>;
+}
+
+export function DailyNewsBriefing({watch,onPick}:{watch:string[];onPick:(symbol:string)=>void}){
+ const report=usePublication('briefing');
+ if(!report||!recent(report.generatedAt))return <section className="td-card news-brief-panel">
+  <div className="td-card-heading"><h2>每日 AI 簡報</h2></div><p className="news-brief-empty">最新簡報尚未發布。</p>
+ </section>;
+ const updates=report.stockUpdates||{},watchSet=new Set(watch);
+ const stockRows=Object.entries(updates).flatMap(([symbol,items])=>/^\d{4,6}[A-Z]?$/.test(symbol)&&Array.isArray(items)
+  ?[[symbol,items.filter(item=>recent(item.publishedAt))] as const]:[]).filter(([,items])=>items.length);
+ const watched=stockRows.filter(([symbol])=>watchSet.has(symbol));
+ const popular=stockRows.filter(([symbol])=>!watchSet.has(symbol)).sort((a,b)=>
+  b[1].reduce((sum,item)=>sum+item.reportCount,0)-a[1].reduce((sum,item)=>sum+item.reportCount,0)).slice(0,5);
+ const sections=[
+  ['今日重點',report.highlights,'本期暫無官方或多方報導重點。'],
+  ['產業與國際',report.industryMacro,'本期暫無產業與國際重點。'],
+  ['待查證',report.unverified,'本期沒有列入待查證的消息。'],
+ ] as const;
+ return <section className="td-card news-brief-panel" aria-label="每日 AI 簡報">
+  <div className="td-card-heading"><h2>每日 AI 簡報</h2><span className="news-brief-tag" data-tone="neutral">{report.aiAssisted?'AI 協助整理':'規則摘要'}</span></div>
+  <p className="news-brief-date">消息日 {report.briefingDate} · 行情日 {report.targetTradeDate} · {stampText(report.generatedAt)} 更新</p>
+  <section><h3>{sections[0][0]}</h3><BriefLines items={sections[0][1]||[]} empty={sections[0][2]}/></section>
+  <section><h3>自選股動態</h3>
+   {!watched.length&&<p className="news-brief-empty">{watch.length?'本期簡報暫無自選股相關消息。':'加入自選股後，相關動態會顯示在這裡。'}</p>}
+   {watched.map(([symbol,items])=><section key={symbol} className="news-brief-stock"><button type="button" onClick={()=>onPick(symbol)}>{chineseStockName(symbol)} {symbol} ↗</button>
+    <BriefLines items={[...items].sort((a,b)=>Number(a.verification==='未證實')-Number(b.verification==='未證實'))} empty=""/>
+   </section>)}
+   {popular.length>0&&<details className="news-brief-more"><summary>其他個股動態</summary>{popular.map(([symbol,items])=><section key={symbol} className="news-brief-stock">
+    <button type="button" onClick={()=>onPick(symbol)}>{chineseStockName(symbol)} {symbol} ↗</button><BriefLines items={items.slice(0,1)} empty=""/>
+   </section>)}</details>}
+  </section>
+  {sections.slice(1).map(([label,items,empty])=><section key={label}><h3>{label}</h3><BriefLines items={items||[]} empty={empty}/></section>)}
+  <section><h3>明日觀察</h3>{report.tomorrowWatch?.length?<ul className="news-brief-watch">{report.tomorrowWatch.map(text=><li key={text}>{neutralText(text)}</li>)}</ul>:<p className="news-brief-empty">本期暫無後續觀察項目。</p>}</section>
+ </section>;
+}

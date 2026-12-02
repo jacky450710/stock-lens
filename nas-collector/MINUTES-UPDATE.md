@@ -45,7 +45,7 @@ def get(path, accept='application/vnd.github+json'):
 sha = json.loads(get('git/ref/heads/deploy/pages'))['object']['sha']
 if not re.fullmatch(r'[0-9a-f]{40}', sha):
     raise SystemExit('Invalid GitHub commit SHA')
-for name in ('install-minute-batch.py', 'minute_batch.py', 'MINUTES-UPDATE.md'):
+for name in ('install-minute-batch.py', 'minute_batch.py', 'news_briefing.py', 'MINUTES-UPDATE.md'):
     (dest / name).write_bytes(get('contents/nas-collector/' + name + '?ref=' + sha,
                                  'application/vnd.github.raw+json'))
 print('Downloaded deploy/pages ' + sha, flush=True)
@@ -56,6 +56,7 @@ module_sha=$(sha256sum minute_batch.py)
 docker compose run --rm --no-deps --entrypoint python collector -c \
   'import hashlib, minute_batch, pathlib, sys; sys.exit(hashlib.sha256(pathlib.Path(minute_batch.__file__).read_bytes()).hexdigest() != sys.argv[1])' "${module_sha%% *}"
 sh run.sh minutes-batch --help
+sh run.sh news-briefing --help
 sh run.sh daily-publish --help
 source_sha=$(sha256sum main.py)
 sh run.sh installation-check --expected-source-sha "${source_sha%% *}"
@@ -253,3 +254,11 @@ BFI82U 與 MI_MARGN 的金額統一存為元，融券變動為張。指數成交
 從 `deploy/pages` 更新 `minute_batch.py` 與 `install-minute-batch.py`，執行 `python3 install-minute-batch.py .`、`docker compose build collector`。例如執行 `sh run.sh backfill --max-days 8`，會按各市場最近 8 個交易日檢查官方報價報表與實際列數，並沿用原法人回補。也可指定單日，例如 `sh run.sh quotes --date 2026-11-19`。
 
 上市用帶日期的 TWSE `MI_INDEX`；上櫃的歷史日期用 TPEx `afterTrading/dailyQuotes`，最新日 OpenAPI 回傳錯日或讀取失敗時也可走同一備援。既有官方歷史遇到內容衝突會保留並記錄原因。查看 `data/backfill_status.json` 的 `quotes.remaining` 確認尚缺日期，補齊後執行 `sh run.sh export`。
+
+## 消息查證與每日簡報
+
+按上方一鍵更新流程下載並安裝 `news_briefing.py`、重建收集器映像。安裝器會在既有 Compose 的 collector 環境加入 `GEMINI_API_KEY: ${GEMINI_API_KEY:-}`，並保留 512 MB 的 /tmp、1,024 MB 記憶體上限及 SQLite 暫存位置。要啟用 Gemini，將自有金鑰設定於 NAS 安裝目錄的 `.env`，並限制該檔權限為 `600`。金鑰缺少、模型未提供或呼叫失敗時，簡報自動使用規則摘要。
+
+在既有 NAS 目錄執行 `sh run.sh news-briefing`。可用 DSM 任務排程器每日執行，例如台北時間 19:00。這個任務不開啟或鎖定行情 SQLite，也不加入原行情、分 K 或盤後任務。來源保留最近七日；Gemini 使用 Flash 模型分批處理新事件，每次最多送出 96 件，其餘仍有規則摘要。多方報導依可辨認的不同原始媒體計數。
+
+輸出 `data/news_latest.json` 及 `data/briefing_latest.json`，獨立任務執行完畢會原子複製各檔至既有 `r2-sync/`。之後的 `sh run.sh export` 也會補交接已完成的檔案，不會重新抓取新聞。確認既有 Cloud Sync 工作已將兩份檔案同步至 R2 根目錄後，兩站即可讀取。無需調整行情 manifest 或原始歷史資料。

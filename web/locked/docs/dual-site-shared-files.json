@@ -50,6 +50,8 @@
     "components/stock/nas-anomaly-ranking.tsx",
     "components/stock/nas-fund-flow-map.tsx",
     "components/stock/otc-fallback-panels.tsx",
+    "components/stock/news-briefing.css",
+    "components/stock/news-briefing.tsx",
     "components/stock/pattern-panel.tsx",
     "components/stock/peer-pe-reference.tsx",
     "components/stock/premarket-brief.css",

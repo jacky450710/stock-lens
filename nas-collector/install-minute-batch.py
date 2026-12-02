@@ -3,6 +3,7 @@
 import ast
 import os
 import pathlib
+import re
 import shutil
 import sys
 import tempfile
@@ -17,6 +18,9 @@ def install(base):
     docker = base/'Dockerfile'
     module = base/'minute_batch.py'
     run = base/'run.sh'
+    compose = base/'docker-compose.yml'
+    ignore = base/'.gitignore'
+    news = base/'news_briefing.py'
     source = pathlib.Path(__file__).resolve().with_name(module.name)
     text = main.read_text(encoding='utf-8')
 
@@ -308,12 +312,45 @@ def install(base):
         replace(r'(?:institutional|minutes)/(TWSE|TPEx)/[1-9]\d\.json|daily/(TWSE|TPEx)/(?:00|[1-9]\d)\.json|(?:minutes_latest|etfs_latest|market_chips_latest)\.json',
                 r'(?:institutional|minutes|fundamentals)/(TWSE|TPEx)/[1-9]\d\.json|daily/(TWSE|TPEx)/(?:00|[1-9]\d)\.json|(?:minutes_latest|etfs_latest|market_chips_latest|fundamentals_summary)\.json', count=4)
 
+    if "sub.add_parser('news-briefing')" not in text:
+        replace("sub.add_parser('premarket');", "sub.add_parser('news-briefing');sub.add_parser('premarket');")
+        replace("    if args.command=='premarket':",
+                "    if args.command=='news-briefing':\n"
+                "        import news_briefing\n"
+                "        result=news_briefing.collect(cfg,base,globals());print(json.dumps(result,ensure_ascii=False));return result\n"
+                "    if args.command=='premarket':")
+
+    compose_text = compose.read_text(encoding='utf-8')
+    start = compose_text.index('  collector:\n')
+    next_service = re.search(r'^  [\w-]+:\s*$', compose_text[start+len('  collector:\n'):], re.M)
+    end = start+len('  collector:\n')+next_service.start() if next_service else len(compose_text)
+    service = compose_text[start:end]
+    def compose_line(pattern, line, anchor=None):
+        nonlocal service
+        service, count = re.subn(pattern, lambda _: line, service, flags=re.M)
+        if count == 0 and anchor and service.count(anchor) == 1:
+            service = service.replace(anchor, anchor+'\n'+line)
+        elif count != 1:
+            raise SystemExit('Collector Compose anchor differs; no source was changed.')
+    compose_line(r'^      GEMINI_API_KEY:.*$', '      GEMINI_API_KEY: ${GEMINI_API_KEY:-}', '    environment:')
+    compose_line(r'^      SQLITE_TMPDIR:.*$', '      SQLITE_TMPDIR: /tmp', '    environment:')
+    compose_line(r'^      - /tmp:size=.*$', '      - /tmp:size=512m,mode=1777')
+    compose_line(r'^    mem_limit:.*$', '    mem_limit: 1024m')
+    compose_text = compose_text[:start] + service + compose_text[end:]
+    ignore_text = ignore.read_text(encoding='utf-8') if ignore.exists() else ''
+    if not any(line.strip() in ('/.env', '.env') for line in ignore_text.splitlines()):
+        ignore_text = (ignore_text.rstrip()+'\n' if ignore_text else '') + '.env\n'
+
     docker_text = docker.read_text(encoding='utf-8')
     if 'COPY minute_batch.py /app/minute_batch.py' not in docker_text:
         needle = 'COPY main.py /app/main.py'
         if docker_text.count(needle) != 1:
             raise SystemExit('Dockerfile COPY main.py anchor missing; no source was changed.')
         docker_text = docker_text.replace(needle, needle + '\nCOPY minute_batch.py /app/minute_batch.py')
+
+    if 'COPY news_briefing.py /app/news_briefing.py' not in docker_text:
+        docker_text = docker_text.replace('COPY minute_batch.py /app/minute_batch.py',
+                                          'COPY minute_batch.py /app/minute_batch.py\nCOPY news_briefing.py /app/news_briefing.py')
 
     run_text = run.read_text(encoding='utf-8')
     if '--premarket-handoff' not in run_text:
@@ -356,14 +393,33 @@ def install(base):
             '      fundamentals) python3 minute_batch.py --fundamentals-handoff config.json >> data/collector.log 2>&1 ;;\n'
             '    esac')
 
+    if 'news_briefing.py --handoff' not in run_text:
+        command = 'exec docker compose run --rm --no-deps collector "$@" >> data/collector.log 2>&1'
+        if run_text.count(command) != 1:
+            raise SystemExit('run.sh news entry differs; no source was changed.')
+        run_text = run_text.replace(command,
+            'if [ "${1:-}" = news-briefing ]; then\n'
+            '  docker compose run --rm --no-deps collector "$@" >> data/collector.log 2>&1\n'
+            '  for arg in "$@"; do case "$arg" in -h|--help) exit 0 ;; esac; done\n'
+            '  python3 news_briefing.py --handoff config.json >> data/collector.log 2>&1\n'
+            '  exit 0\nfi\n' + command)
+        core_export = '      export|run) python3 minute_batch.py --export-handoff config.json 2>> data/collector.log ;;'
+        if run_text.count(core_export) != 1:
+            raise SystemExit('run.sh export handoff differs; no source was changed.')
+        run_text = run_text.replace(core_export, core_export[:-3]+' && '
+            'python3 news_briefing.py --handoff-if-ready config.json >> data/collector.log 2>&1 ;;')
+
+    news_text = pathlib.Path(__file__).resolve().with_name(news.name).read_text(encoding='utf-8')
+    ast.parse(news_text, filename=str(news))
     module_text = source.read_text(encoding='utf-8')
     ast.parse(text, filename=str(main))
     ast.parse(module_text, filename=str(module))
-    for path in (main, docker, run):
+    for path in (main, docker, run, compose):
         backup = path.with_name(path.name + '.before-minute-batch')
         if not backup.exists():
             shutil.copy2(path, backup)
-    for path, updated in ((module, module_text), (docker, docker_text), (run, run_text), (main, text)):
+    for path, updated in ((module, module_text), (news, news_text), (ignore, ignore_text), (compose, compose_text),
+                          (docker, docker_text), (run, run_text), (main, text)):
         if path.is_file() and path.read_text(encoding='utf-8') == updated:
             continue
         with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=base, delete=False) as temp:
@@ -379,7 +435,7 @@ def install(base):
             finally:
                 if staged.exists():
                     staged.unlink()
-    print('Minute, premarket, fundamentals, cash flows and TAIFEX market chips integration ready. Rebuild the collector image.')
+    print('Minute, premarket, fundamentals, cash flows, TAIFEX market chips and news briefing integration ready. Rebuild the collector image.')
 
 
 if __name__ == '__main__':

@@ -1,3 +1,4 @@
+import {waitUntil} from 'cloudflare:workers';
 import {recordNasRead,type NasReadAttempt} from './nas-read-context';
 import {marketReaderEnvironment} from './site-mode';
 import {validDate,latestCompletedDate} from './data-integrity';
@@ -16,7 +17,12 @@ type Manifest={generationId:string;targetTradeDate:string;quality:{dailyMarketPu
 export class NasReaderError extends Error {
  constructor(public code:string,public path:string,public httpStatus:number|null=null,public attempts:NasReadAttempt[]=[]){super(code);this.name='NasReaderError';}
 }
-export function safePath(path:string){return /^(?:(?:nas-v036\/)?generations\/[A-Za-z0-9_-]{1,64}\/)?(?:(?:etfs_latest|market_chips_latest)\.json|daily\/(?:TWSE|TPEx)\/(?:00|[1-9]\d)\.json)$/.test(path)||/^fundamentals\/(?:TWSE|TPEx)\/[1-9]\d\.json$/.test(path)||/^(?:fundamentals_summary\.json|latest\.json|nas-v036\/(?:latest\.json|manifests\/[A-Za-z0-9_-]{1,64}\.json)|(?:nas-v036\/)?generations\/[A-Za-z0-9_-]{1,64}\/(?:(?:institutional_latest|market_latest|sectors_latest|minutes_latest|premarket_latest|fundamentals_latest)\.json|(?:institutional|minutes)\/(?:TWSE|TPEx)\/[1-9]\d\.json)|(?:institutional_latest|market_latest|sectors_latest|minutes_latest|premarket_latest|fundamentals_latest)\.json|(?:institutional|minutes)\/(?:TWSE|TPEx)\/[1-9]\d\.json)$/.test(path);}
+const newsObjects={news:'news_latest.json',briefing:'briefing_latest.json'} as const;
+export function isNewsScreen(screen:string):screen is keyof typeof newsObjects {
+ return screen==='news'||screen==='briefing';
+}
+const newsPath=(path:string)=>path==='news_latest.json'||path==='briefing_latest.json';
+export function safePath(path:string){return newsPath(path)||/^(?:(?:nas-v036\/)?generations\/[A-Za-z0-9_-]{1,64}\/)?(?:(?:etfs_latest|market_chips_latest)\.json|daily\/(?:TWSE|TPEx)\/(?:00|[1-9]\d)\.json)$/.test(path)||/^fundamentals\/(?:TWSE|TPEx)\/[1-9]\d\.json$/.test(path)||/^(?:fundamentals_summary\.json|latest\.json|nas-v036\/(?:latest\.json|manifests\/[A-Za-z0-9_-]{1,64}\.json)|(?:nas-v036\/)?generations\/[A-Za-z0-9_-]{1,64}\/(?:(?:institutional_latest|market_latest|sectors_latest|minutes_latest|premarket_latest|fundamentals_latest)\.json|(?:institutional|minutes)\/(?:TWSE|TPEx)\/[1-9]\d\.json)|(?:institutional_latest|market_latest|sectors_latest|minutes_latest|premarket_latest|fundamentals_latest)\.json|(?:institutional|minutes)\/(?:TWSE|TPEx)\/[1-9]\d\.json)$/.test(path);}
 const groups:Group[]=['foreign','trust','dealer','total'];
 const encoder=new TextEncoder();
 const hex=(b:ArrayBuffer)=>Array.from(new Uint8Array(b),n=>n.toString(16).padStart(2,'0')).join('');
@@ -27,6 +33,7 @@ export const nasR2Configured=(e:Record<string,unknown>)=>!!(e.STOCK_LENS_R2&&typ
 type ObjectReadOptions={method?:'GET'|'HEAD';onResponse?:(path:string,response:Response)=>void;selectBody?:(body:ReadableStream<Uint8Array>)=>Promise<Uint8Array>};
 function maxObjectBytes(path:string){
  const name=path.split('/').at(-1);
+ if(newsPath(path))return 2_000_000;
  if(name==='market_chips_latest.json'||name==='premarket_latest.json')return 256_000;
  return name==='fundamentals_latest.json'?18_000_000:4_000_000;
 }
@@ -42,7 +49,7 @@ async function bindingResponse(binding:any,path:string,head:boolean){
 }
 function edgeObject(path:string,config:{account:string;bucket:string},mode:unknown,cacheAlias:boolean){
  const immutable=/^(?:nas-v036\/)?generations\//.test(path)||path.startsWith('nas-v036/manifests/');
- const alias=/^(?:fundamentals|minutes)\//.test(path);
+ const alias=newsPath(path)||/^(?:fundamentals|minutes)\//.test(path);
  if(!immutable&&!(cacheAlias&&alias))return;
  if(mode!=='locked'&&mode!=='unlocked')return;
  const cache=(globalThis.caches as CacheStorage&{default?:Cache}|undefined)?.default;
@@ -125,15 +132,62 @@ export function createNasObjectReader(config:{account:string;bucket:string;acces
    try{return await Promise.race([read(),new Promise<Uint8Array>((_,reject)=>{timer=setTimeout(()=>reject(new NasReaderError('R2_TIMEOUT',path)),options.timeoutMs??6000);})]);}
    finally{clearTimeout(timer);}
   }
+  const response=await signedObjectResponse(path,config,transport,options);
+  return consumeObject(path,response,options,edge);
+ };
+}
+type NasObjectConfig={account:string;bucket:string;accessKey:string;secretKey:string};
+async function signedObjectResponse(path:string,config:NasObjectConfig,transport:typeof fetch,
+ options:ObjectReadOptions&{timeoutMs?:number;listManifests?:boolean}={}) {
   const url=new URL(`https://${config.account}.r2.cloudflarestorage.com/${config.bucket}/${path}`),stamp=new Date().toISOString().replace(/[:-]|\.\d{3}/g,''),date=stamp.slice(0,8),scope=`${date}/auto/s3/aws4_request`,empty=await nasHash(new Uint8Array());
   const query=options.listManifests?'list-type=2&max-keys=1000&prefix=nas-v036%2Fmanifests%2F':'';if(query)url.search=query;
-  const method=options.method==='HEAD'?'HEAD':'GET';
+  const method=options.method??'GET';
   const headers=`host:${url.host}\nx-amz-content-sha256:${empty}\nx-amz-date:${stamp}\n`,signed='host;x-amz-content-sha256;x-amz-date',canonical=`${method}\n${url.pathname}\n${query}\n${headers}\n${signed}\n${empty}`;
   const kd=await hmac(encoder.encode('AWS4'+config.secretKey),date),kr=await hmac(kd,'auto'),ks=await hmac(kr,'s3'),key=await hmac(ks,'aws4_request'),signature=hex((await hmac(key,`AWS4-HMAC-SHA256\n${stamp}\n${scope}\n${await nasHash(encoder.encode(canonical))}`)).buffer as ArrayBuffer);
   const response=await transport(url,{method,cache:'no-store',redirect:'manual',signal:AbortSignal.timeout(options.timeoutMs??5000),headers:{'x-amz-date':stamp,'x-amz-content-sha256':empty,Authorization:`AWS4-HMAC-SHA256 Credential=${config.accessKey}/${scope}, SignedHeaders=${signed}, Signature=${signature}`}});
   if(!response.ok){options.onResponse?.(path,response);await response.body?.cancel().catch(()=>{});throw new NasReaderError(response.status===404?'R2_NOT_FOUND':response.status===403?'R2_FORBIDDEN':response.status===429?'R2_RATE_LIMITED':'R2_HTTP_'+response.status,path,response.status);}
-  return consumeObject(path,response,options,edge);
- };
+  return response;
+}
+function newsReaderConfig(env:ReturnType<typeof marketReaderEnvironment>):NasObjectConfig {
+ return {account:'f3daff96c8ef17ca3dc70c3ef051546e',bucket:'stock-lens-private',
+  accessKey:String(env.R2_ACCESS_KEY_ID||''),secretKey:String(env.R2_SECRET_ACCESS_KEY||'')};
+}
+/** Called only after site identity and, for Locked Pages, member admission. */
+export async function publishedNewsResponse(screen:keyof typeof newsObjects){
+ const path=newsObjects[screen],env=marketReaderEnvironment(),config=newsReaderConfig(env);
+ if(!nasR2Configured(env))return Response.json({errorCode:'NEWS_NOT_AVAILABLE'},{status:503,headers:{'Cache-Control':'private, no-store'}});
+ try{
+  const edge=edgeObject(path,config,env.STOCK_LENS_MODE,true);
+  let response=await edge?.cache.match(edge.key).catch(()=>undefined);
+  const hit=!!response;
+  if(!response){
+   if(env.STOCK_LENS_R2){
+    let timer:ReturnType<typeof setTimeout>|undefined;
+    const timeout=new Promise<never>((_,reject)=>{timer=setTimeout(()=>reject(new NasReaderError('R2_TIMEOUT',path)),5000);});
+    try{response=await Promise.race([bindingResponse(env.STOCK_LENS_R2,path,false),timeout]);}
+    finally{clearTimeout(timer);}
+   }else response=await signedObjectResponse(path,config,fetch);
+  }
+  const length=Number(response.headers.get('Content-Length'));
+  if(!response.body||!Number.isSafeInteger(length)||length<1||length>maxObjectBytes(path)){
+   await response.body?.cancel().catch(()=>{});
+   throw new NasReaderError('R2_SIZE_LIMIT',path);
+  }
+  const headers=new Headers({'Content-Type':'application/json; charset=utf-8','X-Content-Type-Options':'nosniff','Cache-Control':'private, no-store'});
+  const etag=response.headers.get('ETag');
+  if(etag)headers.set('ETag',etag);
+  if(edge&&!hit&&!response.headers.has('Content-Encoding')){
+   const copy=response.clone();
+   const cacheHeaders=new Headers(headers);
+   cacheHeaders.set('Cache-Control',`public, max-age=${edge.ttl}`);
+   cacheHeaders.set('Content-Length',String(length));
+   const write=edge.cache.put(edge.key,new Response(copy.body,{headers:cacheHeaders})).catch(()=>{});
+   try{waitUntil(write);}catch{await write;}
+  }
+  return new Response(response.body,{headers});
+ }catch(error){
+  return Response.json({errorCode:'NEWS_NOT_AVAILABLE'},{status:error instanceof NasReaderError&&error.httpStatus===404?404:503,headers:{'Cache-Control':'private, no-store'}});
+ }
 }
 const fail=():never=>{throw Error('NAS_INSTITUTIONAL_CONTRACT_INVALID');};
 function publishedMarginEstimate(value:StockMarginEstimate|undefined,market:string,calendar:string[]){

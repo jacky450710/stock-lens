@@ -1,4 +1,5 @@
 'use client';
+import {DailyNewsBriefing} from './news-briefing';
 import {IndexMarket,homeOfficialForeign,listedIndexQuote,useHomeIndexData} from './index-market';
 import {PremarketBrief} from './premarket-brief';
 import {useCallback,useEffect,useMemo,useState,type ReactNode} from 'react';
@@ -35,7 +36,7 @@ export function TodayMarketNumbers({index,foreign,quoteDate,loadingIndex=false}:
   <p className="td-foreign-value">外資（上市官方）{foreign&&quoteDate&&foreign.date!==quoteDate&&` · ${foreign.date.slice(5).replace('-','/')}`} <b className={direction(foreign?.amount??null)}>{foreign?money(foreign.amount):'—'}</b></p>
  </>;
 }
-export function TodayDashboard({onAnalyze,onRanking,marketSnapshot,sourceNotice}:{sourceNotice?:ReactNode;onAnalyze:(symbol:string)=>void;onRanking:()=>void;marketSnapshot?:unknown}){
+export function TodayDashboard({onAnalyze,onRanking,marketSnapshot,sourceNotice,watch}:{watch:string[];sourceNotice?:ReactNode;onAnalyze:(symbol:string)=>void;onRanking:()=>void;marketSnapshot?:unknown}){
  const [cached,setCached]=useState<{snapshot:TodaySnapshot;stocks:TodayStock[]}|null>(null);
  const analytics=useNasAnalytics(),{snapshot,stocks,loading,loaded,total,error:failure}=analytics;
  const [period,setPeriod]=useState<1|5>(1),[replay,setReplay]=useState(false),[sector,setSector]=useState(''),[drawer,setDrawer]=useState('');
@@ -152,6 +153,7 @@ export function TodayDashboard({onAnalyze,onRanking,marketSnapshot,sourceNotice}
    </section>
    <button className="td-replay-entry" onClick={()=>{setSector('');setReplay(true);}}><span><b>板塊資金輪動回放</b><small>近 20 個交易日，資金怎麼移動</small></span><ArrowRight size={20}/></button>
    <InstitutionalSignals snapshot={enriched} stocks={facts} onPick={onAnalyze}/>
+   <DailyNewsBriefing watch={watch} onPick={onAnalyze}/>
   </>
   {drawer&&enriched&&<TodaySectorDrawer snapshot={enriched} stocks={facts} name={drawer} onClose={()=>setDrawer('')} onPick={onAnalyze} onReplay={()=>{setSector(drawer);setReplay(true);}}/>}
   {replay&&enriched&&<SectorRotationPlayback onPick={onAnalyze} snapshot={enriched} stocks={facts} loading={loading} initialSector={sector} onClose={()=>setReplay(false)}/>}
