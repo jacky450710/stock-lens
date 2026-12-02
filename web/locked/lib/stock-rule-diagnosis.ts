@@ -53,7 +53,7 @@ function entryPlan(bars:Bar[],supportLevels:Level[],resistanceLevels:Level[],vol
  const recovered=!!ma5&&last.low<=ma5||prior.close<bars.at(-3)!.close||prior.low<bars.at(-3)!.low;
  const breakout=red(last)&&last.close>priorHigh&&volume!==null&&volume>=TRADE_RULES.volumeRatio;
  const pullback=red(last)&&recovered&&last.close>prior.high;
- const setup=breakout?'突破關鍵 K':pullback?'回後買上漲':'等待回後轉強或突破';
+ const setup=breakout?'突破關鍵 K':pullback?'回檔後轉強':'等待回後轉強或突破';
  const threshold=breakout?priorHigh:prior.high;
  const etf=symbol.startsWith('00');
  const entry=roundPrice(threshold+tick(threshold,etf),'up',etf);
@@ -76,10 +76,10 @@ function entryPlan(bars:Bar[],supportLevels:Level[],resistanceLevels:Level[],vol
  return {setup,triggered:breakout||pullback,entryRange,stop,stopBasis:stop!==null?base?.label:null,
   target:validTarget,targetBasis:validTarget!==null?targetLevel?.label:null,rr,noChase,
   nearEntry:entryRange!==null&&marketPrice>=entryRange[0]&&marketPrice<=entryRange[1],
-  reason:noChase?'勿追高。現價已離開可接受買進區，或潛在賺賠比低於 1.5 倍。':
-  !riskOK?'結構停損離進場價超過 7% 或無有效支撐，先等待。':
+  reason:noChase?'勿追高。現價已離開觀察區，或潛在賺賠比低於 1.5 倍。':
+  !riskOK?'防守點距觀察價超過 7% 或無有效支撐，先等待。':
   validTarget===null?'上方尚無可核對的第一目標價。':
-  !entryRange?'現有點位無法同時符合停損上限與 1.5 倍賺賠比。':
+  !entryRange?'現有點位無法同時符合防守距離上限與 1.5 倍賺賠比。':
   !breakout&&!pullback?'等待已收盤紅 K 確認轉強。':
   marketPrice<entryRange[0]?'現價低於觸發價，等待重新站上。':'觀察收盤能否持續守住觸發價。'};
 }
@@ -163,7 +163,7 @@ export function stockRuleDiagnosis(input:DailyBar[],symbol:string,quote?:{price:
  const redBreak=!!lastRed&&last.close<midpoint(lastRed.bar);
  const highReversal=candle.bearish||result.formations.m.confirmed;
  const enough=bars.length>=20;
- const holding=!enough?null:broken.some(row=>row.period===20)||redBreak?'停損':broken.length||highReversal?'減碼':'續抱';
+ const holding=!enough?null:broken.some(row=>row.period===20)||redBreak?'破線警戒':broken.length||highReversal?'減碼警戒':'續抱觀察';
  const shortLines=mas.filter(row=>row.period!==60);
  const defense=shortLines.map(row=>({label:`MA${row.period}`,price:row.ma!,broken:last.close<row.ma!}));
  if(lastRed)defense.push({label:'大量長紅 ½',price:midpoint(lastRed.bar),broken:redBreak});
@@ -171,8 +171,8 @@ export function stockRuleDiagnosis(input:DailyBar[],symbol:string,quote?:{price:
   ...(lastRed?[{label:'大量長紅低點',price:lastRed.bar.low}]:[])],last.close,true);
  const ma20=mas.find(row=>row.period===20)?.ma;
  const plan=enough?entryPlan(bars,supports,resistances,volume,mas[0]?.ma??null,spot,symbol):null;
- const buying=!plan?null:(ma20!=null&&last.close<ma20&&score<0)||score<=-3?'偏空避開':
+ const buying=!plan?null:(ma20!=null&&last.close<ma20&&score<0)||score<=-3?'保守看待':
   plan.triggered&&plan.nearEntry&&!plan.noChase&&!highReversal&&score>0&&ma20!=null&&last.close>=ma20&&
-  plan.rr!==null&&plan.rr>=minRewardRisk?'買進':'觀望';
+  plan.rr!==null&&plan.rr>=minRewardRisk?'偏多關注':'觀望';
  return {bars:bars.length,date:last.date,spot,spotDate,checks,score,support,resistance,plan,buying,holding,defense,trailing,highReversal};
 }

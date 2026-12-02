@@ -16,7 +16,7 @@ export function StockRuleDiagnosis({symbol,bars=empty,quotePrice,quoteDate}:{
   [bars,symbol,quotePrice,quoteDate]);
  const price=(value:number|null|undefined)=>formatPrice(value,symbol);
  const action=held?result?.holding:result?.buying;
- const tone=action==='買進'||action==='續抱'?'bullish':action==='停損'||action==='減碼'||action==='偏空避開'?'bearish':'neutral';
+ const tone=action==='偏多關注'||action==='續抱觀察'?'bullish':action==='破線警戒'||action==='減碼警戒'||action==='保守看待'?'bearish':'neutral';
  const costValue=Number(cost),gain=result&&Number.isFinite(costValue)&&costValue>0?(result.spot/costValue-1)*100:null;
  const trailingActive=gain!==null&&gain>=7;
  const plan=result?.plan;
@@ -41,8 +41,8 @@ export function StockRuleDiagnosis({symbol,bars=empty,quotePrice,quoteDate}:{
    {!held&&plan&&<>
     <h3>{plan.setup}</h3>
     <dl className="stock-rule-metrics">
-     {plan.entryRange&&<div><dt>買進區間</dt><dd>{price(plan.entryRange[0])}～{price(plan.entryRange[1])}</dd></div>}
-     {plan.stop!==null&&<div><dt>停損參考</dt><dd>{price(plan.stop)}</dd>{plan.stopBasis&&<small>{plan.stopBasis}下一檔</small>}</div>}
+     {plan.entryRange&&<div><dt>觀察區間</dt><dd>{price(plan.entryRange[0])}～{price(plan.entryRange[1])}</dd></div>}
+     {plan.stop!==null&&<div><dt>防守參考</dt><dd>{price(plan.stop)}</dd>{plan.stopBasis&&<small>{plan.stopBasis}下一檔</small>}</div>}
      {plan.target!==null&&<div><dt>第一目標</dt><dd>{price(plan.target)}</dd>{plan.targetBasis&&<small>{plan.targetBasis}</small>}</div>}
      {plan.rr!==null&&<div><dt>現價潛在賺賠比</dt><dd>{plan.rr.toFixed(2)} 倍</dd></div>}
     </dl>
@@ -54,12 +54,12 @@ export function StockRuleDiagnosis({symbol,bars=empty,quotePrice,quoteDate}:{
       {line.label} <b>{price(line.price)}</b> · {line.broken?'失守':'守穩'}
      </li>)}
     </ul>}
-    {result.highReversal&&<p className="stock-rule-note" data-tone="bearish">已出現高檔變盤訊號，留意減碼。</p>}
+    {result.highReversal&&<p className="stock-rule-note" data-tone="bearish">已出現高檔變盤訊號，留意防守價位。</p>}
     <div className="stock-rule-cost">
      <label>持有成本（選填）<input type="number" min="0" step="any" inputMode="decimal" value={cost} onChange={event=>setCost(event.target.value)} placeholder="元"/></label>
      {gain!==null&&Number.isFinite(gain)&&<b>現價損益 {gain>0?'+':''}{gain.toFixed(2)}%</b>}
     </div>
-    <p className="stock-rule-note">獲利達 7% 以上改以 5／10／20 日線或大量 K 低點設移動停利。
+    <p className="stock-rule-note">獲利達 7% 以上改以 5／10／20 日線或大量 K 低點設移動防守。
      {trailingActive&&result.trailing&&` 目前可參考 ${result.trailing.label} ${price(result.trailing.price)}。`}
     </p>
    </>}

@@ -16,7 +16,7 @@ const tone=(value:number|null|undefined)=>!value?'':value>0?'red':'green';
 
 type Inputs=Parameters<typeof growthValuation>[0];
 type Props={symbol:string;market:string;active:boolean;requestScope:string;pb?:number|null;
- quotes:readonly PeerClose[];flows:Inputs['flows'];bars:Inputs['bars'];reratingTag?:boolean;
+ quotes:readonly PeerClose[];flows:Inputs['flows'];bars:Inputs['bars'];
  report:FinancialReport|null;revenue:readonly ForecastRevenue[];capital?:number|null;shares?:number|null;cashFlow:CashFlowSummary|null;
  daily?:{provider?:string;canonical?:boolean;quoteType?:string;hasTrade?:boolean;date:string;close:number}|null};
 
@@ -30,7 +30,7 @@ function Metric({label,value,detail}:{label:string;value:ReactNode;detail?:React
  return <div><dt>{label}</dt><dd>{value}</dd>{detail&&<small>{detail}</small>}</div>;
 }
 
-export function StockProfitForecast({symbol,market,active,requestScope,pb,quotes,flows,bars,report,revenue,capital,shares,cashFlow,daily,reratingTag=false}:Props){
+export function StockProfitForecast({symbol,market,active,requestScope,pb,quotes,flows,bars,report,revenue,capital,shares,cashFlow,daily}:Props){
  const uid=useId();
  const marketCode=market==='上櫃'?'TPEx':'TWSE';
  const snapshot=quotes.find(quote=>quote.symbol===symbol&&quote.market===marketCode&&quote.close!==null&&quote.close>0);
@@ -42,7 +42,7 @@ export function StockProfitForecast({symbol,market,active,requestScope,pb,quotes
  const [published,setPublished]=useState<{date:string;value:GrowthValuationInputs}|null>(null);
  const external=published?.date===quoteDate?published.value:null;
  const [selectedGroup,setSelectedGroup]=useState<GrowthScenarioGroup|null>(null);
- const [scenario,setScenario]=useState<GrowthScenario>('base'),[rerating,setRerating]=useState<boolean|null>(null);
+ const [scenario,setScenario]=useState<GrowthScenario>('base');
  useEffect(()=>{
   if(!active)return;
   const controller=new AbortController(),{signal}=controller;
@@ -62,16 +62,14 @@ export function StockProfitForecast({symbol,market,active,requestScope,pb,quotes
  const expansion=capitalExpansion(cashFlow,capital,forecastDate);
  const book=report?.bps,calculatedPb=pb==null&&close!=null&&close>0&&book!=null&&book>0?close/book:null;
  const group=selectedGroup??(base.sixMonthYoY!==null||base.cagr!==null?'momentum':'preset');
- const rerated=rerating??reratingTag;
  const {recent,estimate,year,cumulativeYoY,cumulativeYoYApproximate,sixMonthYoY,sixMonthApproximate,cagr,grossRising,redLight,peWarning,revenueForecast,margins}=base;
- const valuation=growthValuation({base,report,close,asOf,external,quotes,group,scenario,rerated,bars:external?.bars?.length&&(!bars.length||external.bars.at(-1)!.date>=bars.at(-1)!.date)?external.bars:bars,flows});
- const {scenarios,ready,rate,category,currentPE,nextPE,peerMedian,peers,history,floor,ceiling,targets,position,pegGrowth,peg,pegValue,pegLabel,useCagrForPeg,chips,distribution}=valuation;
- const reference=targets?.stress??targets?.next??targets?.current;
+ const valuation=growthValuation({base,report,close,asOf,external,quotes,group,scenario,bars:external?.bars?.length&&(!bars.length||external.bars.at(-1)!.date>=bars.at(-1)!.date)?external.bars:bars,flows});
+ const {scenarios,ready,rate,category,currentPE,nextPE,pegGrowth,peg,pegValue,pegLabel,useCagrForPeg,chips,distribution}=valuation;
  const latest=recent.at(-1);
  return <section className="fund-card fund-forecast" aria-labelledby={uid}>
   <div className="fund-heading"><h2 id={uid}>未來獲利預估</h2>{report&&<span>財報 {financialPeriodLabel(report.period)}</span>}</div>
   <Step number={0} title="營收與 PE 快篩">
-   {redLight&&<p className="growth-alert" data-alert="red">🚨 基本面出現裂痕：累計營收負成長，觸發估值下修與避雷（不以明年 EPS 合理化現價）</p>}
+   {redLight&&<p className="growth-alert" data-alert="red">🚨 累計營收負成長，留意基本面轉弱。</p>}
    {peWarning&&<p className="growth-alert" data-alert="amber">⚠️ PE 估值易失真，建議搭配淨值比（PB）觀察</p>}
    <dl className="fund-forecast-metrics">
     <Metric label="最新單月 YoY" value={<span className={tone(latest?.yoy)}>{pct(latest?.yoy)}</span>} detail={latest?.month}/>
@@ -118,36 +116,8 @@ export function StockProfitForecast({symbol,market,active,requestScope,pb,quotes
    </dl>
   </Step>
 
-  <Step number={3} title="估值區間">
-   <label className="growth-rerating"><input type="checkbox" checked={rerated} onChange={event=>setRerating(event.target.checked)}/>估值重塑情境</label>
-   <dl className="fund-forecast-metrics">
-    <Metric label="Min PE" value={fmt(floor,' 倍')} detail={rerated?'歷史常態高點':'歷史常態低點'}/>
-    <Metric label="Max PE" value={fmt(ceiling,' 倍')} detail={rerated?'同業中位數 × 0.85':'歷史常態高點與同業中位數取低值'}/>
-    <Metric label="同業 Forward PE 中位數" value={fmt(peerMedian,' 倍')}
-     detail={external?.peerGroup?`${external.peerGroup} · ${peers.length} 家有效樣本`:null}/>
-   </dl>
-   <p className="fund-footnote">同業按 {year} 預估 EPS 與同日收盤計算。歷史常態採近 12 季的季末收盤 ÷（當季正 EPS × 4），取第 25～75 百分位。
-    {history&&` 有效樣本 ${history.count} 季，${fmt(history.low)}～${fmt(history.high)} 倍。`}</p>
-   {floor===null||ceiling===null?<p className="fund-footnote">估值區間需要至少 4 季有效歷史與 2 家同業樣本。</p>:
-    ceiling<floor&&<p className="fund-footnote">同業上限低於歷史下限，此情境無可用區間。</p>}
-  </Step>
-
-  <Step number={4} title="目標價與壓力測試">
-   {targets?<dl className="fund-forecast-metrics">
-    <Metric label={year+' 低標／中值／高標'} value={money(targets.current)}/>
-    {targets.next&&<Metric label={year+1+' '+scenarioLabels[scenario]+'目標價'} value={money(targets.next)} detail={redLight?'情境對照，現價以今年壓測判讀':null}/>}
-    {targets.stress&&<Metric label="今年 EPS 下修 15%" value={money(targets.stress)} detail="營收紅燈壓力測試"/>}
-   </dl>:<p className="fund-footnote">需有效 EPS 與估值區間才能試算目標價。</p>}
-  </Step>
-
-  <Step number={5} title="現價位階">
-   {position?<p className="growth-result"><strong className="growth-pill">{position}</strong>
-    <span>{redLight?'對照今年 EPS 下修 15% 目標價':'對照'+(targets?.next?'明年'+scenarioLabels[scenario]+'目標價':'今年目標價')} · 高標 {fmt(reference?.high,' 元')}</span></p>:
-    <p className="fund-footnote">有最新收盤與目標價後即可判讀。</p>}
-  </Step>
-
-  <Step number={6} title="PEG 回推">
-   {redLight?<p className="fund-footnote">營收紅燈期間，現價以今年壓力測試判讀。</p>:
+  <Step number={3} title="PEG 回推">
+   {redLight?<p className="fund-footnote">累計營收負成長時暫停 PEG 回推。</p>:
     <dl className="fund-forecast-metrics">
      <Metric label="PEG" value={fmt(peg)} detail={pegLabel}/>
      <Metric label="成長率 G" value={pct(pegGrowth)} detail={useCagrForPeg?'低基期改採 3 年營收 CAGR':'今年至明年預估 EPS CAGR'}/>
@@ -155,7 +125,7 @@ export function StockProfitForecast({symbol,market,active,requestScope,pb,quotes
     </dl>}
   </Step>
 
-  <Step number={7} title="籌碼避雷">
+  <Step number={4} title="籌碼避雷">
    {distribution&&<p className="growth-alert" data-alert="red">高檔出貨訊號：建議觀望／逢高減碼</p>}
    <dl className="fund-forecast-metrics">
     <Metric label="5 日外資" value={<span className={tone(chips.sums?.foreign)}>{sharesToLots(chips.sums?.foreign)}</span>}/>

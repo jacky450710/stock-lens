@@ -25,7 +25,6 @@ const monthIndex=(value:string)=>Number(value.slice(0,4))*12+Number(value.slice(
 const monthLabel=(index:number)=>`${Math.floor(index/12)}-${String(index%12+1).padStart(2,'0')}`;
 const monthValid=(month:string)=>/^\d{4}-(0[1-9]|1[0-2])$/.test(month);
 const growth=(latest:unknown,previous:unknown)=>finite(latest)&&positive(previous)?100*(latest-previous)/previous:null;
-const scaled=(range:ForecastRange,factor:number)=>({low:range.low*factor,mid:range.mid*factor,high:range.high*factor});
 export const FORECAST_GROWTH_BOUNDS={min:-30,max:50};
 export const GROWTH_VALUATION_DATASET='growth-valuation';
 
@@ -201,9 +200,9 @@ function chipSignal(bars:readonly ForecastBar[],flows:readonly ForecastFlow[],as
   ...(breakdown?['跌破 5 日均價，成交量達前 4 日均量 1.5 倍']:[])]};
 }
 
-export function growthValuation({base,report,close,asOf,external,quotes,group,scenario,rerated,bars,flows}:{
+export function growthValuation({base,report,close,asOf,external,quotes,group,scenario,bars,flows}:{
  base:ReturnType<typeof stockProfitForecast>;report?:FinancialReport|null;close?:number|null;asOf:string;
- external?:GrowthValuationInputs|null;quotes:readonly PeerClose[];group:GrowthScenarioGroup;scenario:GrowthScenario;rerated:boolean;
+ external?:GrowthValuationInputs|null;quotes:readonly PeerClose[];group:GrowthScenarioGroup;scenario:GrowthScenario;
  bars:readonly ForecastBar[];flows:readonly ForecastFlow[];
 }){
  const {year,estimate,sixMonthYoY,cagr,redLight}=base;
@@ -233,14 +232,8 @@ export function growthValuation({base,report,close,asOf,external,quotes,group,sc
  }).sort((a,b)=>a.pe-b.pe);
  const peerMedian=peers.length>=2?percentile(peers.map(row=>row.pe),.5):null;
  const history=historicalRange(report,external?.closes||[]);
- const floor=history?(rerated?history.high:history.low):null;
- const ceiling=history&&peerMedian!==null?(rerated?peerMedian*.85:Math.min(history.high,peerMedian)):null;
- const multiples=floor!==null&&ceiling!==null&&ceiling>=floor?{low:floor,mid:(floor+ceiling)/2,high:ceiling}:null;
- const targets=currentValid&&multiples?{current:scaled(multiples,eps),next:positive(next)?scaled(multiples,next):null,
-  stress:redLight?scaled(multiples,eps*.85):null}:null;
- const reference=targets?.stress??targets?.next??targets?.current;
- const position=price!==null&&reference?(price<reference.low?'低估':price<reference.mid?'合理偏低':price<=reference.high?'合理反映':
-  price<=reference.high*1.2?'樂觀':'極度樂觀'):null;
+ // Keep the normal peer-capped ceiling as an input to the chip risk signal.
+ const ceiling=history&&peerMedian!==null?Math.min(history.high,peerMedian):null;
 
  const useCagrForPeg=rate!==null&&rate>100;
  const pegGrowth=useCagrForPeg?cagr:rate;
@@ -249,7 +242,6 @@ export function growthValuation({base,report,close,asOf,external,quotes,group,sc
  const pegLabel=peg===null?null:peg<.8?'低估':peg<=1.2?'合理':'高估';
  const chips=chipSignal(bars,flows,asOf,price);
  const referencePE=redLight&&currentPE!==null?currentPE/.85:nextPE??currentPE;
- const distribution=referencePE!==null&&multiples!==null&&referencePE>multiples.high&&chips.reasons.length>0;
- return {scenarios,next,ready,rate,category,currentPE,nextPE,peerMedian,peers,history,floor,ceiling,multiples,
-  targets,position,pegGrowth,useCagrForPeg,peg,pegValue,pegLabel,chips,distribution};
+ const distribution=referencePE!==null&&history!==null&&ceiling!==null&&ceiling>=history.low&&referencePE>ceiling&&chips.reasons.length>0;
+ return {scenarios,ready,rate,category,currentPE,nextPE,pegGrowth,useCagrForPeg,peg,pegValue,pegLabel,chips,distribution};
 }

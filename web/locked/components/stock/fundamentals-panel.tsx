@@ -45,8 +45,7 @@ export function FundamentalsPanel({data,comparison,publishedCompany,report,cashF
    active={forecastActive} requestScope={forecastScope} pb={valuation.pb?.value} quotes={forecastQuotes}
    report={report} revenue={rows} capital={capital} shares={shares} cashFlow={cashFlow} daily={data?.daily}
    bars={(data?.bars||[]).filter((bar:any)=>bar.provider==='nas-r2'&&bar.volumeBasis==='official')}
-   flows={institutional?.generationId||institutional?.cacheGeneration?institutional.days||[]:[]}
-   reratingTag={data?.valuationRerating===true}/>}
+   flows={institutional?.generationId||institutional?.cacheGeneration?institutional.days||[]:[]}/>}
   <section className="fund-kpis" aria-label="核心估值與營收">
    <article className={'fund-kpi '+(earnings.kind==='loss'?'fund-loss':'')}><h3>本益比 <small>PE</small></h3><strong>{earnings.kind==='positive'?`${n(valuation.pe.value)} 倍`:earnings.label}</strong><time>{valuation.pe?.dataDate||data?.valuationDate||'暫無已確認的公告比率'}</time><span>{['loss','zero','notApplicable'].includes(earnings.kind)?'近四季虧損或無正盈餘':earnings.kind==='positive'?'近四季獲利對照':'參考 PB 與公司財報'}</span></article>
    <article className="fund-kpi"><h3>股價淨值比 <small>PB</small></h3><strong>{n(valuation.pb?.value)!==null?`${n(valuation.pb.value)} 倍`:'PB 未公布'}</strong><time>{valuation.pb?.dataDate||data?.valuationDate||'公司財報公告為準'}</time><span>資產淨值對照</span></article>
