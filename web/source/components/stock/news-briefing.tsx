@@ -56,7 +56,8 @@ function stampText(stamp:string){
  const date=new Date(stamp);
  return Number.isFinite(date.getTime())?dateFormat.format(date):'';
 }
-function sourceLink(value:string){
+function sourceLink(value:string|undefined){
+ if(!value)return null;
  try{
   const url=new URL(value);
   return url.protocol==='https:'&&!url.username&&!url.password?url.href:null;
@@ -95,12 +96,22 @@ export function StockNewsVerification({symbol,active=true}:{symbol:string;active
 }
 
 function BriefLines({items,empty}:{items:BriefItem[];empty:string}){
- return items.length?<ul className="news-brief-list">{items.map(item=><li key={item.id}>
-  <div className="news-brief-meta"><span className="news-brief-tag" data-tone={item.verification==='未證實'?'warm':'neutral'}>{item.verification}</span>
-   <time dateTime={item.publishedAt}>{stampText(item.publishedAt)}</time>
-  </div>
-  <p>{neutralText(item.summary)}</p><Sources item={item}/>
- </li>)}</ul>:<p className="news-brief-empty">{empty}</p>;
+ if(!items.length)return <p className="news-brief-empty">{empty}</p>;
+ return <ul className="news-brief-list">{items.map(item=>{
+  const summary=neutralText(item.summary?.trim()||'');
+  const title=neutralText(item.title?.trim()||'')||summary;
+  const href=sourceLink(item.sources?.[0]?.url);
+  return <li key={item.id}>
+   <div className="news-brief-meta">
+    <span className="news-brief-tag" data-tone={item.verification==='未證實'?'warm':'neutral'}>{item.verification}</span>
+    <time dateTime={item.publishedAt}>{stampText(item.publishedAt)}</time>
+   </div>
+   {href?<a className="news-brief-headline" href={href} target="_blank" rel="noopener noreferrer">{title}</a>
+    :<span className="news-brief-headline">{title}</span>}
+   {summary&&summary!==title&&<p className="news-brief-summary">{summary}</p>}
+   <Sources item={item} all/>
+  </li>;
+ })}</ul>;
 }
 
 export function DailyNewsBriefing({watch,onPick}:{watch:string[];onPick:(symbol:string)=>void}){
