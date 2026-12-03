@@ -312,6 +312,7 @@
     "lib/stock-rule-diagnosis.ts",
     "lib/stock-universe.ts",
     "lib/stock-visual-data.ts",
+    "lib/strategy-minute-screen.ts",
     "lib/timeframes.ts",
     "lib/today-dashboard-model.ts",
     "lib/today-market-seed.ts",

@@ -12,7 +12,14 @@ import {MarketReaderError} from './market-reader-protocol';
 const cached=new Map<string,Fugle60mSnapshot>(),pending=new Map<string,Promise<Fugle60mSnapshot>>(),requests:number[]=[];
 let cooldownUntil=0,cooldownCode='FUGLE_COOLDOWN';
 /** An existing Secret is not proof of provider entitlement. All gates default off. */
-export async function publishedIntraday(symbol:string,market:string,stored:any,interval:15|60=60,force=false,publishedOnly=false,resonance=false){
+export async function publishedIntraday(symbol:string,market:string,stored:any,interval:5|15|60=60,force=false,publishedOnly=false,resonance=false){
+ // NAS publishes 15m and 60m. Only bona fide 5m provider observations qualify.
+ if(interval===5){
+  const vars=env as any;
+  if(publishedOnly||vars.MARKET_INTRADAY_LIVE_ENABLED==='0'||vars.MARKET_INTRADAY_YAHOO_FALLBACK==='0')
+   throw new MarketReaderError('INTRADAY_FINE_INTERVAL_REQUIRED');
+  return yahooPublishedIntraday(symbol,market,5,undefined,fetch,force);
+ }
  const savedR2=await r2PublishedIntraday(symbol,market,interval,force).catch(()=>null);
  const r2=savedR2&&savedR2.targetTradeDate&&savedR2.dataDate<savedR2.targetTradeDate?
   {...savedR2,stale:true,errorCode:'MINUTE_PUBLISHED_DATE_STALE'}:savedR2;

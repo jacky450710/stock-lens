@@ -5,7 +5,7 @@ export type HourBar=Bar&{startTime:string;endTime:string;tradeDate:string;timezo
 const local=(timestamp:string)=>new Date(Date.parse(timestamp)+8*3600000);
 const iso=(date:string,minute:number)=>new Date(Date.parse(date+'T00:00:00+08:00')+minute*60000).toISOString();
 const validOHLC=(r:any)=>[r.open,r.high,r.low,r.close,r.volume].every((v:any)=>typeof v==='number'&&Number.isFinite(v))&&r.open>0&&r.close>0&&r.low>0&&r.high>=Math.max(r.open,r.close)&&r.low<=Math.min(r.open,r.close)&&r.volume>=0;
-function aggregateSession(input:MinuteBar[],symbol:string,intervalMinutes=5,now=new Date(),frame:15|60=60):HourBar[]{
+function aggregateSession(input:MinuteBar[],symbol:string,intervalMinutes=5,now=new Date(),frame:5|15|60=60):HourBar[]{
  if(![1,5,15,30].includes(intervalMinutes))throw Error('INTRADAY_FINE_INTERVAL_REQUIRED');
  const seen=new Set<string>(),groups=new Map<string,MinuteBar[]>();
  for(const r of input){
@@ -48,8 +48,9 @@ export function parseYahooIntraday(payload:any,symbol:string,market:string,now=n
  const {rows,source}=yahooRows(payload,symbol,market,now);const bars=aggregateIntraday60(rows,symbol,5,now);if(!bars.length)throw Error('INTRADAY_SOURCE_EMPTY');return {symbol,market,source,timezone:INTRADAY_ZONE,intervalMinutes:5,bars,fetchedAt:now.toISOString(),dataDate:bars.at(-1)!.tradeDate,validation:{valid:true,complete:bars.every(b=>b.completeness==='complete'&&!b.provisional)}};
 }
 /** Actual five-minute inputs only. Missing candles remain partial; no price or volume filling. */
-export function parseYahooPublishedIntraday(payload:any,symbol:string,market:string,interval:15|60,now=new Date()){
- if(![15,60].includes(interval))throw Error('INTRADAY_INTERVAL_INVALID');const {rows,inputInterval}=yahooRows(payload,symbol,market,now),source=inputInterval===15?'yahoo-15m-aggregate':'yahoo-5m-aggregate';
+export function parseYahooPublishedIntraday(payload:any,symbol:string,market:string,interval:5|15|60,now=new Date()){
+ if(![5,15,60].includes(interval))throw Error('INTRADAY_INTERVAL_INVALID');const {rows,inputInterval}=yahooRows(payload,symbol,market,now),source=inputInterval===15?'yahoo-15m-aggregate':'yahoo-5m-aggregate';
+ if(interval===5&&inputInterval!==5)throw Error('INTRADAY_FINE_INTERVAL_REQUIRED');
  const bars=aggregateSession(rows.map(r=>({...r,source})),symbol,inputInterval,now,interval);if(!bars.length)throw Error('INTRADAY_SOURCE_EMPTY');
  const value={symbol,market,source,sourceLabel:'Yahoo Finance '+inputInterval+' 分 K 聚合（可能延遲）',timezone:INTRADAY_ZONE,intervalMinutes:interval,bars,fetchedAt:now.toISOString(),dataDate:bars.at(-1)!.tradeDate,providerMetadata:{providerSymbol:symbol+(market==='上櫃'?'.TWO':'.TW'),inputGranularity:inputInterval+'m',aggregation:'session-start-fixed',volumeUnit:'shares',timestampConvention:'start',closingAuctionTickExcluded:true},validation:{valid:true,complete:bars.every(b=>b.completeness==='complete'&&!b.provisional)},persistence:'memory-only',autoRetry:false};
  assertIntradayPublication(value,undefined,now);return value;
@@ -84,7 +85,7 @@ export function mergeResonanceHour(yahoo:any,published:any){
  assertIntradayPublication(value);return value;
 }
 export function assertIntradayPublication(next:any,previous?:any,now=new Date()){
- const yahooAggregate=['yahoo-5m-aggregate','yahoo-15m-aggregate','verified-15m-aggregate'].includes(next?.source)&&[15,60].includes(next.intervalMinutes)&&next.providerMetadata?.providerSymbol===next.symbol+(next.market==='上櫃'?'.TWO':'.TW')&&next.providerMetadata?.inputGranularity===(next.source==='yahoo-5m-aggregate'?'5m':'15m')&&next.providerMetadata?.aggregation==='session-start-fixed'&&next.providerMetadata?.volumeUnit==='shares'&&next.providerMetadata?.timestampConvention==='start';
+ const yahooAggregate=['yahoo-5m-aggregate','yahoo-15m-aggregate','verified-15m-aggregate'].includes(next?.source)&&[5,15,60].includes(next.intervalMinutes)&&(next.intervalMinutes!==5||next.source==='yahoo-5m-aggregate')&&next.providerMetadata?.providerSymbol===next.symbol+(next.market==='上櫃'?'.TWO':'.TW')&&next.providerMetadata?.inputGranularity===(next.source==='yahoo-5m-aggregate'?'5m':'15m')&&next.providerMetadata?.aggregation==='session-start-fixed'&&next.providerMetadata?.volumeUnit==='shares'&&next.providerMetadata?.timestampConvention==='start';
  const yahooHour=['yahoo-60m-direct','nas-60m-direct','nas-yahoo-60m'].includes(next?.source)&&next.intervalMinutes===60&&next.providerMetadata?.inputGranularity==='60m'&&next.providerMetadata?.timestampConvention==='start'&&next.providerMetadata?.volumeUnit==='shares'&&next.providerMetadata?.providerSymbol===next.symbol+(next.market==='上櫃'?'.TWO':'.TW');
  const direct60=next?.source==='fugle'&&[15,60].includes(next.intervalMinutes)&&next.providerMetadata?.timeframe===String(next.intervalMinutes)&&next.providerMetadata?.timestampConvention==='start'&&next.providerMetadata?.volumeUnit==='shares'&&next.providerMetadata?.inputVolumeUnit==='lots'&&next.providerMetadata?.endpoint==='historical/candles';
  if(!next?.validation?.valid||next.timezone!==INTRADAY_ZONE||next.intervalMinutes!==5&&!direct60&&!yahooAggregate&&!yahooHour||!/^\d{4,6}$/.test(next.symbol)||!['上市','上櫃'].includes(next.market)||!next.bars?.length)throw Error('INTRADAY_SNAPSHOT_INVALID');
@@ -132,4 +133,17 @@ export function publishedMinuteRows(rows:MinuteBar[],symbol:string,market:string
  const source='verified-15m-aggregate',bars=aggregateSession(rows.map(r=>({...r,source})),symbol,15,now,15);
  const value={symbol,market,source,sourceLabel:'NAS R2 · 實際15分K',timezone:INTRADAY_ZONE,intervalMinutes:15,bars,dataDate:bars.at(-1)?.tradeDate,fetchedAt:now.toISOString(),providerMetadata:{providerSymbol:symbol+(market==='上櫃'?'.TWO':'.TW'),inputGranularity:'15m',aggregation:'session-start-fixed',volumeUnit:'shares',timestampConvention:'start',originalSource:'nas-r2'},validation:{valid:true,complete:bars.every(b=>b.completeness==='complete'&&!b.provisional)}};
  assertIntradayPublication(value);return value;
+}
+
+/** Screening can roll smaller candles up, but must not split a larger observation. */
+export function completedScreenCandles(input:any,frame:5|15|60,now=new Date()):HourBar[]{
+ assertIntradayPublication(input,undefined,now);
+ const interval=input.intervalMinutes;
+ if(interval>frame||frame%interval!==0)return [];
+ // The legacy Yahoo report calls its hourly aggregate "5" to describe its input.
+ if(interval===5&&(input.source!=='yahoo-5m-aggregate'||input.providerMetadata?.inputGranularity!=='5m'))return [];
+ const complete:HourBar[]=input.bars.filter((bar:HourBar)=>bar.completeness==='complete'&&!bar.provisional&&!bar.sessionKind);
+ if(interval===frame)return complete;
+ return aggregateSession(complete,input.symbol,interval,now,frame)
+  .filter(bar=>bar.completeness==='complete'&&!bar.provisional);
 }

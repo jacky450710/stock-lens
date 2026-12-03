@@ -20,9 +20,9 @@ export async function rememberIntraday(value:any){
  await disk(key,entry);
  if(value.intervalMinutes===15)try{await rememberIntraday(aggregatePublished15To60(value));}catch{}
 }
-export async function cachedIntraday(symbol:string,interval:15|60){const key=symbol+':'+interval+':'+minutesVersion,entry=memory.get(key)||await disk(key);try{assertIntradayPublication(entry?.value);if(entry.value.symbol!==symbol||entry.value.intervalMinutes!==interval)return null;memory.set(key,entry);return {...entry.value,clientCacheAt:entry.at,cacheOrigin:'indexeddb'};}catch{return null;}}
-export function requestIntraday(symbol:string,interval:15|60,force=false,onCached?:(value:any)=>void,signal?:AbortSignal,publishedOnly=false,resonance=false){
- const key=symbol+':'+interval+':'+minutesVersion+':'+(resonance?'resonance:':'')+(force?'refresh':publishedOnly?'published':'default');
+export async function cachedIntraday(symbol:string,interval:5|15|60){const key=symbol+':'+interval+':'+minutesVersion,entry=memory.get(key)||await disk(key);try{assertIntradayPublication(entry?.value);if(entry.value.symbol!==symbol||entry.value.intervalMinutes!==interval)return null;memory.set(key,entry);return {...entry.value,clientCacheAt:entry.at,cacheOrigin:'indexeddb'};}catch{return null;}}
+export function requestIntraday(symbol:string,interval:5|15|60,force=false,onCached?:(value:any)=>void,signal?:AbortSignal,publishedOnly=false,resonance=false,minimumDate?:string){
+ const key=symbol+':'+interval+':'+minutesVersion+':'+(resonance?'resonance:':'')+(force?'refresh':publishedOnly?'published':'default')+(minimumDate?':'+minimumDate:'');
  const active=pending.get(key);if(active&&!active.signal?.aborted)return active.task;
  const task=(async()=>{
   let old=await cachedIntraday(symbol,interval);
@@ -31,7 +31,7 @@ export function requestIntraday(symbol:string,interval:15|60,force=false,onCache
    if(fine)try{old={...aggregatePublished15To60(fine),clientCacheAt:fine.clientCacheAt};}catch{}
   }
   if(old)onCached?.(old);
-  if(!force&&old&&Date.now()-old.clientCacheAt<300000&&(!resonance||completedHourBars(old).length>=60))return old;
+  if(!force&&old&&(!minimumDate||old.dataDate>=minimumDate)&&Date.now()-old.clientCacheAt<300000&&(!resonance||completedHourBars(old).length>=60))return old;
   const controller=new AbortController(),abort=()=>controller.abort(),timer=setTimeout(abort,30_000);
   if(signal?.aborted)abort();else signal?.addEventListener('abort',abort,{once:true});
   try{
