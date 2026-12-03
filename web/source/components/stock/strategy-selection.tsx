@@ -1,11 +1,13 @@
 'use client';
-import {useMemo} from 'react';
-import {useMarketSession,selectStockPool} from '@/lib/market-session';
+import {useMemo,useState} from 'react';
+import {useMarketSession} from '@/lib/market-session';
+import {DECISION_SCORE_BATCH,useDecisionScores} from '@/lib/decision-score-client';
 import {smartConditions,type Condition, type smartStockFacts} from '@/lib/smart-stock-screen';
 import type {TodaySnapshot} from '@/lib/today-dashboard-model';
 import {chineseStockName} from '@/lib/stock-display';
 import {stockIdentity} from '@/lib/stock-universe';
-import {STOCK_TAB_STORAGE} from './stock-detail-tabs';
+import {openTechnicalStock} from './stock-detail-tabs';
+import {DecisionScoreBadge} from './decision-score-badge';
 import './strategy-selection.css';
 
 export const signatureConditions:Condition[]=['burger','threeRatesUp','relativeStrength','cashFountain'];
@@ -63,36 +65,53 @@ export function strategyCardCopy(row:Fact){
 export function StrategySelection({facts,snapshot,watch,onToggleWatch,onPick,query=''}:{facts:Fact[];snapshot:TodaySnapshot|null;watch:string[];onToggleWatch?:(symbol:string)=>void;onPick:(symbol:string)=>void;query?:string}){
  const [market,setMarket]=useMarketSession('strategy-market','all');
  const [cycle,setCycle]=useMarketSession<StrategyCycle>('strategy-cycle','all');
- const [limit,setLimit]=useMarketSession('strategy-limit',30);
- const rows=useMemo(()=>selectStrategyRows(facts,market,cycle,query),[facts,market,cycle,query]);
+ const scope=JSON.stringify([market,cycle,query,snapshot?.generationId]);
+ const [requested,setRequested]=useState({scope:'',limit:DECISION_SCORE_BATCH});
+ const limit=requested.scope===scope?requested.limit:DECISION_SCORE_BATCH;
+ const [minimum,setMinimum]=useMarketSession('strategy-score-minimum',0);
+ const [scoreOrder,setScoreOrder]=useMarketSession('strategy-score-order',false);
+ const candidates=useMemo(()=>selectStrategyRows(facts,market,cycle,query),[facts,market,cycle,query]);
+ const quotes=useMemo(()=>new Map(snapshot?.quotes.map(quote=>[quote.market+':'+quote.symbol,quote])),[snapshot?.quotes]);
+ const admitted=candidates.slice(0,limit).map(row=>({row,market:row.market,symbol:row.symbol,
+  quoteDate:quotes.get(row.market+':'+row.symbol)?.date||row.metrics?.date}));
+ const readScore=useDecisionScores(admitted.map(({market,symbol,quoteDate})=>({market,symbol,quoteDate})),snapshot?.generationId||'');
+ const scored=admitted.map(target=>({...target,score:readScore(target)}));
+ const pending=scored.some(row=>row.score===undefined);
+ const displayed=scored.filter(({score})=>!minimum||(score?.value??-1)>=minimum);
+ if(scoreOrder)displayed.sort((a,b)=>(b.score?.value??-1)-(a.score?.value??-1));
+ const rows=displayed.map(({row})=>row);
  const sectors=useMemo(()=>{
   const map=new Map<string,string>();
   for(const sector of snapshot?.sectors||[])for(const member of sector.members){const key=member.market+':'+member.symbol;if(!map.has(key))map.set(key,sector.name);}
   return map;
  },[snapshot?.sectors]);
  function open(row:Fact){
-  selectStockPool(rows.map(item=>item.symbol),'戰法選股');
-  try{localStorage.setItem(STOCK_TAB_STORAGE,'technical');}catch{}
-  const url=new URL(location.href);url.searchParams.set('detailTab','technical');history.replaceState(history.state,'',url);
-  onPick(row.symbol);
+  openTechnicalStock(row.symbol,rows.map(item=>item.symbol),'戰法選股',onPick);
  }
  return <section className="strategy-selection" aria-label="戰法選股">
-  <header className="strategy-heading"><div><small>四大戰法 · 客觀條件觀察</small><h2>戰法選股</h2></div><span>{rows.length} 檔</span></header>
+  <header className="strategy-heading"><div><small>四大戰法 · 客觀條件觀察</small><h2>戰法選股</h2></div><span>{minimum?rows.length:candidates.length} 檔</span></header>
   <div className="strategy-filters">
-   <label>市場<select value={market} onChange={e=>{setMarket(e.target.value);setLimit(30);}}><option value="all">全部</option><option value="TWSE">上市</option><option value="TPEx">上櫃</option></select></label>
-   <label>週期／戰法<select value={cycle} onChange={e=>{setCycle(e.target.value as StrategyCycle);setLimit(30);}}><option value="all">全部</option><option value="short">短線動能（雙層漢堡・脫離引力）</option><option value="long">中長線體質（三級火箭・現金噴泉）</option></select></label>
+   <label>市場<select value={market} onChange={e=>{setMarket(e.target.value);}}><option value="all">全部</option><option value="TWSE">上市</option><option value="TPEx">上櫃</option></select></label>
+   <label>週期／戰法<select value={cycle} onChange={e=>{setCycle(e.target.value as StrategyCycle);}}><option value="all">全部</option><option value="short">短線動能（雙層漢堡・脫離引力）</option><option value="long">中長線體質（三級火箭・現金噴泉）</option></select></label>
+   <label>評析分數<select value={minimum} onChange={event=>setMinimum(Number(event.target.value))}>
+    <option value={0}>全部</option>{[70,75,80,85].map(score=><option key={score} value={score}>{score} 分以上</option>)}
+   </select></label>
+   <label>排序<select value={scoreOrder?'score':'strategy'} onChange={event=>setScoreOrder(event.target.value==='score')}>
+    <option value="strategy">戰法符合數</option><option value="score">評析分數高→低</option>
+   </select></label>
   </div>
-  <div className="strategy-cards">{rows.slice(0,limit).map(row=>{
+  {scored.length>0&&<p className="strategy-score-status">評析按批載入（沒有持有） · 目前 {scored.filter(item=>item.score!=null).length} / {scored.length} 檔有分數</p>}
+  <div className="strategy-cards">{displayed.map(({row,score})=>{
    const card=strategyCardCopy(row),selected=watch.includes(row.symbol),industry=stockIdentity(row.symbol)?.industry||sectors.get(row.market+':'+row.symbol)||'產業 —';
    return <article className="strategy-card" key={row.market+':'+row.symbol}>
-    <header><div><h3>{chineseStockName(row.symbol,row.name)} <small>{row.symbol}</small></h3><div className="strategy-tags"><span>{row.market==='TPEx'?'上櫃':'上市'}</span><span>{industry}</span></div></div><div className="strategy-badges">{card.active.map(key=><span key={key}>{label(key)}</span>)}</div></header>
-    <div className="strategy-price"><strong>{number(row.price)}</strong><b className={finite(row.pct)?row.pct>0?'strategy-up':row.pct<0?'strategy-down':'':''}>{number(row.pct,'%',true)}</b><small>行情 {snapshot?.quotes.find(q=>q.market===row.market&&q.symbol===row.symbol)?.date||row.metrics?.date||'—'}</small></div>
+    <header><div><h3>{chineseStockName(row.symbol,row.name)} <small>{row.symbol}</small> <DecisionScoreBadge score={score?.value} date={score?.date}/></h3><div className="strategy-tags"><span>{row.market==='TPEx'?'上櫃':'上市'}</span><span>{industry}</span></div></div><div className="strategy-badges">{card.active.map(key=><span key={key}>{label(key)}</span>)}</div></header>
+    <div className="strategy-price"><strong>{number(row.price)}</strong><b className={finite(row.pct)?row.pct>0?'strategy-up':row.pct<0?'strategy-down':'':''}>{number(row.pct,'%',true)}</b><small>行情 {quotes.get(row.market+':'+row.symbol)?.date||row.metrics?.date||'—'}</small></div>
     <dl className="strategy-copy"><div><dt>📌 核心條件</dt><dd>{card.core}</dd></div><div data-warning={card.warning}><dt>⚠️ 風險提示</dt><dd>{card.risk}</dd></div><div><dt>👀 關鍵觀察</dt><dd>{card.observation}</dd></div></dl>
     <dl className="strategy-metrics">{card.metrics.map(([name,value])=><div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
     <footer><button onClick={()=>open(row)}>K 線與評析 <span aria-hidden="true">↗</span></button><button aria-pressed={selected} onClick={()=>onToggleWatch?.(row.symbol)}>{selected?'已在自選':'＋自選'}</button></footer>
    </article>;
   })}</div>
-  {!rows.length&&<p className="strategy-empty">目前已載入資料尚無符合此篩選的個股。</p>}
-  {rows.length>limit&&<button className="strategy-more" onClick={()=>setLimit(value=>value+30)}>顯示更多（{Math.min(limit,rows.length)} / {rows.length}）</button>}
+  {!rows.length&&<p className="strategy-empty">{minimum&&pending?'評析載入後會顯示達標個股。':'目前已載入資料尚無符合此篩選的個股。'}</p>}
+  {candidates.length>limit&&<button className="strategy-more" disabled={pending} onClick={()=>setRequested({scope,limit:limit+DECISION_SCORE_BATCH})}>載入下一批（{scored.length}/{candidates.length}）</button>}
  </section>;
 }

@@ -1,19 +1,15 @@
 'use client';
 
-import {useMemo,useState} from 'react';
-import type {Bar} from '@/lib/analysis';
+import {useState} from 'react';
 import {formatPrice} from '@/lib/price-format';
-import {stockRuleDiagnosis} from '@/lib/stock-rule-diagnosis';
-
-const empty:Bar[]=[];
+import {stockDecisionScore,type StockRuleResult} from '@/lib/stock-rule-diagnosis';
 const signed=(n:number)=>n>0?`+${n}`:String(n);
 
-export function StockRuleDiagnosis({symbol,bars=empty,quotePrice,quoteDate}:{
- symbol:string;bars?:Bar[];quotePrice?:number;quoteDate?:string;
+export function StockRuleDiagnosis({symbol,result,held,onHeldChange}:{
+ symbol:string;result:StockRuleResult;held:boolean;onHeldChange:(held:boolean)=>void;
 }){
- const [held,setHeld]=useState(false),[cost,setCost]=useState('');
- const result=useMemo(()=>stockRuleDiagnosis(bars,symbol,quotePrice!=null&&quoteDate?{price:quotePrice,date:quoteDate}:undefined),
-  [bars,symbol,quotePrice,quoteDate]);
+ const [cost,setCost]=useState('');
+ const score=stockDecisionScore(result,held);
  const price=(value:number|null|undefined)=>formatPrice(value,symbol);
  const action=held?result?.holding:result?.buying;
  const tone=action==='偏多關注'||action==='續抱觀察'?'bullish':action==='破線警戒'||action==='減碼警戒'||action==='保守看待'?'bearish':'neutral';
@@ -25,13 +21,14 @@ export function StockRuleDiagnosis({symbol,bars=empty,quotePrice,quoteDate}:{
    <div><h2 id="stock-rule-title">技術面攻防評析</h2>{result&&<small>日 K · {result.date}{result.spotDate!==result.date&&` · 現價 ${result.spotDate}`}</small>}</div>
    <div className="stock-rule-status" role="group" aria-label="我目前的持有狀態">
     <span>我目前</span>
-    <button type="button" aria-pressed={!held} onClick={()=>setHeld(false)}>沒有持有</button>
-    <button type="button" aria-pressed={held} onClick={()=>setHeld(true)}>已持有</button>
+    <button type="button" aria-pressed={!held} onClick={()=>onHeldChange(false)}>沒有持有</button>
+    <button type="button" aria-pressed={held} onClick={()=>onHeldChange(true)}>已持有</button>
    </div>
   </header>
   {!result?<p className="stock-rule-note">取得已收盤日 K 後顯示技術規則結果。</p>:<>
    <div className="stock-rule-verdict">
     {action?<b className="technical-pill" data-tone={tone}>{action}</b>:<span>已取得 {result.bars} 根日 K</span>}
+    {score!==null&&<span>決策分數 <strong>{score} 分</strong></span>}
     {result.checks.length>0&&<span>規則合計 <strong>{signed(result.score)} 分</strong></span>}
    </div>
    {(result.support||result.resistance)&&<dl className="stock-rule-metrics">
@@ -70,7 +67,7 @@ export function StockRuleDiagnosis({symbol,bars=empty,quotePrice,quoteDate}:{
      <p>{rule.reason}</p>
     </li>)}</ul>
    </details>}
-   <p className="stock-rule-note">依量價、均線與 K 線規則自動計算，僅供操作參考。</p>
+   <p className="stock-rule-note">決策分數以 70 為基準，依規則合計換算為 0～100 分。已持有時納入防守狀態，至少需 20 根已收盤日 K。</p>
   </>}
  </section>;
 }

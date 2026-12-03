@@ -7,6 +7,7 @@ import {useNasAnalytics,refreshNasAnalytics,getNasAnalyticsState} from '@/lib/na
 import {flowStatusLine} from '@/lib/flow-presentation';
 import {requestNativeMarketUpdate,nativeUpdateMessage,NATIVE_UPDATE_STATUS,NATIVE_PUBLICATION_CHANGED} from '@/lib/native-market-refresh-client';
 import {TodayDashboard} from './today-dashboard';
+import {LineWatchImport} from './line-watch-import';
 import {AppErrorBoundary} from './app-error-boundary';
 import {ViewportDock} from './viewport-dock';
 import {stockQuery} from '@/lib/stock-client-cache';
@@ -345,7 +346,8 @@ export function MarketHub({
           <InstitutionalScreener key={rankingIntent} initialView={rankingIntent} onPick={onAnalyze} watch={watch} onToggleWatch={toggleWatch}/>
 
         )}{" "}
-        {tab === "watch" && (
+        {tab === "watch" && (<>
+          <LineWatchImport snapshot={analytics.snapshot} watch={watch} onToggleWatch={toggleWatch} onPick={onAnalyze}/>
           <div className="watch-card">
             <div>
               <h3>{data ? `${data.name} ${data.id}` : "先完成一檔個股分析"}</h3>
@@ -368,7 +370,7 @@ export function MarketHub({
               )}
             </div>
           </div>
-        )}
+        </>)}
         <details className="hub-source"><summary>資料狀態</summary><p>
           {tab === "today" && heatmap
             ? `${heatmap.source}；共 ${heatmap.count} 檔一般個股，方塊大小僅依成交值。低可信度分類統一列入「其他／待分類」。`

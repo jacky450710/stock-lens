@@ -1,7 +1,17 @@
 'use client';
+import {selectStockPool} from '@/lib/market-session';
 export const STOCK_DETAIL_TABS=[{id:'chips',label:'籌碼'},{id:'technical',label:'技術'},{id:'fundamentals',label:'基本面'},{id:'overview',label:'總覽'},{id:'decision',label:'決策'}] as const;
 export type StockDetailTab=typeof STOCK_DETAIL_TABS[number]['id'];
 export const STOCK_TAB_STORAGE='stock-lens-premium-detail-tab-v2';
+export function openTechnicalStock(symbol:string,pool:string[],origin:string,onPick:(symbol:string)=>void){
+ selectStockPool(pool,origin);
+ try{localStorage.setItem(STOCK_TAB_STORAGE,'technical');}catch{}
+ const url=new URL(location.href);
+ url.searchParams.set('detailTab','technical');
+ history.replaceState(history.state,'',url);
+ onPick(symbol);
+}
+
 export function stockTabFromSearch(search:string,saved?:string|null):StockDetailTab{const tab=new URLSearchParams(search).get('detailTab');return STOCK_DETAIL_TABS.find(t=>t.id===tab)?.id||STOCK_DETAIL_TABS.find(t=>t.id===saved)?.id||'chips';}
 // Numeric legacy selections are deliberately ignored; IDs retain their meaning after reorder.
 export function StockDetailTabs({value,onChange}:{value:StockDetailTab;onChange:(tab:StockDetailTab)=>void}){

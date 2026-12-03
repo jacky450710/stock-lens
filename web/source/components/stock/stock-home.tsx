@@ -8,6 +8,7 @@ import {requestIntraday} from '@/lib/intraday-client-cache';
 import type {CashFlowSummary,FinancialReport} from '@/lib/financial-report';
 import {FundamentalsPanel} from './fundamentals-panel';
 import {StockRuleDiagnosis} from './stock-rule-diagnosis';
+import {stockDecisionScore,stockRuleDiagnosis} from '@/lib/stock-rule-diagnosis';
 import './stock-detail-compact.css';
 import {isReadableStockResponse,isTrustedStockPayload,STOCK_TRADING_DAY_TTL,waitForStockSelection} from '@/lib/stock-client-cache';
 import {OtcQuoteReadout} from './otc-fallback-panels';
@@ -118,6 +119,8 @@ function StockWorkspace({memberNavigation}:{memberNavigation:boolean}){const [in
 
  useEffect(()=>{const params=new URLSearchParams(location.search);const tab=params.get('from')||params.get('tab')||readMarketSession('active-tab','dashboard');if(tab&&['dashboard','today','waterfall','ranking','watch'].includes(tab))setActiveView(tab)},[memberNavigation]);
  const [detailOpen,setDetailOpen]=useState(false),[selectedId,setSelectedId]=useState('');
+ const [held,setHeld]=useState(false);
+ useEffect(()=>setHeld(false),[selectedId,detailOpen]);
  const [visitedTabs,setVisitedTabs]=useState(()=>new Set<StockDetailTab>(['chips']));
  const [detailTab,setDetailTab]=useState<StockDetailTab>('chips');
  const needsAssessment=visitedTabs.has('overview')||visitedTabs.has('decision')||detailTab==='overview'||detailTab==='decision';
@@ -320,7 +323,7 @@ function StockWorkspace({memberNavigation}:{memberNavigation:boolean}){const [in
   if(!expectedGeneration)return;
   type DailyDisk={generationId:string;readAt:number;history:any};
   void dailyHistoryDisk<DailyDisk>(selectedMarket,selectedId).then(value=>{
-   if(!active||value?.generationId!==expectedGeneration)return;
+   if(!active||!value||value.generationId!==expectedGeneration)return;
    setHistoryData((old:any)=>old?.symbol===selectedId&&old.dailyGeneration===expectedGeneration&&
     (old.raw?.length||0)>=(value.history.raw?.length||0)?old:value.history);
   });
@@ -413,6 +416,9 @@ function StockWorkspace({memberNavigation}:{memberNavigation:boolean}){const [in
  const officialRange=[historyData?.symbol===selectedId?historyData.recentOfficialRange:null,resolved?.recentOfficialRange].find(range=>range&&range.count===resolved?.bars?.length&&range.from===resolved?.bars?.[0]?.date&&range.through===resolved?.bars?.at(-1)?.date&&resolved.bars.at(-1)?.source==='TWSE 官方月成交行情');
  const currentQuote=resolved?.quote,daily=resolved?.daily,technicalDate=isIntraday?activeIntraday?.bars?.at(-1)?.startTime?chartTimeLabel(activeIntraday.bars.at(-1).startTime):null:view?.analysis?.indicatorInputDate||view?.bars?.at(-1)?.date||null;
  const dateQuote=currentQuote||(sourceData?.id===selectedId?sourceData.latestOfficialQuote:null);
+ const ruleBars=resolved?.bars,rulePrice=dateQuote?.hasTrade===false?undefined:dateQuote?.price,ruleDate=dateQuote?.tradeDate;
+ const ruleResult=useMemo(()=>detailOpen?stockRuleDiagnosis(ruleBars||[],selectedId,
+  rulePrice!=null&&ruleDate?{price:rulePrice,date:ruleDate}:undefined):null,[detailOpen,ruleBars,selectedId,rulePrice,ruleDate]);
  const storedLast=resolved?.bars?.at(-1),previousDate=dateQuote?(dateQuote.previousTradeDate||null):(storedLast?.previousTradeDate||null),previousValue=dateQuote?dateQuote.previous:storedLast?.previousClose;
  const comparableVolume=!!(dateQuote?.canonical&&storedLast?.date===dateQuote.tradeDate&&Number.isSafeInteger(storedLast.volume)&&Number.isSafeInteger(dateQuote.volume));
  const hasVolumeMismatch=comparableVolume&&storedLast.volume!==dateQuote.volume;
@@ -519,9 +525,8 @@ function StockWorkspace({memberNavigation}:{memberNavigation:boolean}){const [in
 
  {error&&!hasVisibleQuote&&<div className="error" role="alert"><Info size={20}/><div><b>目前無法完成分析</b><p>{error}</p></div><button onClick={()=>load(selectedId,true)}>強制重新取得</button></div>}
  {busy&&!hasVisibleQuote&&<div className="loading" role="status"><RefreshCw className="spin"/><b>正在載入行情…</b><p>最近有效籌碼與報價先顯示，其他資料背景載入。</p></div>}
- {<><PremiumHero data={resolved} financialReport={financialReport} cashFlow={cashFlow} id={selectedId} onWatch={()=>window.dispatchEvent(new CustomEvent('stock-lens-watch-toggle',{detail:{id:selectedId}}))}/>
- <StockRuleDiagnosis key={selectedId} symbol={selectedId} bars={resolved?.bars}
-  quotePrice={dateQuote?.hasTrade===false?undefined:dateQuote?.price} quoteDate={dateQuote?.tradeDate}/>
+ {<><PremiumHero data={resolved} financialReport={financialReport} cashFlow={cashFlow} id={selectedId} decisionScore={stockDecisionScore(ruleResult,held)} decisionScoreDate={ruleResult?.date} onWatch={()=>window.dispatchEvent(new CustomEvent('stock-lens-watch-toggle',{detail:{id:selectedId}}))}/>
+ <StockRuleDiagnosis key={selectedId} symbol={selectedId} result={ruleResult} held={held} onHeldChange={setHeld}/>
  <div id="stock-tabs-anchor"/><StockDetailTabs value={detailTab} onChange={switchDetailTab}/>
  <div className="stock-tab-panel" role="tabpanel" id="stock-panel-overview" aria-labelledby="stock-tab-overview" hidden={detailTab!=="overview"}>{(visitedTabs.has('overview')||detailTab==='overview')&&<><PremiumSevenSteps data={resolved} assessment={assessment} comparison={peerPe} onDecision={openDecisionSection}/>
  <PremiumOverviewSignals data={resolved} assessment={assessment} comparison={peerPe} onDecision={()=>openDecisionSection()}/></>}</div>

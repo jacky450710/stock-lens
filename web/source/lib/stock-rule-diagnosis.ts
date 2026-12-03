@@ -163,7 +163,7 @@ export function stockRuleDiagnosis(input:DailyBar[],symbol:string,quote?:{price:
  const redBreak=!!lastRed&&last.close<midpoint(lastRed.bar);
  const highReversal=candle.bearish||result.formations.m.confirmed;
  const enough=bars.length>=20;
- const holding=!enough?null:broken.some(row=>row.period===20)||redBreak?'破線警戒':broken.length||highReversal?'減碼警戒':'續抱觀察';
+ const holding:'破線警戒'|'減碼警戒'|'續抱觀察'|null=!enough?null:broken.some(row=>row.period===20)||redBreak?'破線警戒':broken.length||highReversal?'減碼警戒':'續抱觀察';
  const shortLines=mas.filter(row=>row.period!==60);
  const defense=shortLines.map(row=>({label:`MA${row.period}`,price:row.ma!,broken:last.close<row.ma!}));
  if(lastRed)defense.push({label:'大量長紅 ½',price:midpoint(lastRed.bar),broken:redBreak});
@@ -175,4 +175,15 @@ export function stockRuleDiagnosis(input:DailyBar[],symbol:string,quote?:{price:
   plan.triggered&&plan.nearEntry&&!plan.noChase&&!highReversal&&score>0&&ma20!=null&&last.close>=ma20&&
   plan.rr!==null&&plan.rr>=minRewardRisk?'偏多關注':'觀望';
  return {bars:bars.length,date:last.date,spot,spotDate,checks,score,support,resistance,plan,buying,holding,defense,trailing,highReversal};
+}
+
+export type StockRuleResult=ReturnType<typeof stockRuleDiagnosis>;
+
+/** Keep the signed rule result and express it on a common 0–100 scale for ranking. */
+export function stockDecisionScore(result:StockRuleResult,held=false):number|null{
+ if(!result||result.bars<20||!Number.isFinite(result.score))return null;
+ const holdingOffsets={'續抱觀察':4,'減碼警戒':-4,'破線警戒':-8};
+ const holdingOffset=held&&result.holding?holdingOffsets[result.holding]:0;
+ // The sum of the individual rules' maximum magnitudes is 18 points.
+ return Math.round(Math.max(0,Math.min(100,70+result.score*(30/18)+holdingOffset)));
 }
