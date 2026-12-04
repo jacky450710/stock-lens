@@ -35,8 +35,10 @@ export function LineWatchImport({snapshot,watch,onToggleWatch,onPick}:{
  },[quotes]);
  const interpreted=useMemo(()=>inputUsed?stocksInLineMessage(inputUsed,stockList):
   Array.isArray(parsed)?parsed.filter(stock=>typeof stock?.symbol==='string'&&['TWSE','TPEx'].includes(stock.market)):[],[parsed,inputUsed,stockList]);
- const batches=interpreted.slice(0,limit).map(stock=>({...stock,quoteDate:quotes.get(stock.symbol)?.date}));
- const readScore=useDecisionScores(open?batches.map(({market,symbol,quoteDate})=>({market,symbol,quoteDate})):[],snapshot?.generationId||'');
+ const batches=interpreted.slice(0,limit).map(stock=>({...stock,quoteDate:quotes.get(stock.symbol)?.date,
+  quotePrice:quotes.get(stock.symbol)?.close}));
+ const readScore=useDecisionScores(open?batches.map(({market,symbol,quoteDate,quotePrice})=>({market,symbol,quoteDate,quotePrice})):[],
+  generation,snapshot?.quoteDate||snapshot?.date||'');
  const rows=batches.map(row=>({...row,score:readScore(row)})).sort((a,b)=>(b.score?.value??-1)-(a.score?.value??-1));
  const pending=!!generation&&rows.some(row=>row.score===undefined);
 
