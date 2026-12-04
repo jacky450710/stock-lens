@@ -1,4 +1,5 @@
 'use client';
+import {withRequestTimeout} from '@/lib/request-timeout';
 
 import {useEffect,useState} from 'react';
 import {chineseStockName} from '@/lib/stock-display';
@@ -30,14 +31,14 @@ function usePublication<K extends keyof Publications>(screen:K,active=true){
   if(cached){setValue(cached.value);if(Date.now()-cached.at<ttl)return;}
   let request=pending.get(screen);
   if(!request){
-   request=fetch('/api/today-dashboard?screen='+screen,{signal:AbortSignal.timeout(12000),cache:'no-store'})
+   request=withRequestTimeout(12000,signal=>fetch('/api/today-dashboard?screen='+screen,{signal,cache:'no-store'})
     .then(async response=>{
      if(!response.ok)throw Error('NEWS_NOT_AVAILABLE');
      const data=await response.json() as Publication;
      if(data?.documentType!==documentTypes[screen])throw Error('NEWS_DOCUMENT_INVALID');
      stored.set(screen,{value:data,at:Date.now()});
      return data;
-    }).finally(()=>{pending.delete(screen);});
+    })).finally(()=>{pending.delete(screen);});
    pending.set(screen,request);
   }
   void request.then(data=>{if(mounted)setValue(data);}).catch(()=>{});
@@ -50,14 +51,18 @@ function recent(stamp:string){
  const age=Date.now()-Date.parse(stamp);
  return age>=0&&age<=ageLimit;
 }
-const neutralText=(text:string)=>text.replace(/買進/g,'購入').replace(/賣出/g,'出售').replace(/停損/g,'風險界線')
+const neutralText=(text:unknown)=>(typeof text==='string'?text.trim():'').replace(/買進/g,'購入').replace(/賣出/g,'出售').replace(/停損/g,'風險界線')
  .replace(/停利/g,'獲利風險').replace(/目標價/g,'估值預期');
+const hasHeadline=(item:BriefItem|null|undefined)=>!!item&&(typeof item.title==='string'&&!!item.title.trim()||
+ typeof item.summary==='string'&&!!item.summary.trim());
+const reportCount=(item:BriefItem)=>Number.isFinite(item.reportCount)?Math.max(0,item.reportCount):0;
+const itemSources=(item:BriefItem)=>Array.isArray(item.sources)?item.sources:[];
 function stampText(stamp:string){
  const date=new Date(stamp);
  return Number.isFinite(date.getTime())?dateFormat.format(date):'';
 }
 function sourceLink(value:string|undefined){
- if(!value)return null;
+ if(typeof value!=='string'||!value)return null;
  try{
   const url=new URL(value);
   return url.protocol==='https:'&&!url.username&&!url.password?url.href:null;
@@ -65,42 +70,44 @@ function sourceLink(value:string|undefined){
 }
 
 function Sources({item,all=false}:{item:BriefItem;all?:boolean}){
- const sources=(item.sources||[]).slice(0,all?6:1);
+ const sources=itemSources(item).slice(0,all?6:1);
  return <div className="news-brief-sources">{sources.map((source,i)=>{
-  const href=sourceLink(source.url);
-  return href?<a key={i} href={href} target="_blank" rel="noopener noreferrer">{neutralText(source.name)} ↗</a>:null;
+  const href=sourceLink(source?.url);
+  return href?<a key={i} href={href} target="_blank" rel="noopener noreferrer">{neutralText(source?.name)||'來源'} ↗</a>:null;
  })}</div>;
 }
 
 export function StockNewsVerification({symbol,active=true}:{symbol:string;active?:boolean}){
  const data=usePublication('news',active);
- const events=(data?.bySymbol?.[symbol]||[]).flatMap(id=>{
+ const ids=data?.bySymbol?.[symbol];
+ const events=(Array.isArray(ids)?ids:[]).flatMap(id=>{
   const event=data?.events?.[id];
-  return event&&recent(event.publishedAt)?[event]:[];
+  return event&&hasHeadline(event)&&recent(event.publishedAt)?[event]:[];
  });
- const reportCount=events.reduce((sum,event)=>sum+event.reportCount,0);
+ const reports=events.reduce((sum,event)=>sum+reportCount(event),0);
  return <section className="panel news-brief-panel" aria-label="近 7 日消息查證">
-  <div className="panel-head"><h2>近 7 日消息查證</h2>{events.length>0&&<span>{events.length} 件 · {reportCount} 則報導</span>}</div>
+  <div className="panel-head"><h2>近 7 日消息查證</h2>{events.length>0&&<span>{events.length} 件 · {reports} 則報導</span>}</div>
   {events.length?<ul className="news-brief-list">{events.map(item=><li key={item.id}>
    <div className="news-brief-meta"><time dateTime={item.publishedAt}>{stampText(item.publishedAt)}</time>
     <span className="news-brief-tag" data-tone={item.importance==='高'?'warm':'muted'}>{item.importance}</span>
     <span className="news-brief-tag" data-tone={item.verification==='官方'?'positive':item.verification==='未證實'?'warm':'neutral'}>{item.verification}</span>
     {item.sentiment!=='中性'&&<span className="news-brief-tag" data-tone={item.sentiment==='利多'?'warm':'cool'}>{item.sentiment}</span>}
    </div>
-   <strong>{neutralText(item.title)}</strong>
-   {item.summary!==item.title&&<p>{neutralText(item.summary)}</p>}
+   <strong>{neutralText(item.title)||neutralText(item.summary)}</strong>
+   {neutralText(item.title)&&neutralText(item.summary)&&item.summary!==item.title&&<p>{neutralText(item.summary)}</p>}
    <Sources item={item}/>
-   {item.reportCount>1&&<details className="news-brief-more"><summary>（另 {item.reportCount-1} 則報導）</summary><Sources item={{...item,sources:item.sources.slice(1)}} all/></details>}
+   {reportCount(item)>1&&<details className="news-brief-more"><summary>（另 {reportCount(item)-1} 則報導）</summary><Sources item={{...item,sources:itemSources(item).slice(1)}} all/></details>}
   </li>)}</ul>:<p className="news-brief-empty">近 7 日暫無相關新聞與重訊</p>}
  </section>;
 }
 
 function BriefLines({items,empty}:{items:BriefItem[];empty:string}){
- if(!items.length)return <p className="news-brief-empty">{empty}</p>;
- return <ul className="news-brief-list">{items.map(item=>{
-  const summary=neutralText(item.summary?.trim()||'');
-  const title=neutralText(item.title?.trim()||'')||summary;
-  const href=sourceLink(item.sources?.[0]?.url);
+ const rows=Array.isArray(items)?items.filter(hasHeadline):[];
+ if(!rows.length)return <p className="news-brief-empty">{empty}</p>;
+ return <ul className="news-brief-list">{rows.map(item=>{
+  const summary=neutralText(item.summary);
+  const title=neutralText(item.title)||summary;
+  const href=sourceLink(itemSources(item)[0]?.url);
   return <li key={item.id}>
    <div className="news-brief-meta">
     <span className="news-brief-tag" data-tone={item.verification==='未證實'?'warm':'neutral'}>{item.verification}</span>
@@ -119,12 +126,13 @@ export function DailyNewsBriefing({watch,onPick}:{watch:string[];onPick:(symbol:
  if(!report||!recent(report.generatedAt))return <section className="td-card news-brief-panel">
   <div className="td-card-heading"><h2>每日 AI 簡報</h2></div><p className="news-brief-empty">最新簡報尚未發布。</p>
  </section>;
- const updates=report.stockUpdates||{},watchSet=new Set(watch);
+ const updates=report.stockUpdates||{},watchSet=new Set(Array.isArray(watch)?watch:[]);
  const stockRows=Object.entries(updates).flatMap(([symbol,items])=>/^\d{4,6}[A-Z]?$/.test(symbol)&&Array.isArray(items)
-  ?[[symbol,items.filter(item=>recent(item.publishedAt))] as const]:[]).filter(([,items])=>items.length);
+  ?[[symbol,items.filter(item=>hasHeadline(item)&&recent(item.publishedAt))] as const]:[]).filter(([,items])=>items.length);
  const watched=stockRows.filter(([symbol])=>watchSet.has(symbol));
  const popular=stockRows.filter(([symbol])=>!watchSet.has(symbol)).sort((a,b)=>
-  b[1].reduce((sum,item)=>sum+item.reportCount,0)-a[1].reduce((sum,item)=>sum+item.reportCount,0)).slice(0,5);
+  b[1].reduce((sum,item)=>sum+reportCount(item),0)-a[1].reduce((sum,item)=>sum+reportCount(item),0)).slice(0,5);
+ const tomorrow=Array.isArray(report.tomorrowWatch)?report.tomorrowWatch.map(neutralText).filter(Boolean):[];
  const sections=[
   ['今日重點',report.highlights,'本期暫無可引用的台股重點。'],
   ['產業與國際',report.industryMacro,'本期暫無產業與國際重點。'],
@@ -135,7 +143,7 @@ export function DailyNewsBriefing({watch,onPick}:{watch:string[];onPick:(symbol:
   <p className="news-brief-date">消息日 {report.briefingDate} · 行情日 {report.targetTradeDate} · {stampText(report.generatedAt)} 更新</p>
   <section><h3>{sections[0][0]}</h3><BriefLines items={sections[0][1]||[]} empty={sections[0][2]}/></section>
   <section><h3>自選股動態</h3>
-   {!watched.length&&<p className="news-brief-empty">{watch.length?'本期簡報暫無自選股相關消息。':'加入自選股後，相關動態會顯示在這裡。'}</p>}
+   {!watched.length&&<p className="news-brief-empty">{watchSet.size?'本期簡報暫無自選股相關消息。':'加入自選股後，相關動態會顯示在這裡。'}</p>}
    {watched.map(([symbol,items])=><section key={symbol} className="news-brief-stock"><button type="button" onClick={()=>onPick(symbol)}>{chineseStockName(symbol)} {symbol} ↗</button>
     <BriefLines items={[...items].sort((a,b)=>Number(a.verification==='未證實')-Number(b.verification==='未證實'))} empty=""/>
    </section>)}
@@ -144,6 +152,6 @@ export function DailyNewsBriefing({watch,onPick}:{watch:string[];onPick:(symbol:
    </section>)}</details>}
   </section>
   {sections.slice(1).map(([label,items,empty])=><section key={label}><h3>{label}</h3><BriefLines items={items||[]} empty={empty}/></section>)}
-  <section><h3>明日觀察</h3>{report.tomorrowWatch?.length?<ul className="news-brief-watch">{report.tomorrowWatch.map(text=><li key={text}>{neutralText(text)}</li>)}</ul>:<p className="news-brief-empty">本期暫無後續觀察項目。</p>}</section>
+  <section><h3>明日觀察</h3>{tomorrow.length?<ul className="news-brief-watch">{tomorrow.map((text,index)=><li key={index}>{text}</li>)}</ul>:<p className="news-brief-empty">本期暫無後續觀察項目。</p>}</section>
  </section>;
 }

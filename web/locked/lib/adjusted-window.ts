@@ -6,6 +6,7 @@ export function inspectAdjustedWindow(raw:any[],candidate:any,symbol:string,mark
  const reject=(reason:string)=>({window:null,trace:{...trace,reason}});
  if(input!=null&&!Array.isArray(input))return reject('ADJUSTED_HISTORY_SCHEMA_INVALID');
  if(!Array.isArray(input)||!input.length)return reject('ADJUSTED_HISTORY_EMPTY');
+ if(input.some(row=>!row))return reject('ADJUSTED_HISTORY_SCHEMA_INVALID');
  if(!Array.isArray(raw)||!raw.length)return reject('ADJUSTED_RAW_REFERENCE_MISSING');
  const supplied=input.map((r:any)=>({...r,date:r.date||r.trade_date,adjustmentFactor:r.adjustmentFactor??r.adjustment_factor,corporateActionRevision:r.corporateActionRevision||r.corporate_action_revision||candidate.revision}));
  if(candidate.symbol&&candidate.symbol!==symbol)return reject('ADJUSTED_SYMBOL_MISMATCH');

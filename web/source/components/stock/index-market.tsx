@@ -1,4 +1,5 @@
 'use client';
+import {withRequestTimeout} from '@/lib/request-timeout';
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {CandleChart} from './candle-chart';
 import type {ChartViewport} from '@/lib/chart-viewport';
@@ -27,18 +28,18 @@ function useMarketResponse<T>(key:string|null,refresh:number){
   const freshKey=key+':refresh',requestKey=refresh?freshKey:key;
   let task=pending.get(freshKey)??pending.get(requestKey);
   if(!task){
-   task=fetch('/api/today-dashboard?screen='+key+(refresh?'&refresh=1':''),{cache:'no-store',signal:AbortSignal.timeout(12000)})
+   task=withRequestTimeout(12000,signal=>fetch('/api/today-dashboard?screen='+key+(refresh?'&refresh=1':''),{cache:'no-store',signal})
     .then(async r=>{
      if(!r.ok)throw Error('INDEX_READ_FAILED');
      const value=await r.json();
      if(key==='market-chips'){
-      if(!value.report)throw Error('MARKET_CHIPS_UNAVAILABLE');
+      if(!value?.report)throw Error('MARKET_CHIPS_UNAVAILABLE');
       const retained=cache.get(key)?.value as {report:ChipsReport}|undefined;
       if(retained&&retained.report.targetTradeDate>value.report.targetTradeDate)return retained;
      }
      if(refresh||(!pending.has(freshKey)&&cache.get(key)===saved))cache.set(key,{at:Date.now(),value});
      return value;
-    }).finally(()=>pending.delete(requestKey));
+    })).finally(()=>pending.delete(requestKey));
    pending.set(requestKey,task);
   }
   void task.catch(()=>cache.get(key)?.value).then(value=>{if(active)setEntry({key,refresh,value:value as T|undefined});});

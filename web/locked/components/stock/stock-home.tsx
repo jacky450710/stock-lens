@@ -72,7 +72,7 @@ import {currentCanonicalBars,cachedCanonicalBars} from '@/lib/canonical-screen-h
 import {readMarketSession,writeMarketSession} from '@/lib/market-session';
 
 const fmt=(v:any,d=2)=>typeof v==='number'&&Number.isFinite(v)?v.toLocaleString('zh-TW',{maximumFractionDigits:d,minimumFractionDigits:d}):'—';
-const historyDate=(bars:any[]|null|undefined)=>bars?.at(-1)?.date||'';
+const historyDate=(bars:any[]|null|undefined)=>Array.isArray(bars)?bars.at(-1)?.date||'':'';
 function preferredHistory(current:any[]|undefined,incoming:any[]){
  const previous=historyDate(current),next=historyDate(incoming);
  return next>previous||next===previous&&incoming.length>=(current?.length||0)?incoming:current;
@@ -151,7 +151,7 @@ function StockWorkspace({memberNavigation}:{memberNavigation:boolean}){const [in
   type PublishedStock={generationId:string;readAt:number;financialReport:FinancialReport|null;revenueHistory:PublishedRevenue[];companyProfile?:PublishedCompanyProfile|null;cashFlow?:CashFlowSummary|null};
   const apply=(value:{financialReport?:FinancialReport|null;revenueHistory?:PublishedRevenue[];companyProfile?:PublishedCompanyProfile|null;cashFlow?:CashFlowSummary|null})=>{
    if(!active)return;
-   const rows=Array.isArray(value.revenueHistory)?value.revenueHistory:[];
+   const rows=Array.isArray(value?.revenueHistory)?value.revenueHistory.filter(row=>typeof row?.month==='string'):[];
    setFinancialData(previous=>({symbol:detailSymbol,report:value.financialReport||
     (previous?.symbol===detailSymbol?previous.report:null),
     cashFlow:value.cashFlow===undefined?(previous?.symbol===detailSymbol?previous.cashFlow:null):value.cashFlow,
@@ -323,7 +323,7 @@ function StockWorkspace({memberNavigation}:{memberNavigation:boolean}){const [in
   if(!expectedGeneration)return;
   type DailyDisk={generationId:string;readAt:number;history:any};
   void dailyHistoryDisk<DailyDisk>(selectedMarket,selectedId).then(value=>{
-   if(!active||!value||value.generationId!==expectedGeneration)return;
+   if(!active||!value||value.generationId!==expectedGeneration||value.history?.symbol!==selectedId||!Array.isArray(value.history.raw))return;
    setHistoryData((old:any)=>old?.symbol===selectedId&&old.dailyGeneration===expectedGeneration&&
     (old.raw?.length||0)>=(value.history.raw?.length||0)?old:value.history);
   });
@@ -350,7 +350,7 @@ function StockWorkspace({memberNavigation}:{memberNavigation:boolean}){const [in
    if(!publishedGeneration&&!extend&&!force&&!stale&&cached.length>1&&priceMode==='raw'&&!record)return;
    const url='/api/stock?id='+symbol+'&history=1'+(force||stale?'&refresh=1':'')+(extend?'&extend=1':'')+(priceMode==='adjusted'?'&adjusted=1':'');
    const result=await readApiJson(await fetch(url,{method:record?'POST':'GET',cache:'no-store',signal:controller.signal}));
-   if(result.symbol!==symbol||!Array.isArray(result.raw)||!result.raw.length)throw Error('STOCK_HISTORY_INVALID');
+   if(result?.symbol!==symbol||!Array.isArray(result.raw)||!result.raw.length)throw Error('STOCK_HISTORY_INVALID');
    if(generation!==historyGeneration.current)return;
    if(result.analysisReceipt)setData((old:any)=>old?.id===symbol?{...old,analysisReceipt:result.analysisReceipt}:old);
    setHistoryData((old:any)=>{
@@ -497,8 +497,8 @@ function StockWorkspace({memberNavigation}:{memberNavigation:boolean}){const [in
   }
  }
 
- const a=data?.analysis,n=(data?.bars.length||0)-1,selected=hoverIndex===null?n:Math.max(0,Math.min(n,hoverIndex)),k=a?.kd[n],bull=a?.up;
- const kdStatus=kdSignal(k,a?.kd[n-1]),macdStatus=momentumSignal(a?.hist[n]);
+ const a=data?.analysis,n=(data?.bars?.length||0)-1,selected=hoverIndex===null?n:Math.max(0,Math.min(n,hoverIndex)),k=a?.kd?.[n],bull=a?.up;
+ const kdStatus=kdSignal(k,a?.kd?.[n-1]),macdStatus=momentumSignal(a?.hist?.[n]);
  const macdHistory=a&&detailTab==='technical'?macdPlotWindow(a).hist:[];
  const shortStructure=isIntraday&&a&&'shortStructure' in a?a.shortStructure:null;
  const maStatus:TechnicalStatus=shortStructure==='bullish'?{label:'短均多排',tone:'bullish'}

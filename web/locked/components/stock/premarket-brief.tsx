@@ -1,4 +1,5 @@
 'use client';
+import {withRequestTimeout} from '@/lib/request-timeout';
 import {nightLabel} from '@/lib/premarket-report';
 import {useEffect,useMemo,useState} from 'react';
 import {createPortal} from 'react-dom';
@@ -14,13 +15,13 @@ function refreshPremarketCard(manual=false){
  if(refreshTask)return refreshTask;
  if(!manual&&Date.now()-lastRefresh<60_000)return Promise.resolve(latestReport);
  lastRefresh=Date.now();
- refreshTask=fetch('/api/today-dashboard?screen=premarket-live&refresh=1',{cache:'no-store',signal:AbortSignal.timeout(25_000)})
+ refreshTask=withRequestTimeout(25000,signal=>fetch('/api/today-dashboard?screen=premarket-live&refresh=1',{cache:'no-store',signal})
   .then(async response=>{
    const value=await response.json();
-   if(!response.ok||!value.report)throw Error('最新來源暫不可用');
+   if(!response.ok||!value?.report)throw Error('最新來源暫不可用');
    latestReport=value.report;
    return latestReport;
-  }).finally(()=>{refreshTask=null;});
+  })).finally(()=>{refreshTask=null;});
  return refreshTask;
 }
 export function PremarketBrief({report,onChange,onReading}:{report:any;onChange:(value:any)=>void;onReading?:(busy:boolean)=>void}){

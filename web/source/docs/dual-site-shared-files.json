@@ -277,6 +277,7 @@
     "lib/remote-market-reader.ts",
     "lib/revenue-history-client.ts",
     "lib/revenue-history.ts",
+    "lib/request-timeout.ts",
     "lib/revenue-series.ts",
     "lib/revenue-window.ts",
     "lib/rotation-playback-layout.ts",

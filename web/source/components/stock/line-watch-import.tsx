@@ -24,7 +24,8 @@ export function LineWatchImport({snapshot,watch,onToggleWatch,onPick}:{
  const generation=snapshot?.generationId||'';
  const [requested,setRequested]=useState({generation:'',limit:DECISION_SCORE_BATCH});
  const limit=requested.generation===generation?requested.limit:DECISION_SCORE_BATCH;
- const quotes=useMemo(()=>new Map(snapshot?.quotes.map(quote=>[quote.symbol,quote])),[snapshot?.quotes]);
+ const quotes=useMemo(()=>new Map((Array.isArray(snapshot?.quotes)?snapshot.quotes:[])
+  .filter(quote=>typeof quote?.symbol==='string').map(quote=>[quote.symbol,quote])),[snapshot?.quotes]);
  const stockList=useMemo(()=>{
   const listed:LineStock[]=catalogue.stocks.map(stock=>({
    symbol:stock.id,name:chineseStockName(stock.id,stock.name),market:stock.market==='上市'?'TWSE':'TPEx',
@@ -32,11 +33,12 @@ export function LineWatchImport({snapshot,watch,onToggleWatch,onPick}:{
   for(const quote of quotes.values())listed.push({symbol:quote.symbol,name:quote.name,market:quote.market});
   return listed;
  },[quotes]);
- const interpreted=useMemo(()=>parsed&&inputUsed?stocksInLineMessage(inputUsed,stockList):parsed??[],[parsed,inputUsed,stockList]);
+ const interpreted=useMemo(()=>inputUsed?stocksInLineMessage(inputUsed,stockList):
+  Array.isArray(parsed)?parsed.filter(stock=>typeof stock?.symbol==='string'&&['TWSE','TPEx'].includes(stock.market)):[],[parsed,inputUsed,stockList]);
  const batches=interpreted.slice(0,limit).map(stock=>({...stock,quoteDate:quotes.get(stock.symbol)?.date}));
  const readScore=useDecisionScores(open?batches.map(({market,symbol,quoteDate})=>({market,symbol,quoteDate})):[],snapshot?.generationId||'');
  const rows=batches.map(row=>({...row,score:readScore(row)})).sort((a,b)=>(b.score?.value??-1)-(a.score?.value??-1));
- const pending=rows.some(row=>row.score===undefined);
+ const pending=!!generation&&rows.some(row=>row.score===undefined);
 
  return <details className="line-watch-import" open={open} onToggle={event=>setOpen(event.currentTarget.open)}>
   <summary>貼上 LINE 訊息抓股</summary>
@@ -57,9 +59,9 @@ export function LineWatchImport({snapshot,watch,onToggleWatch,onPick}:{
   {rows.length>0&&<ul className="line-watch-results">
    {rows.map(row=>{
     const quote=quotes.get(row.symbol);
-    const selected=watch.includes(row.symbol);
+    const selected=Array.isArray(watch)&&watch.includes(row.symbol);
     const change=quote?.pct;
-    const changeTone=change==null||change===0?'neutral':change>0?'up':'down';
+    const changeTone=change==null||!Number.isFinite(change)||change===0?'neutral':change>0?'up':'down';
     const price=formatPrice(quote?.close,row.symbol);
     return <li key={row.symbol}>
      <button type="button" className="line-watch-stock" onClick={()=>openTechnicalStock(row.symbol,rows.map(item=>item.symbol),'LINE 訊息抓股',onPick)}>

@@ -21,10 +21,17 @@ export function refreshNasAnalytics(force=false):Promise<void>{
  let previous=state;emit({...state,loading:true,checkingVersion:!force,error:''});pending=(async()=>{
  const diskTask=readAnalyticsDisk().then(disk=>{if(disk&&!state.snapshot){previous={...disk,loading:true,error:'',cacheOrigin:'indexeddb',checkingVersion:true};emit(previous);}return disk;});
  let version:any=null;try{version=await nasPageJson('/api/today-dashboard?meta=1&refresh=1');}catch(e){if([401,403,429].includes((e as any)?.status))throw e;}
- const disk=await diskTask;if(!force&&version?.generationId){if(previous.snapshot?.generationId===version.generationId&&previous.loaded===previous.total&&previous.stocks.length){const refreshed=await refreshQuoteFields(previous);checked=Date.now();emit({...refreshed,loading:false,checkingVersion:false,error:''});return;}if(disk?.generationId===version.generationId&&disk.stocks.length){const refreshed=await refreshQuoteFields(disk);checked=Date.now();emit({...refreshed,cacheOrigin:'indexeddb',loading:false,checkingVersion:false,error:''});return;}}
+ const disk=await diskTask;if(!force&&version?.generationId){if(previous.snapshot?.generationId===version.generationId&&previous.loaded===previous.total&&previous.stocks.length){const refreshed=await refreshQuoteFields(previous);checked=Date.now();emit({...refreshed,loading:false,checkingVersion:false,error:''});return;}if(disk&&disk.generationId===version.generationId&&disk.stocks.length){const refreshed=await refreshQuoteFields(disk);checked=Date.now();emit({...refreshed,cacheOrigin:'indexeddb',loading:false,checkingVersion:false,error:''});return;}}
  if(force)progress=undefined;
  let root=progress&&version?.generationId&&progress.generation===version.generationId?progress.root:null,total=progress&&version?.generationId&&progress.generation===version.generationId?progress.total:0;
- if(!root){const seed=await nasPageJson('/api/today-dashboard?roots=1');if(!seed.snapshot||!seed.generationId||!Number.isInteger(seed.totalShards)||seed.totalShards>180)throw Error('NAS_ANALYTICS_ROOT_INVALID');root={...seed.snapshot,quoteCount:seed.snapshot.quoteCount??seed.snapshot.quotes.length};total=seed.totalShards;}
+ if(!root){
+  const seed=await nasPageJson('/api/today-dashboard?roots=1');
+  if(!seed?.snapshot||!seed.generationId||!Array.isArray(seed.snapshot.quotes)||!Number.isInteger(seed.totalShards)||seed.totalShards>180)throw Error('NAS_ANALYTICS_ROOT_INVALID');
+  const snapshot=seed.snapshot as TodaySnapshot,quotes=snapshot.quotes.filter(quote=>quote?.symbol&&typeof quote.date==='string');
+  const sectors=(Array.isArray(snapshot.sectors)?snapshot.sectors:[]).filter(sector=>sector&&Array.isArray(sector.daily)&&Array.isArray(sector.members));
+  root={...snapshot,quotes,sectors,calendar:Array.isArray(snapshot.calendar)?snapshot.calendar:[],quoteCount:snapshot.quoteCount??quotes.length};
+  total=seed.totalShards;
+ }
  if(!progress||progress.generation!==root.generationId)progress={generation:root.generationId,root,total,parts:new Map(),stocks:new Map(),completed:new Set(),counts:new Map(),shards:new Map(),attempted:new Set(),issues:new Map()};const p=progress;
  const publish=(loading:boolean,error='')=>{const facts=[...p.stocks.values()].flatMap(m=>[...m.values()]),loaded=[...p.counts.values()].reduce((a,b)=>a+b,0);const issueCount=[...p.issues.values()].reduce((a,b)=>a+b,0);let merged:{snapshot:TodaySnapshot;anomalies:NasAnomalySnapshot}|null=null;try{merged=mergeNasAnalytics(p.root,[...p.parts.values()],loaded<p.total||issueCount>0);}catch{/* Individual page failures never remove the root/cached chart. */}
  const snapshot=merged?.snapshot||p.root;if(loaded===p.total&&facts.length)snapshot.sectors=aggregateDashboardSectors(snapshot,facts);
@@ -37,8 +44,9 @@ export function refreshNasAnalytics(force=false):Promise<void>{
  for(let i=0;i<settled.length;i++){const result=settled[i],cursor=selected[i];try{if(result.status==='rejected')throw result.reason;const batch=result.value as TodayBatch&{upstreamStopped?:boolean};
  if(batch.generationId!==p.generation)throw Error('NAS_ANALYTICS_GENERATION_MISMATCH');if(!Array.isArray(batch.stocks))throw Error('NAS_ANALYTICS_BATCH_INVALID');
  const members=p.stocks.get(cursor)||new Map<string,TodayStock>();for(const s of batch.stocks){
+  if(!s?.symbol)continue;
   if(s.sourceGeneration!==p.generation)throw Error('NAS_ANALYTICS_SHARD_GENERATION_MISMATCH');
-  members.set(s.market+':'+s.symbol,s);
+  members.set(s.market+':'+s.symbol,{...s,days:Array.isArray(s.days)?s.days.filter(day=>typeof day?.date==='string'):[]});
  }p.stocks.set(cursor,members);
  const failed=batch.diagnostics?.filter(d=>d.records===0&&!d.contentSha256).length??0,expected=Math.min(NAS_ANALYTICS_BATCH_SIZE,p.total-cursor),success=expected-failed,seen=p.shards.get(cursor)||new Set<string>();for(const d of batch.diagnostics||[])if(d.records>0||d.contentSha256)seen.add(d.path.match(/institutional\/(TWSE|TPEx)\/(\d{2})\.json/)?.[0]||d.path);p.shards.set(cursor,seen);p.counts.set(cursor,Math.min(expected,seen.size||success));
  p.parts.set(cursor,failed&&p.parts.has(cursor)||!batch.analytics?buildNasAnalytics(p.root,[...members.values()]):batch.analytics);if(p.counts.get(cursor)===expected)p.completed.add(cursor);

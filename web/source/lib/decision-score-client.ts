@@ -6,6 +6,7 @@ import type {MarketName} from './today-dashboard-model';
 import {cachedCanonicalBars} from './canonical-screen-history';
 import {dailyHistoryDisk} from './nas-analytics-disk';
 import {readApiJson} from './client-api-error';
+import {withRequestTimeout} from './request-timeout';
 import {backgroundController,useDetailPriority} from './stock-detail-priority';
 import {stockDecisionScore,stockRuleDiagnosis} from './stock-rule-diagnosis';
 
@@ -61,10 +62,10 @@ async function getScore(target:ScoreTarget,generation:string,signal:AbortSignal)
  if(signal.aborted)return;
  try{
   const query=new URLSearchParams({history:'1',id:target.symbol});
-  const data=await readApiJson(await fetch('/api/stock?'+query,{method:'GET',cache:'no-store',
-   signal:AbortSignal.any([signal,AbortSignal.timeout(15000)])}));
+  const data=await withRequestTimeout(15000,requestSignal=>fetch('/api/stock?'+query,
+   {method:'GET',cache:'no-store',signal:requestSignal}).then(readApiJson),signal);
   if(signal.aborted)return;
-  const bars=data.symbol===target.symbol&&Array.isArray(data.raw)?data.raw:[];
+  const bars=data?.symbol===target.symbol&&Array.isArray(data.raw)?data.raw:[];
   remember(key,compute(bars,target));
  }catch(error){
   if(signal.aborted)return;
@@ -86,7 +87,7 @@ function enqueueScore(target:ScoreTarget,generation:string,signal:AbortSignal){
 export function useDecisionScores(targets:ScoreTarget[],generation:string){
  const priority=useDetailPriority();
  const [,render]=useState(0);
- const list=JSON.stringify(targets);
+ const list=JSON.stringify(Array.isArray(targets)?targets:[]);
  useEffect(()=>{
   if(priority||!generation)return;
   const batch:ScoreTarget[]=JSON.parse(list);

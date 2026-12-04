@@ -58,7 +58,9 @@ export function resolveStockData(input:any,overrides:{history?:any;news?:any;quo
  const priceCandidates=[overrides.history?.raw,data.bars,input?.bars,ds.rawPrice?.value?.bars||ds.rawPrice?.value].filter(Array.isArray);
  const candidates=priceCandidates.map((rows:any[])=>{
   const seen=new Set<string>(),accepted:any[]=[],rejected:string[]=[];
-  for(const r of rows){const b={...r,date:r.date||r.tradeDate,...Object.fromEntries(['open','high','low','close','volume'].map(k=>[k,numberOrNull(r[k])]))};
+  for(const r of rows){
+   if(!r){rejected.push('PRICE_ROW_REJECTED');continue;}
+   const b={...r,date:r.date||r.tradeDate,...Object.fromEntries(['open','high','low','close','volume'].map(k=>[k,numberOrNull(r[k])]))};
    if(!ohlcv(b)||r.symbol&&String(r.symbol)!==id||r.market&&r.market!==data.market||seen.has(b.date)){rejected.push('PRICE_ROW_REJECTED');continue;}seen.add(b.date);accepted.push(b);
   }
   return {rows:accepted.sort((a,b)=>a.date.localeCompare(b.date)),issues:rejected};
@@ -120,7 +122,7 @@ export function resolveStockData(input:any,overrides:{history?:any;news?:any;quo
  const adjustedValidation=adjustedValue?.validation||validateDataset('adjustedPrice',null,context),adjustedBars=adjustedValue?.adjusted||null;
  const resolvedAdjustedData=quality('adjustedPrice',adjustedValue,!!adjustedBars?.length,adjustedValidation,adjustedBars?.at(-1)?.date||null);
  const instCandidates=[ds.institutional?.value?.days,ds.institutional?.value?.canonicalDays,data.institutionalHistory].filter(Array.isArray);
- const normalized=instCandidates.map(rows=>rows.map((r:any)=>({...r,date:r.date||r.tradeDate,
+ const normalized=instCandidates.map(rows=>rows.filter(Boolean).map((r:any)=>({...r,date:r.date||r.tradeDate,
   foreign:numberOrNull(r.foreign),trust:numberOrNull(r.trust??r.investmentTrust),dealer:numberOrNull(r.dealer),
   total:numberOrNull(r.total??r.totalInstitutional)})).sort((a,b)=>String(a.date).localeCompare(String(b.date))));
  const days=(ds.institutional?.value?.generationId?normalized[0]:

@@ -3,6 +3,7 @@ import {financialScreenDisk,screenDisk} from './nas-analytics-disk';
 import type {FinancialMarket} from './financial-report';
 import type {PublishedFinancialMetric} from './nas-financial-reports';
 import {readApiJson} from './client-api-error';
+import {withRequestTimeout} from './request-timeout';
 
 export type FinancialScreenSnapshot={records:PublishedFinancialMetric[];readAt:number;generationId:string|null;revenueSummary?:boolean};
 const retained=new Map<FinancialMarket,FinancialScreenSnapshot>();
@@ -30,8 +31,8 @@ export function requestFinancialScreen(market:FinancialMarket,refresh=false){
   const old=await cachedFinancialScreen(market);
   if(old&&!refresh&&Date.now()-old.readAt<ttl)return old;
   const query=new URLSearchParams({screen:'financials',financialMarket:market,...(refresh?{refresh:'1'}:{})});
-  const data=await fetch('/api/today-dashboard?'+query,{cache:'no-store',signal:AbortSignal.timeout(16500)}).then(readApiJson);
-  if(data.market!==market||!Array.isArray(data.records)||!data.records.length)throw Error('FINANCIAL_SCREEN_EMPTY');
+  const data=await withRequestTimeout(16500,signal=>fetch('/api/today-dashboard?'+query,{cache:'no-store',signal}).then(readApiJson));
+  if(data?.market!==market||!Array.isArray(data.records)||!data.records.length)throw Error('FINANCIAL_SCREEN_EMPTY');
   const generationId=typeof data.generationId==='string'?data.generationId:null;
   if(old?.generationId&&!generationId)return old;
   const records=new Map<string,PublishedFinancialMetric>();

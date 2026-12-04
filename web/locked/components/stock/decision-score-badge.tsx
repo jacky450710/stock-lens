@@ -1,7 +1,7 @@
 import './decision-score.css';
 
 export function DecisionScoreBadge({score,date}:{score:number|null|undefined;date?:string}){
- const available=score!=null;
+ const available=typeof score==='number'&&Number.isFinite(score);
  const tone=!available?'unknown':score>=85?'gold':score>=75?'red':score>=70?'yellow':'green';
  const text=available?`${score}分`:'—';
  return <span className="decision-score-badge" data-score-tone={tone}

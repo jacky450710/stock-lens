@@ -85,7 +85,7 @@ function entryPlan(bars:Bar[],supportLevels:Level[],resistanceLevels:Level[],vol
 }
 
 export function stockRuleDiagnosis(input:DailyBar[],symbol:string,quote?:{price:number;date:string},now=new Date()){
- const bars=closedBars([...new Map(input.filter(bar=>!bar.provisional&&validDate(bar.date)&&
+ const bars=closedBars([...new Map(input.filter(bar=>bar&&!bar.provisional&&validDate(bar.date)&&
   [bar.open,bar.high,bar.low,bar.close].every(positive)&&bar.low<=Math.min(bar.open,bar.close)&&
   bar.high>=Math.max(bar.open,bar.close)).map(bar=>[bar.date,bar])).values()].sort((a,b)=>a.date.localeCompare(b.date)),now).slice(-260);
  const last=bars.at(-1);

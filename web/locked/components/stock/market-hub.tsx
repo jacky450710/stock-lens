@@ -2,18 +2,17 @@
 import './market-compact.css';
 import {PriceLimitBadge} from './price-limit-badge';
 import {formatPrice} from '@/lib/price-format';
-import {InstitutionalScreener} from './institutional-screener';
 import {useNasAnalytics,refreshNasAnalytics,getNasAnalyticsState} from '@/lib/nas-analytics-client';
 import {flowStatusLine} from '@/lib/flow-presentation';
 import {requestNativeMarketUpdate,nativeUpdateMessage,NATIVE_UPDATE_STATUS,NATIVE_PUBLICATION_CHANGED} from '@/lib/native-market-refresh-client';
 import {TodayDashboard} from './today-dashboard';
 import {LineWatchImport} from './line-watch-import';
-import {AppErrorBoundary} from './app-error-boundary';
+import {AppErrorBoundary,loadWithChunkRecovery} from './app-error-boundary';
 import {ViewportDock} from './viewport-dock';
 import {stockQuery} from '@/lib/stock-client-cache';
 import {incompleteMarketData} from '@/lib/institutional-cache-policy';
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import {
   Activity,
   RefreshCw,
@@ -27,6 +26,9 @@ import {
 import {NasFundFlowMap} from "./nas-fund-flow-map";
 import { MarketHeatmap } from "./market-heatmap";
 import {chineseStockName} from '@/lib/stock-display';
+
+const InstitutionalScreener=lazy(()=>loadWithChunkRecovery(()=>import('./institutional-screener')
+ .then(module=>({default:module.InstitutionalScreener}))));
 
 const tabs = [
   ["dashboard", "今日", Radio],
@@ -343,7 +345,9 @@ export function MarketHub({
         )}{" "}
         {tab === "waterfall" && <NasFundFlowMap onPick={onAnalyze}/>}
         {tab === "ranking" && (
-          <InstitutionalScreener key={rankingIntent} initialView={rankingIntent} onPick={onAnalyze} watch={watch} onToggleWatch={toggleWatch}/>
+          <Suspense fallback={<p className="hub-empty" role="status">正在載入籌碼排行榜…</p>}>
+           <InstitutionalScreener key={rankingIntent} initialView={rankingIntent} onPick={onAnalyze} watch={watch} onToggleWatch={toggleWatch}/>
+          </Suspense>
 
         )}{" "}
         {tab === "watch" && (<>
@@ -364,7 +368,7 @@ export function MarketHub({
             </div>
             <div className="watch-list">
               {watch.length ? (
-                watch.map((id)=>{const quote=analytics.snapshot?.quotes.find(q=>q.symbol===id);return <button key={id} onClick={()=>onAnalyze(id)}><span><b>{chineseStockName(id,quote?.name)}</b> <small>{id}</small></span><span>{quote?`${formatPrice(quote.close,id)} · ${typeof quote.pct!=='number'||!Number.isFinite(quote.pct)?'漲跌待更新':(quote.pct>0?'+':'')+quote.pct.toFixed(2)+'%'}`:'立即分析 →'} <PriceLimitBadge quote={{symbol:id,close:quote?.close,changePercent:quote?.pct}}/></span></button>;})
+                watch.map((id)=>{const quotes=analytics.snapshot?.quotes,quote=Array.isArray(quotes)?quotes.find(q=>q?.symbol===id):undefined;return <button key={id} onClick={()=>onAnalyze(id)}><span><b>{chineseStockName(id,quote?.name)}</b> <small>{id}</small></span><span>{quote?`${formatPrice(quote.close,id)} · ${typeof quote.pct!=='number'||!Number.isFinite(quote.pct)?'漲跌待更新':(quote.pct>0?'+':'')+quote.pct.toFixed(2)+'%'}`:'立即分析 →'} <PriceLimitBadge quote={{symbol:id,close:quote?.close,changePercent:quote?.pct}}/></span></button>;})
               ) : (
                 <p>尚未加入自選股。</p>
               )}

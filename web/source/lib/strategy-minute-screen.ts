@@ -3,6 +3,7 @@
 import {useEffect,useState} from 'react';
 import {cachedIntraday,requestIntraday} from './intraday-client-cache';
 import {completedScreenCandles} from './intraday-candles';
+import {withRequestTimeout} from './request-timeout';
 import {backgroundController,useDetailPriority} from './stock-detail-priority';
 import type {ScoreTarget} from './decision-score-client';
 
@@ -26,7 +27,7 @@ export function minuteFilterStatus(reading:MinuteReading|null|undefined,periods:
  if(reading===undefined)return 'pending';
  if(!reading)return 'unavailable';
  const {close,ma}=reading;
- if(close===null||periods.some(period=>ma[period]===null))return 'insufficient';
+ if(close===null||!Number.isFinite(close)||periods.some(period=>!Number.isFinite(ma?.[period])))return 'insufficient';
  return periods.every(period=>{
   const average=ma[period]!;
   return average-close<=4*Number.EPSILON*Math.max(close,average);
@@ -60,18 +61,14 @@ async function loadMinuteReading(target:ScoreTarget,frame:MinuteFrame,generation
   if(candidate&&(!best||candidate.date>best.date||candidate.date===best.date&&candidate.samples>best.samples))best=candidate;
  }
  if(best?.ma[20]!=null){remember(key,best);return;}
- const request=new AbortController(),abort=()=>request.abort();
- signal.addEventListener('abort',abort,{once:true});
- const timeout=setTimeout(abort,12000);
  try{
   // Data-backed 5m comes from the existing gated fine-interval provider.
   // The existing 60m reader aggregates published 15m bars when native 60m is absent.
-  const snapshot=await requestIntraday(target.symbol,frame,false,undefined,
-   request.signal,frame!==5,false,target.quoteDate);
+  const snapshot=await withRequestTimeout(12000,requestSignal=>requestIntraday(target.symbol,frame,false,undefined,
+   requestSignal,frame!==5,false,target.quoteDate),signal);
   const reading=evaluate(snapshot);
   if(reading&&(!best||reading.date>best.date||reading.date===best.date&&reading.samples>=best.samples))best=reading;
  }catch{/* A trusted partial cache can still satisfy the shorter windows. */}
- finally{clearTimeout(timeout);signal.removeEventListener('abort',abort);}
  if(!signal.aborted)remember(key,best);
 }
 
