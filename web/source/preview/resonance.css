@@ -30,3 +30,7 @@
 .cdp-hour-reason{font-size:16px;line-height:1.6;margin:0 0 14px;overflow-wrap:anywhere}.cdp-hour-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0}.cdp-hour-summary dl>div{min-width:0}.cdp-hour-summary dt{font-size:14px;color:var(--mm-secondary)}.cdp-hour-summary dd{margin:4px 0 0;font-size:20px;font-weight:650;line-height:1.5;font-variant-numeric:tabular-nums;white-space:nowrap}
 .cdp-hour-summary details{border-top:1px solid var(--mm-line);margin-top:12px}.cdp-hour-summary summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-size:16px}.cdp-hour-levels{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:8px 0 16px}.cdp-hour-summary details p,.cdp-hour-summary li,.cdp-hour-status{font-size:14px;line-height:1.6;color:var(--mm-secondary);overflow-wrap:anywhere}.cdp-hour-summary ul{padding-left:20px}.cdp-hour-status{margin:8px 0}
 @media(max-width:420px){.cdp-hour-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.cdp-hour-metrics>div:last-child{grid-column:1/-1}}
+.f1-basis-controls{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
+.f1-basis-controls button{padding:6px 10px;border:1px solid var(--mm-border);border-radius:8px;background:var(--mm-card);color:var(--mm-text);font:inherit;font-size:13px;cursor:pointer}
+.f1-basis-controls button[aria-pressed=true]{border-color:var(--mm-mint);background:var(--mm-mint-soft);font-weight:700}
+.midnight-f1-body .f1-current-state+.cdp-hour-summary{margin-top:12px}

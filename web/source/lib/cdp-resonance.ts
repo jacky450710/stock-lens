@@ -2,26 +2,41 @@ import {cdpLevels} from './decision-scoring';
 import {quoteTick} from './price-format';
 import {assertIntradayPublication,type HourBar} from './intraday-candles';
 import {resolveStockData} from './stock-resolved';
-import {validDate} from './data-integrity';
+import {latestCompletedDate,validDate} from './data-integrity';
 import {taipeiDate} from './live-market';
 export const RESONANCE_VERSION='premium-cdp-60m-v28-1';
 /** Conservative V1 parameters, not backtested optimal parameters. */
 export const RESONANCE_CONFIG=Object.freeze({maPeriods:[5,10,20,60] as const,pivotLeft:2,pivotRight:2,atrPeriod:14,atrMultiplier:.2,minTicks:1,maxPercent:.008,maxZoneTolerance:2,confirmationCloses:2,maxBars:2000});
 export type CdpKey='AL'|'NL'|'CDP'|'NH'|'AH';
 export const CDP_KEYS:CdpKey[]=['AL','NL','CDP','NH','AH'];
-export type CdpReference={symbol:string;sourceTradeDate:string;applicableTradeDate:string;ohlc:{open?:number;high:number;low:number;close:number;volume?:number};levels:Record<CdpKey,number>;calculationVersion:string};
+export type CdpCloseReference={symbol:string;sourceTradeDate:string;ohlc:{open?:number;high:number;low:number;close:number;volume?:number};levels:Record<CdpKey,number>;calculationVersion:string};
+export type CdpReference=CdpCloseReference&{applicableTradeDate:string};
 export type Pivot={pivotTime:string;confirmedAt:string;price:number;type:'high'|'low';sourceDataVersion:string};
 export type Evidence={id:string;group:'cdp'|'ma'|'pivot';label:string;price:number;availableAt:string;pivot?:Pivot;period?:number};
 export type ZoneEvent={type:string;time:string;close:number;lowerBound:number;upperBound:number};
 export type ResonanceZone={zoneId:string;symbol:string;applicableTradeDate:string;anchorCdpLevel:CdpKey;anchorCdpPrice:number;anchorMa:string|null;anchorMaPrice:number|null;lowerBound:number;upperBound:number;evidence:Evidence[];evidenceGroupCount:number;strength:'強共振'|'中度共振';direction:string;lifecycleStatus:string;createdAt:string;lastConfirmedAt:string|null;sourceVersion:string;tolerance:number;events:ZoneEvent[];priceConfirmation:{completedCloses:number;volumeRatio:number|null};maSlope:number|null};
 const finite=(n:unknown):n is number=>typeof n==='number'&&Number.isFinite(n);
 const trusted=(s:any)=>s?.validation?.valid===true&&!s.validation.publicationFailed;
+function cdpFromBar(symbol:string,bar:any):CdpCloseReference|null{
+ const levels=cdpLevels(bar);
+ if(!levels||!validDate(bar.date)||bar.low<=0||bar.close<bar.low||bar.close>bar.high)return null;
+ return {symbol,sourceTradeDate:bar.date,ohlc:{open:bar.open,high:bar.high,low:bar.low,close:bar.close,volume:bar.volume},levels,calculationVersion:'existing-cdp-hl2c-v1'};
+}
+
+/** Use the latest verified daily close, without guessing a date for the next session. */
+export function resolveNextCdpReference(input:any,asOf=new Date()):CdpCloseReference|null{
+ const data=resolveStockData(input);
+ if(!trusted(data.resolvedPriceSeries)||!Array.isArray(data.bars))return null;
+ const cutoff=latestCompletedDate(asOf);
+ const bar=data.bars.findLast((b:any)=>b&&b.date<=cutoff&&!b.provisional&&b.completeness!=='partial'&&b.hasTrade!==false&&b.quoteType!=='indicative-reference');
+ return cdpFromBar(String(data.id),bar);
+}
+
 export function resolveCdpReference(input:any,asOf=new Date()):CdpReference|null {
  const data=resolveStockData(input),date=data.daily?.date||data.quote?.tradeDate;
  if(!trusted(data.resolvedPriceSeries)||!trusted(data.resolvedQuoteData)||!/^\d{4}-\d{2}-\d{2}$/.test(date||'')||date>taipeiDate(asOf))return null;
- const bar=data.bars.filter((b:any)=>b.date<date&&!b.provisional).at(-1),levels=cdpLevels(bar);
- if(!bar||!levels||bar.high<bar.low||bar.close<=0)return null;
- return {symbol:String(data.id),sourceTradeDate:bar.date,applicableTradeDate:date,ohlc:{open:bar.open,high:bar.high,low:bar.low,close:bar.close,volume:bar.volume},levels,calculationVersion:'existing-cdp-hl2c-v1'};
+ const bar=data.bars.findLast((b:any)=>b.date<date&&!b.provisional),reference=cdpFromBar(String(data.id),bar);
+ return reference?{...reference,applicableTradeDate:date}:null;
 }
 export function hourlyIndicators(bars:HourBar[]){
  const ma=Object.fromEntries(RESONANCE_CONFIG.maPeriods.map(period=>{let sum=0;return ['MA'+period,bars.map((b,i)=>{sum+=b.close;if(i>=period)sum-=bars[i-period].close;return i>=period-1?sum/period:null;})];})) as Record<string,(number|null)[]>;

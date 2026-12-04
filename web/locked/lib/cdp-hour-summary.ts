@@ -1,4 +1,4 @@
-import {hourlyIndicators,type CdpReference} from './cdp-resonance';
+import {hourlyIndicators,type CdpCloseReference,type CdpReference} from './cdp-resonance';
 import {assertIntradayPublication,type HourBar} from './intraday-candles';
 import {quoteTick} from './price-format';
 import {taipeiDate} from './live-market';
@@ -13,18 +13,19 @@ export type CdpHourSummary={state:CdpHourState;eligible:boolean;reason:string;re
 const positive=(v:unknown):v is number=>typeof v==='number'&&Number.isFinite(v)&&v>0;
 
 /** Observation presenter only. Reuses existing CDP/MA math and publication gate. */
-export function summarizeCdpHour(reference:CdpReference|null,snapshot:any,price:number|null,now=new Date()):CdpHourSummary{
+export function summarizeCdpHour(reference:(CdpCloseReference&{applicableTradeDate?:string})|null,snapshot:any,price:number|null,now=new Date(),nextSession=false):CdpHourSummary{
+ const cdpDate=reference?.applicableTradeDate||null;
  const result:CdpHourSummary={state:'無明確共振',eligible:false,reason:'',reasons:[],symbol:reference?.symbol||'',
   levels:reference?.levels||null,price:positive(price)?price:null,close60:null,ma60:null,aboveMa60:null,trend:null,
-  basicResonance:null,cdpDate:reference?.applicableTradeDate||null,hourDate:null,lastEndTime:null,source:null,
+  basicResonance:null,cdpDate,hourDate:null,lastEndTime:null,source:null,
   nearDistance:null,trendThreshold:null};
  const unavailable=(reason:string)=>({...result,reason,reasons:[reason]});
  const l=reference?.levels;
- if(!snapshot)return unavailable('60 分 K 暫不可用，暫無法判定共振');
- try{assertIntradayPublication(snapshot,undefined,now);}catch{return unavailable('60 分 K 未通過可信資料驗證，暫無法判定共振');}
+ if(!snapshot)return unavailable('60 分 K 暫不可用');
+ try{assertIntradayPublication(snapshot,undefined,now);}catch{return unavailable('60 分 K 未通過可信資料驗證');}
  if(snapshot.intervalMinutes===15||reference&&snapshot.symbol!==reference.symbol)return unavailable('60 分 K 與股票資料不一致');
  const bars:HourBar[]=snapshot.bars.filter((b:HourBar)=>!b.provisional&&b.completeness==='complete'&&!b.sessionKind&&Date.parse(b.endTime)<=now.getTime());
- if(!bars.length)return unavailable('60 分 K 暫不可用，暫無法判定共振');
+ if(!bars.length)return unavailable('60 分 K 暫不可用');
  result.symbol=snapshot.symbol;result.hourDate=bars.at(-1)!.tradeDate;result.lastEndTime=bars.at(-1)!.endTime;result.source=snapshot.sourceLabel||snapshot.source;
  result.close60=bars.at(-1)!.close;
  const averages=hourlyIndicators(bars).ma,ma=averages.MA60.at(-1);
@@ -37,11 +38,12 @@ export function summarizeCdpHour(reference:CdpReference|null,snapshot:any,price:
  }
  if(!positive(ma))return unavailable('完整 60 分 K 不足 60 根，先顯示可用均線與趨勢');
  result.ma60=ma;result.aboveMa60=result.close60>ma;
+ if(nextSession)return {...result,reason:'依最近已完成的 60 分 K 顯示均線與趨勢。'};
  if(!reference||!l||!Object.values(l).every(positive)||!(l.AL<=l.NL&&l.NL<=l.CDP&&l.CDP<=l.NH&&l.NH<=l.AH)||
-  !/^\d{4}-\d{2}-\d{2}$/.test(reference.applicableTradeDate)||reference.sourceTradeDate>=reference.applicableTradeDate||reference.applicableTradeDate>taipeiDate(now))
+  !cdpDate||!/^\d{4}-\d{2}-\d{2}$/.test(cdpDate)||reference.sourceTradeDate>=cdpDate||cdpDate>taipeiDate(now))
   return unavailable('CDP 五價位資料不足，暫無法判定共振');
  if(!positive(price))return unavailable('可信現價不足，暫無法判定共振');
- if(result.hourDate!==reference.applicableTradeDate)return unavailable(`資料日期不同：CDP 適用 ${reference.applicableTradeDate}，60 分 K ${result.hourDate}`);
+ if(result.hourDate!==cdpDate)return unavailable(`資料日期不同：CDP 適用 ${cdpDate}，60 分 K ${result.hourDate}`);
  if(snapshot.stale||snapshot.refreshFailed)return unavailable('目前為最近有效分時快取，更新待確認，暫無法判定目前共振');
  const nearDistance=Math.max(quoteTick(l.NH,reference.symbol),l.NH*CDP_HOUR_V1.nearPct),nearNh=price>=l.NH-nearDistance;
  const nearCdp=Math.abs(price-l.CDP)<=Math.max(quoteTick(l.CDP,reference.symbol),l.CDP*CDP_HOUR_V1.nearPct);
