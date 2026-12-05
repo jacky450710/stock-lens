@@ -25,13 +25,13 @@ test('a deployment for another revision is never retried',async()=>{
  }),/PAGES_DEPLOYMENT_REVISION_MISMATCH/);
 });
 
-test('fallback only succeeds on a different canonical deployment for the exact revision',async()=>{
- const old=build('old','deploy','success');
- const replacement=build('new','deploy','success');
- const outcomes=[old,build('other','deploy','success','d'.repeat(40)),replacement];
- const result=await waitForPagesRecovery({revision,previousId:old.id,canonical:async()=>outcomes.shift(),delay:()=>{}});
- assert.equal(result.id,'new');
+test('fallback confirms only the exact canonical revision, including when Cloudflare reuses the queue ID',async()=>{
+ const reused=build('original-queue','deploy','success');
+ const old=build('previous-live','deploy','success','d'.repeat(40));
+ const outcomes=[old,build('original-queue','queued','active'),reused];
+ const result=await waitForPagesRecovery({revision,canonical:async()=>outcomes.shift(),delay:()=>{}});
+ assert.equal(result.id,'original-queue');
  await assert.rejects(waitForPagesRecovery({
-  revision,previousId:old.id,canonical:async()=>old,attempts:1,
+  revision,canonical:async()=>old,attempts:1,
  }),/PAGES_RECOVERY_CANONICAL_REVISION_NOT_CONFIRMED/);
 });

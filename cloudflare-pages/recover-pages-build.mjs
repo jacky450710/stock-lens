@@ -71,10 +71,11 @@ export async function uploadPreparedPages({variant,revision,account,token}){
  }
 }
 
-export async function waitForPagesRecovery({revision,previousId,canonical,delay=wait,attempts=20}){
+export async function waitForPagesRecovery({revision,canonical,delay=wait,attempts=20}){
  for(let i=0;i<attempts;i++){
   const current=await canonical();
-  if(current&&current.id!==previousId&&commitOf(current)===revision&&deployed(current))return current;
+  // The upload API may finish the queued build using its existing deployment ID.
+  if(current?.id&&commitOf(current)===revision&&deployed(current))return current;
   if(i+1<attempts)await delay(3000);
  }
  throw Error('PAGES_RECOVERY_CANONICAL_REVISION_NOT_CONFIRMED');

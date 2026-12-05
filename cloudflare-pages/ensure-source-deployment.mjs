@@ -14,7 +14,7 @@ try{
   report.recovery={reason:checked.reason,previousDeploymentId:d.id};
   console.log(JSON.stringify(report.recovery));
   await uploadPreparedPages({variant:'source',revision,account,token});
-  d=await waitForPagesRecovery({revision,previousId:d.id,canonical:async()=>(await api('')).canonical_deployment});
+  d=await waitForPagesRecovery({revision,canonical:async()=>(await api('')).canonical_deployment});
  }
  report.deploymentId=d.id;report.revision=d.deployment_trigger?.metadata?.commit_hash;report.status=d.latest_stage.status;report.url=d.url;if(report.revision!==revision)throw Error('SOURCE_DEPLOYMENT_REVISION_MISMATCH');
 }catch(e){report.error=e.message;process.exitCode=1;}

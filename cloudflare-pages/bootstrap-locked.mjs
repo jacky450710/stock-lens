@@ -20,7 +20,7 @@ try{
   report.recovery={reason:checked.reason,previousDeploymentId:deployment.id};
   console.log(JSON.stringify(report.recovery));
   await uploadPreparedPages({variant:'locked',revision:expected,account,token});
-  deployment=await waitForPagesRecovery({revision:expected,previousId:deployment.id,
+  deployment=await waitForPagesRecovery({revision:expected,
    canonical:async()=>(await api('/'+locked)).canonical_deployment});
  }
  report.deploymentId=deployment.id;report.deploymentStatus=deployment.latest_stage?.status;report.deployedReaderTransport=deployment.env_vars?.LOCKED_V2_READER_TRANSPORT?.value||null;report.deployedR2Binding=deployment.r2_buckets?.STOCK_LENS_R2?.name||null;report.commit=deployment.deployment_trigger?.metadata?.commit_hash||null;report.previewUrl=deployment.url;if(report.deploymentStatus!=='success')throw Error('LOCKED_DEPLOYMENT_'+String(report.deploymentStatus).toUpperCase());report.state=report.requiredCloudflareSecrets.length?'DEPLOYED_WAITING_FOR_SECRETS':'DEPLOYED_PENDING_MEMBER_ACCEPTANCE';}
