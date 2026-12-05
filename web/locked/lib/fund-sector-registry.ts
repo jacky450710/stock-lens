@@ -1,8 +1,9 @@
 /** Owner-curated research baskets. Not official industries or a mutually exclusive market partition. */
-export const FUND_SECTOR_VERSION='research-sectors-v112';
+export const FUND_SECTOR_VERSION='research-sectors-v113';
 export type FundSectorDefinition={name:string;major:string;theme:string;description:string;ids:string[];notes?:Record<string,string>};
 const sector=(name:string,major:string,theme:string,description:string,ids:string):FundSectorDefinition=>({name,major,theme,description,ids:ids.split(' ')});
 export const FUND_SECTORS:FundSectorDefinition[]=[
+ sector('資訊安全','資訊服務','資訊安全','資安防護、身分驗證、資安維運及相關資訊服務的研究題材，涵蓋資安業者與具相關業務的公司。','6690 7765 3029 6214 2480 6112 8272 6752 5203 6906'),
  sector('電源及能源管理','電子零組件','電源與能源','電源供應、轉換與能源管理研究觀察；排除非電源主業的東浦。','2308 2301 6412 6282 3015 6203 3078 3032 2457 8109'),
  sector('封裝散熱零組件','電子零組件','熱管理','散熱模組、風扇與熱管理零組件；不混入伺服器代工股。','3653 3017 3324 2421 3483 6230 3338 6275'),
  sector('液冷與熱交換','電子零組件','熱管理','液冷、熱交換與設備供應鏈；與散熱模組可有明列的重疊成員。','8996 3017 3324 6125 2241 1587'),
