@@ -25,6 +25,8 @@ Source 先上線，再部署 Locked。會員帳號、額度與 Supabase Gateway 
 
 以後更新此分支即可觸發 Git 連動。若選此方式，不要同時啟用下方 NAS 發布排程，避免雙重部署。
 
+若 Git 建置在 Cloudflare 佇列停留超過 90 秒，既有 GitHub 發布流程會先確認當前提交仍是 `deploy/pages` 的最新提交，再使用同一套 Pages 建置指令，將成品直接送到原專案。上傳沿用原專案設定與網域，並核對 Cloudflare 回報的正式部署提交。
+
 ## 替代方式：DSM → Git pull → 建置 → Cloudflare Pages
 
 僅在不採用原生 Git 連動時使用。首次將本資料夾內容放到 `/volume1/docker/stock-lens-pages/`（不要放進 nas-collector/data）。DS920+ 已有 Container Manager 即可，不改原收集器或 Cloud Sync。
