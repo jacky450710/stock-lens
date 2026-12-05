@@ -154,7 +154,7 @@ def article(source, title, date, url, symbols, snippet='', publisher=None, ident
             'url': url, 'symbols': symbols, 'excerpt': snippet}
 
 
-def official_rows(source, payload):
+def official_rows(source, payload, *, excerpt_limit=300):
     rows = json.loads(payload)
     if not isinstance(rows, list):
         raise ValueError('Unexpected disclosure payload')
@@ -168,11 +168,11 @@ def official_rows(source, payload):
         stamp = time_iso(row.get('發言日期') or row.get('公告日期') or row.get('出表日期'),
                          row.get('發言時間') or row.get('公告時間') or '')
         link = safe_link(row.get('網址') or row.get('連結')) or 'https://mops.twse.com.tw/mops/web/t05st01'
-        yield article(source, title, stamp, link, [symbol], clean(row.get('說明')),
+        yield article(source, title, stamp, link, [symbol], clean(row.get('說明'), excerpt_limit),
                       identity=f'{symbol}|{stamp}|{row.get("序號") or title}')
 
 
-def cnyes_rows(payload, names, feed='鉅亨網'):
+def cnyes_rows(payload, names, feed='鉅亨網', *, full_text=False):
     rows = json.loads(payload).get('items')
     rows = rows.get('data') if isinstance(rows, dict) else rows
     if not isinstance(rows, list):
@@ -184,6 +184,8 @@ def cnyes_rows(payload, names, feed='鉅亨網'):
         if not news_id.isdigit():
             continue
         title, snippet = clean(row.get('title'), 180), clean(row.get('summary') or row.get('content'))
+        if full_text:
+            snippet = max((snippet, clean(row.get('content'), 16_000)), key=len)
         candidates = []
         for stock in row.get('stock') or []:
             raw = stock.get('symbol') or stock.get('code') if isinstance(stock, dict) else stock
@@ -366,11 +368,11 @@ class Gemini:
         except GEMINI_ERRORS as error:
             gemini_log('模型探索', error, key)
 
-    def generate(self, stage, prompt, evidence):
+    def generate(self, stage, prompt, evidence, *, max_output_tokens=8192):
         request = encode({
             'systemInstruction': {'parts': [{'text': prompt}]},
             'contents': [{'parts': [{'text': json.dumps(evidence, ensure_ascii=False)}]}],
-            'generationConfig': {'temperature': .1, 'maxOutputTokens': 8192, 'responseMimeType': 'application/json'},
+            'generationConfig': {'temperature': .1, 'maxOutputTokens': max_output_tokens, 'responseMimeType': 'application/json'},
         })
         headers = {'Content-Type': 'application/json', 'x-goog-api-key': self.key}
         for model in self.models.copy():

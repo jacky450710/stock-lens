@@ -29,3 +29,12 @@
 .news-brief-stock{margin:7px 0;padding:7px 9px;background:var(--mm-raised,var(--td-raised));border-radius:8px}
 .news-brief-stock button{border:0;background:transparent;color:inherit;cursor:pointer;font:inherit;font-size:13px;font-weight:700;padding:3px 0}
 .news-brief-watch{padding-inline-start:18px}
+.earnings-call-body{padding:0 12px 10px;min-width:0;overflow-wrap:anywhere}
+.earnings-call-headline{color:inherit;font-size:.95rem;font-weight:650;line-height:1.55;text-decoration:none}
+a.earnings-call-headline:is(:hover,:active,:focus-visible){text-decoration:underline;text-underline-offset:3px}
+.earnings-call-topic{margin-top:10px;padding-top:8px;border-top:1px solid var(--mm-border,var(--td-line))}
+.earnings-call-topic ul,.earnings-call-topic ol{margin:4px 0 0;padding-inline-start:18px}
+.earnings-call-topic li,.earnings-call-announcement{font-size:.875rem;line-height:1.65;margin:4px 0}
+.earnings-call-cite,.earnings-call-sources a,.earnings-call-announcement{color:var(--mm-secondary,var(--td-muted))}
+.earnings-call-cite{margin-inline-start:4px;font-size:.75rem}
+.earnings-call-sources span{display:block;font-size:.75rem;color:var(--mm-secondary,var(--td-muted))}

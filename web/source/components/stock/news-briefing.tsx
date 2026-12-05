@@ -13,8 +13,14 @@ type NewsIndex={documentType:'stock-news-verification';events:Record<string,News
 type Briefing={documentType:'daily-news-briefing';generatedAt:string;targetTradeDate:string;briefingDate:string;
  highlights:BriefItem[];stockUpdates:Record<string,BriefItem[]>;industryMacro:BriefItem[];unverified:BriefItem[];
  tomorrowWatch:string[];aiAssisted:boolean};
-type Publications={news:NewsIndex;briefing:Briefing};
-const documentTypes={news:'stock-news-verification',briefing:'daily-news-briefing'};
+type CallSource={name:string;title:string;url:string;official:boolean};
+type CallNotice={date:string|null;publishedAt:string;title:string;announcement:string;
+ cancelled?:boolean;sources:CallSource[]};
+type EarningsCall=CallNotice&{aiAssisted:boolean;sections:{title:string;points:{text:string;sourceIds:number[]}[]}[];
+ latestAnnouncement?:CallNotice};
+type EarningsCalls={documentType:'stock-earnings-calls';bySymbol:Record<string,EarningsCall>};
+type Publications={news:NewsIndex;briefing:Briefing;'earnings-calls':EarningsCalls};
+const documentTypes={news:'stock-news-verification',briefing:'daily-news-briefing','earnings-calls':'stock-earnings-calls'};
 type Publication=Publications[keyof Publications];
 const stored=new Map<keyof Publications,{value:Publication;at:number}>();
 const pending=new Map<keyof Publications,Promise<Publication>>();
@@ -98,6 +104,64 @@ export function StockNewsVerification({symbol,active=true}:{symbol:string;active
    <Sources item={item}/>
    {reportCount(item)>1&&<details className="news-brief-more"><summary>（另 {reportCount(item)-1} 則報導）</summary><Sources item={{...item,sources:itemSources(item).slice(1)}} all/></details>}
   </li>)}</ul>:<p className="news-brief-empty">近 7 日暫無相關新聞與重訊</p>}
+ </section>;
+}
+
+function callDate(call:CallNotice){
+ if(typeof call.date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(call.date))return `法說日期 ${call.date}`;
+ const date=typeof call.publishedAt==='string'?call.publishedAt.slice(0,10):'';
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(date))return '';
+ return `${(Array.isArray(call.sources)&&call.sources.some(source=>source?.official))?'公告':'報導'}日期 ${date}`;
+}
+
+function CallHeadline({call}:{call:CallNotice}){
+ const sources=Array.isArray(call.sources)?call.sources:[];
+ const href=sourceLink((sources.find(source=>source?.official)||sources[0])?.url);
+ const title=neutralText(call.title);
+ return href?<a className="earnings-call-headline" href={href} target="_blank" rel="noopener noreferrer">{title} ↗</a>
+  :<strong className="earnings-call-headline">{title}</strong>;
+}
+
+export function StockEarningsCall({symbol,active=true}:{symbol:string;active?:boolean}){
+ const data=usePublication('earnings-calls',active);
+ const call=/^[1-9]\d{3}$/.test(symbol)?data?.bySymbol?.[symbol]:undefined;
+ const sources=Array.isArray(call?.sources)?call.sources:[];
+ const sections=Array.isArray(call?.sections)?call.sections:[];
+ const latest=call?.latestAnnouncement;
+ return <section className="panel news-brief-panel" aria-label="法說會重點摘要">
+  <div className="panel-head"><h2>法說會重點摘要</h2></div>
+  {!call?<p className="news-brief-empty">近期尚無公開法說會紀錄或摘要</p>:<div className="earnings-call-body">
+   <div className="news-brief-meta">
+    <span>{callDate(call)}</span>
+    {call.aiAssisted===true&&<span className="news-brief-tag" data-tone="neutral">AI 協助整理</span>}
+    {sources.some(source=>source?.official)&&<span className="news-brief-tag" data-tone="positive">官方公告</span>}
+    {call.aiAssisted!==true&&sections.length>0&&<span className="news-brief-tag" data-tone="neutral">報導摘錄</span>}
+   </div>
+   <CallHeadline call={call}/>
+   {sections.length?sections.map((section,index)=>section&&Array.isArray(section.points)&&<section key={index} className="earnings-call-topic">
+    <h3>{neutralText(section.title)}</h3>
+    <ul>{section.points.map((point,i)=>point&&neutralText(point.text)&&<li key={i}>{neutralText(point.text)}
+     {Array.isArray(point.sourceIds)&&point.sourceIds.map(id=>{
+      const href=Number.isInteger(id)?sourceLink(sources[id-1]?.url):null;
+      return href?<a className="earnings-call-cite" key={id} href={href} target="_blank" rel="noopener noreferrer" aria-label={`引用來源 ${id}`}>[{id}]</a>:null;
+     })}
+    </li>)}</ul>
+   </section>):<><p className="news-brief-empty">{call.cancelled?'官方公告取消本場法說會':'尚無公開法說內容整理'}</p>
+    {neutralText(call.announcement)&&<p className="earnings-call-announcement">{neutralText(call.announcement)}</p>}</>}
+   {sources.length>0&&<section className="earnings-call-topic"><h3>引用來源</h3>
+    <ol className="earnings-call-sources">{sources.map((source,i)=>{
+     const href=sourceLink(source?.url);
+     return href?<li key={i}><a href={href} target="_blank" rel="noopener noreferrer">{neutralText(source.title)||neutralText(source.name)} ↗</a>
+      <span>{neutralText(source.name)}</span></li>:null;
+    })}</ol>
+   </section>}
+   {latest&&<section className="earnings-call-topic">
+    <h3>較新的官方公告</h3><div className="news-brief-meta">{callDate(latest)}</div>
+    <CallHeadline call={latest}/>
+    <p className="news-brief-empty">{latest.cancelled?'官方公告取消本場法說會':'尚無公開法說內容整理'}</p>
+    {neutralText(latest.announcement)&&<p className="earnings-call-announcement">{neutralText(latest.announcement)}</p>}
+   </section>}
+  </div>}
  </section>;
 }
 

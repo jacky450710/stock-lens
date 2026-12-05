@@ -17,11 +17,11 @@ type Manifest={generationId:string;targetTradeDate:string;quality:{dailyMarketPu
 export class NasReaderError extends Error {
  constructor(public code:string,public path:string,public httpStatus:number|null=null,public attempts:NasReadAttempt[]=[]){super(code);this.name='NasReaderError';}
 }
-const newsObjects={news:'news_latest.json',briefing:'briefing_latest.json'} as const;
+const newsObjects={news:'news_latest.json',briefing:'briefing_latest.json','earnings-calls':'earnings_calls_latest.json'} as const;
 export function isNewsScreen(screen:string):screen is keyof typeof newsObjects {
- return screen==='news'||screen==='briefing';
+ return Object.prototype.hasOwnProperty.call(newsObjects,screen);
 }
-const newsPath=(path:string)=>path==='news_latest.json'||path==='briefing_latest.json';
+const newsPath=(path:string)=>Object.values(newsObjects).some(value=>value===path);
 export function safePath(path:string){return newsPath(path)||/^(?:(?:nas-v036\/)?generations\/[A-Za-z0-9_-]{1,64}\/)?(?:(?:etfs_latest|market_chips_latest)\.json|daily\/(?:TWSE|TPEx)\/(?:00|[1-9]\d)\.json)$/.test(path)||/^fundamentals\/(?:TWSE|TPEx)\/[1-9]\d\.json$/.test(path)||/^(?:fundamentals_summary\.json|latest\.json|nas-v036\/(?:latest\.json|manifests\/[A-Za-z0-9_-]{1,64}\.json)|(?:nas-v036\/)?generations\/[A-Za-z0-9_-]{1,64}\/(?:(?:institutional_latest|market_latest|sectors_latest|minutes_latest|premarket_latest|fundamentals_latest)\.json|(?:institutional|minutes)\/(?:TWSE|TPEx)\/[1-9]\d\.json)|(?:institutional_latest|market_latest|sectors_latest|minutes_latest|premarket_latest|fundamentals_latest)\.json|(?:institutional|minutes)\/(?:TWSE|TPEx)\/[1-9]\d\.json)$/.test(path);}
 const groups:Group[]=['foreign','trust','dealer','total'];
 const encoder=new TextEncoder();
@@ -33,6 +33,7 @@ export const nasR2Configured=(e:Record<string,unknown>)=>!!(e.STOCK_LENS_R2&&typ
 type ObjectReadOptions={method?:'GET'|'HEAD';onResponse?:(path:string,response:Response)=>void;selectBody?:(body:ReadableStream<Uint8Array>)=>Promise<Uint8Array>};
 function maxObjectBytes(path:string){
  const name=path.split('/').at(-1);
+ if(path===newsObjects['earnings-calls'])return 8_000_000;
  if(newsPath(path))return 2_000_000;
  if(name==='market_chips_latest.json'||name==='premarket_latest.json')return 256_000;
  return name==='fundamentals_latest.json'?18_000_000:4_000_000;

@@ -45,7 +45,7 @@ def get(path, accept='application/vnd.github+json'):
 sha = json.loads(get('git/ref/heads/deploy/pages'))['object']['sha']
 if not re.fullmatch(r'[0-9a-f]{40}', sha):
     raise SystemExit('Invalid GitHub commit SHA')
-for name in ('install-minute-batch.py', 'minute_batch.py', 'news_briefing.py', 'MINUTES-UPDATE.md'):
+for name in ('install-minute-batch.py', 'minute_batch.py', 'news_briefing.py', 'earnings_calls.py', 'MINUTES-UPDATE.md'):
     (dest / name).write_bytes(get('contents/nas-collector/' + name + '?ref=' + sha,
                                  'application/vnd.github.raw+json'))
 print('Downloaded deploy/pages ' + sha, flush=True)
@@ -57,6 +57,7 @@ docker compose run --rm --no-deps --entrypoint python collector -c \
   'import hashlib, minute_batch, pathlib, sys; sys.exit(hashlib.sha256(pathlib.Path(minute_batch.__file__).read_bytes()).hexdigest() != sys.argv[1])' "${module_sha%% *}"
 sh run.sh minutes-batch --help
 sh run.sh news-briefing --help
+sh run.sh earnings-calls --help
 sh run.sh daily-publish --help
 source_sha=$(sha256sum main.py)
 sh run.sh installation-check --expected-source-sha "${source_sha%% *}"
@@ -262,3 +263,14 @@ BFI82U 與 MI_MARGN 的金額統一存為元，融券變動為張。指數成交
 在既有 NAS 目錄執行 `sh run.sh news-briefing`。可用 DSM 任務排程器每日執行，例如台北時間 19:00。這個任務不開啟或鎖定行情 SQLite，也不加入原行情、分 K 或盤後任務。來源保留最近七日；Gemini 先列出金鑰可用的 Flash／Lite／Hydrogen 模型，按 `gemini-3.5-flash-lite`、`gemini-3.8-flash`、`gemini-4-hydrogen` 的順序優先選用，再分批處理最多 96 件新事件並整理當日簡報。每次生成逾時為 45 秒，遇到 HTTP 503 或 429 會等 2.5 秒重試一次。仍失敗就換下一個候選，候選用盡時以規則摘要補齊。模型及各次錯誤可在 `data/collector.log` 查到。新聞入口含鉅亨台股、頭條與美股／國際，同篇跨分類只算一次。查證區分官方引述、不同原始媒體或權威財經來源、一般單一報導，以及含臆測字眼的待查證消息。當日資料不足時會補入近期有來源的同類新聞並保留各則日期。
 
 輸出 `data/news_latest.json` 及 `data/briefing_latest.json`，獨立任務執行完畢會原子複製各檔至既有 `r2-sync/`。之後的 `sh run.sh export` 也會補交接已完成的檔案，不會重新抓取新聞。確認既有 Cloud Sync 工作已將兩份檔案同步至 R2 根目錄後，兩站即可讀取。無需調整行情 manifest 或原始歷史資料。
+
+
+## 個股法說會重點摘要
+
+依上方更新流程套用安裝器並重建收集器映像。執行 `sh run.sh earnings-calls`，也可設定為台北時間每日盤後獨立排程。任務重用 `.env` 的 `GEMINI_API_KEY` 與新聞簡報的模型探索、503／429 重試設定。它不需要行情 SQLite，也不會從行情或分鐘 K 任務觸發外部資料請求。
+
+任務讀取證交所／櫃買中心官方重訊與鉅亨台股、頭條和國際新聞。可取得內文時依報導內容分組整理並列出引用來源。若 Gemini 暫不可用，顯示有來源的報導摘錄。未取得公開內容時保留官方公告和可確認的召開日期。較新的公告可獨立顯示，前一場有內容的摘要仍保留。僅有報導日期的場次會標為報導日。
+
+輸出 `data/earnings_calls_latest.json`，任務完成後原子交接至 `r2-sync/earnings_calls_latest.json`。確認現行 Cloud Sync 涵蓋該檔即可供兩站讀取。請保留 `data/` 中的累計摘要與來源快取，以便排程續用。
+
+離線驗證：在儲存庫根目錄執行 `python3 -m unittest discover -s nas-collector -p test_earnings_calls.py`。

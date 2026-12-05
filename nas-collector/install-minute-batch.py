@@ -21,6 +21,7 @@ def install(base):
     compose = base/'docker-compose.yml'
     ignore = base/'.gitignore'
     news = base/'news_briefing.py'
+    calls = base/'earnings_calls.py'
     source = pathlib.Path(__file__).resolve().with_name(module.name)
     text = main.read_text(encoding='utf-8')
 
@@ -320,6 +321,14 @@ def install(base):
                 "        result=news_briefing.collect(cfg,base,globals());print(json.dumps(result,ensure_ascii=False));return result\n"
                 "    if args.command=='premarket':")
 
+    if "sub.add_parser('earnings-calls')" not in text:
+        replace("sub.add_parser('news-briefing');", "sub.add_parser('earnings-calls');sub.add_parser('news-briefing');")
+        replace("    if args.command=='news-briefing':",
+                "    if args.command=='earnings-calls':\n"
+                "        import earnings_calls\n"
+                "        result=earnings_calls.collect(cfg,base,globals());print(json.dumps(result,ensure_ascii=False));return result\n"
+                "    if args.command=='news-briefing':")
+
     compose_text = compose.read_text(encoding='utf-8')
     start = compose_text.index('  collector:\n')
     next_service = re.search(r'^  [\w-]+:\s*$', compose_text[start+len('  collector:\n'):], re.M)
@@ -351,6 +360,10 @@ def install(base):
     if 'COPY news_briefing.py /app/news_briefing.py' not in docker_text:
         docker_text = docker_text.replace('COPY minute_batch.py /app/minute_batch.py',
                                           'COPY minute_batch.py /app/minute_batch.py\nCOPY news_briefing.py /app/news_briefing.py')
+
+    if 'COPY earnings_calls.py /app/earnings_calls.py' not in docker_text:
+        anchor = 'COPY news_briefing.py /app/news_briefing.py'
+        docker_text = docker_text.replace(anchor, anchor + '\nCOPY earnings_calls.py /app/earnings_calls.py')
 
     run_text = run.read_text(encoding='utf-8')
     if '--premarket-handoff' not in run_text:
@@ -409,6 +422,19 @@ def install(base):
         run_text = run_text.replace(core_export, core_export[:-3]+' && '
             'python3 news_briefing.py --handoff-if-ready config.json >> data/collector.log 2>&1 ;;')
 
+    if 'earnings_calls.py --handoff config.json' not in run_text:
+        anchor = 'if [ "${1:-}" = news-briefing ]; then'
+        if run_text.count(anchor) != 1:
+            raise SystemExit('run.sh earnings call entry differs; no source was changed.')
+        run_text = run_text.replace(anchor,
+            'if [ "${1:-}" = earnings-calls ]; then\n'
+            '  docker compose run --rm --no-deps collector "$@" >> data/collector.log 2>&1\n'
+            '  for arg in "$@"; do case "$arg" in -h|--help) exit 0 ;; esac; done\n'
+            '  python3 earnings_calls.py --handoff config.json >> data/collector.log 2>&1\n'
+            '  exit 0\nfi\n' + anchor)
+
+    calls_text = source.with_name(calls.name).read_text(encoding='utf-8')
+    ast.parse(calls_text, filename=str(calls))
     news_text = pathlib.Path(__file__).resolve().with_name(news.name).read_text(encoding='utf-8')
     ast.parse(news_text, filename=str(news))
     module_text = source.read_text(encoding='utf-8')
@@ -418,7 +444,7 @@ def install(base):
         backup = path.with_name(path.name + '.before-minute-batch')
         if not backup.exists():
             shutil.copy2(path, backup)
-    for path, updated in ((module, module_text), (news, news_text), (ignore, ignore_text), (compose, compose_text),
+    for path, updated in ((module, module_text), (news, news_text), (calls, calls_text), (ignore, ignore_text), (compose, compose_text),
                           (docker, docker_text), (run, run_text), (main, text)):
         if path.is_file() and path.read_text(encoding='utf-8') == updated:
             continue

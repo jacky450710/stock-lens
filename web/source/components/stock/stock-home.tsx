@@ -35,7 +35,7 @@ import {PeerPeChart} from '@/components/stock/visuals/peer-pe-chart';
 import {StockDetailTabs,type StockDetailTab,stockTabFromSearch,STOCK_TAB_STORAGE} from '@/components/stock/stock-detail-tabs';
 import {F1Cdp,SevenSteps} from '@/components/stock/stock-research-panels';
 import {DecisionOverview} from '@/components/stock/decision-overview';
-import {StockNewsVerification} from './news-briefing';
+import {StockEarningsCall,StockNewsVerification} from './news-briefing';
 import {StockNewsPanel} from '@/components/stock/stock-news-panel';
 import {ValuationRevenue} from '@/components/stock/revenue-trends';
 import {cachedStock,rememberStock,stockQuery,stockRequestKey} from '@/lib/stock-client-cache';
@@ -575,6 +575,7 @@ function StockWorkspace({memberNavigation}:{memberNavigation:boolean}){const [in
  <FundamentalsPanel data={resolved} comparison={peerPe} publishedCompany={publishedCompany}
   forecastActive={detailTab==='fundamentals'} forecastScope={requestScope} forecastQuotes={nasAnalytics.snapshot?.quotes}
   report={financialReport} cashFlow={cashFlow} financialLoading={!!detailSymbol&&financialData?.symbol!==detailSymbol}/>
+ <StockEarningsCall symbol={selectedId} active={detailTab==='fundamentals'}/>
  <StockNewsVerification symbol={selectedId} active={detailTab==='fundamentals'}/>
  <StockNewsPanel key={detailSymbol} symbol={detailSymbol} active={detailTab==='fundamentals'} data={resolved?.newsSnapshot}/></>}</div></>}
  </>}
