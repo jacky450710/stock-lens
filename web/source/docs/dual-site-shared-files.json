@@ -361,7 +361,7 @@
     "lib/locked-v2-supabase-gateway.ts": "d47977794dc7864aaea7f2709313a8e3b441108166b7047cdce96a720210ea24",
     "lib/locked-v2-postgres-member-adapter.ts": "8c850d0362d5f434d7a8629075602050f728e4cc39c6c441a810ce7ecfc318b3",
     "components/member/member-portal.tsx": "ea8895ec7592a8dece34fa91b391021322a30cc4cbda833578c79cd99bf8dc34",
-    "supabase/functions/locked-v2-member-gateway/handler.ts": "bb348421fe9d6d98d554e97ff95ce43d0d43cf3c20587cd52ad6ab352c40a95b",
+    "supabase/functions/locked-v2-member-gateway/handler.ts": "f9973a8f5a7620d048fc4b619eaa8257b41a9a31555f7c9c1c9928fce54ac154",
     "lib/locked-request-access.ts": "58b090cab2dc2a5b45c6210f7ac828a0bdb8c0b403355f07631586c1959c85b5",
     "app/api/member/route.ts": "3e7afb66ee61fc96d745def27223f6229708c4a36b9213930569838e98c4b9a3",
     "supabase/functions/locked-v2-member-gateway/admin-email-verification.sql": "a9abb448c48be1d9fc5962911405633b0e5c9c35ed79f6804cd7161c6dc46675"
