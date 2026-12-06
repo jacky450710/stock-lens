@@ -301,6 +301,22 @@ def install(base):
                 "                    if margin is not None:item['marginEstimate']=margin\n"
                 "                    if not first:f.write(b',')")
 
+    # T86 correction detection runs before the institutional shards are built:
+    # a verified official correction lands in the ledger first, so the new
+    # generation is built from corrected values and the audit (which overlays
+    # the correction origin) passes. An incomplete check stops the export
+    # instead of silently publishing unchecked values.
+    if 'minute_batch.detect_twse_t86_corrections(' not in text:
+        replace("    index,paths=write_stock_history(root,meta,dates,masters,audits,quotes,market_dates,margin_estimates)",
+                "    import minute_batch\n"
+                "    target=meta.get('targetTradeDate')\n"
+                "    if not target:raise Invalid('T86_CORRECTION_CHECK_INCOMPLETE:missing targetTradeDate')\n"
+                "    try:\n"
+                "        minute_batch.detect_twse_t86_corrections(store.db,target)\n"
+                "    except ValueError as error:\n"
+                "        raise Invalid('T86_CORRECTION_CHECK_INCOMPLETE:'+str(error))\n"
+                "    index,paths=write_stock_history(root,meta,dates,masters,audits,quotes,market_dates,margin_estimates)")
+
     if 'minute_batch.audit_institutional_export(' not in text:
         replace('    for n in [3,5,10,20,30,60]:', '    for n in [1,3,5,10,20,30,60]:')
         replace('    for name,path in paths.items():\n        manifest[',

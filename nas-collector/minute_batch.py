@@ -1394,6 +1394,174 @@ def include_export_fundamentals(root, meta, paths, api):
         paths[name] = target
 
 
+T86_CORRECTION_ORIGIN = 'TWSE-T86-correction'
+
+
+def _t86_number(value):
+    """Parse one T86 share cell ('-26,971,651') into an int, or None."""
+    if value is None:
+        return None
+    text = str(value).replace(',', '').strip()
+    if not re.fullmatch(r'-?\d+', text):
+        return None
+    return int(text)
+
+
+def _fetch_twse_t86(url, timeout=30):
+    """Fetch one dated T86 report; any official-read failure is incomplete, never 'no correction'."""
+    import urllib.request
+    request = urllib.request.Request(url, headers={'User-Agent': 'StockLensNAS/0.3'})
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            if response.status != 200:
+                raise ValueError(f'T86_CORRECTION_CHECK_INCOMPLETE: TWSE HTTP {response.status}')
+            return response.read(4_000_001)
+    except urllib.error.HTTPError as error:
+        raise ValueError(f'T86_CORRECTION_CHECK_INCOMPLETE: TWSE HTTP {error.code}') from error
+    except (urllib.error.URLError, TimeoutError, OSError) as error:
+        raise ValueError(f'T86_CORRECTION_CHECK_INCOMPLETE: {type(error).__name__}') from error
+
+
+def _t86_field_indices(fields):
+    """Column positions for the five T86 share fields, or None when the schema differs."""
+    try:
+        return {'code': fields.index('證券代號'),
+                'foreignEx': fields.index('外陸資買賣超股數(不含外資自營商)'),
+                'dealerNet': fields.index('外資自營商買賣超股數'),
+                'trust': fields.index('投信買賣超股數'),
+                'dealer': fields.index('自營商買賣超股數'),
+                'total': fields.index('三大法人買賣超股數')}
+    except ValueError:
+        return None
+
+
+def _normalize_t86_row(indices, raw, symbol, date):
+    """Normalize one raw T86 row to the NAS foreign-inclusive basis (Q4=A).
+
+    Foreign is the ex-dealer figure plus the foreign-dealer net; the row is
+    only usable when foreign + trust + dealer equals the official total.
+    Returns the normalized row dict, or None when it cannot be verified.
+    """
+    widest = max(indices.values())
+    if not isinstance(raw, list) or len(raw) <= widest or str(raw[indices['code']]).strip() != symbol:
+        return None
+    numbers = {key: _t86_number(raw[indices[key]]) for key in
+               ('foreignEx', 'dealerNet', 'trust', 'dealer', 'total')}
+    if any(value is None for value in numbers.values()):
+        return None
+    foreign = numbers['foreignEx'] + numbers['dealerNet']
+    if foreign + numbers['trust'] + numbers['dealer'] != numbers['total']:
+        return None
+    return {'symbol': symbol, 'date': date, 'market': 'TWSE', 'unit': 'shares',
+            'foreign': foreign, 'trust': numbers['trust'], 'dealer': numbers['dealer'],
+            'total': numbers['total'], 'foreignExDealer': numbers['foreignEx'],
+            'foreignDealer': numbers['dealerNet'],
+            'institutionalBasis': 'TWSE-foreign-includes-foreign-dealer', 'source': 'TWSE T86'}
+
+
+def normalize_twse_t86_correction_row(report, symbol, date):
+    """Normalize one T86 row (looked up by symbol) to the NAS basis, or None."""
+    if report.get('stat') != 'OK' or str(report.get('date') or '') != date.replace('-', ''):
+        return None
+    indices = _t86_field_indices(report.get('fields') or [])
+    if indices is None:
+        return None
+    matches = [row for row in (report.get('data') or [])
+               if isinstance(row, list) and len(row) > indices['code']
+               and str(row[indices['code']]).strip() == symbol]
+    if len(matches) != 1:
+        return None
+    return _normalize_t86_row(indices, matches[0], symbol, date)
+
+
+def detect_twse_t86_corrections(db, target_trade_date, fetcher=None, *, now=None):
+    """Compare the latest trading day's full-market T86 against the SQLite ledger (Q3=B).
+
+    Only the latest trading day is compared; every official row is normalized
+    first (NAS foreign-inclusive basis, total verified) and only then compared.
+    A verified difference is written as a separate origin row in
+    ``institutional_corrections`` -- the original ``institutions`` rows are
+    never modified. Each correction keeps its source URL, fetch time and the
+    raw report hash as evidence. An official-read failure (HTTP 401/403/429,
+    timeout, bad payload) raises ``ValueError`` with
+    ``T86_CORRECTION_CHECK_INCOMPLETE``: the export must be marked
+    'correction check incomplete' and must never silently proceed as if there
+    were no correction. Returns a report dict on success.
+    """
+    import hashlib
+    if not re.fullmatch(r'\d{4}-\d{2}-\d{2}', target_trade_date or ''):
+        raise ValueError('T86_CORRECTION_CHECK_INCOMPLETE: invalid targetTradeDate')
+    url = ('https://www.twse.com.tw/rwd/zh/fund/T86?date=' + target_trade_date.replace('-', '')
+           + '&selectType=ALLBUT0999&response=json')
+    fetched_at = (now or dt.datetime.now(dt.timezone(dt.timedelta(hours=8)))).isoformat()
+    try:
+        body = (fetcher or _fetch_twse_t86)(url)
+    except ValueError:
+        raise
+    except urllib.error.HTTPError as error:
+        raise ValueError(f'T86_CORRECTION_CHECK_INCOMPLETE: TWSE HTTP {error.code}') from error
+    except (urllib.error.URLError, TimeoutError, OSError) as error:
+        raise ValueError(f'T86_CORRECTION_CHECK_INCOMPLETE: {type(error).__name__}') from error
+    if len(body) > 4_000_000:
+        raise ValueError('T86_CORRECTION_CHECK_INCOMPLETE: TWSE report too large')
+    raw_hash = hashlib.sha256(body).hexdigest()
+    try:
+        report = json.loads(body)
+    except ValueError as error:
+        raise ValueError('T86_CORRECTION_CHECK_INCOMPLETE: TWSE report not JSON') from error
+    if report.get('stat') != 'OK' or not isinstance(report.get('data'), list):
+        raise ValueError('T86_CORRECTION_CHECK_INCOMPLETE: TWSE report not OK')
+    ledger = {}
+    for symbol, payload in db.execute(
+            "SELECT symbol,data FROM institutions WHERE market='TWSE' AND date=?", (target_trade_date,)):
+        try:
+            row = json.loads(payload)
+        except ValueError:
+            continue
+        numbers = tuple(row.get(key) for key in INSTITUTIONAL_GROUPS)
+        if (row.get('symbol') == symbol and row.get('date', target_trade_date) == target_trade_date
+                and row.get('unit') == 'shares' and all(type(n) is int for n in numbers)
+                and sum(numbers[:3]) == numbers[3]):
+            ledger[symbol] = numbers
+    db.execute('CREATE TABLE IF NOT EXISTS institutional_corrections'
+               '(market TEXT, date TEXT, symbol TEXT, origin TEXT, data TEXT NOT NULL,'
+               ' source_url TEXT NOT NULL, fetched_at TEXT NOT NULL, raw_hash TEXT NOT NULL,'
+               ' PRIMARY KEY(market, date, symbol, origin))')
+    corrections, unverifiable, missing = [], [], 0
+    checked = 0
+    indices = _t86_field_indices(report.get('fields') or [])
+    if indices is None:
+        raise ValueError('T86_CORRECTION_CHECK_INCOMPLETE: TWSE T86 schema changed')
+    for raw in report['data']:
+        if not isinstance(raw, list) or len(raw) <= indices['code']:
+            continue
+        symbol = str(raw[indices['code']]).strip()
+        if not re.fullmatch(r'[1-9]\d{3}', symbol):
+            continue
+        checked += 1
+        normalized = _normalize_t86_row(indices, raw, symbol, target_trade_date)
+        if normalized is None:
+            unverifiable.append(symbol)
+            continue
+        if symbol not in ledger:
+            missing += 1
+            continue
+        after = tuple(normalized[key] for key in INSTITUTIONAL_GROUPS)
+        if after == ledger[symbol]:
+            continue
+        record = {**normalized, 'sourceUrl': url, 'fetchedAt': fetched_at}
+        with db:
+            db.execute('INSERT OR REPLACE INTO institutional_corrections VALUES (?,?,?,?,?,?,?,?)',
+                       ('TWSE', target_trade_date, symbol, T86_CORRECTION_ORIGIN,
+                        json.dumps(record, ensure_ascii=False), url, fetched_at, raw_hash))
+        corrections.append({'symbol': symbol, 'date': target_trade_date,
+                            'before': list(ledger[symbol]), 'after': list(after)})
+    return {'version': 1, 'status': 'complete', 'targetTradeDate': target_trade_date,
+            'sourceUrl': url, 'fetchedAt': fetched_at, 'rawHash': raw_hash,
+            'checked': checked, 'correctionsApplied': len(corrections), 'corrections': corrections,
+            'unverifiable': sorted(set(unverifiable)), 'missingInLedger': missing}
+
+
 def audit_institutional_export(db, root, index, masters):
     """Cross-check every published symbol and daily row against the existing SQLite ledger."""
     calendars = index['expectedDatesByMarket']
@@ -1413,6 +1581,33 @@ def audit_institutional_export(db, root, index, masters):
                         or any(type(n) is not int for n in numbers) or sum(numbers[:3]) != numbers[3]):
                     raise ValueError(f'INSTITUTIONAL_AUDIT_SQLITE_ROW_INVALID: {market}/{symbol} {date}')
                 raw.setdefault((market, symbol), {})[date] = numbers
+
+    # A verified T86 correction overlays the ledger for its own date (Q2=B):
+    # the audit baseline is the ledger *with* the correction origin applied,
+    # so a shard built from stale NAS values fails instead of passing.
+    corrections_applied = 0
+    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='institutional_corrections'").fetchone():
+        for market, date, symbol, payload, source_url, fetched_at, raw_hash in db.execute(
+                'SELECT market,date,symbol,data,source_url,fetched_at,raw_hash FROM institutional_corrections'
+                ' WHERE origin=?', (T86_CORRECTION_ORIGIN,)):
+            dates = calendars.get(market)
+            if not dates or date not in set(dates) or symbol not in masters.get(market, ()):
+                continue
+            expected_url = ('https://www.twse.com.tw/rwd/zh/fund/T86?date=' + date.replace('-', '')
+                            + '&selectType=ALLBUT0999&response=json')
+            if (source_url != expected_url or not fetched_at
+                    or not re.fullmatch(r'[a-f0-9]{64}', raw_hash or '')):
+                raise ValueError(f'INSTITUTIONAL_AUDIT_CORRECTION_INVALID: {market}/{symbol} {date}')
+            try:
+                row = json.loads(payload)
+            except ValueError:
+                raise ValueError(f'INSTITUTIONAL_AUDIT_CORRECTION_INVALID: {market}/{symbol} {date}')
+            numbers = tuple(row.get(key) for key in INSTITUTIONAL_GROUPS)
+            if (row.get('symbol') != symbol or row.get('date', date) != date or row.get('unit') != 'shares'
+                    or any(type(n) is not int for n in numbers) or sum(numbers[:3]) != numbers[3]):
+                raise ValueError(f'INSTITUTIONAL_AUDIT_CORRECTION_INVALID: {market}/{symbol} {date}')
+            raw.setdefault((market, symbol), {})[date] = numbers
+            corrections_applied += 1
 
     seen, checked_windows = set(), 0
     for entry in index['shards']:
@@ -1466,7 +1661,7 @@ def audit_institutional_export(db, root, index, masters):
     expected = {(market, symbol) for market, symbols in masters.items() for symbol in symbols}
     if seen != expected or index['count'] != len(seen):
         raise ValueError(f'INSTITUTIONAL_AUDIT_COVERAGE_MISMATCH: missing={sorted(expected-seen)[:12]} expected={len(expected)} actual={len(seen)}')
-    return {'version':1, 'generationId':index['generationId'], 'stocks':len(seen), 'windows':checked_windows, 'status':'PASS'}
+    return {'version':1, 'generationId':index['generationId'], 'stocks':len(seen), 'windows':checked_windows, 'status':'PASS', 'correctionsApplied':corrections_applied}
 
 
 def handoff_export(config_path):
@@ -3255,6 +3450,16 @@ def export_market_chips(store, root, meta, dates, api, market_dates=None, stock_
 
 if __name__ == '__main__':
     import sys
+    if len(sys.argv) == 4 and sys.argv[1] == '--t86-correction-check':
+        import sqlite3
+        db = sqlite3.connect(sys.argv[2])
+        try:
+            report = detect_twse_t86_corrections(db, sys.argv[3])
+        except ValueError as error:
+            print(json.dumps({'state': 'T86_CORRECTION_CHECK_INCOMPLETE', 'error': str(error)}, ensure_ascii=False))
+            raise SystemExit(3)
+        print(json.dumps({'state': 'T86_CORRECTION_CHECK_COMPLETE', **report}, ensure_ascii=False))
+        raise SystemExit(0)
     if len(sys.argv) != 3 or sys.argv[1] not in {'--premarket-handoff', '--fundamentals-handoff', '--market-chips-handoff', '--export-handoff'}:
         raise SystemExit('Use a supported --*-handoff command followed by /path/to/config.json')
     if sys.argv[1] == '--export-handoff':
