@@ -4,7 +4,7 @@ import {existsSync,mkdirSync,mkdtempSync,readFileSync,readdirSync,rmSync,writeFi
 import {join,resolve} from 'node:path';
 import {tmpdir} from 'node:os';
 import {parseArgs} from 'node:util';
-import {assertRelease,digest,independentApproval,LIVE_CHECKS,newRound,PROTECTED,protectedUpdates,releaseAuthorization,requiredLiveChecks,SHA} from './policy.mjs';
+import {assertRelease,digest,exemptionApproval,exemptionError,independentApproval,LIVE_CHECKS,newRound,PROTECTED,protectedUpdates,releaseAuthorization,requiredLiveChecks,SHA} from './policy.mjs';
 import {archiveCommit,checkPlan,commandCheck,credentialFindings,isolatedEnvironment,pagesBuild} from './checks.mjs';
 
 const githubRepo = 'jacky450710/stock-lens';
@@ -50,9 +50,13 @@ function approvals(report) {
       commit.commit.author.email.match(/(?:\d+\+)?([^@]+)@users\.noreply\.github\.com$/i)?.[1],
       ...[...commit.commit.message.matchAll(/^Co-authored-by: .*<(?:\d+\+)?([^@]+)@users\.noreply\.github\.com>$/gmi)].map(match=>match[1]),
     ]).filter(Boolean);
-    const review = independentApproval(pr,gh(`pulls/${report.pr}/reviews`,true),contributors,report.head);
+    const githubReview = independentApproval(pr,gh(`pulls/${report.pr}/reviews`,true),contributors,report.head);
+    const substitute = githubReview.status === 'NOT VERIFIED'
+      ? exemptionApproval(report.exemption,pr,report.head,report.target) : null;
+    const review = substitute ?? githubReview;
     const authorization = review.status === 'PASS'
-      ? releaseAuthorization(gh(`issues/${report.pr}/comments`,true),owner,report.head,report.target,review.at)
+      ? releaseAuthorization(gh(`issues/${report.pr}/comments`,true),owner,report.head,report.target,review.at,
+        {strictlyAfter:substitute !== null})
       : unavailable.authorization;
     return {review,authorization};
   } catch {
@@ -65,6 +69,10 @@ function evidenceInput(path, report) {
   if (input.head !== report.head || !Array.isArray(input.live) || !Array.isArray(input.findings)
     || !Array.isArray(input.risks) || !input.risks.every(value => typeof value === 'string' && value.trim()))
     throw Error('外部證據需包含本提交 head、live、findings 與 risks。');
+  if (Object.hasOwn(input,'exemption')) {
+    const error = exemptionError(input.exemption,{head:{ref:`candidate/${report.task}`}},report.head,report.target);
+    if (error) throw Error(error);
+  }
   const ids = new Set();
   for (const check of input.live) {
     if (!Object.hasOwn(LIVE_CHECKS,check.id) || ids.has(check.id) || !['PASS','FAIL','NOT VERIFIED'].includes(check.status))
@@ -160,6 +168,7 @@ function updateReview(directory, report, options) {
   }
   if (options.evidence) {
     const input = evidenceInput(options.evidence, report);
+    if (input.exemption) report.exemption = input.exemption;
     report.findings = [...report.autoFindings,...input.findings];
     report.risks = input.risks;
     for (const check of input.live) report.live[check.id] = {...check,required:report.live[check.id].required};

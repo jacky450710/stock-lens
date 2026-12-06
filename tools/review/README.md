@@ -14,6 +14,14 @@
 
 從最新 `origin/main` 建立候選分支並執行 `npm run review -- --target main`。依變更範圍驗證共用檔案、Pages 建置、唯讀路由、鎖版 Gateway 與扣次、NAS 相容性，以及差異和憑證格式。候選需由非作者且非共同作者審查最新 SHA。使用 `npm run review:report -- --pr <編號>` 記錄核准。收到具體問題後在同一候選分支修正並重跑，最多三輪。測試在暫存目錄執行，子程序不繼承部署金鑰。
 
+## 正式豁免記錄
+
+2026-12-06，倉庫擁有者 jacky450710 正式決定，本倉庫為單人持有，GitHub 上無符合資格的第二審查者。本次 `main` 同步豁免 GitHub 非作者核准，改採 Gemini 站外獨立審查及擁有者 `/release` 授權。
+
+豁免編號為 `exempt-main-sync-2026-12-06`，範圍僅限 2026-12-06 決定的這次同步，目標為 `main`，候選分支為 `candidate/main-sync`。閘門透過 `policy.mjs` 的 `EXEMPTION` 強制檢查範圍，超出範圍不適用。口頭豁免無效，本次豁免以本記錄與閘門程式為準。
+
+完成 Gemini 審查後，使用 `npm run review:report -- --pr <編號> --evidence <實測檔案>` 補入 `exemption` 物件，其中 `id`、`decidedBy`、`decidedAt`、`operation`、`target`、`branch` 須與 `EXEMPTION` 相同。`reviewer` 填 `Gemini`，`head` 填已審查的完整候選 SHA，`reviewedAt` 填實際審查完成的 ISO 時間。GitHub 有未解決的變更請求時，仍須先解決。擁有者須在完成審查後於同一 PR 留下該 SHA 的 `/release`，留言須保留原始內容。
+
 ## 獨立審查範圍
 
 | 面向 | 核對內容 |

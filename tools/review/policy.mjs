@@ -4,6 +4,16 @@ export const PROTECTED = new Set(['main', 'deploy/pages']);
 export const SHA = /^[0-9a-f]{40}$/;
 export const MAX_ROUNDS = 3;
 export const PAGES_CHECKS = ['build-source', 'build-locked', 'dual-site-parity'];
+export const EXEMPTION = Object.freeze({
+  id: 'exempt-main-sync-2026-12-06',
+  decidedBy: 'jacky450710',
+  decidedAt: '2026-12-06',
+  operation: 'main-sync',
+  target: 'main',
+  branch: 'candidate/main-sync',
+  substitute: 'Gemini off-site independent review',
+  reason: 'Single-owner repository; no eligible non-author reviewer exists on GitHub.',
+});
 export const LIVE_CHECKS = {
   market: '行情來源、資料日期、完整度與計算公式',
   fallback: 'API 備援、快取與來源錯誤',
@@ -49,14 +59,44 @@ export function independentApproval(pr, comments, contributors, head) {
     : {status: 'NOT VERIFIED', detail: '缺少非作者且對應本提交的 GitHub PR 核准。'};
 }
 
-export function releaseAuthorization(comments, owner, head, target, reviewAt) {
+export function exemptionError(exemption, pr, head, target) {
+  if (!exemption || typeof exemption !== 'object' || Array.isArray(exemption)) return 'exemption 必須是物件。';
+  for (const field of ['id', 'decidedBy', 'decidedAt', 'operation', 'target', 'branch']) {
+    if (exemption[field] !== EXEMPTION[field]) return `exemption.${field} 必須是 ${EXEMPTION[field]}。`;
+  }
+  if (exemption.reviewer !== 'Gemini') return 'exemption.reviewer 必須是 Gemini。';
+  if (typeof exemption.head !== 'string' || !SHA.test(exemption.head) || exemption.head !== head)
+    return 'exemption.head 必須與完整候選 SHA 一致。';
+  const {reviewedAt} = exemption;
+  const iso = typeof reviewedAt === 'string' && reviewedAt.match(/^(\d{4}-\d{2}-\d{2})T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/);
+  const timestamp = iso ? Date.parse(reviewedAt) : NaN;
+  if (!Number.isFinite(timestamp) || new Date(iso[1]).toISOString().slice(0,10) !== iso[1])
+    return 'exemption.reviewedAt 必須是有效且含時區的 ISO 時間。';
+  if (timestamp > Date.now() + 300_000) return 'exemption.reviewedAt 不得超出目前時間五分鐘。';
+  if (target !== EXEMPTION.target || pr?.head?.ref !== EXEMPTION.branch)
+    return 'exemption 僅適用 candidate/main-sync 同步至 main。';
+  return null;
+}
+
+export function exemptionApproval(exemption, pr, head, target) {
+  if (exemptionError(exemption, pr, head, target)) return null;
+  return {
+    status: 'PASS',
+    reviewer: 'Gemini (off-site independent review)',
+    detail: 'Owner exemption exempt-main-sync-2026-12-06 (decided 2026-12-06 by jacky450710): single-owner repo; substitute is Gemini off-site review + owner /release',
+    at: exemption.reviewedAt,
+  };
+}
+
+export function releaseAuthorization(comments, owner, head, target, reviewAt, {strictlyAfter = false} = {}) {
   const instruction = `/release ${head} ${target}`;
   const revoke = `/hold ${head} ${target}`;
   const matching = comments.filter(item => item.user?.type === 'User' && item.user.login.toLowerCase() === owner.toLowerCase()
     && ['OWNER', 'MEMBER'].includes(item.author_association) && [instruction, revoke].includes(item.body?.trim()))
     .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at) || b.id - a.id);
   const last = matching[0];
-  return last?.body?.trim() === instruction && Date.parse(last.created_at) >= Date.parse(reviewAt)
+  const elapsed = Date.parse(last?.created_at) - Date.parse(reviewAt);
+  return last?.body?.trim() === instruction && (strictlyAfter ? elapsed > 0 : elapsed >= 0)
     && last.created_at === last.updated_at
     ? {status: 'PASS', url: last.html_url, at: last.created_at}
     : {status: 'NOT VERIFIED', detail: '缺少審查後由倉庫擁有者發出的本提交發布授權。'};

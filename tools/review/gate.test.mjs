@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {newRound,independentApproval,releaseAuthorization,assertRelease,requiredLiveChecks,LIVE_CHECKS,PAGES_CHECKS,protectedUpdates} from './policy.mjs';
+import {newRound,independentApproval,exemptionApproval,EXEMPTION,releaseAuthorization,assertRelease,requiredLiveChecks,LIVE_CHECKS,PAGES_CHECKS,protectedUpdates} from './policy.mjs';
 import {credentialFindings,checkPlan} from './checks.mjs';
 
 const head = 'a'.repeat(40), base = 'b'.repeat(40), target = 'deploy/pages';
@@ -22,6 +22,40 @@ test('only a current substantive review by an independent collaborator counts',(
   assert.equal(independentApproval(pr,[review('reviewer','APPROVED',base)],[],head).status,'NOT VERIFIED');
   assert.equal(independentApproval(pr,[review('reviewer'),review('peer','CHANGES_REQUESTED',base,2)],[],head).status,'FAIL');
   assert.equal(independentApproval(pr,[review('reviewer','CHANGES_REQUESTED',base),review('reviewer','APPROVED',head,2)],[],head).status,'PASS');
+});
+
+test('exemption approval only passes for this sync, scope, head and time', ({mock}) => {
+  const syncPr = {head: {ref: 'candidate/main-sync'}};
+  const reviewedAt = '2026-12-06T00:00:00Z';
+  const now = Date.parse(reviewedAt);
+  mock.method(Date, 'now', () => now);
+  const exemption = {...EXEMPTION, head, reviewer: 'Gemini', reviewedAt};
+
+  assert.deepEqual(exemptionApproval(exemption, syncPr, head, 'main'), {
+    status: 'PASS',
+    reviewer: 'Gemini (off-site independent review)',
+    detail: 'Owner exemption exempt-main-sync-2026-12-06 (decided 2026-12-06 by jacky450710): single-owner repo; substitute is Gemini off-site review + owner /release',
+    at: reviewedAt,
+  });
+  assert.equal(exemptionApproval(exemption, syncPr, head, 'deploy/pages'), null);
+  assert.equal(exemptionApproval(exemption, {head: {ref: 'candidate/unrelated'}}, head, 'main'), null);
+  assert.equal(exemptionApproval(exemption, syncPr, base, 'main'), null);
+
+  for (const change of [
+    {id: 'unknown'},
+    {decidedBy: 'other'},
+    {decidedAt: '2026-12-05'},
+    {operation: 'other'},
+    {target: 'deploy/pages'},
+    {branch: 'other'},
+    {reviewer: 'other'},
+    {reviewedAt: 2026},
+    {reviewedAt: '2026-12-06'},
+    {reviewedAt: '2026-02-30T12:00:00Z'},
+    {reviewedAt: new Date(now + 301_000).toISOString()},
+  ]) {
+    assert.equal(exemptionApproval({...exemption, ...change}, syncPr, head, 'main'), null, JSON.stringify(change));
+  }
 });
 
 test('authorization attaches to the exact version, comes after review and can be revoked',()=>{

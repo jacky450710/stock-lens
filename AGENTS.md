@@ -147,3 +147,4 @@ Stock Lens 為台股研究與籌碼分析平台，以 TWSE／TPEx 官方資料�
 1. **工作主線**：日常開發及 Pages 發布以 `deploy/pages` 為主線，`main` 隨 `deploy/pages` 同步更新。同步至 `main` 依第 7 節的完整審查與授權流程辦理。（2026-12-06 使用者已決定）
 2. **審查門檻**：維持現行 [`tools/review`](tools/review/README.md) 制度。`deploy/pages` 須通過 Source 與 Locked 各一次建置及共用檔案一致性檢查。`main` 須通過完整審查，並具備資安、回歸證據、非作者且非共同作者對最新候選 SHA 的核准，以及倉庫擁有者對同一 SHA 的正式授權。（2026-12-06 使用者已決定）
 3. **文件替換**：本文件經 Codex 覆核通過（2026-12-06），待放置進 `deploy/pages` 取代現行 `AGENTS.md`。
+4. **獨立審查豁免（2026-12-06）**：本倉庫為單人持有，無符合資格的第二審查者。本次 `main` 同步正式豁免 GitHub 非作者核准，改採 Gemini 站外獨立審查及擁有者 `/release` 授權。範圍與執行方式見 [`tools/review/README.md` 的「正式豁免記錄」](tools/review/README.md#正式豁免記錄)及 `policy.mjs` 的 `EXEMPTION`。
