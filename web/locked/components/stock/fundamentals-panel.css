@@ -1,0 +1,71 @@
+
+.fundamentals-dashboard{display:grid;gap:10px;font-size:14px;line-height:1.5;color:var(--foreground,#182a3b)}
+.fund-card,.fund-kpi{border:1px solid color-mix(in srgb,currentColor 11%,transparent);background:var(--card,#fff);border-radius:16px;padding:13px 14px;min-width:0}
+.fund-heading,.fund-history-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:9px}.fund-heading h2{font-size:16px;font-weight:750;margin:0}.fund-heading>span{font-size:12px;opacity:.65}
+.fund-tags{display:flex;flex-wrap:wrap;gap:5px}.fund-tags>*{border-radius:7px;padding:3px 7px;background:color-mix(in srgb,#159a89 10%,transparent);font-size:12px}.fund-tags .fund-market{background:color-mix(in srgb,#318cde 12%,transparent)}
+.fund-business{font-size:14px;line-height:1.7;margin:10px 0 5px;white-space:pre-line;overflow-wrap:anywhere}.fund-company-link{margin:10px 0}.fund-source-line{display:flex;flex-wrap:wrap;justify-content:space-between;gap:5px;font-size:11px;opacity:.7;margin:7px 0 0}.fund-source-line a{text-decoration:underline;text-underline-offset:3px}
+.fund-kpis{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.fund-kpi{display:flex;flex-direction:column;padding:11px 13px;gap:3px;background:linear-gradient(145deg,color-mix(in srgb,#128c91 5%,var(--card,#fff)),var(--card,#fff))}.fund-kpi h3{font-size:13px;margin:0;font-weight:600;opacity:.8}.fund-kpi h3 small{font-size:11px;opacity:.6}.fund-kpi strong{font-size:22px;line-height:1.35;font-weight:800;letter-spacing:-.5px}.fund-kpi time,.fund-kpi>span,.fund-kpi>a{font-size:11px;opacity:.7}.fund-loss strong{color:#d35c4c;font-size:19px}
+.fund-peer-summary{display:grid;grid-template-columns:1fr 1fr;gap:8px}.fund-peer-summary>div{display:flex;flex-direction:column;padding:8px 10px;border-radius:10px;background:color-mix(in srgb,#299c91 7%,transparent)}.fund-peer-summary small{font-size:12px;opacity:.7}.fund-peer-summary strong{font-size:21px}.fund-peer-range{font-size:13px;margin:9px 0}.fund-peer-range>span{display:block;font-size:11px;opacity:.65;margin-top:2px}.fund-representatives{padding:9px 0;border-top:1px solid color-mix(in srgb,currentColor 10%,transparent)}.fund-representatives h3,.fund-history h3{font-size:13px;margin:0;font-weight:700}.fund-representatives>a{display:flex;justify-content:space-between;padding:5px 0;font-size:13px}.fund-representatives small{font-size:11px;opacity:.65}.fund-history{border-top:1px solid color-mix(in srgb,currentColor 10%,transparent);padding-top:10px;margin-top:4px}.fund-history-heading>b{font-size:12px;padding:3px 6px;border-radius:6px;background:color-mix(in srgb,#d6ae38 12%,transparent)}.fund-position-low{color:#159b81}.fund-position-high{color:#d7683e}.fund-waterline{height:12px;position:relative;border-radius:8px;background:#d7b85a;margin:17px 0 10px}.fund-waterline>span{position:absolute;height:100%}.fund-low-zone{background:#55b89f;border-radius:8px 0 0 8px}.fund-middle-zone{background:#d6bf71}.fund-high-zone{background:#e3936b;border-radius:0 8px 8px 0}.fund-waterline i{position:absolute;top:-5px;width:6px;height:22px;border-radius:5px;background:var(--foreground,#233746);border:2px solid var(--card,#fff);transform:translateX(-50%);box-shadow:0 1px 5px #0003}.fund-range-labels{display:flex;justify-content:space-between;font-size:11px}.fund-footnote,.fund-history-explanation,.fund-earnings-note{font-size:12px;line-height:1.6;opacity:.7;margin:8px 0 0}.fund-revenue-changes{display:flex;gap:18px;font-size:13px;margin-bottom:6px}.fund-revenue-table{border-collapse:collapse;width:100%;font-size:12px;font-variant-numeric:tabular-nums}.fund-revenue-table th,.fund-revenue-table td{padding:7px 3px;text-align:right;border-bottom:1px solid color-mix(in srgb,currentColor 8%,transparent)}.fund-revenue-table th:first-child{text-align:left}.fund-revenue-table thead{opacity:.65}.fund-revenue .panel{padding:8px 0!important;border:0!important;box-shadow:none!important}.fund-revenue .panel-title{font-size:13px}.fundamentals-dashboard .red{color:#d96840}.fundamentals-dashboard .green{color:#169982}
+:root.dark .fund-card,:root.dark .fund-kpi,.dark .fund-card,.dark .fund-kpi{--card:#151b26;--foreground:#e2e9f2;background-color:#151b26}.fundamentals-dashboard a:focus-visible{outline:2px solid #329d99;outline-offset:3px}
+@media(min-width:800px){.fund-kpis{grid-template-columns:repeat(4,minmax(0,1fr))}}
+
+.fund-revenue-bars{height:125px;display:flex;align-items:flex-end;gap:5px;padding:5px 0 23px;margin:6px 0 0;border-bottom:1px solid #8c9aa633}.fund-revenue-bars>div{position:relative;display:flex;align-items:flex-end;justify-content:center;flex:1;height:100%;min-width:0}.fund-revenue-bars i{width:75%;background:linear-gradient(#4bafae,#237c91);border-radius:4px 4px 0 0;min-height:0}.fund-revenue-bars small{position:absolute;bottom:-20px;font-size:10px;opacity:.65}
+
+[data-theme="dark"] .fundamentals-dashboard,[data-theme="night"] .fundamentals-dashboard{--card:#151b26;--foreground:#e2e9f2;color:#e2e9f2}
+
+.fund-financial{font-variant-numeric:tabular-nums}
+.fund-financial-labels{display:flex;align-items:center;justify-content:flex-end;gap:6px;flex-wrap:wrap;text-align:right}
+.three-rates-badge,.stock-signal-tags .three-rates-badge{display:inline-flex;align-items:center;gap:4px;padding:3px 8px;border-radius:999px;background:#fff1c9;border:1px solid #e3a95a;color:#7d350d;font-size:.76rem;font-weight:750;white-space:nowrap}
+html[data-theme=dark] :is(.three-rates-badge,.stock-signal-tags .three-rates-badge){background:#4c2d20;color:#ffcb7f;border-color:#a86d43}
+.fund-financial .fund-kpis{margin-top:8px;gap:7px}
+.fund-financial .fund-kpi{gap:2px;padding:9px;min-width:0}
+.fund-financial .fund-kpi h3{color:var(--muted-foreground)}
+.fund-financial .fund-kpi strong{font-size:clamp(1.08rem,5vw,1.42rem)}
+.fund-financial-comparison{margin:0;color:var(--muted-foreground);font-size:.78rem}
+.fund-financial-aux{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:10px 0}
+.fund-financial-aux div{padding:6px 8px;border-radius:8px;border:1px solid var(--border)}
+.fund-financial-aux dt{color:var(--muted-foreground);font-size:.76rem}
+.fund-financial-aux dd{margin:2px 0 0;font-weight:650}
+.fund-company-facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 12px;margin:10px 0 6px;padding-top:8px;border-top:1px solid var(--border);font-variant-numeric:tabular-nums}
+.fund-company-facts dt{color:var(--muted-foreground);font-size:.73rem}
+.fund-company-facts dd{margin:1px 0 0;font-size:.85rem;font-weight:660;overflow-wrap:anywhere}
+.fund-profit-history{margin-top:10px}
+.fund-profit-history h3{font-size:.86rem;margin:0}
+.fund-profit-scroll{max-height:280px;overflow:auto;border:1px solid var(--border);border-radius:9px}
+.fund-profit-table{width:100%;border-collapse:separate;border-spacing:0;font-size:clamp(.61rem,2.8vw,.78rem);font-variant-numeric:tabular-nums}
+.fund-profit-table th,.fund-profit-table td{padding:6px clamp(2px,1vw,8px);white-space:nowrap;text-align:right;border-bottom:1px solid var(--border)}
+.fund-profit-table th:first-child{text-align:left}
+.fund-profit-table thead th{position:sticky;top:0;z-index:1;background:var(--card,#fff);color:var(--foreground)}
+.fund-profit-table thead th:nth-child(2),.fund-profit-table thead th:nth-child(3){color:var(--mm-mint,var(--foreground))}
+.fund-profit-table thead th:nth-child(4),.fund-profit-table thead th:nth-child(5){color:var(--mm-amber,var(--foreground))}
+.fund-profit-table thead th:nth-child(6){color:var(--mm-blue,var(--foreground))}
+.fund-profit-table tbody tr[data-latest=true]{background:color-mix(in srgb,#26b999 11%,transparent);font-weight:700}
+.fund-eps-mode{display:inline-flex;gap:2px;padding:2px;border:1px solid var(--border);border-radius:8px}
+.fund-eps-mode button{font:inherit;font-size:.75rem;padding:4px 10px;color:var(--muted-foreground);background:transparent;border:0;border-radius:6px;cursor:pointer}
+.fund-eps-mode button[aria-pressed=true]{background:color-mix(in srgb,#26b999 22%,var(--card));color:var(--foreground);font-weight:700}
+
+.fund-revenue .fund-revenue-table td:nth-child(2){white-space:nowrap;font-variant-numeric:tabular-nums}
+.fund-forecast{font-variant-numeric:tabular-nums}
+.fund-forecast-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:0 0 6px}
+.fund-forecast-metrics>div{min-width:0;padding:6px 8px;border-radius:8px;background:color-mix(in srgb,var(--mm-blue) 9%,var(--card));overflow-wrap:anywhere}
+.fund-forecast-metrics dt,.fund-forecast-metrics small{font-size:12px;color:var(--muted-foreground)}
+.fund-forecast-metrics dd{margin:1px 0;font-size:clamp(14px,4vw,18px);font-weight:750}
+.fund-forecast-table caption{text-align:left;font-weight:700;padding:6px 0}
+@media(min-width:620px){.fund-forecast-metrics{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.fund-forecast{display:grid;gap:10px}
+.growth-step{min-width:0;border-top:1px solid color-mix(in srgb,currentColor 12%,transparent);padding-top:9px}
+.growth-step h3{display:flex;align-items:center;gap:7px;font-size:14px;margin:0 0 7px}
+.growth-step h3>span,.growth-pill{background:color-mix(in srgb,var(--mm-blue) 15%,var(--card));border-radius:999px;padding:2px 8px;font-size:11px;font-weight:700}
+.growth-step .fund-footnote{margin:5px 0 0;line-height:1.5}
+.growth-alert{font-size:13px;font-weight:700;border-left:3px solid var(--growth-alert-color);background:color-mix(in srgb,var(--growth-alert-color) 13%,var(--card));padding:7px 9px;margin:0 0 7px;border-radius:6px}
+.growth-alert[data-alert=red]{--growth-alert-color:#ea5860}
+.growth-alert[data-alert=amber]{--growth-alert-color:#d99429}
+.growth-result{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;font-size:12px;margin:5px 0}
+.growth-group{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 6px}
+.growth-scenarios{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.growth-group button,.growth-scenarios button{color:inherit;background:var(--card);border:1px solid color-mix(in srgb,currentColor 24%,transparent);border-radius:8px;font:inherit;font-size:12px;padding:6px 7px}
+.growth-scenarios button{display:grid;min-width:0;text-align:left;gap:2px}
+.growth-scenarios strong{font-size:clamp(13px,3.5vw,17px);overflow-wrap:anywhere}
+.growth-scenarios small{font-size:11px;color:var(--muted-foreground)}
+.growth-group button[aria-pressed=true],.growth-scenarios button[aria-pressed=true]{border-color:var(--mm-blue);background:color-mix(in srgb,var(--mm-blue) 12%,var(--card))}
+.growth-group button:focus-visible,.growth-scenarios button:focus-visible{outline:2px solid var(--mm-blue);outline-offset:2px}

@@ -1,0 +1,11 @@
+import {readFileSync,existsSync} from 'node:fs';
+import {resolve,dirname} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {createHash} from 'node:crypto';
+const root=resolve(dirname(fileURLToPath(import.meta.url)),'..'),other=resolve(process.argv[2]||''),policy=JSON.parse(readFileSync(resolve(root,'docs/dual-site-shared-files.json'))),hash=p=>createHash('sha256').update(readFileSync(p)).digest('hex'),identity=p=>JSON.parse(readFileSync(resolve(p,'.openai/hosting.json'))).project_id;
+if(!process.argv[2])throw Error('Provide the other Site checkout path');
+const ids=[identity(root),identity(other)];if(!ids.includes(policy.sourceProjectId)||!ids.includes(policy.lockedProjectId))throw Error('DUAL_SITE_IDENTITY_MISMATCH');
+const locked=ids[0]===policy.lockedProjectId?root:other,failed=[];
+for(const file of policy.sharedFiles)if(hash(resolve(root,file))!==hash(resolve(other,file)))failed.push(file);
+for(const [file,expected] of Object.entries(policy.lockedSecurityBaseline))if(hash(existsSync(resolve(locked,file))?resolve(locked,file):resolve(locked,'../..',file))!==expected)failed.push('SECURITY_BOUNDARY_CHANGED:'+file);
+if(failed.length)throw Error('DUAL_SITE_PARITY_FAILED: '+failed.join(', '));console.log(JSON.stringify({status:'DUAL_SITE_PARITY_PASS',sharedFiles:policy.sharedFiles.length,lockedBoundaries:Object.keys(policy.lockedSecurityBaseline).length}));

@@ -1,0 +1,16 @@
+{
+  "name": "stock-lens-locked-jacky",
+  "pages_build_output_dir": "pages-dist",
+  "compatibility_date": "2026-05-15",
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
+  "vars": {
+    "STOCK_LENS_MODE": "locked",
+    "LOCKED_V2_MEMBER_BACKEND": "supabase",
+    "LOCKED_V2_SITE_ID": "appgprj_6ad569d4c89c8191a573bd4568f3bcda",
+    "LOCKED_V2_MEMBER_GATEWAY_URL": "https://hjlsuzqnomxfqpskposg.supabase.co/functions/v1/locked-v2-member-gateway",
+    "LOCKED_V2_MARKET_READS_ENABLED": "1",
+    "LOCKED_V2_MARKET_READER_URL": "https://stock-lens-unlocked-jacky.pages.dev/api/locked-v2-market-reader"
+  }
+}

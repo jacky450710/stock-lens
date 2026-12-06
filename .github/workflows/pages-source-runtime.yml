@@ -1,0 +1,128 @@
+name: Pages Source runtime verification
+on:
+  push:
+    branches: [deploy/pages]
+    paths: ['web/source/**', 'web/locked/**', 'supabase/functions/locked-v2-member-gateway/**', 'cloudflare-pages/**', '.github/workflows/pages-source-runtime.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: pages-source-runtime
+  cancel-in-progress: true
+jobs:
+  binding-diagnostics:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Inspect binding names and types only, never values
+        env:
+          CLOUDFLARE_PAGES_API_TOKEN: ${{ secrets.CLOUDFLARE_PAGES_API_TOKEN }}
+        run: node cloudflare-pages/diagnose-bindings.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pages-binding-names
+          path: pages-verification/binding-names.json
+          if-no-files-found: ignore
+  source:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install test dependencies
+        if: github.event_name == 'workflow_dispatch'
+        working-directory: web/source
+        run: npm ci --no-audit --no-fund
+      - name: Source routing and readonly security regression
+        if: github.event_name == 'workflow_dispatch'
+        working-directory: web/source
+        run: |
+          node --test tests/fund-flow-complete-replay.test.mjs tests/shared-institutional-decision.test.mjs tests/daily-change.test.mjs
+          node ../../cloudflare-pages/test-runtime.mjs
+          node ../../cloudflare-pages/locked-bootstrap.test.mjs
+      - name: Pages Gateway and Reader security regression
+        if: github.event_name == 'workflow_dispatch'
+        working-directory: web/locked
+        run: |
+          npm ci --no-audit --no-fund
+          node --test ../../cloudflare-pages/security-fixtures/*.test.mjs
+          node scripts/verify-dual-site-parity.mjs ../source
+          node ../../cloudflare-pages/admin-ui-smoke.mjs
+          (cd ../.. && node cloudflare-pages/three-fixes-browser.mjs)
+          node ../../cloudflare-pages/fundamentals-ui-smoke.mjs
+          node ../../cloudflare-pages/progressive-flow-ui-smoke.mjs
+      - name: Verify live Gateway signature rejection without member writes
+        run: node cloudflare-pages/probe-gateway.mjs
+      - name: Ensure exact Source revision deploys even when Git watch rules skip a change
+        env:
+          CLOUDFLARE_PAGES_API_TOKEN: ${{ secrets.CLOUDFLARE_PAGES_API_TOKEN }}
+        run: node cloudflare-pages/ensure-source-deployment.mjs
+      - name: Verify newly deployed public Source and R2
+        env:
+          SOURCE_URL: https://stock-lens-unlocked-jacky.pages.dev
+          EXPECTED_REVISION: ${{ github.sha }}
+        run: node cloudflare-pages/verify-source.mjs
+      - name: Verify official fundamentals on live Source
+        if: github.event_name == 'workflow_dispatch'
+        run: node cloudflare-pages/verify-fundamentals.mjs
+      - name: Verify real progressive R2 pages and sector coverage
+        if: github.event_name == 'workflow_dispatch'
+        run: node cloudflare-pages/verify-progressive-flow.mjs
+      - name: Audit real market changes and15/60 minute providers
+        if: github.event_name == 'workflow_dispatch'
+        run: node cloudflare-pages/verify-three-fixes.mjs
+      - name: Audit actual data dates and upstream freshness without mutations
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          CLOUDFLARE_PAGES_API_TOKEN: ${{ secrets.CLOUDFLARE_PAGES_API_TOKEN }}
+        run: node .github/audits/data-freshness.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pages-source-verification
+          path: |
+            pages-verification/source-report.json
+            pages-verification/three-fixes-live.json
+            pages-verification/three-fixes-browser.json
+            pages-verification/freshness-status.json
+            pages-verification/minutes-live-report.json
+            pages-verification/progressive-flow-live-report.json
+            web/locked/pages-verification/progressive-flow-*
+            freshness-audit/report.json
+            pages-verification/source-deployment.json
+            pages-verification/gateway-report.json
+            pages-verification/fundamentals-live-report.json
+            web/locked/pages-verification/admin-*
+          if-no-files-found: ignore
+  locked-readiness:
+    needs: source
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Establish Locked project when deployment delegation exists
+        env:
+          CLOUDFLARE_PAGES_API_TOKEN: ${{ secrets.CLOUDFLARE_PAGES_API_TOKEN }}
+        run: node cloudflare-pages/bootstrap-locked.mjs
+      - name: Verify anonymous login form in a real Chrome browser
+        if: github.event_name == 'workflow_dispatch'
+        run: node cloudflare-pages/browser-login-smoke.mjs
+      - name: Verify Locked public admission after Source passed
+        if: always()
+        run: node cloudflare-pages/verify-locked.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pages-locked-verification
+          path: pages-verification/locked*.json
+          if-no-files-found: ignore

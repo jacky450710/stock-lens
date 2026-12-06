@@ -1,0 +1,6 @@
+import type {TodaySnapshot} from './today-dashboard-model';
+/** Actual published sector totals are a presentation fallback, never invented per-stock trades. */
+export function publishedFlowSectors(snapshot:TodaySnapshot,date:string,period:number){
+ const dates=snapshot.calendar.filter(d=>d<=date),end=dates.at(-1),previous=dates.at(-2),sum=(sector:TodaySnapshot['sectors'][number],through:string|undefined)=>{if(!through)return null;const scope=dates.filter(d=>d<=through).slice(-period),known=sector.daily.filter(d=>scope.includes(d.date)&&d.amount!==null);return known.length?known.reduce((n,d)=>n+d.amount!,0)/1e8:null;};
+ return snapshot.sectors.flatMap(sector=>{const amount=sum(sector,end),prior=sum(sector,previous);if(amount===null)return [];const acceleration=prior===null?null:amount-prior;return [{name:sector.name,major:'已發布板塊',theme:sector.name,rows:[],netShares:Number.NaN,netAmount:amount,turnover:Number.NaN,strength:amount,acceleration:acceleration??0,breadth:Number.NaN,positive:Number.NaN,count:sector.members.length,coverageCount:sector.daily.find(d=>d.date===end)?.covered||0,activity:Math.log1p(Math.abs(amount)),hotScore:0,x:50,y:50,size:48,quadrant:amount>=0?(acceleration!==null&&acceleration<0?'流入放緩':'加速流入'):(acceleration!==null&&acceleration<0?'加速流出':'流出放緩'),sampleHistoryReady:acceleration!==null,publishedSector:true}];});
+}

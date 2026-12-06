@@ -1,0 +1,13 @@
+import {formatInstitutionalShares} from '@/lib/institutional-units';
+import {anomalyDescription} from '@/lib/anomaly-display';
+import "./institutional-anomaly.css";
+import { primaryAnomalySignal } from "@/lib/institutional-anomaly";
+const amount = formatInstitutionalShares;
+
+export function InstitutionalAnomalyPanel({ anomaly }: { anomaly: any }) {
+  if (!anomaly || anomaly.signalLevel === "unavailable") return null;
+  const signal = primaryAnomalySignal(anomaly);
+  if (!signal) return null;
+  const entries = [["外資", anomaly.foreign], ["投信", anomaly.trust], ["自營商", anomaly.dealer]].filter(([, value]: any) => value?.score >= 75 && value.direction === signal.side);
+  return <section className="institutional-anomaly-panel"><b>{signal.label}</b>{entries.map(([label, value]: any) => <details key={label} className={value.direction === "sell" ? "anomaly-sell" : "anomaly-buy"}><summary>{label}異常{value.direction === "sell" ? "賣超" : "買超"} · {amount(value.net)} · 異常強度 {Math.round(value.score)}/100</summary><div>異常程度：{anomalyDescription(value.zScore)}｜Participation {value.participationRate?.toFixed(2) ?? "—"}%｜近 5 日 {value.continuity5D.buyDays} 買／{value.continuity5D.sellDays} 賣｜5 日累計 {amount(value.continuity5D.cumulative)}｜Acceleration {amount(value.acceleration)}</div></details>)}</section>;
+}

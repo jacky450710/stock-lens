@@ -1,0 +1,3 @@
+import type {TodaySnapshot,TodayStock} from './today-dashboard-model';
+/** Daily institutional shares valued at latest available close; never a fabricated price history. */
+export function stockReplaySnapshot(snapshot:TodaySnapshot,stocks:TodayStock[],symbols:string[]){return {...snapshot,sectors:stocks.filter(s=>symbols.includes(s.symbol)).map(s=>{const q=snapshot.quotes.find(q=>q.symbol===s.symbol&&q.market===s.market);const daily=[...s.days].sort((a,b)=>a.date.localeCompare(b.date)).map(d=>({date:d.date,amount:q?.close?d.total*q.close:null,complete:true,covered:1,total:1}));return {name:`${q?.name||s.name||s.symbol} ${s.symbol}`,members:[{symbol:s.symbol,market:s.market}],daily,netAmount:daily.at(-1)?.amount??null,acceleration:null};})};}

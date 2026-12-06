@@ -1,0 +1,23 @@
+name: Read-only live data freshness audit
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Read live website APIs and private R2 metadata without writes
+        env:
+          CLOUDFLARE_PAGES_API_TOKEN: ${{ secrets.CLOUDFLARE_PAGES_API_TOKEN }}
+        run: node .github/audits/data-freshness.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: readonly-data-freshness-evidence
+          path: freshness-audit/

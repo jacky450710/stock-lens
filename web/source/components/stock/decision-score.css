@@ -1,0 +1,16 @@
+.decision-score-badge{
+ --score-ink:var(--mm-secondary,#64748b);display:inline-flex;align-items:center;justify-content:center;
+ flex:none;min-width:2.75em;padding:.12em .44em;border:1px solid color-mix(in srgb,var(--score-ink) 48%,transparent);
+ border-radius:999px;background:color-mix(in srgb,var(--score-ink) 12%,transparent);color:var(--score-ink);
+ font-size:12px;font-weight:650;line-height:1.35;
+ font-variant-numeric:tabular-nums;white-space:nowrap;vertical-align:middle
+}
+.decision-score-badge[data-score-tone=gold]{--score-ink:#eec468}
+.decision-score-badge[data-score-tone=red]{--score-ink:#ff9b83}
+.decision-score-badge[data-score-tone=yellow]{--score-ink:#f4dc80}
+.decision-score-badge[data-score-tone=green]{--score-ink:#76d7ac}
+html[data-theme=light] .decision-score-badge[data-score-tone=gold]{--score-ink:#825200}
+html[data-theme=light] .decision-score-badge[data-score-tone=red]{--score-ink:#a63121}
+html[data-theme=light] .decision-score-badge[data-score-tone=yellow]{--score-ink:#725b00}
+html[data-theme=light] .decision-score-badge[data-score-tone=green]{--score-ink:#087045}
+.premium-hero-actions .decision-score-badge{align-self:center}
