@@ -28,10 +28,15 @@ export function sharedStockInstitutional(input:any,symbol:string,snapshot:TodayS
  if(prior?.days?.length&&prior.generationId&&(
   prior.generationId===stock.sourceGeneration||prior.asOf>date||
   prior.asOf===date&&prior.generationId>String(stock.sourceGeneration)))return input;
+ // A verified dated T86 correction (same symbol, same last NAS date, total
+ // consistent) supersedes that day's NAS row; all other dates are untouched.
+ const officialDate=base.officialInstitutionalReconciledDate;
+ const officialRow=base.institutionalHistory?.find((r:any)=>r.date===officialDate&&r.date===date&&r.id===symbol&&r.market===chineseMarket&&r.unit==='shares'&&r.source==='TWSE T86'&&[r.foreign,r.trust,r.dealer,r.total].every(Number.isSafeInteger)&&r.foreign+r.trust+r.dealer===r.total);
+ if(officialRow)days.splice(days.length-1,1,officialRow);
  const actualCalendar=calendar;
  const value={symbol,market:chineseMarket,days,calendarDates:actualCalendar,historyDays:days.length,missingDates:actualCalendar.filter((d:string)=>!days.some(r=>r.date===d)),complete:verified&&complete,unit:'shares',calendarVerified:verified,generationId:stock.sourceGeneration,cacheGeneration:snapshot?.generationId};
  const checked=validateDataset('institutional',value,{symbol,market:chineseMarket}),validation={...checked,complete:checked.valid&&value.complete,reason:checked.valid&&!value.complete?'INSTITUTIONAL_CALENDAR_OR_HISTORY_PARTIAL':checked.reason};
  const resolvedInstitutionalData={value,source,validation,present:true,ratio:checked.ratio,status:value.complete?'complete':'partial',dataDate:date,stale:false,issues:[]};
- const flow=analyzeFlow(base.bars||[],[],source,new Date(),days,verified?calendar:undefined,base.daily);
+ const flow=analyzeFlow(base.bars||[],[],officialRow?'TWSE T86 / NAS R2':source,new Date(),days,verified?calendar:undefined,base.daily);
  return {...base,name:chineseStockName(symbol,base.name,quote?.name,stock.name),sharedInstitutional:true,institutionalHistory:days,institutionalCalendar:calendar,institutionalDate:date,institutionalDataDate:date,institutionalLastDate:date,institutionalHistoryDays:days.length,datasets:{...base.datasets,institutional:{value,source,validation,dataDate:date}},resolvedInstitutionalData,resolvedDatasets:{...base.resolvedDatasets,institutional:resolvedInstitutionalData},flowAnalysis:withFlowQuote(flow,base.daily,!!base.resolvedQuoteData?.validation?.valid&&!base.resolvedQuoteData.validation.publicationFailed),providerStatus:{...base.providerStatus,institutional:{source,records:days.length,dataDate:date,generationId:snapshot?.generationId}}};
 }

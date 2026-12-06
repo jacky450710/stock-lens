@@ -198,7 +198,7 @@ docker compose build collector
 
 `sh run.sh export` 會在 `data/` 產生 `etfs_latest.json` 與 `daily/{TWSE|TPEx}/{prefix}.json`。ETF 使用 `00.json`。檔案含匯出世代、目標交易日、最多 60 個交易日的原始 OHLCV，以及每根 K 棒的成交量來源。若前一交易日有已驗證的官方收盤且與交易所公布的漲跌口徑一致，摘要也會附上前收價格及日期。分片大小依代號群組股數而異。網站較長的區間會使用現有的 Yahoo 一年日 K 備援補早期資料。
 
-沿用既有 Cloud Sync 發布流程，將這些檔案隨同正式世代交接至 `r2-sync/nas-v036/generations/{generationId}/`。原發布者會根據 `transfer.tsv` 複製 ETF 摘要與 `daily/`，並校驗遠端檔案大小與雜湊後才切換 `nas-v036/latest.json`。若使用既有手動交接，也應複製世代目錄內的摘要與分片，依原流程驗證後再切換指標檔。NAS 資料驗收以新世代實際出現在 R2 為準。
+沿用既有 Cloud Sync 發布流程，將這些檔案隨同正式世代交接至 `r2-sync/nas-v036/generations/{generationId}/`。原發布者會根據 `transfer.tsv` 複製 ETF 摘要與 `daily/`，並校驗遠端檔案大小與雜湊後才切換 `nas-v036/latest.json`。若使用既有手動交接，也應複製世代目錄內的摘要與分片，依原流程驗證後再切換指標檔。NAS 資料驗收以新世代實際出現在 R2 為準。更正世代亦同：驗收以含更正值的新世代實際出現在 R2 為準，舊世代保留供歷史追溯。
 
 鎖版的有字母 ETF（如 `00981A`）使用同一套會員權限及同股同日扣次。正式 Gateway 必須先採用現有 `public.locked_v2_gateway` 定義中的 ETF 代號驗證更新。資料表、角色與扣次函式維持原樣。
 
@@ -249,6 +249,14 @@ BFI82U 與 MI_MARGN 的金額統一存為元，融券變動為張。指數成交
 更新 `minute_batch.py`、`install-minute-batch.py` 後重跑安裝器並重建既有 collector 映像。正常的 `sh run.sh export`／`run` 先從 SQLite 核對所有個股的逐日原始股數與 1、3、5、10、20、30、60 日區間；遇到代號、日期、股數或區間不符時以非零碼結束，錯誤包含市場、代號及比對值，詳情見 `data/collector.log`。
 
 通過後，既有 `r2-sync/` 同步目錄接收該世代的核心檔與完整分片。有可用基本面快照時也納入同一世代，並保留基本面原發布識別與資料時間。交接驗證每個檔案的雜湊，最後更新 `r2-sync/latest.json`。使用 `--local-only-export` 時，仍只在 `data/` 產出，供原本的品質驗證排程使用。交接成功只代表本機同步目錄已就緒，R2 收到檔案的順序由既有 Cloud Sync 決定，網站依發布清單與雜湊驗證。
+
+#### 官方更正重發世代
+
+T86 官方更正（例如 2330／2026-11-25 投信 4,724,962 → 4,791,400 股）以新世代重發，不得改寫舊世代檔案。每次匯出前，`detect_twse_t86_corrections` 僅比對最新交易日全市場 T86（先正規化為 NAS 外資含自營商口徑、驗算總計後再比對）；已驗證的更正以獨立 origin（`TWSE-T86-correction`）寫入 `institutional_corrections`，含來源 URL、抓取時間與原始雜湊，`institutions` 原始列不動。官方讀取失敗（401／403／429／逾時）時匯出停止並標示「未完成更正比對」。
+
+更正世代與原世代的 `targetTradeDate` 相同，`generationId` 時間戳更新；受影響分片（如 `institutional/TWSE/23.json`）與 `institutional_latest.json`（`reportProofs` 該日 `rawHash` 更新為更正後官方報表雜湊）以新 `generationId` 寫入 `r2-sync/nas-v036/generations/{新generationId}/`，其他分片內容不變但仍隨新世代完整交接。`audit_institutional_export` 以台帳含更正 origin 為基準，1／3／5／10／20／30／60 日區間合計以更正後數值重算（2330 含 2026-11-25 的窗口投信與總計各 +66,438 股）。`handoff_export` 的不可變檢查與單調性檢查即為安全網：舊世代檔案保留、不刪除、不改寫，指標切換後新世代生效。
+
+NAS 資料驗收以新世代實際出現在 R2 為準，與一般世代相同；上線後再於 Source 與 Locked 雙站以當前世代讀取驗證更正值（2330／2026-11-25 投信 4,791,400 股；TPEx 對照 6488 數值不變）。60 日窗口內所有已確認的更正一併納入同一次重發世代。
 
 ### 官方歷史日 K 回補
 

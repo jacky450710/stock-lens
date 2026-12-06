@@ -88,7 +88,7 @@ Stock Lens 為台股研究與籌碼分析平台，以 TWSE／TPEx 官方資料�
 4. 不在沙盒反覆呼叫受限制的 Yahoo、TWSE、TPEx 或投信行情 API。
 5. 日常修改只執行相關必要型別檢查與 Build；除非另有明確要求，不新增測試檔或執行全套／瀏覽器測試。
 6. 集中一次推送 `deploy/pages`，沿用 GitHub → Cloudflare Pages；不部署舊 ChatGPT Sites。
-7. 不修改 NAS SQLite 原始歷史、Cloud Sync 設定或 R2 歷史資料；不提交密鑰。
+7. 不修改 NAS SQLite 原始歷史、Cloud Sync 設定或 R2 歷史資料；不提交密鑰。T86 更正以「獨立 origin 疊加＋發新世代」處理，不得改寫 SQLite 原始列與已發布世代檔案（與 `nas-collector/minute_batch.py` MOPS 更正前例一致）。
 
 ---
 

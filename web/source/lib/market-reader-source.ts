@@ -29,7 +29,7 @@ import {officialGapBasis} from './official-gap-basis';
 import {officialRevenuePage} from './official-revenue-page';
 import {tpexOfficialHistory} from './tpex-quote-history';
 import {tpexHeatmapQuote,referenceTpexQuote,tpexMonthlyQuote} from './tpex-shared-quote';
-import {officialInstitutionalPage,freshTwseInstitutionalRow} from './official-institutional-page';
+import {officialInstitutionalPage,freshTwseInstitutionalRow,invalidateOfficialInstitutionalDay} from './official-institutional-page';
 import {isListedEtfPriceSymbol,listedEtfClosingQuote,listedEtfRecentHistory} from './official-price-history';
 import {institutionalPeriods} from './institutional-periods';
 import {etfPriceObservation} from './etf-price-observation';
@@ -98,11 +98,24 @@ async function stockQuoteRead(symbol:string,fresh=false){
 }
 async function safeStockQuoteRead(symbol:string,fresh=false){try{return await stockQuoteRead(symbol,fresh);}catch(e){if(catalog.stocks.find(s=>s.id===symbol)?.market!=='上櫃')return {quote:null,online:{errorCode:'TWSE_SOURCE_UNAVAILABLE',httpStatus:null,networkSucceeded:false,mode:'unavailable'},attempts:[]};const failure=tpexReadFailure(e,'quote:TPEx');return {quote:null,online:{errorCode:failure.errorCode,httpStatus:failure.httpStatus,networkSucceeded:false,mode:'unavailable'},attempts:(e as any).attempts||[]};}}
 async function safePublishedStock(symbol:string){try{const saved=await publishedStockSnapshot(symbol);if(saved&&catalog.stocks.find(s=>s.id===symbol)?.market==='上櫃'){if(saved.data?.id!==symbol||saved.data?.market!=='上櫃')throw Error('TPEX_RETAINED_STOCK_IDENTITY_INVALID');trustedAnalysisHistory(saved.data.bars,symbol,'上櫃');}return saved;}catch(e){console.warn(JSON.stringify({event:'stock_retained_cache_unavailable',symbol,...tpexReadFailure(e,'read-only-cache'),persisted:false}));return null;}}
-// All confirmed windows use one NAS publication. Live T86 can supply a
-// single-day fallback when no published stock rows are available.
+// A verified dated T86 correction may supersede the same day's retained NAS
+// row; the NAS calendar and all other dates are preserved. No backfill or D1 write.
+// Comparison uses the normalized official row (foreign includes the foreign
+// dealer, total verified), never the raw T86 columns (Q4=A).
 async function reconciledNasInstitutional(symbol:string,market:'上市'|'上櫃'){
  const nas=await nasInstitutional(symbol,market).catch(()=>null);
- if(nas?.days.length||nas?.marginEstimate||market==='上櫃')return nas;
+ if(market==='上櫃'||nas?.marginEstimate)return nas;
+ if(nas?.days.length){
+  const anchor=nas.days.at(-1)!.date;
+  const fresh=await freshTwseInstitutionalRow(symbol,anchor).catch(()=>null);
+  if(!fresh||fresh.date!==anchor)return nas;
+  const current=nas.days.find(d=>d.date===anchor);
+  if(!current||['foreign','trust','dealer','total'].every(k=>fresh[k]===current[k]))return nas;
+  const days=nas.days.map(d=>d.date===anchor?{...fresh,id:symbol,market}:d);
+  const latest=nas.asOf||anchor;
+  await invalidateOfficialInstitutionalDay(market,anchor).catch(()=>null);
+  return {...nas,days,windows:institutionalPeriods(days,nas.calendarDates,latest,nas.calendarVerified===true),source:'TWSE T86 / NAS R2',officialReconciledDate:fresh.date};
+ }
  const fresh=await freshTwseInstitutionalRow(symbol,latestCompletedDate()).catch(()=>null);
  if(!fresh)return nas;
  const days=[fresh],date=fresh.date;
