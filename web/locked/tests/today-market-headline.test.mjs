@@ -25,7 +25,7 @@ const bundle = await build({
  external: ['react','react/*','react-dom','react-dom/*'], loader: {'.css':'empty'},
  plugins: [{name:'fixture-runtime',setup(plugin) {
   plugin.onResolve({filter:/^cloudflare:workers$/}, () => ({path:'cloudflare:workers',namespace:'fixture'}));
-  plugin.onLoad({filter:/.*/,namespace:'fixture'}, () => ({contents:'export const env={};'}));
+  plugin.onLoad({filter:/.*/,namespace:'fixture'}, () => ({contents:'export const env={}; export function waitUntil(){throw Error("Unexpected background work");}'}));
  }}],
 });
 const mod = {exports:{}};

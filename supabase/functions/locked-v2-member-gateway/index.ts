@@ -6,4 +6,3 @@ const handler=createGateway(()=>({secret:setting('LOCKED_V2_GATEWAY_SECRET'),pag
  return restRpc(key)(op,payload);
 });
 Deno.serve(handler);
-

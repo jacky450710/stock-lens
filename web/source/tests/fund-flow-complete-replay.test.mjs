@@ -12,11 +12,12 @@ const {playbackLayout,rotationDomains,rotationCohort}=await loadTS('lib/rotation
 function fixture(){
  const ids=[...new Set(FUND_SECTORS.flatMap(s=>s.ids))],calendar=Array.from({length:40},(_,i)=>new Date(Date.UTC(2026,8,i+1)).toISOString().slice(0,10)),date=calendar.at(-1);
  const quotes=ids.map((symbol,i)=>({symbol,market:i%2?'TPEx':'TWSE',name:symbol,date,close:100+i,pct:i%9-4,shares:100000,turnover:10000000}));
- const stocks=quotes.map((q,i)=>({symbol:q.symbol,market:q.market,days:calendar.map((date,j)=>({date,foreign:(i+1)*(j%7-3),trust:i%2?-11:11,dealer:0,total:(i+1)*(j%7-3)+(i%2?-11:11)}))}));
- return {snapshot:{generationId:'flow-regression-v112',quotes,quoteCount:quotes.length,calendar,date,generatedAt:date+'T12:00:00Z',shardCount:121,masterCount:quotes.length,sectors:[]},stocks};
+ const generationId='flow-regression-v112';
+ const stocks=quotes.map((q,i)=>({symbol:q.symbol,market:q.market,sourceGeneration:generationId,days:calendar.map((date,j)=>({date,foreign:(i+1)*(j%7-3),trust:i%2?-11:11,dealer:0,total:(i+1)*(j%7-3)+(i%2?-11:11)}))}));
+ return {snapshot:{generationId,quotes,quoteCount:quotes.length,calendar,date,generatedAt:date+'T12:00:00Z',shardCount:121,masterCount:quotes.length,sectors:[]},stocks};
 }
-test('65 explicit baskets have 5–15 unique constituents; required ASIC and IC names are included',()=>{
- assert.equal(FUND_SECTORS.length,65);
+test('66 explicit baskets have 5–15 unique constituents; required ASIC and IC names are included',()=>{
+ assert.equal(FUND_SECTORS.length,66);
  for(const s of FUND_SECTORS){assert(s.ids.length>=5&&s.ids.length<=15,s.name);assert.equal(new Set(s.ids).size,s.ids.length);}
  for(const id of ['3661','3443','3035','3529','6643','6533','4968'])assert(FUND_SECTORS.find(s=>s.name==='客製化 ASIC／矽智財').ids.includes(id));
  for(const id of ['2454','3034','2379','5274','8299','2458'])assert(FUND_SECTORS.find(s=>s.name==='無晶圓廠系統單晶片設計').ids.includes(id));
@@ -31,7 +32,7 @@ test('121 shards hydrate progressively; concurrent tabs share requests and only 
  const pageCount=Math.ceil(121/1),chunks=Array.from({length:pageCount},(_,i)=>stocks.slice(Math.floor(i*stocks.length/pageCount),Math.floor((i+1)*stocks.length/pageCount))),parts=chunks.map(c=>buildNasAnalytics(snapshot,c));
  let calls=0,release,reached;const waiting=new Promise(r=>release=r),atLast=new Promise(r=>reached=r);
  globalThis.fetch=async input=>{calls++;const u=new URL(input,'https://example.com');if(u.searchParams.has('meta'))return Response.json({generationId:snapshot.generationId});if(u.searchParams.has('roots'))return Response.json({snapshot,generationId:snapshot.generationId,totalShards:121,batchSize:1});const cursor=Number(u.searchParams.get('cursor')||0),page=cursor/1;if(page===pageCount-1){reached();await waiting;}return Response.json({snapshot:page===0?snapshot:undefined,generationId:snapshot.generationId,stocks:chunks[page],analytics:parts[page],cursor,nextCursor:page===pageCount-1?null:cursor+1,loadedShards:Math.min(121,cursor+1),totalShards:121,diagnostics:page===pageCount-1?[{path:'institutional/TPEx/99.json',records:0,contentSha256:'a'.repeat(64),errorCode:'NAS_ANALYSIS_NO_VALID_DAYS'}]:undefined,errors:page===pageCount-1?[{path:'institutional/TPEx/99.json#9900',errorCode:'NAS_ANALYSIS_NO_VALID_DAYS'},{errorCode:'LEGACY_ROW_WARNING'}]:[]});};
- try{const first=client.refreshNasAnalytics(true),second=client.refreshNasAnalytics(true);assert.equal(first,second);await atLast;assert(client.getNasAnalyticsState().snapshot);assert(client.getNasAnalyticsState().stocks.length>0);assert(client.getNasAnalyticsState().loaded<121);release();await first;const completed=client.getNasAnalyticsState();assert.equal(calls,pageCount+2);assert.equal(completed.loaded,121);assert.equal(completed.error,'');assert.equal(completed.warnings,2);assert.equal(completed.snapshot.sectors.length,65);assert.equal(completed.stocks.length,stocks.length);
+ try{const first=client.refreshNasAnalytics(true),second=client.refreshNasAnalytics(true);assert.equal(first,second);await atLast;assert(client.getNasAnalyticsState().snapshot);assert(client.getNasAnalyticsState().stocks.length>0);assert(client.getNasAnalyticsState().loaded<121);release();await first;const completed=client.getNasAnalyticsState();assert.equal(calls,pageCount+2);assert.equal(completed.loaded,121);assert.equal(completed.error,'');assert.equal(completed.warnings,2);assert.equal(completed.snapshot.sectors.length,66);assert.equal(completed.stocks.length,stocks.length);
  const disk={...completed,revision:NAS_DISK_REVISION,generationId:snapshot.generationId,savedAt:Date.now()};assert(validDiskAnalytics(disk));assert(!validDiskAnalytics({...disk,loaded:120}));assert(!validDiskAnalytics({...disk,snapshot:{...disk.snapshot,quotes:[]}}));
  globalThis.fetch=async()=>Response.json({errorCode:'R2_READ_FAILED'},{status:503});await client.refreshNasAnalytics(true);assert.equal(client.getNasAnalyticsState().snapshot,completed.snapshot);assert.equal(client.getNasAnalyticsState().error,'R2_READ_FAILED');
  }finally{globalThis.fetch=original;}
@@ -45,7 +46,7 @@ test('continuous projection crosses both axes; sixty subframes lerp exactly with
 if(process.env.STOCK_LENS_LIVE_BATCH_DIR)test('retained real 121-shard download: every configured member has a quote, daily change and five actual flow dates',()=>{
  const batches=readdirSync(process.env.STOCK_LENS_LIVE_BATCH_DIR).map(f=>JSON.parse(readFileSync(process.env.STOCK_LENS_LIVE_BATCH_DIR+'/'+f))),snapshot=batches.find(b=>b.snapshot).snapshot,stocks=batches.flatMap(b=>b.stocks),flow=nasFundFlow(snapshot,stocks);assert.equal(batches.length,16);assert.equal(Math.max(...batches.map(b=>b.loadedShards)),121);
  let count=0;for(const s of FUND_SECTORS){const d=model.sectorFlowDetail(s.name,flow.days,flow.date,5);for(const m of d.members){assert(m.complete,`${s.name} ${m.id}: ${m.availableDays}/5`);assert.notEqual(m.price,null);assert.notEqual(m.changePct,null);count++;}}
- console.log(JSON.stringify({generationId:snapshot.generationId,quotes:snapshot.quotes.length,stocks:stocks.length,sectors:65,verifiedMemberships:count,missing:0}));
+ console.log(JSON.stringify({generationId:snapshot.generationId,quotes:snapshot.quotes.length,stocks:stocks.length,sectors:66,verifiedMemberships:count,missing:0}));
 });
 
 test('motion preserves known finite geometry for missing/invalid observations and never emits invalid SVG points',()=>{

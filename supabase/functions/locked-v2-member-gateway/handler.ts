@@ -75,4 +75,3 @@ export function restRpc(key:string,transport:typeof fetch=fetch){return async(op
  const r=await transport(PROJECT+'/rest/v1/rpc/locked_v2_gateway',{method:'POST',headers:{apikey:key,Authorization:`Bearer ${key}`,'Content-Type':'application/json'},body:JSON.stringify({p_site:SITE,p_op:op,p:payload}),signal:AbortSignal.timeout(8000)});
  const data=await r.json();if(!r.ok){const message=typeof data?.message==='string'?data.message:'';const safeCode=message.includes('duplicate key')?'EMAIL_REGISTERED':Object.keys(codes).find(c=>message===c)||'MEMBER_SERVICE_UNAVAILABLE';throw Object.assign(Error('RPC_FAILED'),{safeCode});}return data;
 };}
-
