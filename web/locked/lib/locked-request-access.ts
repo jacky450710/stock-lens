@@ -9,7 +9,7 @@ export type ApiAccess = 'authentication' | 'mode' | 'member' | 'stock' | 'admin'
 /** Exhaustive policy registry. New routes are denied until explicitly reviewed. */
 export const LOCKED_API_POLICY:Readonly<Record<string,ApiAccess>>=Object.freeze({
  '/api/member-postgres':'authentication','/api/member':'authentication','/api/mode':'mode',
- '/api/today-dashboard':'member','/api/today-market-summary':'member',
+ '/api/today-dashboard':'member','/api/today-market-summary':'member','/api/youtube-analysis':'member',
  '/api/search':'member','/api/data-status':'member',
  '/api/market-heatmap':'member','/api/market-flow':'member','/api/star-map':'member',
  '/api/stock':'stock','/api/intraday':'stock','/api/quote':'stock',

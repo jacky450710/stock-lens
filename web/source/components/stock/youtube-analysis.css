@@ -1,0 +1,67 @@
+.yt-entry{
+ display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:10px;
+ margin-top:10px;padding:9px 12px;border:1px solid var(--mm-border);border-radius:12px;
+ background:var(--mm-card);color:var(--mm-text);text-decoration:none;font-variant-numeric:tabular-nums;
+}
+.yt-entry:is(:hover,:focus-visible){border-color:var(--mm-mint);background:var(--mm-raised)}
+.yt-entry-icon{display:grid;place-items:center;width:33px;height:33px;color:var(--mm-mint);background:var(--mm-glow);border-radius:8px}
+.yt-entry-copy{display:grid;gap:3px;min-width:0;font-size:.9rem;line-height:1.35}
+.yt-entry-copy small{display:flex;flex-wrap:wrap;gap:2px 10px;color:var(--mm-secondary);font-size:.75rem}
+.yt-entry-copy time{white-space:nowrap}
+.yt-entry-arrow{color:var(--mm-secondary)}
+.yt-analysis{max-width:1100px;margin:auto;padding:24px clamp(14px,4vw,40px) 40px;color:var(--mm-text);font-variant-numeric:tabular-nums;line-height:1.65}
+.yt-analysis h1,.yt-analysis h2,.yt-analysis h4,.yt-analysis p{margin:0}
+.yt-analysis h1{font-size:clamp(1.55rem,5vw,2.3rem);letter-spacing:-.02em}
+.yt-analysis h2{font-size:1.05rem;margin-bottom:8px}
+.yt-analysis h4{margin-top:10px}
+.yt-analysis a{color:var(--mm-mint);text-underline-offset:3px;text-decoration-thickness:1px}
+.yt-analysis a:is(:hover,:focus-visible),.yt-analysis .yt-stock-link{text-decoration:underline}
+.yt-analysis button{font:inherit;color:inherit}
+.yt-header,.yt-stock-row{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.yt-header{margin-bottom:8px}
+.yt-home-link{display:inline-flex;align-items:center;gap:5px;min-height:32px;font-size:.85rem;font-weight:650}
+.yt-muted,.yt-analysis small{color:var(--mm-secondary);font-size:.82rem}
+.yt-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:14px 0}
+.yt-tabs button,.yt-retry{border:1px solid var(--mm-border);border-radius:9px;background:var(--mm-card);padding:7px 6px;cursor:pointer;font-weight:650;line-height:1.35}
+.yt-tabs button small{display:block;margin-top:3px;font-weight:400}
+.yt-tabs button[aria-pressed=true]{border-color:var(--mm-mint);box-shadow:inset 0 -2px 0 var(--mm-mint);background:var(--mm-glow)}
+.yt-tabs button:disabled{opacity:.65;cursor:default}
+.yt-report{display:grid;gap:12px}
+.yt-panel{min-width:0;border:1px solid var(--mm-border);border-radius:12px;padding:12px 14px;background:var(--mm-card)}
+.yt-analysis p,.yt-analysis li{overflow-wrap:anywhere}
+.yt-meta{display:flex;flex-wrap:wrap;gap:4px 11px;color:var(--mm-secondary);font-size:.82rem}
+.yt-gaps,.yt-opinions{margin:0;padding-inline-start:17px}
+.yt-gaps{border-inline-start:2px solid var(--mm-amber);margin-top:8px;color:var(--mm-secondary);font-size:.82rem}
+.yt-channels>summary,.yt-channel-table>summary{font-weight:650;cursor:pointer}
+.yt-channel-table{margin-top:8px}
+.yt-channel,.yt-clip,.yt-focus>details,.yt-opinions>li{padding-block:8px;border-bottom:1px solid var(--mm-border,var(--premium-border,#40525b))}
+.yt-channel:last-child,.yt-focus>details:last-child,.yt-clip:last-child{border-bottom:0}
+.yt-channel>div:first-child{display:flex;flex-wrap:wrap;gap:4px 9px}
+.yt-detail-body{padding:8px 0 5px}
+.yt-detail-body p{margin:4px 0}
+.yt-tag{display:inline-block;padding:1px 6px;border:1px solid currentColor;border-radius:999px;margin:2px;white-space:nowrap;font-size:.72rem}
+.yt-tag[data-tone=recommend],.yt-tag[data-tone=bullish]{color:var(--mm-coral)}
+.yt-tag[data-tone=bearish]{color:var(--mm-mint)}
+.yt-tag[data-tone=watch],.yt-tag[data-tone=neutral]{color:var(--mm-amber)}
+.yt-clip summary,.yt-stock-row{cursor:pointer}
+.yt-clip summary small{display:block}
+.yt-stock-row::after{content:'▾';color:var(--mm-secondary,#84949d)}
+.yt-stock-row>span:first-child{flex:1}
+.yt-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(112px,1fr));gap:8px;margin:10px 0}
+.yt-grid>div{padding:5px 8px;border:1px solid var(--mm-border,var(--premium-border,#40525b));border-radius:8px}
+.yt-grid dt{font-size:.75rem}
+.yt-grid dd{margin:0;font-weight:650}
+.yt-scroll{overflow:auto}
+.yt-scroll table{min-width:700px;border-collapse:collapse;width:100%;font-size:.85rem}
+.yt-scroll td,.yt-scroll th{padding:6px 8px;text-align:left;vertical-align:top;border-bottom:1px solid var(--mm-border,var(--premium-border,#40525b))}
+.yt-scroll th small{display:block}
+.yt-quote a{white-space:nowrap}
+.yt-analysis footer{margin-top:16px}
+@media(max-width:550px){.yt-tabs button span{font-size:.82rem}.yt-stock-row{align-items:start;gap:4px}.yt-stock-row>span:first-child small{display:block}.yt-panel{padding-inline:10px}}
+.yt-rank-table{width:100%;border-collapse:collapse;table-layout:auto;font-size:.86rem}
+.yt-rank-table :is(th,td){padding:6px 4px;border-bottom:1px solid var(--mm-border,var(--premium-border,#40525b));text-align:left;vertical-align:top}
+.yt-rank-table :is(th,td):first-child:not([colspan]),.yt-rank-table :is(th,td):nth-child(n+3){text-align:right;white-space:nowrap}
+.yt-rank-table button{border:0;background:none;text-align:left;padding:0;cursor:pointer}
+.yt-rank-table button:focus-visible,.yt-tabs button:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+.yt-rank-table button small{font-weight:400}
+@media(max-width:480px){.yt-rank-table{font-size:.78rem}.yt-rank-table button small{display:block}}

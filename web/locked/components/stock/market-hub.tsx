@@ -6,6 +6,7 @@ import {useNasAnalytics,refreshNasAnalytics,getNasAnalyticsState} from '@/lib/na
 import {flowStatusLine} from '@/lib/flow-presentation';
 import {requestNativeMarketUpdate,nativeUpdateMessage,NATIVE_UPDATE_STATUS,NATIVE_PUBLICATION_CHANGED} from '@/lib/native-market-refresh-client';
 import {TodayDashboard} from './today-dashboard';
+import {YouTubeAnalysisEntry} from './youtube-analysis';
 import {LineWatchImport} from './line-watch-import';
 import {AppErrorBoundary,loadWithChunkRecovery} from './app-error-boundary';
 import {ViewportDock} from './viewport-dock';
@@ -382,6 +383,7 @@ export function MarketHub({
               ? `${flow.source}；共解析 ${flow.count} 檔一般個股，已排除 ETF／ETN。未取得資料不填 0；當日未發布時保留最近有效交易日。`
               : "資料以來源最新完整交易日為準。"}
         </p></details>
+        {tab === "today" && !detailOpen && <YouTubeAnalysisEntry/>}
           </>}/>
         </AppErrorBoundary>
       </section>

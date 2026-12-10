@@ -61,7 +61,13 @@ export function marketResource(request:Request):MarketResource|null{
  return resources[path]||null;
 }
 export async function lockedMarketResponse(request:Request,member:any){try{
- const url=new URL(request.url),resource=marketResource(request),symbol=url.searchParams.get('id')||url.searchParams.get('symbol')||'';
+ const url=new URL(request.url);
+ if(url.pathname==='/api/youtube-analysis'){
+  if(request.method!=='GET')throw new MarketReaderError('MARKET_READER_METHOD_REJECTED',405);
+  if(url.search)throw new MarketReaderError('MARKET_READER_REQUEST_INVALID',400);
+  return publishedNewsResponse('youtube-analysis');
+ }
+ const resource=marketResource(request),symbol=url.searchParams.get('id')||url.searchParams.get('symbol')||'';
  if(!resource)throw new MarketReaderError('MARKET_READER_RESOURCE_NOT_ENABLED');
  if(url.pathname==='/api/institutional'&&url.searchParams.has('market')&&url.searchParams.get('market')!==(catalog.stocks.find(s=>s.id===symbol)?.market==='上櫃'?'TPEx':'TWSE'))throw new MarketReaderError('MARKET_READER_MARKET_INVALID',400);
  if(request.method!=='GET'&&!(url.pathname==='/api/stock'&&request.method==='POST'))throw new MarketReaderError('MARKET_READER_METHOD_REJECTED',405);
