@@ -47,6 +47,8 @@
 .yt-clip summary small{display:block}
 .yt-stock-row::after{content:'▾';color:var(--mm-secondary,#84949d)}
 .yt-stock-row>span:first-child{flex:1}
+.yt-stock-row>span:nth-child(2){text-align:right}
+.yt-stock-count{display:block;white-space:nowrap}
 .yt-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(112px,1fr));gap:8px;margin:10px 0}
 .yt-grid>div{padding:5px 8px;border:1px solid var(--mm-border,var(--premium-border,#40525b));border-radius:8px}
 .yt-grid dt{font-size:.75rem}

@@ -1,60 +1,32 @@
 'use client';
 
-import {Fragment,useEffect,useState,type ReactNode} from 'react';
+import {Fragment,useEffect,useMemo,useState,type ReactNode} from 'react';
 import {ArrowLeft,ChevronRight,Clapperboard} from 'lucide-react';
 import {isStockSymbol} from '@/lib/catalog';
 import {withRequestTimeout} from '@/lib/request-timeout';
+import {analystName,chronologicalSlots,curateYoutubeReport,isVideoId,list,videosBySlot,
+ type Claim,type Clip,type Evidence,type FocusStock,type Official,type Program,type Publication,type Report,type Slot,type Stance,type View} from '@/lib/youtube-analysis-focus';
 import {PremiumThemeToggle} from '../../preview/premium-theme';
 import './youtube-analysis.css';
 
-type Slot='1700'|'1900'|'2300';
-type Evidence={timestamp:number;quote:string};
-type Stance='recommend'|'watch'|'bearish'|'mention'|'bullish'|'neutral'|'unverified';
-type Claim=Evidence&{symbol:string;analyst:string|null;stance:Stance;reason?:Evidence|null;risk?:Evidence|null;
- videoId?:string;videoTitle?:string;channel?:string;publishedAt?:string};
-type View=Claim&{support?:Evidence;pressure?:Evidence;turn?:Evidence};
-type Caption={from:number;through:number;kind:string;language:string;chunksComplete:number;chunksTotal:number;
- chapters:{title:string;start:number;end:number}[]};
-type Video={id:string;url:string;title:string;channelTitle:string;publishedAt:string|null;start:string|null;end:string|null;scheduled:string|null};
-type Clip={video:Video;status:string;summary:string;summaryKind:string;claims:Claim[];curve:View[];caption:Caption;verifiedBy?:string};
-type Stock={symbol:string;name:string;industry:string;market:string;stances:Stance[];opinions:Claim[];
- independentRecommendations:number;recommendationCount:number;recommendedBy:string[];newAfter1700:boolean;updated:boolean;
- consensus?:string;divergence?:string;official?:Official};
-type Official={date:string;quote?:{open:number;high:number;low:number;close:number;shares:number;source:string[];fetchedAt?:string};
- institutions?:{foreign:number;trust:number;dealer:number;total:number;source:string;fetchedAt?:string};reportedShares?:number;
- companyProfileDate?:string;shares?:{shares:number;effectiveDate:string;source:string};trustCapitalPercent?:number;trustVolumePercent?:number;
- technical?:{basis:string;mas:Record<string,number|null>;support?:number;resistance?:number;source:string;fetchedAt:string};
- plan?:{entry:[number,number];target:number;stop:number;rewardRisk:number;basis:string;condition:string;invalidation:string}};
-type Program={name:string;scheduledAt:string;airedEndVerified:boolean;fullReplayAvailable:boolean;fullTranscriptReviewed:boolean;notes:string[];
- parts:(Video&{airedEndVerified:boolean;fullCandidate:boolean;replayAvailable:boolean;captionCoverage?:Caption;reviewComplete:boolean})[]};
-type Report={slot:Slot;asOf:string;completedAt:string;state:'rebuilt'|'complete'|'partial';videos:Clip[];focus:Stock[];curve:View[];
- overview:string;episode?:Program;gaps:string[];channels:{key:string;name:string;status:string;
- verified:{id:string;title:string;verifiedBy:string}[];
- counts:{eligible:number;analysed:number;captioned:number;noCaptions:number;duplicate:number}}[]};
-type Publication={documentType:'stock-lens-youtube-analysis';schemaVersion:1;targetTradeDate:string;generatedAt:string;slots:Partial<Record<Slot,Report>>};
 type PublicationState={state:'ready';publication:Publication}|{state:'loading'|'empty'|'error'};
-const slots:Slot[]=['2300','1900','1700'];
+const slots=[...chronologicalSlots].reverse();
 const labels:Record<Slot,string>={'2300':'23:00 選股總結','1900':'19:00 晚間速報','1700':'17:00 首發版'};
 const stances:Partial<Record<Stance,string>>={recommend:'明確看多推薦',watch:'觀察',bearish:'偏空',mention:'僅提及',bullish:'偏多',neutral:'中性'};
 const states={complete:'已完成',partial:'已發布・部分資料',rebuilt:'依原時段重建'};
 const dateTime=new Intl.DateTimeFormat('zh-TW',{timeZone:'Asia/Taipei',dateStyle:'short',timeStyle:'medium',hourCycle:'h23'});
 const number=new Intl.NumberFormat('zh-TW',{maximumFractionDigits:6});
-const list=<T,>(value:T[]|null|undefined)=>Array.isArray(value)?value.filter(item=>item!=null):[];
 const fmt=(value:number|null|undefined)=>typeof value==='number'&&Number.isFinite(value)?number.format(value):'—';
 const at=(value:string|null|undefined)=>value&&Number.isFinite(Date.parse(value))?dateTime.format(new Date(value)):'—';
 
-const isVideoId=(id:unknown):id is string=>typeof id==='string'&&/^[A-Za-z0-9_-]{11}$/.test(id);
-const clips=(report:Report)=>list(report.videos).filter(clip=>isVideoId(clip.video?.id));
-const verifiedVideoCount=(report:Report)=>new Set(clips(report).filter(clip=>
- (clip.status==='complete'||clip.status==='partial')&&clip.caption?.kind).map(clip=>clip.video.id)).size;
+const verifiedVideoCount=(videos:Clip[])=>videos.filter(clip=>
+ (clip.status==='complete'||clip.status==='partial')&&clip.caption?.kind).length;
 
-function latestSlot(publication:Publication){
+function latestSlot(publication:Publication,windows:ReturnType<typeof videosBySlot>){
  const available=slots.filter(slot=>publication.slots[slot]);
- return available.find(slot=>{
-  const report=publication.slots[slot]!;
-  return clips(report).length>0||list(report.focus).length>0||list(report.curve).length>0||
-   (typeof report.overview==='string'&&report.overview.trim().length>0);
- })??available[0];
+ return available.find(slot=>windows[slot].length>0||
+  (slot==='2300'&&(windows['1700'].length>0||windows['1900'].length>0))||
+  (slot==='1700'&&publication.slots[slot]?.overview?.trim()))??available[0];
 }
 
 let recentPublication:{value:Publication;expires:number}|undefined;
@@ -122,10 +94,6 @@ function StockLink({symbol,children}:{symbol:string;children?:ReactNode}){
   <a className="yt-stock-link" href={`/?tab=today&stock=${encodeURIComponent(symbol)}`}>{children??symbol}</a>:
   <>{children??symbol}</>;
 }
-function analystName(value:unknown){
- const name=typeof value==='string'?value.trim():'';
- return name&&!['發言人未核實','—','待核實'].includes(name)?name:undefined;
-}
 function Quote({e,label,id}:{e?:Evidence|null;label?:string;id?:string}){
  return e?<p className="yt-quote">{label&&<b>{label} </b>}{id&&<External url={videoLink(id,e.timestamp)}>{offset(e.timestamp)}</External>} {e.quote}</p>:null;
 }
@@ -174,47 +142,50 @@ function OfficialView({data}:{data?:Official}){
    <p className="yt-muted">還原行情、條件或風報比未達計算標準。</p>}
  </div>;
 }
-function StockPoints({stock,ranked}:{stock:Stock;ranked:boolean}){
- const names=list(stock.recommendedBy).map(analystName).filter(Boolean);
+function StockPoints({stock,showOfficial}:{stock:FocusStock;showOfficial:boolean}){
  return <div className="yt-detail-body">
   <StockLink symbol={stock.symbol}>查看 {stock.symbol} 個股詳情 →</StockLink>
-  {ranked&&list(stock.stances).map(value=><Tone key={value} value={value}/>)}
-  {names.length>0&&<p><b>獨立推薦者</b> {names.join('、')}</p>}
+  {stock.recommendedBy.length>0&&<p><b>獨立推薦者</b> {stock.recommendedBy.join('、')}</p>}
   {stock.consensus&&<p><b>共識</b> {stock.consensus}</p>}
   {stock.divergence&&<p><b>分歧</b> {stock.divergence}</p>}
-  {ranked&&<OfficialView data={stock.official}/>}
+  {showOfficial&&<OfficialView data={stock.official}/>}
   <h4>分析師原始觀點</h4><Opinions claims={stock.opinions}/>
  </div>;
 }
-function StockName({stock}:{stock:Stock}){
- return <span><b>{stock.symbol} {stock.name}</b> <small>{stock.market} {stock.industry}</small>
-  {stock.newAfter1700&&<span className="yt-tag">17:00 後新增</span>}
-  {stock.updated&&<span className="yt-tag">觀點更新</span>}</span>;
+function StockName({stock}:{stock:FocusStock}){
+ return <span><b>{stock.symbol} {stock.name}</b>{(stock.market||stock.industry)&&<> <small>{stock.market} {stock.industry}</small></>}</span>;
 }
-function Focus({items,ranked}:{items:Stock[];ranked:boolean}){
+function Focus({items,consensus}:{items:FocusStock[];consensus:boolean}){
+ return <section className="yt-panel"><h2>{consensus?'重複共識股':'焦點個股'}</h2>
+  {items.length>0?<div className="yt-focus">
+   {items.map(stock=><details key={stock.symbol}>
+    <summary className="yt-stock-row"><StockName stock={stock}/><span>
+     {consensus&&<small className="yt-stock-count">{stock.videoCount} 部 · {stock.slotCount} 時段 · {stock.opinions.length} 則</small>}
+     {stock.stances.map(value=><Tone key={value} value={value}/>)}
+    </span></summary>
+    <StockPoints stock={stock} showOfficial={consensus}/>
+   </details>)}
+  </div>:<p className="yt-muted">{consensus?'本日尚無跨時段或多部影片重複收錄的個股。':'本時段尚無符合條件的焦點個股。'}</p>}
+ </section>;
+}
+function RecommendationRanking({items}:{items:FocusStock[]}){
  const [open,setOpen]=useState<string>();
- const rows=list(items);
- return <section className="yt-panel"><h2>{ranked?'獨立推薦人數排行':'焦點個股'}</h2>
-  {!rows.length?<p className="yt-muted">目前沒有可核實的個股觀點。</p>:ranked?
+ const rows=items.filter(stock=>stock.recommendationCount>0).sort((a,b)=>
+  b.recommendedBy.length-a.recommendedBy.length||b.recommendationCount-a.recommendationCount||b.videoCount-a.videoCount);
+ if(!rows.length)return null;
+ return <section className="yt-panel"><h2>獨立推薦人數排行</h2>
    <table className="yt-rank-table">
     <thead><tr><th>名次</th><th>個股</th><th>推薦人數</th><th>推薦次數</th></tr></thead>
     <tbody>{rows.map((stock,index)=><Fragment key={stock.symbol}>
-     <tr><td>{stock.independentRecommendations>0?index+1:'—'}</td>
+     <tr><td>{index+1}</td>
       <th scope="row"><button type="button" aria-expanded={open===stock.symbol} aria-controls={`yt-stock-${stock.symbol}`}
        onClick={()=>setOpen(open===stock.symbol?undefined:stock.symbol)}><StockName stock={stock}/> {open===stock.symbol?'▴':'▾'}</button></th>
-      <td>{fmt(stock.independentRecommendations)}</td><td>{fmt(stock.recommendationCount)}</td></tr>
+      <td>{fmt(stock.recommendedBy.length)}</td><td>{fmt(stock.recommendationCount)}</td></tr>
      <tr id={`yt-stock-${stock.symbol}`} hidden={open!==stock.symbol}>
-      <td colSpan={4}>{open===stock.symbol&&<StockPoints stock={stock} ranked/>}</td>
+      <td colSpan={4}>{open===stock.symbol&&<StockPoints stock={stock} showOfficial/>}</td>
      </tr>
     </Fragment>)}</tbody>
-   </table>:<div className="yt-focus">
-    {rows.map(stock=><details key={stock.symbol}>
-     <summary className="yt-stock-row"><StockName stock={stock}/><span>
-      {list(stock.stances).map(value=><Tone key={value} value={value}/>)}
-     </span></summary>
-     <StockPoints stock={stock} ranked={false}/>
-    </details>)}
-   </div>}
+   </table>
  </section>;
 }
 function CrossChannel({views}:{views:View[]}){
@@ -237,7 +208,7 @@ function CrossChannel({views}:{views:View[]}){
   </table></div></details></>:<p className="yt-muted">尚無可核實的大盤方向引文。</p>}
  </section>;
 }
-function Episode({episode,rows}:{episode:Program;rows:Stock[]}){
+function Episode({episode,rows}:{episode:Program;rows:FocusStock[]}){
  const parts=list(episode.parts);
  const entries=list(rows).flatMap(row=>list(row.opinions).filter(op=>parts.some(p=>p.id===op.videoId)));
  const guests=[...new Set(entries.map(row=>analystName(row.analyst)))];
@@ -288,7 +259,7 @@ function Clips({videos}:{videos:Clip[]}){
    {clip.summary&&<p>{clip.summaryKind?.trim()&&clip.summaryKind.trim()!=='待核實'&&<b>{clip.summaryKind} </b>}{clip.summary}</p>}
    {names.length>0&&<p className="yt-muted">核實發言人 {names.join('、')}</p>}
    {list(clip.curve).map((view,index)=><Quote key={index} e={view} label={stances[view.stance]} id={clip.video.id}/>)}
-   <Opinions claims={clip.claims} id={clip.video.id}/>
+   {clip.claims.length>0&&<Opinions claims={clip.claims} id={clip.video.id}/>}
   </div></details>;
  })}
  {!videos.length&&<p className="yt-muted">本時段尚無可閱讀影片。</p>}
@@ -298,14 +269,14 @@ function Clips({videos}:{videos:Clip[]}){
 export function YouTubeAnalysisEntry(){
  const {result}=useYouTubePublication();
  const publication=result.state==='ready'?result.publication:undefined;
- const slot=publication?latestSlot(publication):undefined;
- const report=slot?publication?.slots[slot]:undefined;
+ const windows=publication?videosBySlot(publication):undefined;
+ const slot=publication&&windows?latestSlot(publication,windows):undefined;
  return <a className="yt-entry" href="/youtube-analysis">
   <span className="yt-entry-icon"><Clapperboard size={19} aria-hidden="true"/></span>
   <span className="yt-entry-copy">
    <strong>影音頻道彙整</strong>
-   <small>{report&&slot&&publication?<>
-    <span>{labels[slot]}</span><span>已核實 {verifiedVideoCount(report)} 部</span>
+   <small>{slot&&publication&&windows?<>
+    <span>{labels[slot]}</span><span>已核實 {verifiedVideoCount(windows[slot])} 部</span>
     <time dateTime={publication.generatedAt}>更新 {at(publication.generatedAt)}</time>
    </>:result.state==='loading'?'讀取最新報告…':result.state==='error'?'目前無法讀取影音報告':'尚無影音報告'}</small>
   </span>
@@ -317,8 +288,10 @@ export function YouTubeAnalysis(){
  const {result,reload}=useYouTubePublication();
  const [choice,setChoice]=useState<Slot>();
  const publication=result.state==='ready'?result.publication:undefined;
- const slot=publication&&(choice&&publication.slots[choice]?choice:latestSlot(publication));
+ const windows=useMemo(()=>publication?videosBySlot(publication):undefined,[publication]);
+ const slot=publication&&windows&&(choice&&publication.slots[choice]?choice:latestSlot(publication,windows));
  const selected=slot?publication?.slots[slot]:undefined;
+ const view=useMemo(()=>publication&&windows&&slot?curateYoutubeReport(publication,windows,slot):undefined,[publication,windows,slot]);
  return <main className="yt-analysis">
   <header className="yt-header"><div><a className="yt-home-link" href="/?tab=today"><ArrowLeft size={15} aria-hidden="true"/> 熱力圖</a><h1>影音頻道彙整</h1></div><PremiumThemeToggle/></header>
   {publication&&<p className="yt-muted">交易日 {publication.targetTradeDate} · 最後更新 {at(publication.generatedAt)}</p>}
@@ -333,13 +306,14 @@ export function YouTubeAnalysis(){
   {result.state==='loading'&&<p role="status">報告載入中…</p>}
   {(result.state==='empty'||result.state==='ready'&&!selected)&&<p>尚未收到交易日的影音報告。</p>}
   {result.state==='error'&&<p role="status">目前無法讀取影音報告。 <button type="button" className="yt-retry" onClick={reload}>重新載入</button></p>}
-  {selected&&<div className="yt-report" key={slot}>
-   <div className="yt-meta"><span>已核實 {verifiedVideoCount(selected)} 部</span><span>資料截止 {at(selected.asOf)}</span><span>整理完成 {at(selected.completedAt)}</span></div>
-   {selected.overview&&<section className="yt-panel"><h2>時段摘要</h2><p>{selected.overview}</p></section>}
-   <Focus items={selected.focus} ranked={slot==='2300'}/>
-   <CrossChannel views={selected.curve}/>
-   <Clips videos={clips(selected)}/>
-   {slot==='2300'&&selected.episode&&<Episode episode={selected.episode} rows={selected.focus}/>}
+  {selected&&view&&<div className="yt-report" key={slot}>
+   <div className="yt-meta"><span>已核實 {verifiedVideoCount(view.videos)} 部</span><span>資料截止 {at(selected.asOf)}</span><span>整理完成 {at(selected.completedAt)}</span></div>
+   {slot==='1700'&&selected.overview&&<section className="yt-panel"><h2>時段摘要</h2><p>{selected.overview}</p></section>}
+   <Focus items={view.focus} consensus={slot==='2300'}/>
+   {slot==='2300'&&<RecommendationRanking items={view.focus}/>}
+   <CrossChannel views={view.curve}/>
+   <Clips videos={view.videos}/>
+   {slot==='2300'&&selected.episode&&<Episode episode={selected.episode} rows={view.focus}/>}
    <ChannelCoverage channels={selected.channels} gaps={selected.gaps}/>
   </div>}
   <footer className="yt-muted">原片觀點與條件式技術推估僅供研究參考。價位不保證成交或獲利。</footer>
