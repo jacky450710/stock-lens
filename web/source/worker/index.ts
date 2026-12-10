@@ -46,10 +46,10 @@ const worker={
       try{if(url.searchParams.has('screen')){const opts=analyticsReaderOptions('dashboard',url.searchParams);if(isNewsScreen(opts.screen))return publishedNewsResponse(opts.screen);return jsonUtf8(await smartScreenRead(opts.screen,opts.dates,opts.months,opts.window==='5'?5:opts.window==='60'?60:21,opts.refresh==='1',opts.cursor,opts.generation,opts.financialMarket),{headers:{'Cache-Control':'private, no-store'}});}if(url.searchParams.get('roots')==='1')return jsonUtf8(await dashboardRoots(),{headers:{'Cache-Control':'private, no-store'}});if(url.searchParams.get('meta')==='1')return jsonUtf8(await dashboardGeneration(),{headers:{'Cache-Control':'private, no-store'}});const batch=await dashboardBatch(Number(url.searchParams.get('cursor')||0),url.searchParams.get('generation')||'',url.searchParams.get('refresh')==='1',url.searchParams.get('lean')==='1');return jsonUtf8(url.pathname==='/api/institutional-anomaly'?{...batch,tradeDate:batch.analytics?.tradeDate,records:batch.analytics?.records||[],source:'NAS R2 server analytics'}:batch,{headers:{'Cache-Control':'private, no-store'}});}catch(e){const code=e instanceof Error&&/^[A-Z][A-Z0-9_]+$/.test(e.message)?e.message:'DASHBOARD_UNAVAILABLE';return jsonUtf8({errorCode:code},{status:code==='DASHBOARD_GENERATION_CHANGED'?409:503,headers:{'Cache-Control':'private, no-store'}});}
     }
     if(productMarketResource(url))return withNasReadContext(request,()=>productMarketResponse(request));
-    // Only the existing homepage is dispatched into the application router.
+    // Only approved readonly product pages are dispatched into the application router.
     // No server action, member/admin page, internal route or legacy API can pass.
     if(['GET','HEAD'].includes(request.method)){
-      if(url.pathname==='/'){
+      if(url.pathname==='/'||url.pathname==='/youtube-analysis'||url.pathname==='/youtube-analysis/'){
         const response=await handler.fetch(request,{ASSETS:bindings.ASSETS},ctx);
         const headers=new Headers(response.headers);headers.set('Cache-Control','private, no-store');
         return new Response(request.method==='HEAD'?null:response.body,{status:response.status,headers});

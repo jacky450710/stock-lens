@@ -17,7 +17,7 @@ type Manifest={generationId:string;targetTradeDate:string;quality:{dailyMarketPu
 export class NasReaderError extends Error {
  constructor(public code:string,public path:string,public httpStatus:number|null=null,public attempts:NasReadAttempt[]=[]){super(code);this.name='NasReaderError';}
 }
-const newsObjects={news:'news_latest.json',briefing:'briefing_latest.json','earnings-calls':'earnings_calls_latest.json'} as const;
+const newsObjects={news:'news_latest.json',briefing:'briefing_latest.json','earnings-calls':'earnings_calls_latest.json','youtube-analysis':'youtube_analysis_latest.json'} as const;
 export function isNewsScreen(screen:string):screen is keyof typeof newsObjects {
  return Object.prototype.hasOwnProperty.call(newsObjects,screen);
 }

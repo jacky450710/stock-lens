@@ -1,0 +1,56 @@
+.yt-analysis{max-width:1100px;margin:auto;padding:24px clamp(14px,4vw,40px) 40px;color:var(--mm-text,var(--yt-text,#edf3f4));font-variant-numeric:tabular-nums;line-height:1.65}
+.yt-analysis h1,.yt-analysis h2,.yt-analysis h4,.yt-analysis p{margin:0}
+.yt-analysis h1{font-size:clamp(1.55rem,5vw,2.3rem);letter-spacing:-.02em}
+.yt-analysis h2{font-size:1.05rem;margin-bottom:8px}
+.yt-analysis h4{margin-top:10px}
+.yt-analysis a,.yt-home-link{color:var(--mm-brand,var(--premium-accent,#3ea691));text-underline-offset:3px;text-decoration-thickness:1px}
+.yt-analysis button{font:inherit;color:inherit}
+.yt-header,.yt-stock-row{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.yt-header{margin-bottom:8px}
+.yt-home-link{font-size:.8rem;font-weight:650}
+.yt-muted,.yt-analysis small{color:var(--mm-secondary,var(--yt-muted,#a0b0b8));font-size:.82rem}
+.yt-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:14px 0}
+.yt-tabs button,.yt-retry{border:1px solid var(--mm-border,var(--premium-border,#40525b));border-radius:9px;background:var(--mm-raised,var(--yt-card,#162230));padding:7px 6px;cursor:pointer;font-weight:650;line-height:1.35}
+.yt-tabs button small{display:block;margin-top:3px;font-weight:400}
+.yt-tabs button[aria-pressed=true]{border-color:var(--mm-brand,#3ea691);box-shadow:inset 0 -2px 0 var(--mm-brand,#3ea691)}
+.yt-tabs button:disabled{opacity:.65;cursor:default}
+.yt-report{display:grid;gap:12px}
+.yt-panel{border:1px solid var(--mm-border,var(--premium-border,#40525b));border-radius:12px;padding:12px 14px;background:var(--mm-panel,var(--yt-card,#162230))}
+.yt-analysis p,.yt-analysis li{overflow-wrap:anywhere}
+.yt-meta{display:flex;flex-wrap:wrap;gap:4px 11px;color:var(--mm-secondary,var(--yt-muted,#a0b0b8));font-size:.82rem}
+.yt-gaps ul,.yt-opinions{margin:0;padding-inline-start:17px}
+.yt-gaps{border-inline-start:3px solid #b48039}
+.yt-channels>summary{font-weight:700;cursor:pointer}
+.yt-channel,.yt-clip,.yt-focus>details,.yt-opinions>li{padding-block:8px;border-bottom:1px solid var(--mm-border,var(--premium-border,#40525b))}
+.yt-channel:last-child,.yt-focus>details:last-child,.yt-clip:last-child{border-bottom:0}
+.yt-channel>div:first-child{display:flex;flex-wrap:wrap;gap:4px 9px}
+.yt-detail-body{padding:8px 0 5px}
+.yt-detail-body p{margin:4px 0}
+.yt-tag{display:inline-block;padding:1px 6px;border:1px solid currentColor;border-radius:999px;margin:2px;white-space:nowrap;font-size:.72rem}
+.yt-tag[data-tone=recommend],.yt-tag[data-tone=bullish]{color:var(--mm-up,#c26a57)}
+.yt-tag[data-tone=bearish]{color:var(--mm-down,#3b9a83)}
+.yt-tag[data-tone=watch],.yt-tag[data-tone=neutral]{color:var(--mm-amber,#b48039)}
+.yt-clip summary,.yt-stock-row{cursor:pointer}
+.yt-clip summary small{display:block}
+.yt-stock-row::after{content:'▾';color:var(--mm-secondary,#84949d)}
+.yt-stock-row>span:first-child{flex:1}
+.yt-rank{margin-inline-end:5px}
+.yt-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(112px,1fr));gap:8px;margin:10px 0}
+.yt-grid>div{padding:5px 8px;border:1px solid var(--mm-border,var(--premium-border,#40525b));border-radius:8px}
+.yt-grid dt{font-size:.75rem}
+.yt-grid dd{margin:0;font-weight:650}
+.yt-scroll{overflow:auto}
+.yt-scroll table{min-width:700px;border-collapse:collapse;width:100%;font-size:.85rem}
+.yt-scroll td,.yt-scroll th{padding:6px 8px;text-align:left;vertical-align:top;border-bottom:1px solid var(--mm-border,var(--premium-border,#40525b))}
+.yt-scroll th small{display:block}
+.yt-quote a{white-space:nowrap}
+.yt-analysis footer{margin-top:16px}
+@media(max-width:550px){.yt-tabs button span{font-size:.82rem}.yt-stock-row{align-items:start;gap:4px}.yt-stock-row>span:first-child small{display:block}.yt-panel{padding-inline:10px}}
+:root[data-theme=light] .yt-analysis{--yt-text:#1c2d3f;--yt-muted:#556779;--yt-card:#fff}
+.yt-rank-table{width:100%;border-collapse:collapse;table-layout:auto;font-size:.86rem}
+.yt-rank-table :is(th,td){padding:6px 4px;border-bottom:1px solid var(--mm-border,var(--premium-border,#40525b));text-align:left;vertical-align:top}
+.yt-rank-table :is(th,td):first-child:not([colspan]),.yt-rank-table :is(th,td):nth-child(n+3){text-align:right;white-space:nowrap}
+.yt-rank-table button{border:0;background:none;text-align:left;padding:0;cursor:pointer}
+.yt-rank-table button:focus-visible,.yt-tabs button:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+.yt-rank-table button small{font-weight:400}
+@media(max-width:480px){.yt-rank-table{font-size:.78rem}.yt-rank-table button small{display:block}}

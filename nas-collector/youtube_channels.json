@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "channels": [
+    {"key":"puhui","label":"浦惠投顧／老王","queries":["浦惠投顧 老王","老王愛說笑"],"channelIds":[],"officialPages":[],"analysts":{}},
+    {"key":"ustv","label":"非凡財經","queries":["非凡財經","非凡電視"],"channelIds":[],"officialPages":["https://www.ustv.com.tw/"],"analysts":{}},
+    {"key":"moneyline","label":"錢線百分百","queries":["錢線百分百 非凡"],"channelIds":[],"officialPages":["https://www.ustv.com.tw/"],"analysts":{}},
+    {"key":"moore","label":"摩爾投顧","queries":["摩爾投顧","摩爾投顧 分析師"],"channelIds":[],"officialPages":[],"analysts":{}},
+    {"key":"yunda","label":"運達投顧","queries":["運達投顧","運達投顧 分析師"],"channelIds":[],"officialPages":[],"analysts":{}},
+    {"key":"moneyweekly","label":"理周投顧／理財周刊","queries":["理周投顧","理財周刊"],"channelIds":[],"officialPages":["https://www.moneyweekly.com.tw/"],"analysts":{}},
+    {"key":"moneyshow","label":"理財達人秀","queries":["理財達人秀"],"channelIds":[],"officialPages":["https://fnc.ebc.net.tw/"],"analysts":{}},
+    {"key":"cnyes","label":"鉅亨網","queries":["鉅亨網 台股"],"channelIds":[],"officialPages":["https://news.cnyes.com/"],"analysts":{}}
+  ]
+}

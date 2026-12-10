@@ -22,6 +22,7 @@ def install(base):
     ignore = base/'.gitignore'
     news = base/'news_briefing.py'
     calls = base/'earnings_calls.py'
+    youtube_files = ('youtube_analysis.py', 'youtube_sources.py', 'youtube_market.py', 'youtube_channels.json')
     source = pathlib.Path(__file__).resolve().with_name(module.name)
     text = main.read_text(encoding='utf-8')
 
@@ -345,6 +346,20 @@ def install(base):
                 "        result=earnings_calls.collect(cfg,base,globals());print(json.dumps(result,ensure_ascii=False));return result\n"
                 "    if args.command=='news-briefing':")
 
+    if "sub.add_parser('youtube-analysis')" not in text:
+        replace("sub.add_parser('earnings-calls');",
+                "youtube=sub.add_parser('youtube-analysis');"
+                "youtube.add_argument('--slot',choices=['1700','1900','2300'],required=True);"
+                "youtube.add_argument('--date');sub.add_parser('earnings-calls');")
+        replace("    if args.command=='earnings-calls':",
+                "    if args.command=='youtube-analysis':\n"
+                "        import youtube_analysis\n"
+                "        result=youtube_analysis.collect(cfg,base,globals(),args.slot,args.date);"
+                "print(json.dumps(result,ensure_ascii=False))\n"
+                "        if result['state']=='skipped':raise SystemExit(86)\n"
+                "        return result\n"
+                "    if args.command=='earnings-calls':")
+
     compose_text = compose.read_text(encoding='utf-8')
     start = compose_text.index('  collector:\n')
     next_service = re.search(r'^  [\w-]+:\s*$', compose_text[start+len('  collector:\n'):], re.M)
@@ -358,6 +373,9 @@ def install(base):
         elif count != 1:
             raise SystemExit('Collector Compose anchor differs; no source was changed.')
     compose_line(r'^      GEMINI_API_KEY:.*$', '      GEMINI_API_KEY: ${GEMINI_API_KEY:-}', '    environment:')
+    for key in ('YOUTUBE_DATA_API_KEY', 'OPENAI_API_KEY', 'YOUTUBE_OPENAI_EXTRACT_MODEL',
+                'YOUTUBE_OPENAI_SUMMARY_MODEL'):
+        compose_line(r'^      '+key+r':.*$', '      '+key+': ${'+key+':-}', '    environment:')
     compose_line(r'^      SQLITE_TMPDIR:.*$', '      SQLITE_TMPDIR: /tmp', '    environment:')
     compose_line(r'^      - /tmp:size=.*$', '      - /tmp:size=512m,mode=1777')
     compose_line(r'^    mem_limit:.*$', '    mem_limit: 1024m')
@@ -380,6 +398,16 @@ def install(base):
     if 'COPY earnings_calls.py /app/earnings_calls.py' not in docker_text:
         anchor = 'COPY news_briefing.py /app/news_briefing.py'
         docker_text = docker_text.replace(anchor, anchor + '\nCOPY earnings_calls.py /app/earnings_calls.py')
+
+    if 'COPY youtube_analysis.py /app/youtube_analysis.py' not in docker_text:
+        anchor = 'COPY earnings_calls.py /app/earnings_calls.py'
+        if docker_text.count(anchor) != 1:
+            raise SystemExit('Dockerfile YouTube anchor missing; no source was changed.')
+        install_youtube = ('RUN python3 -m pip install --no-cache-dir yt-dlp==2026.12.6 yt-dlp-ejs==0.9.0'
+                           ' && if getconf GNU_LIBC_VERSION >/dev/null 2>&1; then '
+                           'python3 -m pip install --no-cache-dir deno==2.9.9; fi')
+        docker_text = docker_text.replace(anchor, anchor + '\n' + install_youtube + '\n'
+                                          + '\n'.join(f'COPY {name} /app/{name}' for name in youtube_files))
 
     run_text = run.read_text(encoding='utf-8')
     if '--premarket-handoff' not in run_text:
@@ -449,6 +477,30 @@ def install(base):
             '  python3 earnings_calls.py --handoff config.json >> data/collector.log 2>&1\n'
             '  exit 0\nfi\n' + anchor)
 
+    if 'youtube_analysis.py --handoff' not in run_text:
+        anchor = 'if [ "${1:-}" = earnings-calls ]; then'
+        if run_text.count(anchor) != 1:
+            raise SystemExit('run.sh YouTube analysis entry differs; no source was changed.')
+        run_text = run_text.replace(anchor,
+            'if [ "${1:-}" = youtube-analysis ]; then\n'
+            '  status=0\n'
+            '  docker compose run --rm --no-deps collector "$@" >> data/collector.log 2>&1 || status=$?\n'
+            '  [ "$status" -ne 86 ] || exit 0\n'
+            '  [ "$status" -eq 0 ] || exit "$status"\n'
+            '  for arg in "$@"; do case "$arg" in -h|--help) exit 0 ;; esac; done\n'
+            '  shift\n'
+            '  exec python3 youtube_analysis.py --handoff config.json "$@" >> data/collector.log 2>&1\n'
+            'fi\n' + anchor)
+
+    youtube_updates = []
+    for name in youtube_files:
+        updated = source.with_name(name).read_text(encoding='utf-8')
+        if name.endswith('.py'):
+            ast.parse(updated, filename=name)
+        else:
+            import json
+            json.loads(updated)
+        youtube_updates.append((base/name, updated))
     calls_text = source.with_name(calls.name).read_text(encoding='utf-8')
     ast.parse(calls_text, filename=str(calls))
     news_text = pathlib.Path(__file__).resolve().with_name(news.name).read_text(encoding='utf-8')
@@ -460,7 +512,7 @@ def install(base):
         backup = path.with_name(path.name + '.before-minute-batch')
         if not backup.exists():
             shutil.copy2(path, backup)
-    for path, updated in ((module, module_text), (news, news_text), (calls, calls_text), (ignore, ignore_text), (compose, compose_text),
+    for path, updated in (*youtube_updates, (module, module_text), (news, news_text), (calls, calls_text), (ignore, ignore_text), (compose, compose_text),
                           (docker, docker_text), (run, run_text), (main, text)):
         if path.is_file() and path.read_text(encoding='utf-8') == updated:
             continue

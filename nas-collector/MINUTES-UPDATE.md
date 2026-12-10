@@ -45,7 +45,8 @@ def get(path, accept='application/vnd.github+json'):
 sha = json.loads(get('git/ref/heads/deploy/pages'))['object']['sha']
 if not re.fullmatch(r'[0-9a-f]{40}', sha):
     raise SystemExit('Invalid GitHub commit SHA')
-for name in ('install-minute-batch.py', 'minute_batch.py', 'news_briefing.py', 'earnings_calls.py', 'MINUTES-UPDATE.md'):
+for name in ('install-minute-batch.py', 'minute_batch.py', 'news_briefing.py', 'earnings_calls.py',
+             'youtube_analysis.py', 'youtube_market.py', 'youtube_sources.py', 'youtube_channels.json', 'MINUTES-UPDATE.md'):
     (dest / name).write_bytes(get('contents/nas-collector/' + name + '?ref=' + sha,
                                  'application/vnd.github.raw+json'))
 print('Downloaded deploy/pages ' + sha, flush=True)
@@ -58,6 +59,7 @@ docker compose run --rm --no-deps --entrypoint python collector -c \
 sh run.sh minutes-batch --help
 sh run.sh news-briefing --help
 sh run.sh earnings-calls --help
+sh run.sh youtube-analysis --help
 sh run.sh daily-publish --help
 source_sha=$(sha256sum main.py)
 sh run.sh installation-check --expected-source-sha "${source_sha%% *}"
@@ -282,3 +284,53 @@ NAS 資料驗收以新世代實際出現在 R2 為準，與一般世代相同；
 輸出 `data/earnings_calls_latest.json`，任務完成後原子交接至 `r2-sync/earnings_calls_latest.json`。確認現行 Cloud Sync 涵蓋該檔即可供兩站讀取。請保留 `data/` 中的累計摘要與來源快取，以便排程續用。
 
 離線驗證：在儲存庫根目錄執行 `python3 -m unittest discover -s nas-collector -p test_earnings_calls.py`。
+
+
+## YouTube 影音分析
+
+沿用本文件的一鍵更新流程安裝並重建 collector。此儲存庫保存的是既有 v0.3.6 NAS 安裝器，`main.py`、`run.sh`、`Dockerfile` 與 Compose 在 NAS 上由安裝器改寫並備份。映像使用 Python 3.11 以上、固定版 yt-dlp／EJS，glibc NAS 映像另安裝 Deno。公眾字幕受 YouTube 上架、字幕授權與可用性限制，未能取得的影片會列入缺漏。
+
+在原 NAS 工作目錄的 `.env` 新增以下欄位，機密使用檔案權限 600。
+
+```dotenv
+YOUTUBE_DATA_API_KEY=
+OPENAI_API_KEY=
+GEMINI_API_KEY=
+# 選用，留空沿用預設
+YOUTUBE_OPENAI_EXTRACT_MODEL=gpt-4.1-mini
+YOUTUBE_OPENAI_SUMMARY_MODEL=gpt-4.1
+```
+
+`YOUTUBE_DATA_API_KEY` 啟用 YouTube Data API v3。OpenAI 用於逐片抽取與晚間整合，失敗時使用既有 Gemini 模型探索與 503／429 重試。無可用模型時，可閱讀已取得的字幕節錄，但缺少經抽取的推薦與整合結果。任務不傳送 Email。
+
+### 指定頻道歸屬
+
+預設 `youtube_channels.json` 提供浦惠／老王、非凡、錢線百分百、摩爾、運達、理周、理財達人秀及鉅亨的查詢名稱。登入 YouTube 不是任務依賴。每組先查有官方網站連結佐證的頻道或已核對的固定頻道 ID。只靠搜尋名稱無法核對歸屬時，報告會標為待核實。缺少可機器查核的官方連結或須加入旗下分析師時，在 NAS 建立 `data/youtube_channels.override.json`，使用預設 JSON 中的 `key`，例如下面的結構。
+
+```json
+{"channels":{"puhui":{"channelIds":[],"verificationUrl":"","officialPages":[],"analysts":{}}}}
+```
+
+`officialPages` 填投顧／電視台官方網站上列有相應 YouTube 連結的頁面。`channelIds` 填已人工在官方網站或節目頁核對的 `UC...`，`verificationUrl` 填查核依據的 HTTPS 頁。也可以用 `analysts` 將逐字稿中能核對的稱呼對應至本名。尚未查證的頻道 ID、姓名、口頭稱呼請留空。代號與名稱取自 NAS 股池名冊。
+
+### DSM 任務排程
+
+在 DSM「工作排程器」建立三個使用者定義的指令碼，依 NAS 時區 Asia/Taipei 選擇 17:00、19:00、23:00 每日執行。工作目錄請換成既有 NAS 安裝路徑。17:00 版只取盤後至 17:00，19:00 版僅補 17:00 後至 19:00，23:00 版以 23:00 為上限。重跑指定日期使用 `--date YYYY-MM-DD`，23:00 於次日凌晨 05:00 前延遲啟動時預設沿用前一日。補跑跨日或其他時段時請明確指定交易日。
+
+```sh
+cd /volume1/docker/nas-collector && sh run.sh youtube-analysis --slot 1700
+cd /volume1/docker/nas-collector && sh run.sh youtube-analysis --slot 1900
+cd /volume1/docker/nas-collector && sh run.sh youtube-analysis --slot 2300
+```
+
+任務先核實既有官方開休市日曆，並要求兩市同日收盤證據。若 17:00 官方證據尚未備妥，當次略過，可重跑同日期同時段。缺 17:00 或 19:00 暫存時，晚間工作依各時段截止重建並明示。獨立工作重用 `data/.youtube-analysis/` 內的單日影片與時段進度。`r2-sync/youtube_analysis_latest.json` 由主機原子交接至原 Cloud Sync 範圍。舊日補跑不覆蓋較新的正式報告。
+
+### 23:00 行情證據
+
+OHLCV 與三大法人讀取 NAS 正式世代並核對日期及 SHA-256。均線與條件推估使用現有 Source Reader 已驗證的還原歷史。每次最多查 18 檔有明確推薦的個股，其餘照常顯示當日官方報價和法人，沒有已驗證還原窗的欄位顯示缺值。公司資料出表日不是股本生效日。若經 MOPS 或交易所公告核對股本生效日，可在 `data/youtube_share_capital.json` 提供如下結構（下方為欄位格式，未包含真實資料）。
+
+```json
+{"bySymbol":{"<代號>":[{"market":"TWSE","shares":0,"effectiveDate":"YYYY-MM-DD","source":"<官方公告 HTTPS 連結>","verified":true}]}}
+```
+
+投本比的分子是投信淨買超股數，分母是生效且經核實的股數；分母缺件時不計。投信占成交量以同日官方成交股數為分母。還原窗或風報比不合格時，條件式價位留空。離線回歸指令為 `python3 -m unittest discover -s nas-collector -p test_youtube_analysis.py`。
