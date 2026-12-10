@@ -35,7 +35,7 @@ type Publication={documentType:'stock-lens-youtube-analysis';schemaVersion:1;tar
 type PublicationState={state:'ready';publication:Publication}|{state:'loading'|'empty'|'error'};
 const slots:Slot[]=['2300','1900','1700'];
 const labels:Record<Slot,string>={'2300':'23:00 選股總結','1900':'19:00 晚間速報','1700':'17:00 首發版'};
-const stances:Record<Stance,string>={recommend:'明確看多推薦',watch:'觀察',bearish:'偏空',mention:'僅提及',bullish:'偏多',neutral:'中性',unverified:'待核實'};
+const stances:Partial<Record<Stance,string>>={recommend:'明確看多推薦',watch:'觀察',bearish:'偏空',mention:'僅提及',bullish:'偏多',neutral:'中性'};
 const states={complete:'已完成',partial:'已發布・部分資料',rebuilt:'依原時段重建'};
 const dateTime=new Intl.DateTimeFormat('zh-TW',{timeZone:'Asia/Taipei',dateStyle:'short',timeStyle:'medium',hourCycle:'h23'});
 const number=new Intl.NumberFormat('zh-TW',{maximumFractionDigits:6});
@@ -122,19 +122,26 @@ function StockLink({symbol,children}:{symbol:string;children?:ReactNode}){
   <a className="yt-stock-link" href={`/?tab=today&stock=${encodeURIComponent(symbol)}`}>{children??symbol}</a>:
   <>{children??symbol}</>;
 }
+function analystName(value:unknown){
+ const name=typeof value==='string'?value.trim():'';
+ return name&&!['發言人未核實','—','待核實'].includes(name)?name:undefined;
+}
 function Quote({e,label,id}:{e?:Evidence|null;label?:string;id?:string}){
  return e?<p className="yt-quote">{label&&<b>{label} </b>}{id&&<External url={videoLink(id,e.timestamp)}>{offset(e.timestamp)}</External>} {e.quote}</p>:null;
 }
 function Tone({value}:{value:Stance}){
- return <span className="yt-tag" data-tone={value}>{stances[value]||'待核實'}</span>;
+ const label=stances[value];
+ return typeof label==='string'?<span className="yt-tag" data-tone={value}>{label}</span>:null;
 }
 function Opinions({claims,id}:{claims:Claim[];id?:string}){
  return list(claims).length>0?<ul className="yt-opinions">{list(claims).map((claim,i)=>{
-  const vid=claim.videoId||id;
-  return <li key={i}><div><Tone value={claim.stance}/> <strong>{claim.analyst||'發言人未核實'}</strong>
-   {claim.channel&&<small> · {claim.channel}</small>}
-   {claim.symbol&&<small> · <StockLink symbol={claim.symbol}/></small>}
-   {claim.publishedAt&&<small> · {at(claim.publishedAt)}</small>}</div>
+  const vid=claim.videoId||id,name=analystName(claim.analyst);
+  return <li key={i}><div className="yt-meta">
+   <Tone value={claim.stance}/>
+   {name&&<strong>{name}</strong>}
+   {claim.channel&&<small>{claim.channel}</small>}
+   {claim.symbol&&<small><StockLink symbol={claim.symbol}/></small>}
+   {claim.publishedAt&&<small>{at(claim.publishedAt)}</small>}</div>
    {vid&&claim.videoTitle&&<External url={videoLink(vid,claim.timestamp)}>{claim.videoTitle}</External>}
    <Quote e={claim} id={vid}/><Quote e={claim.reason} label="理由" id={vid}/><Quote e={claim.risk} label="風險" id={vid}/>{claim.stance==='recommend'&&!claim.risk&&<small>無可核實的個股風險引文。</small>}
   </li>;
@@ -168,10 +175,11 @@ function OfficialView({data}:{data?:Official}){
  </div>;
 }
 function StockPoints({stock,ranked}:{stock:Stock;ranked:boolean}){
+ const names=list(stock.recommendedBy).map(analystName).filter(Boolean);
  return <div className="yt-detail-body">
   <StockLink symbol={stock.symbol}>查看 {stock.symbol} 個股詳情 →</StockLink>
   {ranked&&list(stock.stances).map(value=><Tone key={value} value={value}/>)}
-  {list(stock.recommendedBy).length>0&&<p><b>獨立推薦者</b> {stock.recommendedBy.join('、')}</p>}
+  {names.length>0&&<p><b>獨立推薦者</b> {names.join('、')}</p>}
   {stock.consensus&&<p><b>共識</b> {stock.consensus}</p>}
   {stock.divergence&&<p><b>分歧</b> {stock.divergence}</p>}
   {ranked&&<OfficialView data={stock.official}/>}
@@ -222,7 +230,7 @@ function CrossChannel({views}:{views:View[]}){
    <details className="yt-channel-table"><summary>跨頻道多空對照</summary>
     <div className="yt-scroll" tabIndex={0} aria-label="跨頻道多空對照表"><table>
    <thead><tr><th>分析師／頻道</th><th>方向</th><th>依據</th><th>支撐</th><th>壓力</th><th>轉折條件</th><th>風險</th></tr></thead>
-   <tbody>{rows.map((row,index)=><tr key={index}><th scope="row">{row.analyst||'發言人未核實'}<small>{row.channel}</small></th>
+   <tbody>{rows.map((row,index)=><tr key={index}><th scope="row">{analystName(row.analyst)}{row.channel&&<small>{row.channel}</small>}</th>
     <td><Tone value={row.stance}/></td>
     {[row,row.support,row.pressure,row.turn,row.risk].map((e,i)=><td key={i}>{e?<Quote e={e} id={row.videoId}/>:'—'}</td>)}
    </tr>)}</tbody>
@@ -232,7 +240,7 @@ function CrossChannel({views}:{views:View[]}){
 function Episode({episode,rows}:{episode:Program;rows:Stock[]}){
  const parts=list(episode.parts);
  const entries=list(rows).flatMap(row=>list(row.opinions).filter(op=>parts.some(p=>p.id===op.videoId)));
- const guests=[...new Set(entries.map(row=>row.analyst||'發言人未核實'))];
+ const guests=[...new Set(entries.map(row=>analystName(row.analyst)))];
  return <section className="yt-panel"><h2>{episode.name} · 21:00 節目核對</h2>
   <p className="yt-muted">預定首播 {at(episode.scheduledAt)}</p>
   <div className="yt-meta">
@@ -247,8 +255,8 @@ function Episode({episode,rows}:{episode:Program;rows:Stock[]}){
    {p.captionCoverage?<p>{p.captionCoverage.kind} · {offset(p.captionCoverage.from)}–{offset(p.captionCoverage.through)}</p>:<p>未取得可核實字幕。</p>}
    {list(p.captionCoverage?.chapters).map(c=><p key={c.start}><External url={videoLink(p.id,c.start)}>{offset(c.start)} {c.title}</External></p>)}
   </div></details>)}
-  {guests.map(guest=><details className="yt-clip" key={guest}><summary>{guest}</summary><div className="yt-detail-body">
-   <Opinions claims={entries.filter(row=>(row.analyst||'發言人未核實')===guest)}/>
+  {guests.map(guest=><details className="yt-clip" key={guest??'programme-quotes'}><summary>{guest??'節目引文'}</summary><div className="yt-detail-body">
+   <Opinions claims={entries.filter(row=>analystName(row.analyst)===guest)}/>
   </div></details>)}
  </section>;
 }
@@ -259,7 +267,7 @@ function ChannelCoverage({channels,gaps}:{channels:Report['channels'];gaps:Repor
   頻道涵蓋與缺漏 <small>{[coverage.length&&`${coverage.length} 個頻道`,notices.length&&`${notices.length} 項提示`].filter(Boolean).join(' · ')}</small>
  </summary>
   {coverage.map(channel=><div className="yt-channel" key={channel.key}><div>
-   <b>{channel.name}</b><small className="yt-tag">{channel.status}</small>
+   <b>{channel.name}</b>{channel.status?.trim()&&channel.status.trim()!=='待核實'&&<small className="yt-tag">{channel.status}</small>}
    {channel.counts&&<small>新片 {fmt(channel.counts.eligible)} · 有字幕 {fmt(channel.counts.captioned)} · 納入 {fmt(channel.counts.analysed)} · 缺字幕 {fmt(channel.counts.noCaptions)} · 重複 {fmt(channel.counts.duplicate)}</small>}
   </div><div className="yt-meta">{list(channel.verified).map(ref=><External key={ref.id} url={ref.verifiedBy}>{ref.title} · 歸屬依據</External>)}</div></div>)}
   {notices.length>0&&<ul className="yt-gaps">{notices.map(gap=><li key={gap}>{gap}</li>)}</ul>}
@@ -267,19 +275,22 @@ function ChannelCoverage({channels,gaps}:{channels:Report['channels'];gaps:Repor
 }
 function Clips({videos}:{videos:Clip[]}){
  return <section className="yt-panel"><h2>逐部影片</h2>
- {videos.map(clip=><details className="yt-clip" key={clip.video.id}><summary>
-  <b>{clip.video.title||'影片原文'}</b><small>{clip.video.channelTitle} · {at(clip.video.publishedAt)}</small>
- </summary><div className="yt-detail-body">
-  <div className="yt-meta"><External url={videoLink(clip.video.id)}>YouTube 原片</External>
-   {clip.verifiedBy&&<External url={clip.verifiedBy}>頻道歸屬資料</External>}
-   {clip.caption?.kind&&<span>{clip.caption.kind} · {fmt(clip.caption.chunksComplete)}/{fmt(clip.caption.chunksTotal)} 段</span>}
-   {clip.status==='partial'&&<span>部分內容已整理</span>}
-  </div>
-  {clip.summary&&<p><b>{clip.summaryKind}</b> {clip.summary}</p>}
-  <p className="yt-muted">核實發言人 {[...new Set([...list(clip.claims),...list(clip.curve)].flatMap(c=>c.analyst?[c.analyst]:[]))].join('、')||'—'}</p>
-  {list(clip.curve).map((view,index)=><Quote key={index} e={view} label={stances[view.stance]} id={clip.video.id}/>)}
-  <Opinions claims={clip.claims} id={clip.video.id}/>
- </div></details>)}
+ {videos.map(clip=>{
+  const names=[...new Set([...list(clip.claims),...list(clip.curve)].map(view=>analystName(view.analyst)).filter(Boolean))];
+  return <details className="yt-clip" key={clip.video.id}><summary>
+   <b>{clip.video.title||'影片原文'}</b><small>{clip.video.channelTitle} · {at(clip.video.publishedAt)}</small>
+  </summary><div className="yt-detail-body">
+   <div className="yt-meta"><External url={videoLink(clip.video.id)}>YouTube 原片</External>
+    {clip.verifiedBy&&<External url={clip.verifiedBy}>頻道歸屬資料</External>}
+    {clip.caption?.kind&&<span>{clip.caption.kind} · {fmt(clip.caption.chunksComplete)}/{fmt(clip.caption.chunksTotal)} 段</span>}
+    {clip.status==='partial'&&<span>部分內容已整理</span>}
+   </div>
+   {clip.summary&&<p>{clip.summaryKind?.trim()&&clip.summaryKind.trim()!=='待核實'&&<b>{clip.summaryKind} </b>}{clip.summary}</p>}
+   {names.length>0&&<p className="yt-muted">核實發言人 {names.join('、')}</p>}
+   {list(clip.curve).map((view,index)=><Quote key={index} e={view} label={stances[view.stance]} id={clip.video.id}/>)}
+   <Opinions claims={clip.claims} id={clip.video.id}/>
+  </div></details>;
+ })}
  {!videos.length&&<p className="yt-muted">本時段尚無可閱讀影片。</p>}
  </section>;
 }
