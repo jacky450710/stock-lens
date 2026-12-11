@@ -1,7 +1,8 @@
 'use client';
 import {DAILY_CHANGE_REVISION} from './daily-change';
 import {aggregateDashboardSectors} from './today-sector-aggregation';
-import {readAnalyticsDisk,writeAnalyticsDisk,NAS_DISK_REVISION} from './nas-analytics-disk';
+import {sectorRankingPublication} from './sector-ranking';
+import {readAnalyticsDisk,writeAnalyticsDisk,NAS_DISK_REVISION,type DiskAnalytics} from './nas-analytics-disk';
 import {nasPageJson,NAS_ANALYTICS_BATCH_SIZE} from './nas-page-fetch';
 import {useEffect,useSyncExternalStore} from 'react';
 import {mergeNasAnalytics,buildNasAnalytics,type AnalyticsPart,type NasAnomalySnapshot} from './nas-analytics';
@@ -10,10 +11,30 @@ export type AnalyticsState={snapshot:TodaySnapshot|null;stocks:TodayStock[];anom
 const initial:AnalyticsState={snapshot:null,stocks:[],anomalies:null,loading:false,loaded:0,total:0,warnings:0,error:''};let state=initial,pending:Promise<void>|undefined,checked=0;
 const listeners=new Set<()=>void>(),emit=(next:AnalyticsState)=>{state=next;for(const notify of listeners)notify();};
 export const getNasAnalyticsState=()=>state;
-/** Upgrade presentation-only quote fields without downloading121 cached institutional shards again. */
-async function refreshQuoteFields(record:any){
- if(record.snapshot?.quoteReferenceVersion===DAILY_CHANGE_REVISION)return record;
- try{const root=await nasPageJson('/api/today-dashboard?roots=1');if(root.generationId!==record.snapshot.generationId||!Array.isArray(root.snapshot?.quotes)||!root.snapshot.quotes.length||root.snapshot.quoteReferenceVersion!==DAILY_CHANGE_REVISION)return record;const next={...record,snapshot:{...record.snapshot,quoteReferenceVersion:root.snapshot.quoteReferenceVersion,quotes:root.snapshot.quotes,quoteCount:root.snapshot.quotes.length}};await writeAnalyticsDisk({...next,revision:NAS_DISK_REVISION,generationId:next.snapshot.generationId,savedAt:Date.now()});return next;}catch{return record;}
+/** Backfill root publication fields without downloading cached institutional shards again. */
+async function refreshCachedPublication<T extends AnalyticsState | DiskAnalytics>(record: T) {
+ const cached = record.snapshot;
+ if (!cached || (cached.quoteReferenceVersion === DAILY_CHANGE_REVISION && Array.isArray(cached.sectorRanking))) return record;
+ try {
+  const root = await nasPageJson('/api/today-dashboard?roots=1');
+  const published = root.snapshot as TodaySnapshot | undefined;
+  if (root.generationId !== cached.generationId || published?.generationId !== cached.generationId ||
+      !Array.isArray(published.quotes) || !published.quotes.length || published.quoteReferenceVersion !== DAILY_CHANGE_REVISION ||
+      !Array.isArray(published.sectors)) return record;
+  const snapshot = {
+   ...cached,
+   quoteReferenceVersion: published.quoteReferenceVersion,
+   quoteDate: published.quoteDate || published.date,
+   quotes: published.quotes,
+   quoteCount: published.quotes.length,
+   sectorRanking: sectorRankingPublication(published),
+  };
+  const next = { ...record, snapshot };
+  await writeAnalyticsDisk({ ...next, revision: NAS_DISK_REVISION, generationId: snapshot.generationId, savedAt: Date.now() });
+  return next;
+ } catch {
+  return record;
+ }
 }
 type Progress={generation:string;root:TodaySnapshot;total:number;parts:Map<number,AnalyticsPart>;stocks:Map<number,Map<string,TodayStock>>;completed:Set<number>;counts:Map<number,number>;shards:Map<number,Set<string>>;attempted:Set<number>;issues:Map<number,number>};let progress:Progress|undefined;
 export function refreshNasAnalytics(force=false):Promise<void>{
@@ -21,7 +42,7 @@ export function refreshNasAnalytics(force=false):Promise<void>{
  let previous=state;emit({...state,loading:true,checkingVersion:!force,error:''});pending=(async()=>{
  const diskTask=readAnalyticsDisk().then(disk=>{if(disk&&!state.snapshot){previous={...disk,loading:true,error:'',cacheOrigin:'indexeddb',checkingVersion:true};emit(previous);}return disk;});
  let version:any=null;try{version=await nasPageJson('/api/today-dashboard?meta=1&refresh=1');}catch(e){if([401,403,429].includes((e as any)?.status))throw e;}
- const disk=await diskTask;if(!force&&version?.generationId){if(previous.snapshot?.generationId===version.generationId&&previous.loaded===previous.total&&previous.stocks.length){const refreshed=await refreshQuoteFields(previous);checked=Date.now();emit({...refreshed,loading:false,checkingVersion:false,error:''});return;}if(disk&&disk.generationId===version.generationId&&disk.stocks.length){const refreshed=await refreshQuoteFields(disk);checked=Date.now();emit({...refreshed,cacheOrigin:'indexeddb',loading:false,checkingVersion:false,error:''});return;}}
+ const disk=await diskTask;if(!force&&version?.generationId){if(previous.snapshot?.generationId===version.generationId&&previous.loaded===previous.total&&previous.stocks.length){const refreshed=await refreshCachedPublication(previous);checked=Date.now();emit({...refreshed,loading:false,checkingVersion:false,error:''});return;}if(disk&&disk.generationId===version.generationId&&disk.stocks.length){const refreshed=await refreshCachedPublication(disk);checked=Date.now();emit({...refreshed,loading:false,cacheOrigin:'indexeddb',checkingVersion:false,error:''});return;}}
  if(force)progress=undefined;
  let root=progress&&version?.generationId&&progress.generation===version.generationId?progress.root:null,total=progress&&version?.generationId&&progress.generation===version.generationId?progress.total:0;
  if(!root){
@@ -30,11 +51,12 @@ export function refreshNasAnalytics(force=false):Promise<void>{
   const snapshot=seed.snapshot as TodaySnapshot,quotes=snapshot.quotes.filter(quote=>quote?.symbol&&typeof quote.date==='string');
   const sectors=(Array.isArray(snapshot.sectors)?snapshot.sectors:[]).filter(sector=>sector&&Array.isArray(sector.daily)&&Array.isArray(sector.members));
   root={...snapshot,quotes,sectors,calendar:Array.isArray(snapshot.calendar)?snapshot.calendar:[],quoteCount:snapshot.quoteCount??quotes.length};
+  root.sectorRanking=sectorRankingPublication(root);
   total=seed.totalShards;
  }
  if(!progress||progress.generation!==root.generationId)progress={generation:root.generationId,root,total,parts:new Map(),stocks:new Map(),completed:new Set(),counts:new Map(),shards:new Map(),attempted:new Set(),issues:new Map()};const p=progress;
  const publish=(loading:boolean,error='')=>{const facts=[...p.stocks.values()].flatMap(m=>[...m.values()]),loaded=[...p.counts.values()].reduce((a,b)=>a+b,0);const issueCount=[...p.issues.values()].reduce((a,b)=>a+b,0);let merged:{snapshot:TodaySnapshot;anomalies:NasAnomalySnapshot}|null=null;try{merged=mergeNasAnalytics(p.root,[...p.parts.values()],loaded<p.total||issueCount>0);}catch{/* Individual page failures never remove the root/cached chart. */}
- const snapshot=merged?.snapshot||p.root;if(loaded===p.total&&facts.length)snapshot.sectors=aggregateDashboardSectors(snapshot,facts);
+ const snapshot={...(merged?.snapshot||p.root)};if(loaded===p.total&&facts.length)snapshot.sectors=aggregateDashboardSectors(snapshot,facts);
  emit({snapshot,stocks:facts,anomalies:merged?.anomalies||null,loading,loaded,total:p.total,processed:Math.min(p.total,[...p.attempted].reduce((n,c)=>n+Math.min(NAS_ANALYTICS_BATCH_SIZE,p.total-c),0)),warnings:Math.max(0,p.total-loaded)+issueCount,error,cacheOrigin:'network',checkingVersion:false});};
  // Root/retained data appears before a single institutional shard is required.
  publish(true);let lastError='';

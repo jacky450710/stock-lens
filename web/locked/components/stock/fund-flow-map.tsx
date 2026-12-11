@@ -12,6 +12,7 @@ import {QUADRANTS,placeQuadrantBubbles,selectQuadrantBubbles,bubbleP90,separateA
 import {ChartErrorBoundary} from './chart-error-boundary';
 import {useRotationMotion} from './use-rotation-motion';
 import {SectorFlowDetail} from "./sector-flow-detail";
+import {SectorRanking} from "./sector-ranking";
 import { useEffect, useMemo, useState, useRef } from "react";
 import {
   ChevronLeft,
@@ -263,9 +264,11 @@ function FundFlowMapContent({
     if (selectedName && !sectors.some((s) => s.name === selectedName))
       setSelectedName("");
   }, [sectors, selectedName]);
+  const showIndustryRanking = nasCashFlow && view === "list";
   return (
     <div className="fund-flow-v1">
       {!nasCashFlow&&<p className="flow-status-line" role="status">{flowStatusLine(candidateDate||date,marketSources)}</p>}
+      {!showIndustryRanking && <>
       {normalized.slice(0,index+1).length<period&&<p className="flow-coverage-note">僅涵蓋 {normalized.slice(0,index+1).length}／{period} 個交易日，本期間座標暫不計算。</p>}
       <div className="fund-controls">
         <div className="control-group" role="group" aria-label="時間區間">
@@ -293,13 +296,12 @@ function FundFlowMapContent({
           ))}
         </div>
       </div>
-      <div className="fund-layout">
+      </>}
+      <div className={showIndustryRanking ? "fund-layout industry-ranking-layout" : "fund-layout"}>
         <section className="star-main">
           <div className="star-heading">
             <div>
-              <b>
-                <Orbit /> 資金星圖
-              </b>
+              <b>{showIndustryRanking ? <><Table2 /> 產業排行</> : <><Orbit /> 資金星圖</>}</b>
 
             </div>
             <div className="view-toggle">
@@ -312,13 +314,14 @@ function FundFlowMapContent({
               </button>
               <button
                 aria-pressed={view === "list"}
-                onClick={() => setView("list")}
+                onClick={() => { setPlaying(false); setView("list"); }}
               >
                 <Table2 />
-                列表
+                {nasCashFlow ? "產業排行" : "列表"}
               </button>
             </div>
           </div>
+          {showIndustryRanking ? <SectorRanking snapshot={publishedSectors ?? null} loading={historyLoading} onPick={onPick} /> : <>
           <details className="star-filter-options"><summary>板塊與共振篩選</summary>        <aside className="industry-filter compact-industry-filter"><label className="taxonomy-filter-label">產業分類<select aria-label="資金星圖產業篩選" value={taxonomyFilter} onChange={e=>{setTaxonomyFilter(e.target.value);setMajor("全部");setSelectedName("");}}>{INDUSTRY_FILTERS.map(f=><option key={f.id} value={f.id}>{f.label}</option>)}</select></label><label className="taxonomy-filter-label">大產業<select aria-label="資金流向大產業" value={major} onChange={e=>{setMajor(e.target.value);setSelectedName("");}}>{majors.map(m=><option key={m} value={m}>{m}（{m==='全部'?researchBase.length:researchBase.filter(s=>s.major===m).length}）</option>)}</select></label></aside>
           <div
             className="resonance-filters"
@@ -392,7 +395,7 @@ function FundFlowMapContent({
         </div>
           {view === "map" ? (
             <div ref={canvasRef} className="star-scroll sector-star-scroll">
-              {!visible.length&&<p className="flow-coverage-note" role="status">尚無足夠的逐日資料定位象限；可切換列表與板塊詳情查看已知資金。</p>}
+              {!visible.length&&<p className="flow-coverage-note" role="status">尚無足夠的逐日資料定位象限；可切換{nasCashFlow ? "產業排行" : "列表"}查看已知資金。</p>}
               <div
                 className="star-canvas sector-star-canvas"
                 style={{height:placement.height,"--star-height":`${placement.height}px`} as React.CSSProperties}
@@ -527,12 +530,13 @@ function FundFlowMapContent({
               )}
             </div>
           </div>
+          </>}
         </section>
-        <aside className="sector-detail">
+        {!showIndustryRanking && <aside className="sector-detail">
           {selected?.publishedSector&&publishedSectors?<section><h3>{selected.name} 成分股</h3>{publishedSectors.sectors.find(s=>s.name===selected.name)?.members.map(m=>{const q=publishedSectors.quotes.find(q=>q.symbol===m.symbol&&q.market===m.market);return <button key={m.market+':'+m.symbol} onClick={()=>onPick(m.symbol)}><span>{q?.name||m.symbol} {m.symbol}</span><b>{q?.close!=null?q.close.toLocaleString('zh-TW'):'行情未提供'}</b></button>})}<small>板塊合計已發布，個股法人明細在背景逐批補齊。</small></section>:selected?<SectorFlowDetail key={selected.name+':'+current.date} name={selected.name} quadrant={selected.quadrant} days={normalized} date={current.date} kind={kind} onPick={onPick}/>:<><h3>成分股</h3><p>點選泡泡查看板塊資料。</p></>}
-        </aside>
+        </aside>}
       </div>
-      <details className="compact-classification-note"><summary>分類口徑</summary><p>大產業 → 資金主題 → 細分板塊。明列研究成分，不混入同主題個股；跨板塊可能重疊，請勿相加。</p></details>
+      {!showIndustryRanking && <details className="compact-classification-note"><summary>分類口徑</summary><p>大產業 → 資金主題 → 細分板塊。明列研究成分，不混入同主題個股；跨板塊可能重疊，請勿相加。</p></details>}
     </div>
   );
 }
