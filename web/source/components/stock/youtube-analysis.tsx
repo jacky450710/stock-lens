@@ -245,6 +245,42 @@ function videoByline(clip:Clip){
  const names=[clip.video.channelTitle,...[...list(clip.claims),...list(clip.curve)].map(item=>item.analyst)];
  return [...new Set(names.map(reportText).filter(name=>name!==undefined))].join(' · ');
 }
+const transcriptIntro=/^(?:(?:#{1,6}[ \t]+|\*\*|【)?(?:(?:以下|下列)(?:為|是|提供)\s*)?(?:(?:該|此|本|這部|這支)?影片的?\s*)?(?:完整的?\s*)?(?:(?:繁體中文|繁中|中文)\s*)?(?:逐字稿|(?:逐字)?轉錄(?:內容|文字|稿)?)(?:[（(](?:繁體中文|含時間戳記)[）)])?[ \t　]*(?:\*\*|】)?[ \t　]*(?:[:：][ \t]*(?:\*\*)?|\r?\n|$)\s*)+/u;
+const unfinishedEnding=/(?:[、，,:：]|以及|並且|包括|達到|(?:高|約|可|將|共|預計|預估|分別|合計|累計|規模|營收|獲利|年增|月增|[漲跌增]幅|幅度|成交量|成交值|[金總]額|投資額|市[占佔]率)\s*達)$/u;
+const completeWordsEndingInJi=/(?:涉及|觸及|波及|普及|提及|惠及|不及|未及|得及|莫及|所及|企及|可及)$/u;
+
+function readableSummary(value:unknown){
+ const text=reportText(reportText(value)?.replace(transcriptIntro,''));
+ if(!text)return;
+
+ // Older publications can end with a clipped conjunction or an unfinished amount.
+ const ending=text.replace(/(?:…+|\.{3,})$/u,'').trimEnd();
+ const unfinished=unfinishedEnding.test(ending)||(ending.endsWith('及')&&!completeWordsEndingInJi.test(ending));
+ if(!unfinished)return {text,excerpt:false};
+ const complete=ending.match(/^[\s\S]*(?:[。！？!?；;]|\.(?=\s|$))[」』”"'）)】\]]*/u)?.[0].trimEnd();
+ return complete?{text:complete,excerpt:true}:undefined;
+}
+
+function highlightSummary(value:unknown,evidence:Evidence[]){
+ const summary=readableSummary(value);
+ if(summary)return {text:summary.text,label:summary.excerpt?'摘要節錄':undefined};
+ for(const entry of evidence){
+  const quote=readableSummary(entry.quote);
+  if(quote)return {text:quote.text,label:'原片引文'};
+ }
+}
+
+function SummaryText({text,label}:{text:string;label?:string}){
+ const body=<p className="yt-summary-text">{text}</p>;
+ return <>
+  {label&&<small className="yt-summary-label">{label}</small>}
+  {[...text].length>140?<details className="yt-summary-more" open>
+   <summary><span className="yt-summary-expand">繼續閱讀</span><span className="yt-summary-collapse">收合</span></summary>
+   {body}
+  </details>:body}
+ </>;
+}
+
 function VideoHighlights({videos}:{videos:BriefVideo[]}){
  return <section className="yt-panel" aria-labelledby="yt-highlight-heading">
   <header className="yt-section-head"><h2 id="yt-highlight-heading">三、影片精華摘要</h2></header>
@@ -254,11 +290,11 @@ function VideoHighlights({videos}:{videos:BriefVideo[]}){
     const evidence=[...list(clip.claims),...list(clip.curve)].filter(quote=>Number.isFinite(quote.timestamp)&&quote.timestamp>=0&&reportText(quote.quote));
     const anchors=[...new Set(evidence.map(quote=>Math.floor(quote.timestamp)))];
     if(!anchors.length&&Number.isFinite(clip.caption?.from)&&clip.caption.from>=0)anchors.push(clip.caption.from);
-    const summary=reportText(clip.summary)??evidence[0]?.quote;
+    const summary=highlightSummary(clip.summary,evidence);
     return <article key={id} className="yt-highlight">
      {byline&&<small className="yt-byline">{byline}</small>}
      <h3><External url={videoLink(id)}>{reportText(title)??'影片原片'}</External></h3>
-     {summary&&<p>{summary}</p>}
+     {summary?<SummaryText {...summary}/>:reportText(clip.summary)&&<p className="yt-muted">尚未收錄完整摘要。</p>}
      {anchors.length>0&&<div className="yt-timeline">{anchors.slice(0,4).sort((a,b)=>a-b).map(seconds=>
       <Timestamp key={seconds} id={id} seconds={seconds}/>)}</div>}
     </article>;
