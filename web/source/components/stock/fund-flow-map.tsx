@@ -1,7 +1,7 @@
 "use client";
 import {shortStarTrail,starTrailColor,shortStarLabel} from '@/lib/star-map-trails';
 import {publishedFlowSectors} from '@/lib/nas-flow-fallback';
-import type {TodaySnapshot} from '@/lib/today-dashboard-model';
+import type {TodaySnapshot,TodayStock} from '@/lib/today-dashboard-model';
 import "./sector-flow.css";
 import {safeFlowTime,flowStatusLine} from '@/lib/flow-presentation';
 import {reclassifyRows} from '@/lib/classification-snapshot';
@@ -104,6 +104,7 @@ const resonanceFilters: { id: "all" | ResonanceKind; label: string }[] = [
 function dailyStrength(days:Day[],end:number,kind:Investor,major:string,cash=false){if(end<0)return new Map<string,number>();return new Map(researchSectorFrame(days,end,1,kind,major).map(s=>[s.name,cash?s.netAmount:s.strength]));}
 const EMPTY_FRAMES:SectorSnapshotFrame[]=[];
 const EMPTY_ROWS:FlowRow[]=[];
+const EMPTY_STOCKS:TodayStock[]=[];
 const EMPTY_SOURCES:any[]=[];
 function FundFlowMapContent({
   days,
@@ -119,9 +120,11 @@ function FundFlowMapContent({
   onPick,
   nasCashFlow=false,
   publishedSectors,
+  rankingStocks=EMPTY_STOCKS,
 }: {
   nasCashFlow?:boolean;
   publishedSectors?:TodaySnapshot|null;
+  rankingStocks?:TodayStock[];
   days: Day[];
   frames?: SectorSnapshotFrame[];
   rows: FlowRow[];
@@ -139,7 +142,7 @@ function FundFlowMapContent({
   const [taxonomyFilter,setTaxonomyFilter]=useState('all');
   const candidateRows=useMemo(()=>reclassifyRows(sourceCandidateRows).filter(r=>matchesIndustry(r,taxonomyFilter)),[sourceCandidateRows,taxonomyFilter]);
   const rows=useMemo(()=>reclassifyRows(sourceRows).filter(r=>matchesIndustry(r,taxonomyFilter)),[sourceRows,taxonomyFilter]);
-  const classifiedDays=useMemo(()=>(days||[]).map(d=>({...d,rows:reclassifyRows(d.rows).filter(r=>matchesIndustry(r,taxonomyFilter))})),[days,taxonomyFilter]);
+  const classifiedDays=useMemo(()=>(Array.isArray(days)?days:[]).filter(day=>typeof day?.date==='string').map(d=>({...d,rows:reclassifyRows(d.rows).filter(r=>matchesIndustry(r,taxonomyFilter))})),[days,taxonomyFilter]);
   const frames=useMemo(()=>taxonomyFilter==='all'?sourceFrames:buildSectorSnapshots(classifiedDays),[sourceFrames,classifiedDays,taxonomyFilter]);
   const liveNormalized = useMemo(() => {
     const frameDates = [...new Set(frames.map((f) => f.date))].sort();
@@ -244,7 +247,7 @@ function FundFlowMapContent({
   const canvasRef=useRef<HTMLDivElement>(null),stageRef=useRef<HTMLDivElement>(null);
   useEffect(()=>{if(!nasCashFlow||window.innerWidth>760)return;const id=requestAnimationFrame(()=>{const stage=stageRef.current;if(stage&&stage.getBoundingClientRect().bottom>window.innerHeight-80)window.scrollTo({top:Math.max(0,window.scrollY+stage.getBoundingClientRect().top-(window.innerHeight<=650?12:64)),behavior:"auto"});});return()=>cancelAnimationFrame(id);},[nasCashFlow]);
   const [canvasWidth,setCanvasWidth]=useState(320),[bubblePage,setBubblePage]=useState(0);
-  useEffect(()=>{const node=canvasRef.current;if(!node)return;const sync=()=>setCanvasWidth(node.clientWidth||320);const observer=new ResizeObserver(sync);observer.observe(node);return ()=>observer.disconnect();},[view]);
+  useEffect(()=>{const node=canvasRef.current;if(!node)return;const sync=()=>setCanvasWidth(node.clientWidth||320);sync();if(typeof ResizeObserver==='undefined')return;const observer=new ResizeObserver(sync);observer.observe(node);return ()=>observer.disconnect();},[view]);
   const lockedCohort=useRef<string[]|null>(null);
   const domains=useMemo(()=>{const names=playing&&lockedCohort.current?lockedCohort.current:selectQuadrantBubbles(filtered,focusMode).map(s=>s.name),scope=(playing?sectorFrames.slice(-20).flat():filtered).filter(s=>names.includes(s.name));return {amount:bubbleP90(scope.map(s=>s.netAmount)),momentum:bubbleP90(scope.map(s=>s.acceleration))};},[sectorFrames,filtered,focusMode,playing]);
   const eligible=useMemo(()=>filtered.filter(s=>quadrantFilter==='all'||s.quadrant===quadrantFilter),[filtered,quadrantFilter]);
@@ -321,7 +324,7 @@ function FundFlowMapContent({
               </button>
             </div>
           </div>
-          {showIndustryRanking ? <SectorRanking snapshot={publishedSectors ?? null} loading={historyLoading} onPick={onPick} /> : <>
+          {showIndustryRanking ? <SectorRanking snapshot={publishedSectors ?? null} stocks={rankingStocks} loading={historyLoading} onPick={onPick} /> : <>
           <details className="star-filter-options"><summary>板塊與共振篩選</summary>        <aside className="industry-filter compact-industry-filter"><label className="taxonomy-filter-label">產業分類<select aria-label="資金星圖產業篩選" value={taxonomyFilter} onChange={e=>{setTaxonomyFilter(e.target.value);setMajor("全部");setSelectedName("");}}>{INDUSTRY_FILTERS.map(f=><option key={f.id} value={f.id}>{f.label}</option>)}</select></label><label className="taxonomy-filter-label">大產業<select aria-label="資金流向大產業" value={major} onChange={e=>{setMajor(e.target.value);setSelectedName("");}}>{majors.map(m=><option key={m} value={m}>{m}（{m==='全部'?researchBase.length:researchBase.filter(s=>s.major===m).length}）</option>)}</select></label></aside>
           <div
             className="resonance-filters"

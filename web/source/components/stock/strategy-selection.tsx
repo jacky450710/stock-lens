@@ -144,7 +144,7 @@ const StrategyResult=memo(function StrategyResult({row,rank,assessment,quoteDate
   </div>}</div>
  </li>;
 });
-export function StrategySelection({facts,snapshot,watch,onToggleWatch,onPick,query=''}:{facts:Fact[];snapshot:TodaySnapshot|null;watch:string[];onToggleWatch?:(symbol:string)=>void;onPick:(symbol:string)=>void;query?:string}){
+export function StrategySelection({facts,snapshot,watch,onToggleWatch,onPick,query='',benchmarkStatus}:{facts:Fact[];snapshot:TodaySnapshot|null;watch:string[];onToggleWatch?:(symbol:string)=>void;onPick:(symbol:string)=>void;query?:string;benchmarkStatus?:string}){
  const [market,setMarket,marketReady]=useMarketSession('strategy-market','all');
  const [savedStrategies,setStrategies,strategyReady]=useMarketSession<StrategyFilter[]>('strategy-filters',[]);
  const [paused,setPaused]=useState(false);
@@ -234,6 +234,7 @@ export function StrategySelection({facts,snapshot,watch,onToggleWatch,onPick,que
    </div></fieldset>}
   </div>
   <div className="strategy-progress">
+   {(strategies.includes('relativeStrength')||strategies.includes('short'))&&benchmarkStatus&&<p role="status">{benchmarkStatus}</p>}
    <p role="status">{phase} {scanned.toLocaleString()} / {candidates.length.toLocaleString()} · 已符合 {displayed.length.toLocaleString()} 檔</p>
    {generation&&pending&&<button type="button" className="strategy-pause" aria-pressed={paused}
     onClick={()=>setPaused(value=>!value)}>{paused?'繼續':'暫停'}</button>}

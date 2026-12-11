@@ -1,6 +1,6 @@
 import {institutionalPeriods} from './institutional-periods';
 import {formatPrice} from './price-format';
-import {analyze} from './analysis';
+import {analyze,type Bar} from './analysis';
 import type {DatasetKind,Validation} from './dataset-validation';
 import {resolveStockData} from './stock-resolved';
 import {revenueSeries} from './revenue-series';
@@ -38,20 +38,21 @@ export function decisionOverview(data:any,newsOverride?:any){
  const ds=data.datasets,rd=data.resolvedDatasets,values:any=Object.fromEntries(Object.entries(rd).map(([key,d]:any)=>[key,d.value]));
  const validations:Record<string,Validation>=Object.fromEntries(Object.entries(rd).map(([key,d]:any)=>[key,d.validation]));
  validations.rawPrice=ds.rawPrice.validation;
- const bars=validations.rawPrice.valid?data.bars:[];
+ const bars:Bar[]=validations.rawPrice.valid&&Array.isArray(data.bars)?data.bars:[];
  const completeness=completenessLabels.map(({key,label,weight})=>({key,label,weight,ratio:rd[key].ratio,status:rd[key].status,validation:rd[key].validation}));
  const confidence=Math.round(completeness.reduce((n,c)=>n+c.weight*c.ratio,0));
- const a=bars.length?analyze(bars,String(data.id)):null,last=bars.at(-1),close=last?.close;
+ const a=bars.length?analyze(bars,String(data.id)):null,last=bars.at(-1);
  const trend:Signal[]=[],momentum:Signal[]=[],chip:Signal[]=[],fund:Signal[]=[],risk:Signal[]=[];
  if(a&&last){
+  const close=last.close;
   const ma=[a.m5.at(-1),a.m10.at(-1),a.m20.at(-1),a.m60.at(-1)];
   if(ma.every(finite)){const bullish=ma.slice(0,3).filter((n,i)=>n!>ma[i+1]!).length;trend.push(signal('均線多頭排列',bullish,100*bullish/3,1,'MA5>MA10>MA20>MA60；每組符合得 100/3'));}
   if(finite(ma[2]))trend.push(signal('收盤相對 MA20',(close/ma[2]-1)*100,scaled((close/ma[2]-1)*100,5),1,'clamp(50 + (close/MA20−1)% × 5)'));
-  if(bars.length>=21){const ret=(close/bars.at(-21).close-1)*100;trend.push(signal('20 日價格變化',ret,scaled(ret,3),1,'clamp(50 + 20 日價格變化% × 3)'));momentum.push(signal('20 日動能',ret,scaled(ret,3),1,'clamp(50 + 20 日價格變化% × 3)'));risk.push(signal('短期急漲',ret,Math.max(0,ret)*4,1,'clamp(max(0,20 日漲幅%) × 4)'));}
+  if(bars.length>=21){const ret=(close/bars[bars.length-21].close-1)*100;trend.push(signal('20 日價格變化',ret,scaled(ret,3),1,'clamp(50 + 20 日價格變化% × 3)'));momentum.push(signal('20 日動能',ret,scaled(ret,3),1,'clamp(50 + 20 日價格變化% × 3)'));risk.push(signal('短期急漲',ret,Math.max(0,ret)*4,1,'clamp(max(0,20 日漲幅%) × 4)'));}
   if(a.resistance>a.support)trend.push(signal('支撐壓力區間位置',(close-a.support)/(a.resistance-a.support)*100,(close-a.support)/(a.resistance-a.support)*100,1,'(close−20 日支撐)/(20 日壓力−支撐) × 100'));
   if(bars.length>=9){const kd=a.kd.at(-1)!;momentum.push(signal('KD 動能',kd.k-kd.d,scaled(kd.k-kd.d,2),1,'clamp(50 + (K−D) × 2)'));}
   if(bars.length>=35)momentum.push(signal('MACD 柱狀動能',a.hist.at(-1)!/close*100,scaled(a.hist.at(-1)!/close*100,20),1,'clamp(50 + MACD hist/close% × 20)'));
-  if(bars.length>=21){const avg=bars.slice(-21,-1).reduce((n,b)=>n+b.volume,0)/20;if(avg>0){const ratio=last.volume/avg,direction=Math.sign(close-bars.at(-2).close);momentum.push(signal('量價配合',(ratio-1)*direction,scaled((ratio-1)*direction,25),1,'clamp(50 + (量比−1) × 價格方向 × 25)'));risk.push(signal('成交量急增',ratio,Math.max(0,ratio-1.5)*40,1,'clamp(max(0,量比−1.5) × 40)'));}
+  if(bars.length>=21){const avg=bars.slice(-21,-1).reduce((n,b)=>n+b.volume,0)/20;if(avg>0){const ratio=last.volume/avg,direction=Math.sign(close-bars[bars.length-2].close);momentum.push(signal('量價配合',(ratio-1)*direction,scaled((ratio-1)*direction,25),1,'clamp(50 + (量比−1) × 價格方向 × 25)'));risk.push(signal('成交量急增',ratio,Math.max(0,ratio-1.5)*40,1,'clamp(max(0,量比−1.5) × 40)'));}
    const returns=bars.slice(-20).map((b,i)=>(b.close/bars[bars.length-21+i].close-1)*100),mean=returns.reduce((n,r)=>n+r,0)/20,std=Math.sqrt(returns.reduce((n,r)=>n+(r-mean)**2,0)/20);risk.push(signal('20 日波動度',std,std*20,1,'clamp(20 日每日報酬率% population std × 20)'));}
   if(a.resistance>0&&a.resistance>=close){const distance=(a.resistance/close-1)*100;risk.push(signal('前方壓力距離',distance,100-distance*25,1,'clamp(100 − 壓力距離% × 25)'));}
  }
@@ -71,7 +72,7 @@ export function decisionOverview(data:any,newsOverride?:any){
     '以實際淨股數判斷方向：買超 70、中性 50、賣超 30；3 日優先於 1 日'));
   }
  }
- if(verifiedWindow(5)&&days.length>=5&&bars.length>=6){const window=days.slice(-5),net=window.every((d:any)=>finite(d.total))?window.reduce((n:number,d:any)=>n+d.total,0):null;if(net!==null){const rise=close>bars.at(-6).close;risk.push(signal('價格與法人方向',net,rise&&net<0?100:0,1,'近 5 日價格上漲且法人淨賣 → 100，否則 0'));}}
+ if(last&&verifiedWindow(5)&&days.length>=5&&bars.length>=6){const window=days.slice(-5),net=window.every((d:any)=>finite(d.total))?window.reduce((n:number,d:any)=>n+d.total,0):null;if(net!==null){const rise=last.close>bars[bars.length-6].close;risk.push(signal('價格與法人方向',net,rise&&net<0?100:0,1,'近 5 日價格上漲且法人淨賣 → 100，否則 0'));}}
  const rows=validations.revenue.valid?revenueSeries(values.revenue.rows):[],latest=rows.at(-1);
  if(latest){if(finite(latest.yoy))fund.push(signal('營收年增',latest.yoy,scaled(latest.yoy,1),1,'clamp(50 + 同比營收年增%)'));if(finite(latest.mom))fund.push(signal('營收月增',latest.mom,scaled(latest.mom,2),1,'clamp(50 + 同比營收月增% × 2)'));
   for(const period of [3,6]){const window=rows.slice(-period),consecutive=window.length===period&&window.slice(1).every((r,i)=>{const [y,m]=window[i].month.split('-').map(Number);return r.month===new Date(Date.UTC(y,m,1)).toISOString().slice(0,7)});if(consecutive&&window[0].revenue>0){const growth=(window.at(-1)!.revenue/window[0].revenue-1)*100;fund.push(signal(`${period} 月營收趨勢`,growth,scaled(growth,2),1,'clamp(50 + 最近 N 個连续月份末月/首月營收變化% × 2)'));}}}

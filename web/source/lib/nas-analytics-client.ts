@@ -11,6 +11,26 @@ export type AnalyticsState={snapshot:TodaySnapshot|null;stocks:TodayStock[];anom
 const initial:AnalyticsState={snapshot:null,stocks:[],anomalies:null,loading:false,loaded:0,total:0,warnings:0,error:''};let state=initial,pending:Promise<void>|undefined,checked=0;
 const listeners=new Set<()=>void>(),emit=(next:AnalyticsState)=>{state=next;for(const notify of listeners)notify();};
 export const getNasAnalyticsState=()=>state;
+
+function normalizedSnapshot(snapshot:TodaySnapshot):TodaySnapshot{
+ const quotes=(Array.isArray(snapshot.quotes)?snapshot.quotes:[]).filter(quote=>quote?.symbol&&typeof quote.date==='string');
+ const sectors=(Array.isArray(snapshot.sectors)?snapshot.sectors:[]).filter(sector=>typeof sector?.name==='string').map(sector=>({
+  ...sector,
+  members:Array.isArray(sector.members)?sector.members.filter(member=>member?.symbol):[],
+  daily:Array.isArray(sector.daily)?sector.daily.filter(day=>typeof day?.date==='string'):[],
+ }));
+ const dates=(values:unknown)=>Array.isArray(values)?values.filter((date):date is string=>typeof date==='string'):[];
+ const calendar=dates(snapshot.calendar);
+ const calendarByMarket=Object.fromEntries((['TWSE','TPEx'] as const).flatMap(market=>{
+  const sessions=dates(snapshot.calendarByMarket?.[market]);return sessions.length?[[market,sessions]]:[];
+ }));
+ return {...snapshot,quotes,sectors,calendar,calendarByMarket,quoteCount:snapshot.quoteCount??quotes.length};
+}
+
+function normalizedStock(stock:TodayStock):TodayStock{
+ return {...stock,days:(Array.isArray(stock.days)?stock.days:[]).filter(day=>typeof day?.date==='string'&&
+  [day.foreign,day.trust,day.dealer,day.total].every(Number.isSafeInteger))};
+}
 /** Backfill root publication fields without downloading cached institutional shards again. */
 async function refreshCachedPublication<T extends AnalyticsState | DiskAnalytics>(record: T) {
  const cached = record.snapshot;
@@ -25,10 +45,10 @@ async function refreshCachedPublication<T extends AnalyticsState | DiskAnalytics
    ...cached,
    quoteReferenceVersion: published.quoteReferenceVersion,
    quoteDate: published.quoteDate || published.date,
-   quotes: published.quotes,
-   quoteCount: published.quotes.length,
+   quotes: published.quotes.filter(quote=>quote?.symbol&&typeof quote.date==='string'),
    sectorRanking: sectorRankingPublication(published),
   };
+  snapshot.quoteCount=published.quoteCount??published.quotes.length;
   const next = { ...record, snapshot };
   await writeAnalyticsDisk({ ...next, revision: NAS_DISK_REVISION, generationId: snapshot.generationId, savedAt: Date.now() });
   return next;
@@ -40,7 +60,14 @@ type Progress={generation:string;root:TodaySnapshot;total:number;parts:Map<numbe
 export function refreshNasAnalytics(force=false):Promise<void>{
  if(pending)return pending;if(!force&&checked&&Date.now()-checked<60000)return Promise.resolve();
  let previous=state;emit({...state,loading:true,checkingVersion:!force,error:''});pending=(async()=>{
- const diskTask=readAnalyticsDisk().then(disk=>{if(disk&&!state.snapshot){previous={...disk,loading:true,error:'',cacheOrigin:'indexeddb',checkingVersion:true};emit(previous);}return disk;});
+ const diskTask=readAnalyticsDisk().then(disk=>{
+  if(!disk)return null;
+  if(state.snapshot?.generationId===disk.generationId&&state.loaded===state.total&&state.stocks.length)return disk;
+  const restored={...disk,snapshot:normalizedSnapshot(disk.snapshot),stocks:disk.stocks.filter(stock=>stock?.symbol).map(normalizedStock),
+   anomalies: disk.anomalies?.coverage&&Array.isArray(disk.anomalies.records)?{...disk.anomalies,records:disk.anomalies.records.filter(row=>row?.symbol)}:null};
+  if(!state.snapshot){previous={...restored,loading:true,error:'',cacheOrigin:'indexeddb',checkingVersion:true};emit(previous);}
+  return restored;
+ });
  let version:any=null;try{version=await nasPageJson('/api/today-dashboard?meta=1&refresh=1');}catch(e){if([401,403,429].includes((e as any)?.status))throw e;}
  const disk=await diskTask;if(!force&&version?.generationId){if(previous.snapshot?.generationId===version.generationId&&previous.loaded===previous.total&&previous.stocks.length){const refreshed=await refreshCachedPublication(previous);checked=Date.now();emit({...refreshed,loading:false,checkingVersion:false,error:''});return;}if(disk&&disk.generationId===version.generationId&&disk.stocks.length){const refreshed=await refreshCachedPublication(disk);checked=Date.now();emit({...refreshed,loading:false,cacheOrigin:'indexeddb',checkingVersion:false,error:''});return;}}
  if(force)progress=undefined;
@@ -48,9 +75,7 @@ export function refreshNasAnalytics(force=false):Promise<void>{
  if(!root){
   const seed=await nasPageJson('/api/today-dashboard?roots=1');
   if(!seed?.snapshot||!seed.generationId||!Array.isArray(seed.snapshot.quotes)||!Number.isInteger(seed.totalShards)||seed.totalShards>180)throw Error('NAS_ANALYTICS_ROOT_INVALID');
-  const snapshot=seed.snapshot as TodaySnapshot,quotes=snapshot.quotes.filter(quote=>quote?.symbol&&typeof quote.date==='string');
-  const sectors=(Array.isArray(snapshot.sectors)?snapshot.sectors:[]).filter(sector=>sector&&Array.isArray(sector.daily)&&Array.isArray(sector.members));
-  root={...snapshot,quotes,sectors,calendar:Array.isArray(snapshot.calendar)?snapshot.calendar:[],quoteCount:snapshot.quoteCount??quotes.length};
+  root=normalizedSnapshot(seed.snapshot as TodaySnapshot);
   root.sectorRanking=sectorRankingPublication(root);
   total=seed.totalShards;
  }
@@ -68,7 +93,7 @@ export function refreshNasAnalytics(force=false):Promise<void>{
  const members=p.stocks.get(cursor)||new Map<string,TodayStock>();for(const s of batch.stocks){
   if(!s?.symbol)continue;
   if(s.sourceGeneration!==p.generation)throw Error('NAS_ANALYTICS_SHARD_GENERATION_MISMATCH');
-  members.set(s.market+':'+s.symbol,{...s,days:Array.isArray(s.days)?s.days.filter(day=>typeof day?.date==='string'):[]});
+  members.set(s.market+':'+s.symbol,normalizedStock(s));
  }p.stocks.set(cursor,members);
  const failed=batch.diagnostics?.filter(d=>d.records===0&&!d.contentSha256).length??0,expected=Math.min(NAS_ANALYTICS_BATCH_SIZE,p.total-cursor),success=expected-failed,seen=p.shards.get(cursor)||new Set<string>();for(const d of batch.diagnostics||[])if(d.records>0||d.contentSha256)seen.add(d.path.match(/institutional\/(TWSE|TPEx)\/(\d{2})\.json/)?.[0]||d.path);p.shards.set(cursor,seen);p.counts.set(cursor,Math.min(expected,seen.size||success));
  p.parts.set(cursor,failed&&p.parts.has(cursor)||!batch.analytics?buildNasAnalytics(p.root,[...members.values()]):batch.analytics);if(p.counts.get(cursor)===expected)p.completed.add(cursor);

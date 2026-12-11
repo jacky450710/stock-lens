@@ -1,5 +1,5 @@
 import {revenueSeries} from './revenue-series';
-import {benchmarkFromCloses} from './market-strength';
+import {latestBenchmarkFromCloses} from './market-strength';
 import {marketIndexReading} from './today-market-summary';
 import {activeTaifexMonth} from './premarket-report';
 import {normalizeDailyScreenRecords,type ScreenMetric} from './smart-stock-screen';
@@ -38,7 +38,9 @@ export async function readNasDailyTechnicals(refresh=false):Promise<any>{
  const records=Object.values(normalizeDailyScreenRecords(daily.records));
  const index=root.taiex??root.marketIndex, officialIndex=marketIndexReading(index,root.targetTradeDate);
  const indexHistory=index?.history??root.taiexHistory;
- const benchmark=benchmarkFromCloses(Array.isArray(indexHistory)?indexHistory:[],root.targetTradeDate,officialIndex);
+ const indexDate=index?.date??index?.tradeDate,indexClose=num(index?.close);
+ const benchmark=latestBenchmarkFromCloses(Array.isArray(indexHistory)?indexHistory:[],root.targetTradeDate,
+  officialIndex??(indexDate===root.targetTradeDate&&indexClose!==null?{date:indexDate,close:indexClose}:null));
  const quotes=new Map<string,any>((Array.isArray(root.stocks)?root.stocks:[]).map((r:any)=>[r.market+':'+r.symbol,r]));
  for(const metric of records){
   const quote=quotes.get(metric.market+':'+metric.symbol);

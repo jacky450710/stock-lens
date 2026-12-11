@@ -4,7 +4,7 @@ import { ChevronDown } from 'lucide-react';
 import { Fragment, useId, useMemo, useState } from 'react';
 import { buildSectorRanking, sortSectorRanking, type SectorRankingSort } from '@/lib/sector-ranking';
 import { chineseStockName } from '@/lib/stock-display';
-import type { TodaySnapshot } from '@/lib/today-dashboard-model';
+import type { TodaySnapshot, TodayStock } from '@/lib/today-dashboard-model';
 
 const columns: { key: SectorRankingSort; label: string }[] = [
   { key: 'change', label: '漲跌幅' },
@@ -14,6 +14,7 @@ const columns: { key: SectorRankingSort; label: string }[] = [
 ];
 const number = new Intl.NumberFormat('zh-TW', { maximumFractionDigits: 2 });
 const signed = new Intl.NumberFormat('zh-TW', { maximumFractionDigits: 2, signDisplay: 'exceptZero' });
+const previewRows = 10;
 
 function signColor(value: number | null) {
   if (value === null || value === 0) return undefined;
@@ -24,28 +25,31 @@ function percent(value: number | null) {
   return value === null ? '—' : `${signed.format(value)}%`;
 }
 
-export function SectorRanking({ snapshot, loading, onPick }: {
+export function SectorRanking({ snapshot, stocks, loading, onPick }: {
   snapshot: TodaySnapshot | null;
+  stocks: TodayStock[];
   loading: boolean;
   onPick: (symbol: string) => void;
 }) {
   const date = snapshot?.quoteDate || snapshot?.date || '';
   const sectors = snapshot?.sectorRanking;
   const quotes = snapshot?.quotes;
-  const rows = useMemo(() => date && sectors && quotes ? buildSectorRanking(date, sectors, quotes) : [], [date, sectors, quotes]);
+  const rows = useMemo(() => date && Array.isArray(quotes) ? buildSectorRanking(date, Array.isArray(sectors) ? sectors : [], quotes, stocks) : [], [date, sectors, quotes, stocks]);
   const [sort, setSort] = useState<{ key: SectorRankingSort; direction: 'ascending' | 'descending' }>({ key: 'netAmount', direction: 'descending' });
   const ranked = useMemo(() => sortSectorRanking(rows, sort.key, sort.direction), [rows, sort]);
   const [expanded, setExpanded] = useState<string | null>(null);
+  const [showAll, setShowAll] = useState(false);
   const detailId = useId();
+  const tableId = useId();
   const toggle = (name: string) => setExpanded(open => open === name ? null : name);
 
   if (ranked.length === 0) return <p className="industry-ranking-meta" role="status">{loading ? '讀取產業排行中…' : '目前尚無產業排行資料。'}</p>;
 
   return (
     <div className="industry-ranking">
-      <p className="industry-ranking-meta"><time dateTime={date}>{date}</time> · 金額以億元計</p>
+      <p className="industry-ranking-meta"><time dateTime={date}>{date}</time> · 金額以億元計<span className="industry-ranking-scroll-hint">左右滑動看完整欄位</span></p>
       <div className="industry-ranking-scroll" tabIndex={0} role="region" aria-label="當日產業排行">
-        <table className="industry-ranking-table" aria-label={`${date} 產業排行`}>
+        <table id={tableId} className="industry-ranking-table" aria-label={`${date} 產業排行`}>
           <thead>
             <tr>
               <th className="industry-ranking-name" scope="col">細分產業</th>
@@ -59,7 +63,7 @@ export function SectorRanking({ snapshot, loading, onPick }: {
             </tr>
           </thead>
           <tbody>
-            {ranked.map(row => {
+            {(showAll ? ranked : ranked.slice(0, previewRows)).map(row => {
               const open = expanded === row.name;
               const { focus } = row;
               return (
@@ -115,6 +119,12 @@ export function SectorRanking({ snapshot, loading, onPick }: {
           </tbody>
         </table>
       </div>
+      {ranked.length > previewRows && <button type="button" className="industry-ranking-more" aria-expanded={showAll} aria-controls={tableId} onClick={() => {
+        if (showAll) setExpanded(null);
+        setShowAll(!showAll);
+      }}>
+        {showAll ? '收合' : `展開全部（共 ${ranked.length} 項）`}<ChevronDown size={14} aria-hidden="true" />
+      </button>}
     </div>
   );
 }

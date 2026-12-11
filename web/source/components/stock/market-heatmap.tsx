@@ -19,7 +19,8 @@ export function MarketHeatmap({snapshot,onPick,onRefresh,refreshing=false,anomal
  const [{width,height},setSize]=useState({width:360,height:360}),[expanded,setExpanded]=useState(false),[filter,setFilter]=useState('all'),[market,setMarket]=useState<HeatmapMarket>('all'),[limit,setLimit]=useState<HeatmapLimit>(100),[loaded,setLoaded]=useState(false),[focus,setFocus]=useState<string|null>(null),[selected,setSelected]=useState<string|null>(null),[themeTick,setThemeTick]=useState(0),[listOpen,setListOpen]=useState(false),[listCount,setListCount]=useState(50),[query,setQuery]=useState('');
  useEffect(()=>{try{const p=heatmapPreferences(JSON.parse(localStorage.getItem(HEATMAP_PREFERENCES_KEY)||'null'));setLimit(p.limit);setMarket(p.market);}catch{}setLoaded(true);},[]);
  useEffect(()=>{if(loaded)try{localStorage.setItem(HEATMAP_PREFERENCES_KEY,JSON.stringify({limit,market}));}catch{}},[loaded,limit,market]);
- useEffect(()=>{if(!host.current)return;const observer=new ResizeObserver(([entry])=>{
+ useEffect(()=>{if(!host.current||typeof ResizeObserver==='undefined')return;const observer=new ResizeObserver(([entry])=>{
+  if(!entry)return;
   const {width,height}=entry.contentRect;
   if(width>0&&height>0)setSize({width,height});
  });observer.observe(host.current);return()=>observer.disconnect();},[]);

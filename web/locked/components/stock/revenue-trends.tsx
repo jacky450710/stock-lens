@@ -1,5 +1,6 @@
 import {useEffect,useState} from 'react';
 import {loadRevenueHistory} from '@/lib/revenue-history-client';
+import {isRequestAbort} from '@/lib/request-timeout';
 import {PeerPeReference} from './peer-pe-reference';
 import {ValuationMetrics} from './v2-fundamentals';
 
@@ -47,7 +48,7 @@ function RevenueList({rows,label}: {rows:RevenueRow[];label:string}){
 }
 export function RevenueHistoryCompletion({symbol}:{symbol:string}){
  const [progress,setProgress]=useState(''),[failure,setFailure]=useState('');
- useEffect(()=>{if(!symbol)return;const controller=new AbortController();setProgress('官方歷史營收讀取中…');setFailure('');void loadRevenueHistory(symbol,controller.signal,state=>{if(controller.signal.aborted)return;setProgress(`已取得 ${state.rows.length}／24 個月 · ${state.anchor}`);window.dispatchEvent(new CustomEvent('stock-lens-revenue-data',{detail:state}));}).then(state=>{if(!controller.signal.aborted&&!state.complete)setFailure(state.errors.map((e:any)=>e.month+': '+e.errorCode).join('；'));}).catch(e=>{if(!controller.signal.aborted)setFailure(e instanceof Error?e.message:'REVENUE_HISTORY_UNAVAILABLE');});return()=>controller.abort();},[symbol]);
+ useEffect(()=>{if(!symbol)return;const controller=new AbortController();setProgress('官方歷史營收讀取中…');setFailure('');void loadRevenueHistory(symbol,controller.signal,state=>{if(controller.signal.aborted)return;setProgress(`已取得 ${state.rows.length}／24 個月 · ${state.anchor}`);window.dispatchEvent(new CustomEvent('stock-lens-revenue-data',{detail:state}));}).then(state=>{if(!controller.signal.aborted&&state&&!state.complete)setFailure(state.errors.map((e:any)=>e.month+': '+e.errorCode).join('；'));}).catch(e=>{if(!controller.signal.aborted&&!isRequestAbort(e))setFailure(e instanceof Error?e.message:'REVENUE_HISTORY_UNAVAILABLE');});return()=>controller.abort();},[symbol]);
  return <div aria-live="polite"><small>{progress}</small>{failure&&<details><summary>營收尚缺月份／來源原因</summary><p>{failure}</p></details>}</div>;
 }
 export function ValuationRevenue({data,peerPe}:any){

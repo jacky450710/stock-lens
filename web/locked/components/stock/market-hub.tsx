@@ -12,6 +12,7 @@ import {AppErrorBoundary,loadWithChunkRecovery} from './app-error-boundary';
 import {ViewportDock} from './viewport-dock';
 import {stockQuery} from '@/lib/stock-client-cache';
 import {incompleteMarketData} from '@/lib/institutional-cache-policy';
+import {isRequestAbort} from '@/lib/request-timeout';
 
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import {
@@ -90,8 +91,8 @@ export function MarketHub({
         savedHeatmap = JSON.parse(
           localStorage.getItem("stock-lens-market-heatmap-v72-main-otc") || "null",
         );
-      if (savedHeatmap?.stocks?.length) setHeatmap(savedHeatmap);
-      if (saved?.rows?.length) {
+      if (Array.isArray(savedHeatmap?.stocks)&&savedHeatmap.stocks.length) setHeatmap(savedHeatmap);
+      if (Array.isArray(saved?.rows)&&saved.rows.length) {
         const merged = history?.historyComplete
           ? {
               ...saved,
@@ -144,11 +145,12 @@ export function MarketHub({
       saveSummary(j);
 
       return true;
-    } catch (e: any) {
+    } catch (e) {
+      if(isRequestAbort(e))return false;
       setError(
         flowRef.current
           ? "更新失敗，以下保留最近一次有效資料，請依資料日判讀。"
-          : e.message,
+          : e instanceof Error?e.message:'資料暫時無法取得',
       );
       return false;
     } finally {
@@ -206,13 +208,15 @@ export function MarketHub({
     if (refreshing) return;
     setRefreshing(true);
     void (async () => {
-      const stockRefresh = onRefreshStock?.();
+      const stockRefresh = onRefreshStock?.().catch(error=>{if(!isRequestAbort(error))setError('個股資料暫時無法更新。');});
       try {
         // Owner-authorized Source updates use the same bounded native controller.
         if(!memberNavigation)await requestNativeMarketUpdate(true);
         await Promise.all([load(true),loadHeatmap(true)]);
         if (tab === "waterfall") await refreshNasAnalytics(true);
         if (tab === "ranking") { await loadAnomalySnapshot(true); window.dispatchEvent(new Event("stock-lens-anomaly-updated")); }
+      } catch(error) {
+        if(!isRequestAbort(error))setError('市場資料暫時無法更新。');
       } finally {
         await stockRefresh;
         setRefreshing(false);
@@ -240,13 +244,13 @@ export function MarketHub({
     const begin = (e: TouchEvent) => {
       start =
         window.scrollY <= 5 &&
-        !(e.target as HTMLElement).closest("button,input,select,[role=slider]")
-          ? e.touches[0].clientY
+        !(e.target instanceof Element&&e.target.closest("button,input,select,[role=slider]"))
+          ? e.touches[0]?.clientY??null
           : null;
       delta = 0;
     };
     const move = (e: TouchEvent) => {
-      if (start === null) return;
+      if (start === null||!e.touches[0]) return;
       delta = e.touches[0].clientY - start;
       if (delta > 12 && window.scrollY <= 5) e.preventDefault();
     };
@@ -292,7 +296,7 @@ export function MarketHub({
       ? watch.filter((v) => v !== symbol)
       : [...watch, symbol];
     setWatch(next);
-    localStorage.setItem("stock-lens-watch", JSON.stringify(next));
+    try{localStorage.setItem("stock-lens-watch", JSON.stringify(next));}catch{}
   }
   useEffect(()=>{const handler=(event:Event)=>{if((event as CustomEvent).detail?.id===data?.id)toggle()};window.addEventListener('stock-lens-watch-toggle',handler);return()=>window.removeEventListener('stock-lens-watch-toggle',handler)},[data?.id,watch]);
   const sourceNotice=error?(<div className="hub-empty">

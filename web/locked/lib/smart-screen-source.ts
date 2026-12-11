@@ -59,9 +59,10 @@ export function smartScreenRead(screen:string,dates='',months='',window:5|21|60=
  if(screen==='premarket')return dashboardMemo(screen,60,()=>readNasPremarket(fresh),value=>!!value.report);
  if(screen==='premarket-live')return dashboardMemo(screen,90,refreshPremarket,value=>!!value.report&&(value.r2Available||value.report.updatedQuotes>0||!!value.report.night));
  if(screen==='benchmark')return dashboardMemo('benchmark:'+dates,180,async()=>{
- const {report}=await dashboardMemo('market-chips',120,()=>readMarketChips(),value=>!!value.report);
- const published=report?.indices?.TWSE;
- const official=published?.date===dates&&published.close>0&&Number.isFinite(published.change)&&published.close>published.change
-  ?{date:dates,close:published.close,changePercent:100*published.change/(published.close-published.change),source:'NAS R2 / TAIEX'}:null;
- return {asOf:dates,benchmark:await indexBenchmark(dates,official)};
+ const chips=await dashboardMemo('market-chips',120,()=>readMarketChips(),value=>!!value.report).catch(()=>null);
+ const report=chips?.report,published=report?.indices?.TWSE;
+ const official=published?.date===dates&&Number.isFinite(published.close)&&published.close>0
+  ?{date:dates,close:published.close,changePercent:Number.isFinite(published.change)&&published.close>published.change?100*published.change/(published.close-published.change):null}:null;
+ const history=Array.isArray(report?.indexDaily?.TWSE)?report.indexDaily.TWSE:[];
+ return {asOf:dates,benchmark:await indexBenchmark(dates,official,history)};
 },value=>!!value.benchmark);return screen==='financials'?smartScreenFinancials(financialMarket==='TPEx'?'TPEx':'TWSE',fresh):screen==='market'?readNasTodayMarket(fresh).then(market=>({snapshot:dashboardMarketSeed(market),index:market.index,asOf:market.dataDate})):screen==='daily'?readNasDailyTechnicals(fresh):screen==='minutes'?r2MinuteScreen(fresh,cursor,generation):screen==='history'?readR2ScreenHistory(window,fresh):screen==='technical'?smartScreenTechnical(dates):screen==='revenue-history'?smartScreenRevenue(months):smartScreenOverview();}

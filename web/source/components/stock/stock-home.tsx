@@ -70,6 +70,7 @@ import {sharedStockInstitutional} from '@/lib/shared-stock-institutional';
 import {useNasAnalytics} from '@/lib/nas-analytics-client';
 import {currentCanonicalBars,cachedCanonicalBars} from '@/lib/canonical-screen-history';
 import {readMarketSession,writeMarketSession} from '@/lib/market-session';
+import {isRequestAbort} from '@/lib/request-timeout';
 
 const fmt=(v:any,d=2)=>typeof v==='number'&&Number.isFinite(v)?v.toLocaleString('zh-TW',{maximumFractionDigits:d,minimumFractionDigits:d}):'—';
 const historyDate=(bars:any[]|null|undefined)=>Array.isArray(bars)?bars.at(-1)?.date||'':'';
@@ -102,11 +103,22 @@ function MemberBanner(){const mode=useCoreMode();return <div className="unlocked
 function Panel({title,tag,children,className=''}:any){return <section className={'panel '+className}><div className="panel-head"><h2>{title}</h2>{tag&&<span>{tag}</span>}</div>{children}</section>}
 function Lines({series,colors=['#b45309','#087f8c'],bars=false}:any){const valid=(v:any)=>typeof v==='number'&&Number.isFinite(v),vals=series.flat().filter(valid),lo=Math.min(0,...vals),hi=Math.max(0,...vals),y=(v:number)=>115-(v-lo)/(hi-lo||1)*100;return <svg className="mini-chart" viewBox="0 0 300 130" role="img" aria-label="指標歷史走勢">{[20,65,115].map(n=><line key={n} x1="0" x2="300" y1={n} y2={n} stroke="var(--mm-border)"/>)}{series.map((s:any[],j:number)=>{if(bars)return s.map((v,i)=>valid(v)?<rect key={i} x={i*300/s.length} y={Math.min(y(v),y(0))} width={Math.max(1,300/s.length-1)} height={Math.max(1,Math.abs(y(v)-y(0)))} fill={v>=0?'var(--mm-coral)':'var(--mm-mint)'}/>:null);let d='',drawing=false;for(let i=0;i<s.length;i++){if(!valid(s[i])){drawing=false;continue;}d+=(drawing?' L':' M')+i*300/Math.max(1,s.length-1)+','+y(s[i]);drawing=true;}return <path key={j} d={d} fill="none" stroke={colors[j]} strokeWidth="1.8"/>})}</svg>}
 export function StockHome({memberNavigation=false}:{memberNavigation?:boolean}){
- return <AppErrorBoundary label="Stock Lens" navigation={<MarketDock showAccount={memberNavigation}/>}>
-  <StockWorkspace memberNavigation={memberNavigation}/>
+ const [activeView,setActiveView]=useState('dashboard'),[recovery,setRecovery]=useState(0);
+ useEffect(()=>{const params=new URLSearchParams(location.search);const tab=params.get('from')||params.get('tab')||readMarketSession('active-tab','dashboard');if(['dashboard','today','waterfall','ranking','watch'].includes(tab))setActiveView(tab);},[memberNavigation]);
+ useEffect(()=>{writeMarketSession('active-tab',activeView);},[activeView]);
+ function chooseMarketTab(tab:string){
+  if(memberNavigation&&tab==='account'){location.assign('/account');return;}
+  setActiveView(tab);
+  const url=new URL(location.href);
+  url.searchParams.set('tab',tab);
+  for(const param of ['stock','from','detailTab'])url.searchParams.delete(param);
+  history.replaceState({tab},'',url);
+ }
+ return <AppErrorBoundary label="Stock Lens" resetKey={`${activeView}:${recovery}`} navigation={<MarketDock tab={activeView} showAccount={memberNavigation} onChoose={tab=>{chooseMarketTab(tab);setRecovery(value=>value+1);}}/>}>
+  <StockWorkspace memberNavigation={memberNavigation} activeView={activeView} setActiveView={setActiveView} chooseMarketTab={chooseMarketTab}/>
  </AppErrorBoundary>;
 }
-function StockWorkspace({memberNavigation}:{memberNavigation:boolean}){const [input,setInput]=useState('2383'),[sourceData,setData]=useState<any>(null),[busy,setBusy]=useState(false),[refreshingStock,setRefreshingStock]=useState(false),[refreshMessage,setRefreshMessage]=useState(''),[error,setError]=useState(''),[hoverIndex,setHoverIndex]=useState<number|null>(null),[activeView,setActiveView]=useState('dashboard');
+function StockWorkspace({memberNavigation,activeView,setActiveView,chooseMarketTab}:{memberNavigation:boolean;activeView:string;setActiveView:(tab:string)=>void;chooseMarketTab:(tab:string)=>void}){const [input,setInput]=useState('2383'),[sourceData,setData]=useState<any>(null),[busy,setBusy]=useState(false),[refreshingStock,setRefreshingStock]=useState(false),[refreshMessage,setRefreshMessage]=useState(''),[error,setError]=useState(''),[hoverIndex,setHoverIndex]=useState<number|null>(null);
  const nasAnalytics=useNasAnalytics();
  useEffect(()=>()=>setDetailPriority(''),[]);
  const clientScope=useId(),requestScope=memberNavigation?'private:'+clientScope:'public';
@@ -117,7 +129,6 @@ function StockWorkspace({memberNavigation}:{memberNavigation:boolean}){const [in
  useEffect(()=>{const receive=(event:Event)=>{const incoming=(event as CustomEvent).detail;if(!incoming||!Array.isArray(incoming.days)||!Array.isArray(incoming.calendarDates))return;setData((previous:any)=>previous?applyInstitutionalContinuation(previous,incoming):previous);};window.addEventListener('stock-lens-institutional-data',receive);return()=>window.removeEventListener('stock-lens-institutional-data',receive);},[]);
 
 
- useEffect(()=>{const params=new URLSearchParams(location.search);const tab=params.get('from')||params.get('tab')||readMarketSession('active-tab','dashboard');if(tab&&['dashboard','today','waterfall','ranking','watch'].includes(tab))setActiveView(tab)},[memberNavigation]);
  const [detailOpen,setDetailOpen]=useState(false),[selectedId,setSelectedId]=useState('');
  const [held,setHeld]=useState(false);
  useEffect(()=>setHeld(false),[selectedId,detailOpen]);
@@ -175,7 +186,7 @@ function StockWorkspace({memberNavigation}:{memberNavigation:boolean}){const [in
     apply(value);
     if(value.generationId)void financialScreenDisk(scope,{generationId:value.generationId,readAt:Date.now(),
      financialReport:value.financialReport,revenueHistory:value.revenueHistory,companyProfile:value.companyProfile,cashFlow:value.cashFlow});
-   }catch{apply({});}
+   }catch(error){if(!controller.signal.aborted&&!isRequestAbort(error))apply({});}
   })();
   return()=>{active=false;controller.abort();};
  },[detailSymbol,financialMarket,requestScope,busy,refreshingStock]);
@@ -219,8 +230,8 @@ function StockWorkspace({memberNavigation}:{memberNavigation:boolean}){const [in
       }
       return {...old,...fields,datasets:{...old.datasets,...added}};
      });
-    }catch{
-     if(active){secondaryLoaded.current.add(dataset);setDetailsError(old=>old.includes(dataset)?old:[...old,dataset]);}
+    }catch(error){
+     if(active&&!controller.signal.aborted&&!isRequestAbort(error)){secondaryLoaded.current.add(dataset);setDetailsError(old=>old.includes(dataset)?old:[...old,dataset]);}
     }
    }
   }
@@ -242,7 +253,7 @@ function StockWorkspace({memberNavigation}:{memberNavigation:boolean}){const [in
       datasets:{...old.datasets,revenue:{value:state,dataDate:state.anchor,status:state.complete?'ready':'partial'}}}:old);
     },fetch,sourceData.revenueHistory||[]);
     if(active){revenueCompleted.current=detailSymbol;if(!result?.rows.length)setDetailsError(old=>old.includes('revenue')?old:[...old,'revenue']);}
-   }catch{if(active){revenueCompleted.current=detailSymbol;setDetailsError(old=>old.includes('revenue')?old:[...old,'revenue']);}}
+   }catch(error){if(active&&!controller.signal.aborted&&!isRequestAbort(error)){revenueCompleted.current=detailSymbol;setDetailsError(old=>old.includes('revenue')?old:[...old,'revenue']);}}
   }
   void loadRevenue();
   return()=>{active=false;controller.abort();};
@@ -252,8 +263,7 @@ function StockWorkspace({memberNavigation}:{memberNavigation:boolean}){const [in
  const [stockPool,setStockPool]=useState<{symbols:string[];source:string}>({symbols:[],source:''});
  const detailShowing=useRef(detailOpen);detailShowing.current=detailOpen;
  const activeViewRef=useRef(activeView);activeViewRef.current=activeView;
- useEffect(()=>{writeMarketSession('active-tab',activeView);},[activeView]);
- useEffect(()=>{const sync=()=>setStockPool(readMarketSession('stock-pool',{symbols:[],source:''}));sync();window.addEventListener('stock-lens-stock-pool',sync);return()=>window.removeEventListener('stock-lens-stock-pool',sync);},[]);
+ useEffect(()=>{const sync=()=>{const saved=readMarketSession('stock-pool',{symbols:[],source:''});setStockPool({symbols:Array.isArray(saved.symbols)?saved.symbols.filter(symbol=>typeof symbol==='string'&&isStockSymbol(symbol)):[],source:typeof saved.source==='string'?saved.source:''});};sync();window.addEventListener('stock-lens-stock-pool',sync);return()=>window.removeEventListener('stock-lens-stock-pool',sync);},[]);
  function cancelStockRead(){
   requestSequence.current++;
   stockRequest.current?.abort();
@@ -375,6 +385,7 @@ function StockWorkspace({memberNavigation}:{memberNavigation:boolean}){const [in
  useEffect(()=>{setIntraday(null);setIntraday15(null);setIntradayError('');},[selectedId]);
  const lastIntradayRefresh=useRef(0);
  const activeIntraday=timeframe==='minute15'?intraday15:intraday;
+ const intradayBars=useMemo(()=>(Array.isArray(activeIntraday?.bars)?activeIntraday.bars:[]).filter((bar:any)=>typeof bar?.startTime==='string'&&[bar.open,bar.high,bar.low,bar.close].every(Number.isFinite)),[activeIntraday?.bars]);
  useEffect(()=>{
   if(!detailOpen||!selectedId||!(isIntraday&&detailTab==='technical'||detailTab==='decision'))return;
   const interval=detailTab==='decision'||timeframe==='minute15'?15:60;
@@ -388,8 +399,8 @@ function StockWorkspace({memberNavigation}:{memberNavigation:boolean}){const [in
    if(controller.signal.aborted)return;
    const value=await requestIntraday(selectedId,interval,force,assign,controller.signal,true);
    assign(value);
-   if(!controller.signal.aborted&&force&&value.refreshFailed)setIntradayError(intradayErrorMessage(value)+' 保留最近有效資料。');
-  })().catch(e=>{if(!controller.signal.aborted)setIntradayError(intradayErrorMessage(e));})
+   if(!controller.signal.aborted&&force&&value?.refreshFailed)setIntradayError(intradayErrorMessage(value)+' 保留最近有效資料。');
+  })().catch(e=>{if(!controller.signal.aborted&&!isRequestAbort(e))setIntradayError(intradayErrorMessage(e));})
   .finally(()=>{if(!controller.signal.aborted)setIntradayBusy(false);});
   return()=>controller.abort();
  },[detailOpen,selectedId,timeframe,detailTab,intradayRefresh]);
@@ -398,9 +409,9 @@ function StockWorkspace({memberNavigation}:{memberNavigation:boolean}){const [in
  const adjustedState=adjustedHistoryState(sourceData?.id===selectedId?sourceData:{id:selectedId},historyData);
  const resolved=useMemo(()=>{
   const primary=sourceData?.id===selectedId?sourceData:null;
-  const row=nasAnalytics.snapshot?.quotes.find(q=>q.symbol===selectedId),cachedQuote=nasStockQuote(row,nasAnalytics.snapshot?.generatedAt);
+  const row=nasAnalytics.snapshot?.quotes.find(q=>q?.symbol===selectedId),cachedQuote=nasStockQuote(row,nasAnalytics.snapshot?.generatedAt);
   const history=historyData?.symbol===selectedId&&(!publishedGeneration||historyData.dailyGeneration===publishedGeneration)?historyData:null;
-  const stock=nasAnalytics.stocks.find(s=>s.symbol===selectedId);
+  const stock=nasAnalytics.stocks.find(s=>s?.symbol===selectedId);
   const currentSource=primary&&history?.dailyGeneration&&history.dailyGeneration!==primary.dailyGeneration?
    {...primary,bars:[],adjustedBars:null,datasets:{...primary.datasets,rawPrice:undefined,adjustedPrice:undefined}}:primary;
   const seed=currentSource||((cachedQuote||history?.raw?.length)?{id:selectedId,name:row?.name||stock?.name||selectedId,
@@ -412,15 +423,15 @@ function StockWorkspace({memberNavigation}:{memberNavigation:boolean}){const [in
  const peerPe=resolved?.peerPe||null;
  const assessment=useMemo(()=>needsAssessment?premiumAssessment(resolved,peerPe):undefined,[resolved,peerPe,needsAssessment]);
  const liveSeries=useMemo(()=>provisionalSeries(resolved?.bars||[],resolved?.quote),[resolved]);
- const view=useMemo(()=>{if(isIntraday){if(!activeIntraday?.bars?.length||activeIntraday.symbol!==selectedId||(activeIntraday.intervalMinutes===15)!==(timeframe==='minute15'))return null;return {bars:activeIntraday.bars,analysis:intradayTechnical(activeIntraday.bars,selectedId,timeframe==='minute15'?15:60)};}if(!resolved)return null;const overlay=liveSeries.provisional?{...resolved,bars:liveSeries.bars}:resolved;const history={raw:liveSeries.bars,adjusted:resolved.adjustedBars,adjustmentVersion:resolved.adjustmentVersion};return stockChartView(overlay,history,timeframe,priceMode)},[resolved,timeframe,priceMode,liveSeries,activeIntraday,selectedId]);
+ const view=useMemo(()=>{if(isIntraday){if(!intradayBars.length||activeIntraday?.symbol!==selectedId||(activeIntraday.intervalMinutes===15)!==(timeframe==='minute15'))return null;return {bars:intradayBars,analysis:intradayTechnical(intradayBars,selectedId,timeframe==='minute15'?15:60)};}if(!resolved)return null;const overlay=liveSeries.provisional?{...resolved,bars:liveSeries.bars}:resolved;const history={raw:liveSeries.bars,adjusted:resolved.adjustedBars,adjustmentVersion:resolved.adjustmentVersion};return stockChartView(overlay,history,timeframe,priceMode)},[resolved,timeframe,priceMode,liveSeries,activeIntraday,selectedId,intradayBars]);
  const officialRange=[historyData?.symbol===selectedId?historyData.recentOfficialRange:null,resolved?.recentOfficialRange].find(range=>range&&range.count===resolved?.bars?.length&&range.from===resolved?.bars?.[0]?.date&&range.through===resolved?.bars?.at(-1)?.date&&resolved.bars.at(-1)?.source==='TWSE 官方月成交行情');
- const currentQuote=resolved?.quote,daily=resolved?.daily,technicalDate=isIntraday?activeIntraday?.bars?.at(-1)?.startTime?chartTimeLabel(activeIntraday.bars.at(-1).startTime):null:view?.analysis?.indicatorInputDate||view?.bars?.at(-1)?.date||null;
+ const currentQuote=resolved?.quote,daily=resolved?.daily,technicalDate=isIntraday?intradayBars.at(-1)?.startTime?chartTimeLabel(intradayBars.at(-1).startTime):null:view?.analysis?.indicatorInputDate||view?.bars?.at(-1)?.date||null;
  const dateQuote=currentQuote||(sourceData?.id===selectedId?sourceData.latestOfficialQuote:null);
  const ruleBars=resolved?.bars,rulePrice=dateQuote?.hasTrade===false?undefined:dateQuote?.price,ruleDate=dateQuote?.tradeDate;
  const ruleResult=useMemo(()=>detailOpen?stockRuleDiagnosis(ruleBars||[],selectedId,
   rulePrice!=null&&ruleDate?{price:rulePrice,date:ruleDate}:undefined):null,[detailOpen,ruleBars,selectedId,rulePrice,ruleDate]);
  const storedLast=resolved?.bars?.at(-1),previousDate=dateQuote?(dateQuote.previousTradeDate||null):(storedLast?.previousTradeDate||null),previousValue=dateQuote?dateQuote.previous:storedLast?.previousClose;
- const comparableVolume=!!(dateQuote?.canonical&&storedLast?.date===dateQuote.tradeDate&&Number.isSafeInteger(storedLast.volume)&&Number.isSafeInteger(dateQuote.volume));
+ const comparableVolume=!!(dateQuote?.canonical&&storedLast&&storedLast.date===dateQuote.tradeDate&&Number.isSafeInteger(storedLast.volume)&&Number.isSafeInteger(dateQuote.volume));
  const hasVolumeMismatch=comparableVolume&&storedLast.volume!==dateQuote.volume;
  const historyTargetDate=(dateQuote?.canonical?dateQuote.tradeDate:null)||publishedRow?.date||nasAnalytics.snapshot?.quoteDate||'';
  const historySourceDate=resolved?.historySourceDate||'';
@@ -471,17 +482,17 @@ function StockWorkspace({memberNavigation}:{memberNavigation:boolean}){const [in
    rememberStock(j,memberNavigation);
    setData((old:any)=>{
     if(old?.id!==id)return j;
-    const oldDate=old.latestQuoteDate||old.latestOfficialQuote?.tradeDate||old.priceDataDate||old.bars?.at(-1)?.date||'';
-    const date=j.latestQuoteDate||j.latestOfficialQuote?.tradeDate||j.priceDataDate||j.bars?.at(-1)?.date||'';
+    const oldDate=old.latestQuoteDate||old.latestOfficialQuote?.tradeDate||old.priceDataDate||historyDate(old.bars);
+    const date=j.latestQuoteDate||j.latestOfficialQuote?.tradeDate||j.priceDataDate||historyDate(j.bars);
     if(oldDate>date)return j.analysisReceipt?{...old,analysisReceipt:j.analysisReceipt}:old;
     if(j.dailyGeneration&&old.dailyGeneration!==j.dailyGeneration)return {...j,analysisReceipt:j.analysisReceipt||old.analysisReceipt};
     if(old.bars?.length&&!j.bars?.length)return {...old,analysisReceipt:j.analysisReceipt||old.analysisReceipt,dailyTechnical:j.dailyTechnical||old.dailyTechnical,quote:j.quote,latestOfficialQuote:j.latestOfficialQuote};
     return {...old,...j,analysisReceipt:j.analysisReceipt||old.analysisReceipt,datasets:{...old.datasets,...j.datasets}};
    });
    if(force){secondaryLoaded.current.clear();revenueCompleted.current='';setDetailsError([]);}
-   if(force)setRefreshMessage('資料截至 '+(j.latestQuoteDate||j.priceDataDate||j.bars?.at(-1)?.date));
+   if(force){const date=j.latestQuoteDate||j.priceDataDate||historyDate(j.bars);setRefreshMessage(date?'資料截至 '+date:'');}
   }catch(e){
-   if(!signal.aborted&&sequence===requestSequence.current){
+   if(!signal.aborted&&!isRequestAbort(e)&&sequence===requestSequence.current){
     const message=e instanceof Error?e.message:'資料暫時無法取得';
     if(force){setRefreshMessage('更新失敗 · '+message);if(!hasVisibleQuote)setError(message);}
     else setError(message);
@@ -514,8 +525,8 @@ function StockWorkspace({memberNavigation}:{memberNavigation:boolean}){const [in
  ];
  const technicalProvisional=isIntraday?view?.bars.at(-1)?.provisional:priceMode==='raw'&&liveSeries.provisional;
  const technicalTag=technicalProvisional?'盤中暫估 · '+technicalDate:modeLabel+' · '+technicalDate;
- return <main className={"premium-preview premium-main premium-production"+(detailOpen?" stock-detail-compact":"")}><header><a className="brand" href="/"><span className="brand-icon"><Activity size={22}/></span><b>股析<span>STOCK LENS</span><small className="by-jacky">By Jacky</small></b></a><div className="premium-header-actions"><InstallApp/><PremiumThemeToggle/></div><div className="top-right">台灣市場 <span className="divider">/</span> 個股研究工作台</div></header><div className="unlocked-banner"><span>Stock Lens Premium</span>{memberNavigation?<MemberBanner/>:<span>獨立預覽 · 免登入</span>}</div>{!detailOpen&&(activeView==='today'||activeView==='waterfall')?<div className="market-tab-search"><StockSearch compact busy={busy} onSearch={openStock}/></div>:(activeView!=='dashboard'&&activeView!=='ranking'||detailOpen)&&<><div className="toolbar"><div><div className="eyebrow">MARKET INTELLIGENCE</div><h1>Stock Lens<span> Premium</span></h1></div><StockSearch busy={busy} onSearch={openStock}/></div><div className="context"><span>日線分析 <i>・</i> 上市／上櫃</span><div className="quick">快速查詢 {['2383','2330','2317','0050'].map(id=><button key={id} disabled={busy} onClick={()=>openStock(id)}>{id}</button>)}</div></div></>}<MarketHub memberNavigation={memberNavigation} onRefreshStock={data?()=>load(data.id,true):undefined} data={sourceData} activeTab={activeView} detailOpen={detailOpen} onTabChange={tab=>{cancelStockRead();cancelHistoryRead();setDetailPriority('');if(memberNavigation&&tab==='account'){location.assign('/account');return}setDetailOpen(false);setActiveView(tab);writeMarketSession('active-tab',tab);const u=new URL(location.href);u.searchParams.set('tab',tab);u.searchParams.delete('stock');u.searchParams.delete('from');history.replaceState({tab},'',u)}} onAnalyze={openStock}/>
- {detailOpen&&<>
+ return <main className={"premium-preview premium-main premium-production"+(detailOpen?" stock-detail-compact":"")}><header><a className="brand" href="/"><span className="brand-icon"><Activity size={22}/></span><b>股析<span>STOCK LENS</span><small className="by-jacky">By Jacky</small></b></a><div className="premium-header-actions"><InstallApp/><PremiumThemeToggle/></div><div className="top-right">台灣市場 <span className="divider">/</span> 個股研究工作台</div></header><div className="unlocked-banner"><span>Stock Lens Premium</span>{memberNavigation?<MemberBanner/>:<span>獨立預覽 · 免登入</span>}</div>{!detailOpen&&(activeView==='today'||activeView==='waterfall')?<div className="market-tab-search"><StockSearch compact busy={busy} onSearch={openStock}/></div>:(activeView!=='dashboard'&&activeView!=='ranking'||detailOpen)&&<><div className="toolbar"><div><div className="eyebrow">MARKET INTELLIGENCE</div><h1>Stock Lens<span> Premium</span></h1></div><StockSearch busy={busy} onSearch={openStock}/></div><div className="context"><span>日線分析 <i>・</i> 上市／上櫃</span><div className="quick">快速查詢 {['2383','2330','2317','0050'].map(id=><button key={id} disabled={busy} onClick={()=>openStock(id)}>{id}</button>)}</div></div></>}<MarketHub memberNavigation={memberNavigation} onRefreshStock={data?()=>load(data.id,true):undefined} data={sourceData} activeTab={activeView} detailOpen={detailOpen} onTabChange={tab=>{cancelStockRead();cancelHistoryRead();setDetailPriority('');setDetailOpen(false);chooseMarketTab(tab);}} onAnalyze={openStock}/>
+ {detailOpen&&<AppErrorBoundary label="個股分析" resetKey={`${selectedId}:${detailTab}`}>
  {<div id="stock-analysis-start" className="context stock-detail-safe-top" style={{scrollMarginTop:16}}><button onClick={returnToMarket}>← 返回{activeView==='ranking'?'籌碼排行榜':activeView==='watch'?'自選':activeView==='dashboard'?'今日':activeView==='today'?'熱力圖':'原頁面'}</button>{stockPool.symbols.includes(selectedId)&&<div className="stock-pool-nav" aria-label="股池快速切換"><button aria-label="股池上一檔" disabled={stockPool.symbols.indexOf(selectedId)<=0} onClick={()=>openStock(stockPool.symbols[stockPool.symbols.indexOf(selectedId)-1])}>‹</button><span>{stockPool.symbols.indexOf(selectedId)+1} / {stockPool.symbols.length}</span><button aria-label="股池下一檔" disabled={stockPool.symbols.indexOf(selectedId)>=stockPool.symbols.length-1} onClick={()=>openStock(stockPool.symbols[stockPool.symbols.indexOf(selectedId)+1])}>›</button></div>}<b>{chineseStockName(data?.id||selectedId,data?.name)} 個股分析</b></div>}
  {hasVisibleQuote&&<div className="stock-data-tools"><span>行情 {dateQuote?.tradeDate||storedLast?.date}{storedLast?.date?' · 歷史至 '+storedLast.date:''}</span><button disabled={refreshingStock||busy} onClick={()=>load(selectedId,true)}>{refreshingStock?'讀取中…':'↻ 重新讀取'}</button></div>}
  {refreshMessage&&<p className="stock-data-status" role="status">{refreshMessage}</p>}
@@ -578,6 +589,6 @@ function StockWorkspace({memberNavigation}:{memberNavigation:boolean}){const [in
  <StockEarningsCall symbol={selectedId} active={detailTab==='fundamentals'}/>
  <StockNewsVerification symbol={selectedId} active={detailTab==='fundamentals'}/>
  <StockNewsPanel key={detailSymbol} symbol={detailSymbol} active={detailTab==='fundamentals'} data={resolved?.newsSnapshot}/></>}</div></>}
- </>}
+ </AppErrorBoundary>}
  <footer className="stock-disclaimer">研究參考，不構成投資建議。</footer></main>
 }

@@ -3,6 +3,10 @@
 
 .industry-ranking{font-variant-numeric:tabular-nums;color:var(--mm-text,var(--foreground))}
 .industry-ranking-meta{margin:8px 2px;color:var(--mm-secondary,var(--muted-foreground));font-size:12px;font-variant-numeric:tabular-nums}
+.industry-ranking-scroll-hint{display:none;margin-inline-start:8px}
+@media(max-width:680px){.industry-ranking-scroll-hint{display:inline}}
+.industry-ranking-more{display:flex;align-items:center;justify-content:center;gap:6px;width:100%;min-height:36px;margin-top:8px;border:1px solid var(--mm-border,var(--border));border-radius:9px;background:var(--mm-raised,var(--card));font-size:13px;color:var(--mm-text,var(--foreground))}
+.industry-ranking-more[aria-expanded=true] svg{transform:rotate(180deg)}
 .industry-ranking-scroll{container-type:inline-size;overflow-x:auto;overscroll-behavior-inline:contain;max-width:100%;border:1px solid var(--mm-border,var(--border));border-radius:10px}
 .industry-ranking-table{width:100%;min-width:600px;table-layout:fixed;border-collapse:separate;border-spacing:0;font-size:13px;line-height:1.35}
 .industry-ranking-table th,.industry-ranking-table td{padding:7px 10px;text-align:right;vertical-align:middle;border-bottom:1px solid var(--mm-border,var(--border))}

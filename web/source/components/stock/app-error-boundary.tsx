@@ -1,7 +1,7 @@
 'use client';
 import {Component,type ReactNode} from 'react';
 
-type Props={label:string;children:ReactNode;navigation?:ReactNode};
+type Props={label:string;children:ReactNode;navigation?:ReactNode;resetKey?:string};
 const recoveryKey='stock-lens:chunk-reloaded';
 
 export function isChunkLoadError(error:unknown){
@@ -34,6 +34,10 @@ export class AppErrorBoundary extends Component<Props,{failure:'chunk'|'render'|
 
  componentDidCatch(error:Error){reloadMissingChunk(error);}
 
+ componentDidUpdate(previous:Props){
+  if(this.state.failure&&previous.resetKey!==this.props.resetKey)this.setState({failure:null});
+ }
+
  private onPreloadError=(event:Event)=>{
   reloadMissingChunk((event as Event&{payload?:unknown}).payload);
  };
@@ -57,7 +61,7 @@ export class AppErrorBoundary extends Component<Props,{failure:'chunk'|'render'|
    <section className="panel app-error-recovery" role="alert" aria-label={this.props.label+'載入異常'}>
     <h2>{this.props.label}暫時無法顯示</h2>
     <p>{failure==='chunk'?'畫面所需的程式檔未能載入。':'畫面元件未能完成顯示。'}</p>
-    <button type="button" onClick={()=>window.location.reload()}>重新載入</button>
+    <button type="button" onClick={()=>failure==='chunk'?window.location.reload():this.setState({failure:null})}>重新載入</button>
    </section>
    {this.props.navigation}
   </>;

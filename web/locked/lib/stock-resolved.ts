@@ -127,7 +127,15 @@ export function resolveStockData(input:any,overrides:{history?:any;news?:any;quo
   total:numberOrNull(r.total??r.totalInstitutional)})).sort((a,b)=>String(a.date).localeCompare(String(b.date))));
  const days=(ds.institutional?.value?.generationId?normalized[0]:
   normalized.sort((a,b)=>String(b.at(-1)?.date||'').localeCompare(String(a.at(-1)?.date||''))||b.length-a.length)[0])||[];
- const flow=data.flowAnalysis||ds.institutional?.value?.flowAnalysis;
+ const savedFlow=data.flowAnalysis||ds.institutional?.value?.flowAnalysis;
+ const flow=savedFlow&&typeof savedFlow==='object'?{
+  ...savedFlow,
+  displayDate:typeof savedFlow.displayDate==='string'?savedFlow.displayDate:null,
+  pct:numberOrNull(savedFlow.pct),net:numberOrNull(savedFlow.net),ratio:numberOrNull(savedFlow.ratio),rolling:numberOrNull(savedFlow.rolling),
+  investors:list(savedFlow.investors).filter(Boolean),latestInvestors:list(savedFlow.latestInvestors).filter(Boolean),
+  rollingInvestors:list(savedFlow.rollingInvestors).filter(Boolean),historyDates:list(savedFlow.historyDates).filter((date:unknown)=>typeof date==='string'),
+  institutionalPeriods:list(savedFlow.institutionalPeriods).filter(Boolean).map((period:any)=>({...period,investors:list(period.investors).filter(Boolean)})),
+ }:null;
  // Rendered legacy FlowPanel is a dated, share-unit source too. Never invent missing groups.
  if(!days.length&&validDate(flow?.displayDate)&&flow.displayDate<=latestCompletedDate()){
   const net=(label:string)=>numberOrNull(flow.investors?.find((r:any)=>r.label===label)?.net);
