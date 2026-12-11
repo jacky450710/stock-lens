@@ -32,9 +32,9 @@ type VideosBySlot=Record<Slot,Clip[]>;
 
 export const list=<T,>(value:T[]|null|undefined)=>Array.isArray(value)?value.filter(item=>item!=null):[];
 export const isVideoId=(id:unknown):id is string=>typeof id==='string'&&/^[A-Za-z0-9_-]{11}$/.test(id);
-export function analystName(value:unknown){
- const name=typeof value==='string'?value.trim():'';
- return name&&!['發言人未核實','—','待核實'].includes(name)?name:undefined;
+export function reportText(value:unknown){
+ const text=typeof value==='string'?value.trim():'';
+ return text&&!['發言人未核實','—','待核實','未核實'].includes(text)?text:undefined;
 }
 
 function uniqueVideos(report?:Report){
@@ -60,15 +60,14 @@ export function videosBySlot(publication:Publication):VideosBySlot{
 }
 
 const priorities:Record<Stance,number>={recommend:3,bullish:2,bearish:2,watch:2,neutral:1,mention:0,unverified:0};
-const hasQuote=(value:unknown)=>typeof value==='string'&&!!value.trim()&&!['—','待核實'].includes(value.trim());
-const priority=(claim:Claim)=>Math.max(priorities[claim.stance]||0,hasQuote(claim.reason?.quote)?1:0);
+const priority=(claim:Claim)=>Math.max(priorities[claim.stance]||0,reportText(claim.reason?.quote)?1:0);
 
 function featuredClaims(claims:Clip['claims']){
  const distinct=new Map<string,Claim>();
  for(const claim of list(claims)){
-  if(typeof claim.symbol!=='string'||!isStockSymbol(claim.symbol)||!hasQuote(claim.quote)||
+  if(typeof claim.symbol!=='string'||!isStockSymbol(claim.symbol)||!reportText(claim.quote)||
    !Number.isFinite(claim.timestamp)||claim.timestamp<0)continue;
-  const key=JSON.stringify([claim.symbol,claim.stance,analystName(claim.analyst),claim.quote.trim().replace(/\s+/g,' ')]);
+  const key=JSON.stringify([claim.symbol,claim.stance,reportText(claim.analyst),claim.quote.trim().replace(/\s+/g,' ')]);
   const previous=distinct.get(key);
   if(!previous||priority(claim)>priority(previous))distinct.set(key,claim);
  }
@@ -135,7 +134,7 @@ export function curateYoutubeReport(publication:Publication,windows:VideosBySlot
  for(const [symbol,group] of evidence){
   if(slot==='2300'&&group.videos.size<2&&group.periods.size<2)continue;
   const recommendations=group.opinions.filter(claim=>claim.stance==='recommend');
-  const recommendedBy=[...new Set(recommendations.map(claim=>analystName(claim.analyst)).filter(name=>name!==undefined))];
+  const recommendedBy=[...new Set(recommendations.map(claim=>reportText(claim.analyst)).filter(name=>name!==undefined))];
   const details=metadata.get(symbol);
   focus.push({symbol,name:details?.name,industry:details?.industry,market:details?.market,
    official:details?.official,consensus:slot==='2300'?details?.consensus:undefined,divergence:slot==='2300'?details?.divergence:undefined,

@@ -342,6 +342,7 @@
     "lib/yahoo-published-intraday.ts",
     "lib/yahoo-valuation-read.ts",
     "lib/youtube-analysis-focus.ts",
+    "lib/youtube-analysis-market.ts",
     "preview/midnight-f1.tsx",
     "preview/midnight-pe.tsx",
     "preview/midnight-tokens.css",
