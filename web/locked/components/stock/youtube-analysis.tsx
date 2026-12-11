@@ -13,7 +13,7 @@ import './youtube-analysis.css';
 
 type PublicationState={state:'ready';publication:Publication}|{state:'loading'|'empty'|'error'};
 const slots=[...chronologicalSlots].reverse();
-const labels:Record<Slot,string>={'2300':'23:00 選股總結','1900':'19:00 晚間速報','1700':'17:00 首發版'};
+const labels:Record<Slot,string>={'2300':'23:10 選股總結','1900':'19:10 晚間速報','1700':'17:30 首發版'};
 const states={complete:'已完成',partial:'已發布・部分資料',rebuilt:'依原時段重建'};
 const dateTime=new Intl.DateTimeFormat('zh-TW',{timeZone:'Asia/Taipei',dateStyle:'short',timeStyle:'medium',hourCycle:'h23'});
 const indexNumber=new Intl.NumberFormat('zh-TW',{minimumFractionDigits:2,maximumFractionDigits:2});
