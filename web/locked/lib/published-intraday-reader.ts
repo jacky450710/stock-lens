@@ -4,7 +4,6 @@ import {isListedEtfPriceSymbol} from './official-price-history';
 import {latestCompletedDate} from './data-integrity';
 import {intradayLiveEnabled} from './intraday-live-gate';
 // Read-only intraday: licensed Fugle when configured, validated Yahoo aggregation otherwise; no D1 writes.
-// @ts-expect-error Hosting supplies Workers runtime bindings.
 import {env} from 'cloudflare:workers';
 import {assertIntradayPublication,completedHourBars,mergeResonanceHour} from './intraday-candles';
 import {requestFugleCandles,fugleCacheFresh,type Fugle60mSnapshot} from './fugle-60m';

@@ -48,7 +48,7 @@ export async function readDashboardRoot(read:(path:string)=>Promise<Uint8Array>)
  throw last||Error('DASHBOARD_NO_VERIFIED_GENERATION');
 }
 async function openRoot(read:(path:string)=>Promise<Uint8Array>){
- const root=await readDashboardRoot(read),generation=root.snapshot.generationId,prior=roots.get(generation);
+ const root:Root=await readDashboardRoot(read),generation=root.snapshot.generationId,prior=roots.get(generation);
  roots.set(generation,root);
  while(roots.size>2)roots.delete(roots.keys().next().value!);
  root.edgeAt=prior?.edgeAt;

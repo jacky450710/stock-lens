@@ -103,16 +103,7 @@ export function SmartStockScreener({onPick,strategyMode=false,watch=[],onToggleW
   }
   return revenueScreenMetrics(all,revenues);
  },[base,dayMetrics,canonical,currentDaily,financials,revenues]);
- // Keep a complete previous-session R2 comparison when today's quote is ahead.
- // Do not copy its averages into today's metrics for other conditions.
- const strengthMetrics=useMemo(()=>{
-  if(!relativeSelected||!currentDaily)return metrics;
-  const records={...metrics};
-  for(const [key,row] of Object.entries(currentDaily.records)){
-   if(!strengthPosition(records[key]??{})&&strengthPosition(row))records[key]=row;
-  }
-  return records;
- },[relativeSelected,metrics,currentDaily]);
+ const strengthMetrics=metrics;
  const comparisonKey=useMemo(()=>relativeSelected?relativeStrengthDates(strengthMetrics,targetDate,
   data.snapshot?.calendar??[],data.snapshot?.quotes??[]).join(','):'',[relativeSelected,strengthMetrics,targetDate,data.snapshot?.calendar,data.snapshot?.quotes]);
  const [indexDone,setIndexDone]=useState('');
@@ -165,7 +156,7 @@ export function SmartStockScreener({onPick,strategyMode=false,watch=[],onToggleW
  const historyTarget=technical.some(c=>c==='macdTurn'||c==='macdBull')?60:21;
  const historyKey=requestKey+':'+historyTarget;
  const missingDaily=needTech?facts.filter(row=>technical.some(c=>c==='relativeStrength'
-  ? !strengthPosition(strengthMetrics[row.market+':'+row.symbol]??{})||!!benchmark&&row.truth.relativeStrength===undefined
+  ? !strengthPosition(strengthMetrics[row.market+':'+row.symbol]??{})||row.truth.ma20===undefined||!!benchmark&&row.truth.relativeStrength===undefined
   :row.truth[c]===undefined)).map(row=>row.market+':'+row.symbol):[];
  const historyPending=!!missingDaily.length&&dailyChecked===requestKey&&historyChecked!==historyKey;
   useEffect(()=>{if(strategyMode||!ready||!generation||!historyPending||detailPriority)return;const controller=backgroundController();let canceled=false;if(historyLoaded.current.generation!==generation||historyLoaded.current.retry!==retry)historyLoaded.current={generation,window:0,retry};void(async()=>{try{for(const window of [historyTarget]){if(historyLoaded.current.window>=window)continue;const query=new URLSearchParams({screen:'history',window:String(window),...(retry?{refresh:'1'}:{})}),value=await withRequestTimeout(24000,signal=>fetch('/api/today-dashboard?'+query,{cache:'no-store',signal}).then(readApiJson),controller.signal);if(canceled)return;historyLoaded.current={generation,window,retry};

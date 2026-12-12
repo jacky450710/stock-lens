@@ -52,7 +52,7 @@ export function readStockGrowthValuation(symbol:string,market:'上市'|'上櫃',
   ]);
   const report=published?.financialReport??null,quote=daily?.quote;
   const close=quote?.canonical&&quote.hasTrade!==false&&quote.tradeDate<=through?{date:quote.tradeDate,price:quote.price}:null;
-  const bars=(daily?.bars||[]).filter(row=>row.volumeBasis==='official');
+  const bars=(daily?.bars||[]).filter((row:{volumeBasis:string})=>row.volumeBasis==='official');
   const closes=report?await readNasQuarterClosingPrices(symbol,code,through,report.period,bars).catch(()=>[]):[];
   return {close,closes,bars,...peers};
  };

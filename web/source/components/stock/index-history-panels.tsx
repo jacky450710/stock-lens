@@ -135,7 +135,7 @@ export function ChipHistoryPanel({days,bars,spot,indexLabel}:{days:ChipDay[];bar
  const gestureProps={className:'ix-chart-interactive',tabIndex:0,onPointerDown:pointerDown,onPointerMove:pointerMove,
   onPointerUp:pointerUp,onPointerCancel:endGesture,onLostPointerCapture:endGesture,onKeyDown:keyDown};
 
- return <div className="ix-panels">{spot&&<div className="ix-inst-summary">{columns.map(col=>{const v=latest?.[col.key];return <div key={col.key}><small>{col.label}（億）</small><b className={colour(v)}>{sign(valid(v)?v/col.scale:null)}</b></div>;})}</div>}
+ return <div className="ix-panels">{spot&&<small>{indexLabel==="加權指數"?"歷史外資（不含外資自營商）":"外資（含外資自營商）"}</small>}{spot&&<div className="ix-inst-summary">{columns.map(col=>{const v=latest?.[col.key];return <div key={col.key}><small>{col.label}（億）</small><b className={colour(v)}>{sign(valid(v)?v/col.scale:null)}</b></div>;})}</div>}
  <section>
   <h3>{indexLabel}日 K <small>{day?.date}</small></h3>
   <div className="ix-legend">{[['開',chosen?.open],['高',chosen?.high],['低',chosen?.low],['收',chosen?.close]].map(([label,value])=><span key={String(label)}>{label} <b>{fmt(value)}</b></span>)}</div>

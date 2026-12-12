@@ -16,7 +16,7 @@ test('daily fields preserve same-day backup, zero and false without leaking a pr
  const backup={...stock,ma20:90,ma20Days:20,volume:20,kdHigh3:true,pe:12};
  const merged=mergeScreenMetric(backup,{...stock,ma20:null,ma20Days:0,volume:0,pe:undefined,kdHigh3:false,close:100,r2Technical:true});
  assert.deepEqual([merged.ma20,merged.ma20Days,merged.volume,merged.kdHigh3,merged.pe],[90,20,0,false,12]);
- assert.equal(smartStockFacts(null,[stock],{'TWSE:2330':merged},['ma20'])[0].matches,true);
+ assert.equal(smartStockFacts({quotes:[{...stock,close:100}]},[stock],{'TWSE:2330':merged},['ma20'])[0].matches,true);
  const next=mergeScreenMetric(merged,{...stock,date:'2026-12-11',close:110});
  assert.equal(next.ma20,undefined);
  assert.equal(next.pe,12);

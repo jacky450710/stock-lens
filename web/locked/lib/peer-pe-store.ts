@@ -41,7 +41,7 @@ export async function readPeerPe(symbol:string){
  const stock=identity(symbol),market=stock?.market==='上櫃'?'上櫃':'上市';
  const comparisonJob=readPeerComparison(symbol),businessJob=officialCompanyBusiness(symbol,market),historyJob=officialPeHistory(symbol,market,stock?.name||symbol);
  const revenueSource=market==='上櫃'?'https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap05_O':'https://openapi.twse.com.tw/v1/opendata/t187ap05_L';
- const revenueJob=officialPublicRead(revenueSource).then(raw=>normalizeOnlineRevenue(raw,symbol,revenueSource));
+ const revenueJob=officialPublicRead(revenueSource).then((raw:unknown)=>normalizeOnlineRevenue(raw,symbol,revenueSource));
  const valuationJob=comparisonJob.then(async(c:any)=>{if(c.valuation?.pe?.value>0)return c.valuation;try{const vendor=await yahooValuation(symbol,market);return {...c.valuation,...vendor,pb:c.valuation?.pb?.value!=null?c.valuation.pb:vendor.pb,yield:c.valuation?.yield?.value!=null?c.valuation.yield:vendor.yield};}catch{return c.valuation||null;}});
  const [comparison,business,history,revenue,valuation]=await Promise.allSettled([comparisonJob,businessJob,historyJob,revenueJob,valuationJob]);
  if(comparison.status==='rejected')throw comparison.reason;const value:any=comparison.value,profile=value.companyProfile;

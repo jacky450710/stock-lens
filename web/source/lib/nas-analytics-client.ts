@@ -1,4 +1,6 @@
 'use client';
+import {withRequestTimeout} from './request-timeout';
+import {readApiJson} from './client-api-error';
 import {DAILY_CHANGE_REVISION} from './daily-change';
 import {aggregateDashboardSectors} from './today-sector-aggregation';
 import {sectorRankingPublication} from './sector-ranking';
@@ -12,6 +14,63 @@ const initial:AnalyticsState={snapshot:null,stocks:[],anomalies:null,loading:fal
 const listeners=new Set<()=>void>(),emit=(next:AnalyticsState)=>{state=next;for(const notify of listeners)notify();};
 export const getNasAnalyticsState=()=>state;
 
+
+type Correction=TodayStock['days'][number]&{symbol:string;market:string;source:string;unit:string;fetchedAt:string};
+const correctionCache=new Map<string,Correction>();
+let checkedDay='',checkedAt=0;
+export function applyTwseCorrections(stocks:TodayStock[],rows:Map<string,Correction>,date:string){
+ let changed=false;
+ const next=stocks.map(stock=>{
+  if(stock.market!=='TWSE')return stock;
+  const row=rows.get(stock.symbol),last=stock.days.at(-1);
+  if(!row||!last||last.date!==date||row.date!==date||row.symbol!==stock.symbol||row.market!=='上市'||
+   row.source!=='TWSE T86'||row.unit!=='shares'||!Number.isFinite(Date.parse(row.fetchedAt))||
+   (last.t86At&&last.t86At>=row.fetchedAt)||
+   ![row.foreign,row.trust,row.dealer,row.total].every(Number.isSafeInteger)||row.foreign+row.trust+row.dealer!==row.total)return stock;
+  const {foreign,trust,dealer,total}=row;
+  changed=true;
+  return {...stock,days:[...stock.days.slice(0,-1),{date,foreign,trust,dealer,total,t86At:row.fetchedAt}]};
+ });
+ return changed?next:stocks;
+}
+function reconcileState(value:AnalyticsState){
+ const snapshot=value.snapshot;
+ if(!snapshot||!correctionCache.size)return value;
+ const date=snapshot.calendarByMarket?.TWSE?.at(-1)??snapshot.date;
+ const stocks=applyTwseCorrections(value.stocks,correctionCache,date);
+ if(stocks===value.stocks)return value;
+ const merged=mergeNasAnalytics(snapshot,[buildNasAnalytics(snapshot,stocks)],value.loaded<value.total||value.warnings>0);
+ return {...value,stocks,anomalies:merged.anomalies,snapshot:{...snapshot,memberFlows:merged.snapshot.memberFlows,
+  sectors:aggregateDashboardSectors(snapshot,stocks)}};
+}
+function retainCorrection(row:Correction){
+ const previous=correctionCache.get(row.symbol);
+ if(!previous||previous.date<row.date||previous.date===row.date&&previous.fetchedAt<row.fetchedAt)correctionCache.set(row.symbol,row);
+}
+export function shareOfficialCorrection(symbol:string,data:any){
+ const date=data?.officialInstitutionalReconciledDate;
+ if(!date||data?.id!==symbol||data.market!=='上市'||!Array.isArray(data.institutionalHistory))return;
+ const row=data.institutionalHistory.find((r:any)=>r?.date===date&&r.id===symbol&&r.source==='TWSE T86');
+ if(!row||row.market!=='上市'||row.unit!=='shares'||!Number.isFinite(Date.parse(row.fetchedAt))||
+  ![row.foreign,row.trust,row.dealer,row.total].every(Number.isSafeInteger)||row.foreign+row.trust+row.dealer!==row.total)return;
+ retainCorrection({...row,symbol});
+ const next=reconcileState(state);
+ if(next!==state)emit(next);
+}
+async function finishPublication(value:AnalyticsState,force:boolean){
+ const date=value.snapshot?.calendarByMarket?.TWSE?.at(-1);
+ if(date&&value.stocks.length&&(force||date!==checkedDay||Date.now()-checkedAt>900000)){
+  emit({...value,loading:true});
+  try{
+   const payload=await withRequestTimeout(7500,signal=>fetch('/api/today-dashboard?screen=t86&dates='+date,{signal,cache:'no-store'}).then(readApiJson));
+   if(payload.asOf===date&&Array.isArray(payload.records)&&payload.records.length){
+    for(const row of payload.records)if(row?.date===date&&row.symbol)retainCorrection(row);
+    checkedDay=date;checkedAt=Date.now();
+   }
+  }catch{/* A failed official read leaves the admitted R2 publication intact. */}
+ }
+ emit(reconcileState({...value,loading:false,checkingVersion:false}));
+}
 function normalizedSnapshot(snapshot:TodaySnapshot):TodaySnapshot{
  const quotes=(Array.isArray(snapshot.quotes)?snapshot.quotes:[]).filter(quote=>quote?.symbol&&typeof quote.date==='string');
  const sectors=(Array.isArray(snapshot.sectors)?snapshot.sectors:[]).filter(sector=>typeof sector?.name==='string').map(sector=>({
@@ -34,7 +93,7 @@ function normalizedStock(stock:TodayStock):TodayStock{
 /** Backfill root publication fields without downloading cached institutional shards again. */
 async function refreshCachedPublication<T extends AnalyticsState | DiskAnalytics>(record: T) {
  const cached = record.snapshot;
- if (!cached || (cached.quoteReferenceVersion === DAILY_CHANGE_REVISION && Array.isArray(cached.sectorRanking))) return record;
+ if (!cached || (cached.quoteReferenceVersion === DAILY_CHANGE_REVISION && Array.isArray(cached.sectorRanking) && cached.calendarByMarket?.TWSE?.length)) return record;
  try {
   const root = await nasPageJson('/api/today-dashboard?roots=1');
   const published = root.snapshot as TodaySnapshot | undefined;
@@ -43,6 +102,7 @@ async function refreshCachedPublication<T extends AnalyticsState | DiskAnalytics
       !Array.isArray(published.sectors)) return record;
   const snapshot = {
    ...cached,
+   calendarByMarket: published.calendarByMarket??cached.calendarByMarket,
    quoteReferenceVersion: published.quoteReferenceVersion,
    quoteDate: published.quoteDate || published.date,
    quotes: published.quotes.filter(quote=>quote?.symbol&&typeof quote.date==='string'),
@@ -69,7 +129,7 @@ export function refreshNasAnalytics(force=false):Promise<void>{
   return restored;
  });
  let version:any=null;try{version=await nasPageJson('/api/today-dashboard?meta=1&refresh=1');}catch(e){if([401,403,429].includes((e as any)?.status))throw e;}
- const disk=await diskTask;if(!force&&version?.generationId){if(previous.snapshot?.generationId===version.generationId&&previous.loaded===previous.total&&previous.stocks.length){const refreshed=await refreshCachedPublication(previous);checked=Date.now();emit({...refreshed,loading:false,checkingVersion:false,error:''});return;}if(disk&&disk.generationId===version.generationId&&disk.stocks.length){const refreshed=await refreshCachedPublication(disk);checked=Date.now();emit({...refreshed,loading:false,cacheOrigin:'indexeddb',checkingVersion:false,error:''});return;}}
+ const disk=await diskTask;if(!force&&version?.generationId){if(previous.snapshot?.generationId===version.generationId&&previous.loaded===previous.total&&previous.stocks.length){const refreshed=await refreshCachedPublication(previous);checked=Date.now();await finishPublication({...refreshed,error:''},force);return;}if(disk&&disk.generationId===version.generationId&&disk.stocks.length){const refreshed=await refreshCachedPublication(disk);checked=Date.now();await finishPublication({...refreshed,loading:true,cacheOrigin:'indexeddb',error:''},force);return;}}
  if(force)progress=undefined;
  let root=progress&&version?.generationId&&progress.generation===version.generationId?progress.root:null,total=progress&&version?.generationId&&progress.generation===version.generationId?progress.total:0;
  if(!root){
@@ -103,7 +163,8 @@ export function refreshNasAnalytics(force=false):Promise<void>{
   (typeof issue.path!=='string'||!issue.path||issue.path.includes('#'))).length||0);if(batch.upstreamStopped){lastError='R2_UPSTREAM_DEFERRED';stopped=true;}
  }catch(e){lastError=e instanceof Error&&/^[A-Z][A-Z0-9_]+$/.test(e.message)?e.message:'NAS_BATCH_RETRY_PENDING';if((e as any)?.status===409){progress=undefined;stopped=true;}if([401,403,429].includes((e as any)?.status))stopped=true;}}
  publish(true,lastError);if(stopped)break;}
- checked=Date.now();publish(false,p.completed.size<Math.ceil(p.total/NAS_ANALYTICS_BATCH_SIZE)?lastError||'NAS_PARTIAL_SHARDS_RETRY_PENDING':'');
+ checked=Date.now();publish(true,p.completed.size<Math.ceil(p.total/NAS_ANALYTICS_BATCH_SIZE)?lastError||'NAS_PARTIAL_SHARDS_RETRY_PENDING':'');
+ await finishPublication(state,force);
  if(state.snapshot&&state.stocks.length&&state.loaded===state.total)await writeAnalyticsDisk({revision:NAS_DISK_REVISION,generationId:state.snapshot.generationId,savedAt:Date.now(),snapshot:state.snapshot,stocks:state.stocks,anomalies:state.anomalies,loaded:state.loaded,total:state.total,warnings:state.warnings});
  })().catch(error=>{emit({...state,loading:false,checkingVersion:false,error:error instanceof Error&&/^[A-Z][A-Z0-9_]+$/.test(error.message)?error.message:'NAS_READ_RETRY_PENDING'});}).finally(()=>{pending=undefined;});return pending;
 }

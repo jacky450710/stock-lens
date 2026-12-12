@@ -67,7 +67,7 @@ import {AnalysisShare} from '@/components/stock/analysis-share';
 
 import {setDetailPriority} from '@/lib/stock-detail-priority';
 import {sharedStockInstitutional} from '@/lib/shared-stock-institutional';
-import {useNasAnalytics} from '@/lib/nas-analytics-client';
+import {shareOfficialCorrection,useNasAnalytics} from '@/lib/nas-analytics-client';
 import {currentCanonicalBars,cachedCanonicalBars} from '@/lib/canonical-screen-history';
 import {readMarketSession,writeMarketSession} from '@/lib/market-session';
 import {isRequestAbort} from '@/lib/request-timeout';
@@ -205,6 +205,7 @@ function StockWorkspace({memberNavigation,activeView,setActiveView,chooseMarketT
       publishedInstitutional?STOCK_TRADING_DAY_TTL:60_000,value=>value?.id===detailSymbol&&value.secondaryDataset===dataset,
       value=>!publishedInstitutional||value.datasets?.institutional?.value?.generationId===activeMarketGeneration);
      if(!active)return;
+     if(dataset==='institutional')shareOfficialCorrection(detailSymbol,result);
      secondaryLoaded.current.add(dataset);
      setData((old:any)=>{
       if(old?.id!==detailSymbol||old.market!==result.market)return old;

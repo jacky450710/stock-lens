@@ -25,10 +25,18 @@ export function parseTaiex(report:Report,target:string):IndexReading|null{
 export function parseOfficialForeign(report:Report,target:string):ForeignReading|null{
  if(report.stat!=='OK'||iso(report.date)!==target||!Array.isArray(report.fields)||!Array.isArray(report.data))return null;
  const ni=report.fields.indexOf('單位名稱'),bi=report.fields.indexOf('買進金額'),si=report.fields.indexOf('賣出金額'),ni2=report.fields.indexOf('買賣差額');if([ni,bi,si,ni2].some(i=>i<0))return null;
- // Match only the named foreign-investor total, never add the grand total or overlapping rows.
- const rows=report.data.filter(r=>/^外資及陸資/.test(String(r[ni]))&&!String(r[ni]).includes('外資自營商)合計'));if(rows.length!==1)return null;
- const row=rows[0],buy=numberOrNull(row[bi]),sell=numberOrNull(row[si]),amount=numberOrNull(row[ni2]);if(buy===null||sell===null||amount===null||!Number.isSafeInteger(amount)||buy<0||sell<0||buy-sell!==amount)return null;
- return {date:target,amount,scope:String(row[ni])+'（上市）',source:'TWSE BFI82U'};
+ const label=(r:unknown[])=>String(r[ni]).replace(/\s/g,'');
+ const net=(row:unknown[])=>{
+  const buy=numberOrNull(row[bi]),sell=numberOrNull(row[si]),amount=numberOrNull(row[ni2]);
+  return buy!==null&&sell!==null&&amount!==null&&Number.isSafeInteger(amount)&&buy>=0&&sell>=0&&buy-sell===amount?amount:null;
+ };
+ const inclusive=report.data.filter(r=>/^外資及陸資/.test(label(r))&&/含外資自營商/.test(label(r))&&!/不含/.test(label(r)));
+ const rows=inclusive.length?inclusive:report.data.filter(r=>/^外資及陸資/.test(label(r)));
+ if(rows.length!==1)return null;
+ const base=net(rows[0]);if(base===null)return null;
+ const dealers=report.data.filter(r=>/^外資自營商(合計)?$/.test(label(r)));
+ const extra=!inclusive.length&&dealers.length===1&&label(rows[0]).includes('不含')?net(dealers[0]):null;
+ return {date:target,amount:base+(extra??0),scope:inclusive.length||extra!==null?'外資（含外資自營商）':label(rows[0])+'（上市）',source:'TWSE BFI82U'};
 }
 function yahooIndexCloses(doc:unknown,target:string){
  const result=(doc as {chart?:{result?:{meta?:{symbol?:string};timestamp?:number[];indicators?:{quote?:{close?:unknown[]}[]}}[]}})?.chart?.result?.[0];if(result?.meta?.symbol!=='^TWII')return [];

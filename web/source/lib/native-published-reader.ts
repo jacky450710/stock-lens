@@ -1,5 +1,4 @@
 // Existing Sites D1 publications only. No provider, Writer, membership or remote credentials.
-// @ts-expect-error Host supplies Workers bindings.
 import {env} from 'cloudflare:workers';
 import {readSnapshot} from './server-snapshot';
 import catalog from './data/stocks.json';

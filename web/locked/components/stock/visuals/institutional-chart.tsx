@@ -3,7 +3,7 @@ import {formatInstitutionalLotValue} from '@/lib/institutional-units';
 import {useId,useMemo,useState} from 'react';
 import {institutionalChartRows} from '@/lib/stock-visual-data';
 import {ChartFrame,ChartRanges,axisNumber,chartNumber,chartSelection,chartTicks,useChartWidth} from './chart-frame';
-const groups=[{key:'foreign',label:'外資'},{key:'trust',label:'投信'},{key:'dealer',label:'自營商'}] as const;
+const groups=[{key:'foreign',label:'外資（含外資自營商）'},{key:'trust',label:'投信'},{key:'dealer',label:'自營商'}] as const;
 export function InstitutionalChart({data}:{data:any}){
  const [period,setPeriod]=useState(5),[selected,setSelected]=useState<string|null>(null),model=useMemo(()=>institutionalChartRows(data,period),[data,period]),{rows}=model,{ref,width}=useChartWidth(),tooltip=useId();
  const index=Math.max(0,rows.findIndex((r:any)=>r.date===selected)),active=selected&&rows.some((r:any)=>r.date===selected)?index:rows.length-1,current=rows[active];

@@ -17,7 +17,7 @@ export function refreshStockNews(symbol:string,force=false):Promise<any>{
   const preserve=!succeeded||!result.news.length&&failed&&previous.news.length>0;
   const news=preserve?previous.news:selectNews([...result.news,...(failed?previous.news:[])],symbol,previous.companyName);
   const data={symbol,companyName:previous.companyName,news,sources:result.sources,query:result.query,industryKeywords:result.industryKeywords,checkedAt,updatedAt:preserve?previous.snapshotUpdatedAt:checkedAt,refreshFailed:preserve||!succeeded,errorReason:preserve||!succeeded?'NEWS_PROVIDER_FAILED':null};
-  await writeSnapshot(`stock-news:${symbol}`,data,news.map(n=>n.publishedAt).filter(Boolean).sort().at(-1)?.slice(0,10)||null);
+  await writeSnapshot(`stock-news:${symbol}`,data,news.map((n:{publishedAt:string|null})=>n.publishedAt).filter(Boolean).sort().at(-1)?.slice(0,10)||null);
   return readStockNews(symbol);
  })().finally(()=>pending.delete(symbol));pending.set(symbol,task);return task;
 }

@@ -1,3 +1,4 @@
+import {freshTwseCorrections} from './official-institutional-page';
 import {isIndexScreen} from './index-tape';
 import {readIndexChart} from './index-chart-source';
 import {readMarketChips} from './nas-daily-prices';
@@ -55,6 +56,11 @@ async function smartScreenFinancials(market:'TWSE'|'TPEx',refresh:boolean){
  return {asOf:published.length?publication!.generatedAt.slice(0,10):null,market,records,generationId:published.length?publication!.generationId:null};
 }
 export async function smartScreenRead(screen:string,dates='',months='',window:5|21|60=21,fresh=false,cursor?:string,generation='',financialMarket=''){if(isIndexScreen(screen))return readIndexChart(screen,fresh&&screen.endsWith('-tape'));
+ if(screen==='t86'){
+  const rows=await freshTwseCorrections(dates);
+  return {asOf:dates,records:[...rows.values()].map(({symbol,date,foreign,trust,dealer,total,fetchedAt})=>
+   ({symbol,date,foreign,trust,dealer,total,fetchedAt,market:'上市',source:'TWSE T86',unit:'shares'}))};
+ }
  if(screen==='financial-backup'){
   const market=financialMarket==='TPEx'?'TPEx':'TWSE';
   const rows=await financialMarketReports(market);
