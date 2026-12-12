@@ -1,4 +1,5 @@
 'use client';
+import {mergePresent} from './smart-stock-screen';
 import {financialScreenDisk,screenDisk} from './nas-analytics-disk';
 import type {FinancialMarket} from './financial-report';
 import type {PublishedFinancialMetric} from './nas-financial-reports';
@@ -24,6 +25,26 @@ export async function cachedFinancialScreen(market:FinancialMarket){
  }
  return retained.get(market);
 }
+export function mergeFinancialRows(previous:PublishedFinancialMetric|undefined,row:PublishedFinancialMetric){
+ if(!previous)return row;
+ const latest=(row.period??0)>=(previous.period??0)?row:previous;
+ const other=latest===row?previous:row;
+ const merged=mergePresent(other,latest);
+ if(other.period!==latest.period||other.comparison&&latest.comparison&&other.comparison!==latest.comparison){
+  for(const key of ['comparison','changes','threeRatesUp','rates','quarterEps','cumulativeEps'] as const)
+   Object.assign(merged,{[key]:latest[key]});
+ }else{
+  if(latest.changes)merged.changes=mergePresent(other.changes??undefined,latest.changes);
+  if(latest.rates)merged.rates=mergePresent(other.rates,latest.rates);
+ }
+ if(previous.revenueMonth!==row.revenueMonth){
+  const newer=(row.revenueMonth??'')>(previous.revenueMonth??'')?row:previous;
+  for(const key of ['revenueMonth','revenue','yoy','mom','revenueGrowthMonths','revenueGrowing','revenueHigh12'] as const)
+   Object.assign(merged,{[key]:newer[key]});
+ }
+ return merged;
+}
+
 export function requestFinancialScreen(market:FinancialMarket,refresh=false){
  const active=pending.get(market);
  if(active)return active;
@@ -34,12 +55,12 @@ export function requestFinancialScreen(market:FinancialMarket,refresh=false){
   const data=await withRequestTimeout(16500,signal=>fetch('/api/today-dashboard?'+query,{cache:'no-store',signal}).then(readApiJson));
   if(data?.market!==market||!Array.isArray(data.records)||!data.records.length)throw Error('FINANCIAL_SCREEN_EMPTY');
   const generationId=typeof data.generationId==='string'?data.generationId:null;
-  if(old?.generationId&&!generationId)return old;
-  const records=new Map<string,PublishedFinancialMetric>();
+
+  const records=new Map<string,PublishedFinancialMetric>(old?.records.map(r=>[r.symbol,r]));
   for(const row of data.records){
    if(!isFinancialRecord(row,market))continue;
    const previous=records.get(row.symbol);
-   if(!previous||(row.period??0)>=(previous.period??0))records.set(row.symbol,row);
+   records.set(row.symbol,mergeFinancialRows(previous,row));
   }
   const saved={records:[...records.values()],readAt:Date.now(),generationId,revenueSummary:data.revenueSummary===true};
   retained.set(market,saved);

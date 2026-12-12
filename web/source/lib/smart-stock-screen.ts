@@ -34,13 +34,13 @@ export function normalizeDailyScreenRecords(input: unknown): Record<string,Scree
   if (!market || !/^[1-9]\d{3,5}$/.test(symbol) || !/^\d{4}-\d{2}-\d{2}$/.test(row.date??'')) continue;
   const normalized={...row,market,symbol,r2Technical:true};
   const id=market+':'+symbol;
-  if (!records[id] || row.date!>=records[id].date!) records[id]=normalized;
+  if (!records[id] || row.date!>=records[id].date!) records[id]=mergeScreenMetric(records[id],normalized);
  }
  return records;
 }
 
 function stockStrengthPosition(metric:ScreenMetric|undefined,quote?:{date:string;close?:number|null}){
- if(!metric?.r2Technical||!([5,10,20] as const).every(n=>(metric[`ma${n}Days`]??metric.availablePriceDays??n)>=n))return null;
+ if(!metric?.date||!([5,10,20] as const).every(n=>(metric[`ma${n}Days`]??metric.availablePriceDays??n)>=n))return null;
  return strengthPosition({...metric,close:metric.close??(quote?.date===metric.date?quote?.close:null)});
 }
 
@@ -55,22 +55,34 @@ export function relativeStrengthDates(records:Record<string,ScreenMetric>,target
  return sessions.reverse().filter(date=>available.has(date));
 }
 
-export function smartStockFacts(snapshot:TodaySnapshot|null,stocks:TodayStock[],metrics:Record<string,ScreenMetric>,conditions:Condition[],benchmark:MarketBenchmark|null=null){
+export function smartStockFacts(snapshot:TodaySnapshot|null,stocks:TodayStock[],metrics:Record<string,ScreenMetric>,conditions:Condition[],benchmark:MarketBenchmark|null=null,strengthMetrics=metrics){
  const index=benchmark&&conditions.includes('relativeStrength')?strengthPosition(benchmark):null;
  const quotes=new Map((Array.isArray(snapshot?.quotes)?snapshot.quotes:[]).filter(q=>q?.symbol).map(q=>[q.market+':'+screenSymbol(q.symbol),q]));
- return stocks.filter(s=>s?.symbol).map(s=>{const days=(Array.isArray(s.days)?s.days:[]).filter(d=>typeof d?.date==='string').sort((a,b)=>a.date.localeCompare(b.date)),last=days.at(-1),previousDay=days.at(-2),q=quotes.get(s.market+':'+screenSymbol(s.symbol))||s.quote,m=metrics[s.market+':'+screenSymbol(s.symbol)],calendar=Array.isArray(snapshot?.calendar)?snapshot.calendar:days.map(d=>d.date),fs=observedStreak(days,'foreign',calendar).days,ts=observedStreak(days,'trust',calendar).days;
+ return stocks.filter(s=>s?.symbol).map(s=>{const days=(Array.isArray(s.days)?s.days:[]).filter(d=>typeof d?.date==='string').sort((a,b)=>a.date.localeCompare(b.date)),last=days.at(-1),previousDay=days.at(-2),q=quotes.get(s.market+':'+screenSymbol(s.symbol))||s.quote,m=metrics[s.market+':'+screenSymbol(s.symbol)],calendar=snapshot?.calendarByMarket?.[s.market]??(snapshot?.calendar?.length?snapshot.calendar:days.map(d=>d.date)),fs=observedStreak(days,'foreign',calendar).days,ts=observedStreak(days,'trust',calendar).days;
  let totalStreak=0;const direction=Math.sign(last?.total||0),expected=calendar.filter(d=>d<=(last?.date||''));for(const d of [...days].reverse()){if(!direction||Math.sign(d.total)!==direction||totalStreak&&expected.at(-1-totalStreak)!==d.date)break;totalStreak++;}totalStreak*=direction;
- const previous=days.slice(-21,-1),mean=avg(previous.map(d=>Math.abs(d.total))),sameDate=!!q?.date&&m?.date===q.date,technicalReady=!!m?.r2Technical||sameDate,technicalClose=m?.r2Technical?m.close:q?.close,price=q?.close??m?.close??null,pct=q?.pct??null,quoteOpen=q&&'open'in q?q.open:null,open=numeric(quoteOpen)?quoteOpen:sameDate?m?.open:null,volume=q?.shares??null,ratio=technicalReady?Math.max(m?.volumeRatio5??0,m?.volumeRatio20??0):null,ratioDays=(m?.volumeRatio5??0)>=(m?.volumeRatio20??0)?m?.volumeDays5:m?.volumeDays20;
- const truth:Partial<Record<Condition,boolean>>={foreignBuy:fs>=3,foreignSell:fs<=-3,trustBuy:ts>=3,trustSell:ts<=-3,totalBuy:totalStreak>=3,totalSell:totalStreak<=-3,together:!!last&&last.foreign>0&&last.trust>0,unusual:!!last&&previous.length>=4&&mean!==null&&last.total>mean*1.5};
- if(last&&previousDay&&expected.at(-2)===previousDay.date)truth.trustTurn=last.trust>0&&previousDay.trust<=0;
- if(last&&last.date===q?.date&&numeric(volume)&&volume>0)truth.participation=last.total/volume>.1;
+ const previous=days.slice(-21,-1),mean=avg(previous.map(d=>Math.abs(d.total))),sameDate=!!q?.date&&m?.date===q.date,technicalReady=!!m?.date&&(!q?.date||sameDate),technicalClose=m?.r2Technical||!q?.date?m?.close??(sameDate?q?.close:null):q?.close,price=q?.close??m?.close??null,pct=q?.pct??(technicalReady?m?.changePercent:null)??null,quoteOpen=q&&'open'in q?q.open:null,open=numeric(quoteOpen)?quoteOpen:technicalReady?m?.open:null,volume=q?.shares??null,ratio=technicalReady?Math.max(m?.volumeRatio5??0,m?.volumeRatio20??0):null,ratioDays=(m?.volumeRatio5??0)>=(m?.volumeRatio20??0)?m?.volumeDays5:m?.volumeDays20;
+ const truth:Partial<Record<Condition,boolean>>={};
+ const recent=days.slice(-3);
+ const current=last&&(!calendar.length||last.date===calendar.at(-1));
+ if(current){
+  for(const [key,streak] of [['foreign',fs],['trust',ts],['total',totalStreak]] as const){
+   if(recent.length===3&&recent.every((d,i)=>d.date===expected.at(i-3)&&numeric(d[key]))){
+    truth[`${key}Buy`]=streak>=3;
+    truth[`${key}Sell`]=streak<=-3;
+   }
+  }
+  if(numeric(last.foreign)&&numeric(last.trust))truth.together=last.foreign>0&&last.trust>0;
+  if(numeric(last.total)&&previous.length>=4&&previous.every(d=>numeric(d.total))&&numeric(mean))truth.unusual=last.total>mean*1.5;
+  if(numeric(last.trust)&&numeric(previousDay?.trust)&&expected.at(-2)===previousDay.date)truth.trustTurn=last.trust>0&&previousDay.trust<=0;
+  if(numeric(last.total)&&last.date===q?.date&&numeric(volume)&&volume>0)truth.participation=last.total/volume>.1;
+ }
  for(const key of ['ma5','ma10','ma20'] as const)if(technicalReady&&numeric(m?.[key])&&numeric(technicalClose)&&(m?.[key==='ma5'?'ma5Days':key==='ma10'?'ma10Days':'ma20Days']??m?.availablePriceDays??0)>=Number(key.slice(2)))truth[key]=technicalClose>m![key]!;
  if(technicalReady&&(m?.ma20Days??m?.availablePriceDays??0)>=20&&numeric(m?.ma5)&&numeric(m?.ma10)&&numeric(m?.ma20)){truth.aligned=m!.ma5!>m!.ma10!&&m!.ma10!>m!.ma20!;truth.tangled=(Math.max(m!.ma5!,m!.ma10!,m!.ma20!)/Math.min(m!.ma5!,m!.ma10!,m!.ma20!)-1)<.03;}
  if(technicalReady&&(numeric(m?.volumeRatio5)&&(m?.volumeDays5??Math.max(0,(m?.availablePriceDays??0)-1))>=5||numeric(m?.volumeRatio20)&&(m?.volumeDays20??Math.max(0,(m?.availablePriceDays??0)-1))>=20))truth.volume=ratio!>1.5;
  if(numeric(open)&&numeric(price))truth.red=price>open;
  if(numeric(pct))truth.strong=pct>4;
  if(numeric(price)&&numeric(pct))truth.limit=stockPriceLimit({symbol:s.symbol,close:price,pct,high:q&&'high'in q?q.high:undefined,hasTrade:volume===null?undefined:volume>0})==='up';
- const technicalOpen=m?.r2Technical?m.open:open;
+ const technicalOpen=m?.r2Technical?m.open??(sameDate?open:null):open;
  if(truth.volume!==undefined&&numeric(technicalOpen)&&technicalOpen>0&&numeric(technicalClose))truth.bigRed=truth.volume&&(technicalClose/technicalOpen-1)>.03;
  if(technicalReady&&numeric(m?.high20)&&numeric(technicalClose))truth.high20=technicalClose>m.high20;
  if(technicalReady){
@@ -101,8 +113,9 @@ export function smartStockFacts(snapshot:TodaySnapshot|null,stocks:TodayStock[],
   const history=Array.isArray(cash?.history)?cash.history.flatMap(row=>numeric(row?.period)&&numeric(row?.perShare)?[cashFlowPeriodLabel(row.period)+' '+row.perShare.toFixed(2)]:[]).slice(-3):[];
   return history.length?history.join(' → ')+' 元':'';
  };
- const relative=index&&m?.date===benchmark?.date?stockStrengthPosition(m,q):null;
- const stockPct=sameDate&&numeric(pct)?pct:numeric(m?.changePercent)?m.changePercent:null;
+ const comparison=strengthMetrics[s.market+':'+screenSymbol(s.symbol)];
+ const relative=index&&comparison?.date===benchmark?.date?stockStrengthPosition(comparison,q):null;
+ const stockPct=comparison?.date===q?.date&&numeric(q?.pct)?q.pct:numeric(comparison?.changePercent)?comparison.changePercent:null;
  if(relative&&index&&benchmark){
   if(index.tier<3)truth.relativeStrength=relative.above5&&relative.tier>index.tier;
   else if(relative.tier<3||relative.bias<=index.bias)truth.relativeStrength=false;
@@ -110,5 +123,58 @@ export function smartStockFacts(snapshot:TodaySnapshot|null,stocks:TodayStock[],
  }
  const indicatorTag=(c:Condition)=>c==='relativeStrength'&&relative?`位階 ${relative.tier} · 月線乖離 ${(relative.bias*100).toFixed(2)}%`:c.startsWith('kd')?`K ${m!.kdK!.toFixed(1)} / D ${m!.kdD!.toFixed(1)}`:c.startsWith('macd')?(numeric(m?.dif)&&numeric(m?.dem)?`DIF ${m.dif.toFixed(2)} / DEM ${m.dem.toFixed(2)} / OSC ${m.osc!.toFixed(2)}`:`OSC ${m!.osc!.toFixed(2)}`):c==='rsiBull'?`6RSI ${m!.rsi6!.toFixed(1)} / 12RSI ${m!.rsi12!.toFixed(1)}`:c==='burger'?m?.burgerValues||'':c==='threeRatesUp'?financialTag:c==='cashFountain'?cashTag():'';
  const unknown=conditions.filter(c=>truth[c]===undefined),matches=conditions.every(c=>truth[c]===true),tags=conditions.filter(c=>truth[c]===true).map(c=>c==='foreignBuy'?`外資連買${fs}日`:c==='trustBuy'?`投信連買${ts}日`:c==='volume'?`量增${ratio!.toFixed(1)}倍${ratioDays!==undefined?`（基準${ratioDays}日）`:''}`:smartConditions.find(v=>v[0]===c)![1]+(indicatorTag(c)?' · '+indicatorTag(c):''));
- return {...s,symbol:screenSymbol(s.symbol),name:q&&'name'in q&&typeof q.name==='string'?q.name:s.name||s.symbol,date:last?.date,price:relative?m?.close??q?.close??null:price,pct:relative?stockPct:pct,relative,amount:last&&numeric(price)?last.total*price:null,truth,unknown,matches,metrics:m,tags,foreignStreak:fs,trustStreak:ts,totalStreak};});
+ return {...s,symbol:screenSymbol(s.symbol),name:q&&'name'in q&&typeof q.name==='string'?q.name:s.name||s.symbol,date:last?.date,price:relative?comparison?.close??q?.close??null:price,pct:relative?stockPct:pct,relativeDate:relative?comparison?.date:undefined,relative,amount:last&&numeric(price)?last.total*price:null,truth,unknown,matches,metrics:m,tags,foreignStreak:fs,trustStreak:ts,totalStreak};});
+}
+
+// Null means unavailable. In particular zero and false are valid observations.
+export function mergePresent<T extends object>(before:T|undefined, incoming:T):T {
+ const result={...incoming,...before};
+ for(const key of Object.keys(incoming) as (keyof T)[]){
+  const value=incoming[key];
+  if(value!=null && (typeof value!=='number'||Number.isFinite(value)))result[key]=value;
+ }
+ return result;
+}
+
+const dailyFields=['open','close','high','low','volume','changePercent','availablePriceDays','historyPartial',
+ 'ma5','ma10','ma20','ma5Days','ma10Days','ma20Days','volumeDays5','volumeDays20','volumeRatio5','volumeRatio20',
+ 'volumeAverage5','volumeAverage20','high20','breakout20','kdK','kdD','kdPrevK','kdPrevD','kdHigh3',
+ 'dif','dem','osc','previousOsc','rsi6','rsi12','technicalVersion','r2Technical','historyFrom'] as const;
+
+export function mergeScreenMetric(old:ScreenMetric|undefined,row:ScreenMetric):ScreenMetric {
+ if(!old)return row;
+ const base={...old},next={...row};
+ // Never attach a previous session's indicator to a new closing price.
+ if(old.date&&row.date&&old.date!==row.date){
+  const older=old.date<row.date?base:next;
+  delete older.date;
+  for(const key of dailyFields)delete older[key];
+ }
+ if(old.revenueMonth&&row.revenueMonth&&old.revenueMonth!==row.revenueMonth){
+  const older=old.revenueMonth<row.revenueMonth?base:next;
+  for(const k of ['revenueMonth','revenue','mom','yoy','revenueGrowthMonths','revenueGrowing','revenueHigh12'] as const)delete older[k];
+ }
+ const result=mergePresent(base,next);
+ for(const key of ['availablePriceDays','ma5Days','ma10Days','ma20Days','volumeDays5','volumeDays20'] as const){
+  if(numeric(base[key])&&numeric(next[key]))result[key]=Math.max(base[key],next[key]);
+ }
+ return result;
+}
+
+const conflicts: [Condition,Condition][]=[
+ ['foreignBuy','foreignSell'],['trustBuy','trustSell'],['totalBuy','totalSell'],
+ ['together','foreignSell'],['together','trustSell'],['trustTurn','trustSell'],['trustTurn','trustBuy'],
+ ['totalSell','unusual'],['totalSell','participation'],['kdHigh','kdLow']
+];
+export function screenConflicts(selected:Condition[]){
+ return conflicts.filter(pair=>pair.every(c=>selected.includes(c)))
+  .map(pair=>pair.map(c=>smartConditions.find(([id])=>id===c)![1]).join(' ＋ '));
+}
+export function resultStatus(loading:boolean,total:number,unknown:number,matches:number){
+ if(loading)return '資料載入中…';
+ if(!total||(!matches&&unknown))return '資料不足無法判定';
+ return matches?'共 '+matches+' 檔':'確認符合 0 檔';
+}
+export function missingMarkets(rows:{market:ScreenMetric['market'];truth:Partial<Record<Condition,boolean>>}[],conditions:Condition[]){
+ return (['TWSE','TPEx'] as const).filter(market=>rows.some(row=>row.market===market&&conditions.some(c=>row.truth[c]===undefined)));
 }

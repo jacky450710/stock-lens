@@ -6,7 +6,7 @@ import {useMarketSession,selectStockPool,writeMarketSession} from '@/lib/market-
 import {createPortal} from 'react-dom';
 import {useEffect,useMemo,useState,useRef} from 'react';
 import {useNasAnalytics} from '@/lib/nas-analytics-client';
-import {normalizeDailyScreenRecords,relativeStrengthDates,screenSymbol,smartConditions,smartStockFacts,type Condition,type ScreenMetric} from '@/lib/smart-stock-screen';
+import {mergeScreenMetric,resultStatus,screenConflicts,missingMarkets,normalizeDailyScreenRecords,relativeStrengthDates,screenSymbol,smartConditions,smartStockFacts,type Condition,type ScreenMetric} from '@/lib/smart-stock-screen';
 import {SCREEN_REVISION,activeScreenPool,mergeScreenDays,metricsFromMarketDays,revenueScreenMetrics,type MarketDay,type ScreenRevenue} from '@/lib/screen-batch-model';
 import {strengthPosition,validBenchmark,type MarketBenchmark} from '@/lib/market-strength';
 import {screenDisk} from '@/lib/nas-analytics-disk';
@@ -14,7 +14,7 @@ import {loadCanonicalMetrics,readCanonicalMetric,type CanonicalMetric} from '@/l
 import {parseMarketDay} from '@/lib/screen-day-parser';
 import {cachedIntraday,requestIntraday,clearIntradayCache,setIntradayCacheVersion,minuteScreenCache} from '@/lib/intraday-client-cache';
 import {doubleBurger} from '@/lib/intraday-candles';
-import {cachedFinancialScreen,currentFinancialScreen,requestFinancialScreen,type FinancialScreenSnapshot} from '@/lib/financial-screen-client';
+import {mergeFinancialRows,cachedFinancialScreen,currentFinancialScreen,requestFinancialScreen,type FinancialScreenSnapshot} from '@/lib/financial-screen-client';
 import {cashFountainDescription,cashFountainName,threeRatesStrategyDescription,financialPeriodLabel,type FinancialMarket} from '@/lib/financial-report';
 import {PriceLimitBadge} from './price-limit-badge';
 import {StrategySelection,signatureConditions} from './strategy-selection';
@@ -25,18 +25,31 @@ let retained:Cache|null=null;
 export function SmartStockScreener({onPick,strategyMode=false,watch=[],onToggleWatch,query=''}:{onPick:(symbol:string)=>void;strategyMode?:boolean;watch?:string[];onToggleWatch?:(symbol:string)=>void;query?:string}){
  const detailPriority=useDetailPriority();
  const [diagnosticsTarget,setDiagnosticsTarget]=useState<HTMLElement|null>(null);useEffect(()=>{setDiagnosticsTarget(document.getElementById('smart-api-status'));},[]);
+ const [overviewDone,setOverviewDone]=useState(''),[burgerDone,setBurgerDone]=useState(''),[edited,setEdited]=useState(false);
+ const [financialDone,setFinancialDone]=useState(''),[backupDone,setBackupDone]=useState(''),[revenueDone,setRevenueDone]=useState('');
  const [canonicalProgress,setCanonicalProgress]=useState('');
  const [daily,setDaily]=useState<DailyCache|null>(null),[dailyStatus,setDailyStatus]=useState<'loading'|'available'|'absent'|'error'>('loading'),[dailyChecked,setDailyChecked]=useState(''),[historyChecked,setHistoryChecked]=useState('');
  const [burgerProgress,setBurgerProgress]=useState('');
- const [canonical,setCanonical]=useState<Record<string,CanonicalMetric>>({}),attempted=useRef(new Set<string>());useEffect(()=>{let active=true;const refresh=()=>void loadCanonicalMetrics().then(m=>{if(active)setCanonical({...m});});refresh();window.addEventListener('stock-lens-canonical-tech',refresh);return()=>{active=false;window.removeEventListener('stock-lens-canonical-tech',refresh);};},[]);
+ const [canonical,setCanonical]=useState<Record<string,CanonicalMetric>>({}),attempted=useRef(new Set<string>());useEffect(()=>{let active=true;const refresh=()=>void loadCanonicalMetrics().then(m=>{if(active)setCanonical(old=>({...old,...m}));});refresh();window.addEventListener('stock-lens-canonical-tech',refresh);return()=>{active=false;window.removeEventListener('stock-lens-canonical-tech',refresh);};},[]);
  const historyLoaded=useRef({generation:'',window:0,retry:0});
  const data=useNasAnalytics(),generation=data.snapshot?.generationId||'',[savedSelection,setSelected]=useMarketSession<Condition[]>('smart-conditions',[]),[base,setBase]=useState<Record<string,ScreenMetric>>({}),[days,setDays]=useState<MarketDay[]>([]),[revenues,setRevenues]=useState<ScreenRevenue[]>([]),[ready,setReady]=useState(false),[savedOpened,setOpened]=useMarketSession('smart-open',false),[progress,setProgress]=useState(''),[errors,setErrors]=useState<string[]>([]),[limit,setLimit]=useMarketSession('smart-limit',50),[retry,setRetry]=useState(0),current=useRef({base,days,revenues});current.current={base,days,revenues};
- const selected=useMemo(()=>strategyMode?signatureConditions:savedSelection.filter(condition=>smartConditions.some(([key])=>key===condition)),[strategyMode,savedSelection]),opened=strategyMode||savedOpened;
- useEffect(()=>{let canceled=false;setReady(false);void(async()=>{const cached=retained||await screenDisk<Cache>();if(!canceled){if(cached?.revision===SCREEN_REVISION&&cached.metrics&&typeof cached.metrics==='object'){setBase(Object.fromEntries(Object.entries(cached.metrics).filter(([,row])=>!!row)));if(cached.daily)setDaily(cached.daily);setDays(Array.isArray(cached.days)?cached.days.filter(day=>day&&Array.isArray(day.stocks)):[]);setRevenues(Array.isArray(cached.revenues)?cached.revenues.filter(Boolean):[]);if(cached.generation===generation&&cached.revision===SCREEN_REVISION)historyLoaded.current={generation,window:cached.historyWindow||0,retry};}setReady(true);}})();return()=>{canceled=true;};},[generation]);
+ const selected=useMemo(()=>strategyMode?signatureConditions:[...new Set(savedSelection.filter(condition=>smartConditions.some(([key])=>key===condition)))],[strategyMode,savedSelection]),opened=strategyMode||savedOpened;
+ const requestKey=generation+':'+retry;
+ const conflicts=screenConflicts(selected);
+ const active=!strategyMode&&selected.length>0&&!conflicts.length;
+ const run=opened||active;
+ useEffect(()=>{let canceled=false;setReady(false);void(async()=>{const cached=retained||await screenDisk<Cache>();if(!canceled){if(cached?.generation===generation&&cached?.revision===SCREEN_REVISION&&cached.metrics&&typeof cached.metrics==='object'){setBase(Object.fromEntries(Object.entries(cached.metrics).filter(([,row])=>!!row)));setDaily(cached.daily??null);setDays(Array.isArray(cached.days)?cached.days.filter(day=>day&&Array.isArray(day.stocks)):[]);setRevenues(Array.isArray(cached.revenues)?cached.revenues.filter(Boolean):[]);if(cached.generation===generation&&cached.revision===SCREEN_REVISION)historyLoaded.current={generation,window:cached.historyWindow||0,retry};}else{setBase({});setDaily(null);setDays([]);setRevenues([]);}setReady(true);}})();return()=>{canceled=true;};},[generation]);
  // Independent R2-only read: official valuation/revenue endpoints cannot delay technical selection.
- useEffect(()=>{if(!ready||!generation||detailPriority)return;const controller=backgroundController();setDailyStatus('loading');void(async()=>{try{const value=await withRequestTimeout(6000,signal=>fetch('/api/today-dashboard?screen=daily&refresh=1',{cache:'no-store',signal}).then(readApiJson),controller.signal);if(controller.signal.aborted)return;const records=normalizeDailyScreenRecords(value.records),r2Available=Object.keys(records).length>0;setDaily({...value,records,r2Available});setDailyStatus(r2Available?'available':'absent');setDailyChecked(`${generation}:${retry}`);if(value.r2Available)setCanonicalProgress('');}catch(error){if(!controller.signal.aborted&&!isRequestAbort(error)){setDailyStatus('error');setDailyChecked(`${generation}:${retry}`);setErrors(old=>[...new Set([...old,(error as Error).message])]);}}})();return()=>controller.abort();},[ready,generation,retry,detailPriority]);
+ useEffect(()=>{if(!ready||!generation||detailPriority)return;const controller=backgroundController();setDailyStatus('loading');setDailyChecked('');void(async()=>{try{const value=await withRequestTimeout(6000,signal=>fetch('/api/today-dashboard?screen=daily&refresh=1',{cache:'no-store',signal}).then(readApiJson),controller.signal);if(controller.signal.aborted)return;const records=normalizeDailyScreenRecords(value.records),r2Available=Object.keys(records).length>0;setDaily(old=>{
+ if(old&&old.generationId===value.generationId&&old.asOf===value.asOf){
+  const combined={...old.records};
+  for(const [key,row] of Object.entries(records))combined[key]=mergeScreenMetric(combined[key],row);
+  return {...old,...value,records:combined,r2Available:Object.keys(combined).length>0};
+ }
+ return {...value,records,r2Available};
+});setDailyStatus(r2Available?'available':'absent');setDailyChecked(`${generation}:${retry}`);if(value.r2Available)setCanonicalProgress('');}catch(error){if(!controller.signal.aborted){setDailyStatus('error');setDailyChecked(`${generation}:${retry}`);setErrors(old=>[...new Set([...old,(error as Error).message])]);}}})();return()=>controller.abort();},[ready,generation,retry,detailPriority]);
  // Fetch total tables ahead of checkbox interaction. Never request individual stock IDs.
- useEffect(()=>{if(strategyMode||!ready||!generation||detailPriority)return;const controller=backgroundController();void(async()=>{try{const response=await fetch('/api/today-dashboard?screen=overview',{cache:'no-store',signal:controller.signal}),value=await response.json();if(!response.ok)throw Error(value?.errorCode||'SCREEN_OVERVIEW_UNAVAILABLE');if(controller.signal.aborted)return;setBase(old=>{const next={...old};for(const r of (Array.isArray(value?.records)?value.records:[]).filter((row:any)=>row?.symbol))next[r.market+':'+r.symbol]={...next[r.market+':'+r.symbol],...r};return next;});setErrors((Array.isArray(value?.errors)?value.errors:[]).filter(Boolean).map((e:any)=>`${e.dataset||''} ${e.market||''} ${e.errorCode}`));}catch(e){if(!controller.signal.aborted&&!isRequestAbort(e))setErrors(old=>[...old,e instanceof Error?e.message:'SCREEN_OVERVIEW_UNAVAILABLE']);}})();return()=>controller.abort();},[ready,generation,retry,detailPriority,strategyMode]);
+ useEffect(()=>{if(strategyMode||!ready||!generation||detailPriority)return;setOverviewDone('');const controller=backgroundController();void(async()=>{try{const value=await withRequestTimeout(18000,signal=>fetch('/api/today-dashboard?screen=overview',{cache:'no-store',signal}).then(readApiJson),controller.signal);if(controller.signal.aborted)return;setBase(old=>{const next={...old};for(const r of (Array.isArray(value?.records)?value.records:[]).filter((row:any)=>row?.symbol))next[r.market+':'+r.symbol]=mergeScreenMetric(next[r.market+':'+r.symbol],r);return next;});setErrors((Array.isArray(value?.errors)?value.errors:[]).filter(Boolean).map((e:any)=>`${e.dataset||''} ${e.market||''} ${e.errorCode}`));}catch(e){if(!controller.signal.aborted&&!isRequestAbort(e))setErrors(old=>[...old,e instanceof Error?e.message:'SCREEN_OVERVIEW_UNAVAILABLE']);}finally{if(!controller.signal.aborted)setOverviewDone(requestKey);}})();return()=>controller.abort();},[ready,generation,retry,detailPriority,strategyMode]);
  const [financials,setFinancials]=useState<Partial<Record<FinancialMarket,FinancialScreenSnapshot>>>(()=> {
   const available:Partial<Record<FinancialMarket,FinancialScreenSnapshot>>={};
   for(const market of ['TWSE','TPEx'] as const){
@@ -48,7 +61,7 @@ export function SmartStockScreener({onPick,strategyMode=false,watch=[],onToggleW
  const [financialLoading,setFinancialLoading]=useState(false),[financialChecked,setFinancialChecked]=useState(false);
  const financialRetry=useRef(0);
  useEffect(()=>{
-  if(!opened||detailPriority)return;
+  if(!run||detailPriority||!generation)return;
   let active=true;
   setFinancialLoading(true);setFinancialChecked(false);
   const refresh=financialRetry.current!==retry;
@@ -59,15 +72,51 @@ export function SmartStockScreener({onPick,strategyMode=false,watch=[],onToggleW
   void Promise.allSettled((['TWSE','TPEx'] as const).map(async market=>{
    apply(market,await cachedFinancialScreen(market));
    apply(market,await requestFinancialScreen(market,refresh));
-  })).then(()=>{if(active){setFinancialLoading(false);setFinancialChecked(true);}});
+  })).then(()=>{if(active){setFinancialLoading(false);setFinancialChecked(true);setFinancialDone(requestKey);}});
   return()=>{active=false;};
- },[opened,detailPriority,retry]);
+ },[run,detailPriority,retry,generation]);
  const relativeSelected=selected.includes('relativeStrength');
  const quoteDate=data.snapshot?.quoteDate||data.snapshot?.date||'';
- const currentDaily=daily&&(daily.asOf>=quoteDate||dailyChecked===generation+':'+retry)?daily:null;
+ const currentDaily=daily;
  const targetDate=quoteDate>(currentDaily?.asOf||'')?quoteDate:currentDaily?.asOf||quoteDate;
- const comparisonKey=useMemo(()=>relativeSelected&&currentDaily?.r2Available?relativeStrengthDates(currentDaily.records,targetDate,
-  data.snapshot?.calendar??[],data.snapshot?.quotes??[]).join(','):'',[relativeSelected,currentDaily,targetDate,data.snapshot?.calendar,data.snapshot?.quotes]);
+ const dayMetrics=useMemo(()=>{
+  const byDay=new Map<string,MarketDay>();
+  for(const q of data.snapshot?.quotes??[]){
+   if(!q.date||q.close==null||q.close<=0)continue;
+   const key=q.market+':'+q.date;
+   if(!byDay.has(key))byDay.set(key,{market:q.market,date:q.date,source:'R2 latest',stocks:[]});
+   byDay.get(key)!.stocks.push({market:q.market,symbol:screenSymbol(q.symbol),date:q.date,open:q.open??null,
+    high:q.high??null,low:q.low??null,volume:q.shares??null,close:q.close});
+  }
+  return metricsFromMarketDays(mergeScreenDays(days,[...byDay.values()]));
+ },[days,data.snapshot?.quotes]);
+ const metrics=useMemo(()=>{
+  const all={...base};
+  for(const layer of [dayMetrics,canonical,currentDaily?.records??{}]){
+   for(const [key,row] of Object.entries(layer))all[key]=mergeScreenMetric(all[key],row);
+  }
+  for(const batch of Object.values(financials))for(const financial of batch.records){
+   const {market,symbol,period,revenueMonth,revenue,mom,yoy,revenueGrowthMonths,revenueGrowing,revenueHigh12,cashFlow}=financial;
+   const key=market+':'+symbol;
+   all[key]=mergeScreenMetric(all[key],{market,symbol,...(period!=null?{financial:{...financial,period}}:{}),
+    ...(cashFlow?{cashFlow}:{}),...(revenueMonth?{revenueMonth,revenue,mom,yoy,revenueGrowthMonths,revenueGrowing,revenueHigh12}:{})});
+  }
+  return revenueScreenMetrics(all,revenues);
+ },[base,dayMetrics,canonical,currentDaily,financials,revenues]);
+ // Keep a complete previous-session R2 comparison when today's quote is ahead.
+ // Do not copy its averages into today's metrics for other conditions.
+ const strengthMetrics=useMemo(()=>{
+  if(!relativeSelected||!currentDaily)return metrics;
+  const records={...metrics};
+  for(const [key,row] of Object.entries(currentDaily.records)){
+   if(!strengthPosition(records[key]??{})&&strengthPosition(row))records[key]=row;
+  }
+  return records;
+ },[relativeSelected,metrics,currentDaily]);
+ const comparisonKey=useMemo(()=>relativeSelected?relativeStrengthDates(strengthMetrics,targetDate,
+  data.snapshot?.calendar??[],data.snapshot?.quotes??[]).join(','):'',[relativeSelected,strengthMetrics,targetDate,data.snapshot?.calendar,data.snapshot?.quotes]);
+ const [indexDone,setIndexDone]=useState('');
+ const indexKey=requestKey+':'+comparisonKey;
  const comparisonDates=comparisonKey.split(',').filter(Boolean);
  const benchmarkDate=comparisonDates[0]||'';
  const official=currentDaily?.officialIndex;
@@ -78,7 +127,8 @@ export function SmartStockScreener({onPick,strategyMode=false,watch=[],onToggleW
   .sort((a,b)=>b.date.localeCompare(a.date))[0]??null;
  const indexPosition=benchmark?strengthPosition(benchmark):null;
  useEffect(()=>{
-  if(!opened||!relativeSelected||detailPriority||!benchmarkDate||!currentDaily?.r2Available||validBenchmark(publishedIndex,benchmarkDate))return;
+  if(!run||!relativeSelected||detailPriority||!benchmarkDate||validBenchmark(publishedIndex,benchmarkDate))return;
+  setIndexDone('');
   const controller=backgroundController();
   void (async()=>{
    const dates=comparisonKey.split(',');
@@ -96,43 +146,146 @@ export function SmartStockScreener({onPick,strategyMode=false,watch=[],onToggleW
     if(accepted)void screenDisk(accepted,`taiex:${accepted.date}`);
     setIndexResult({date:benchmarkDate,value:accepted??cached});
    }catch{if(!controller.signal.aborted)setIndexResult({date:benchmarkDate,value:cached});}
-  })();
+  })().finally(()=>{if(!controller.signal.aborted)setIndexDone(indexKey);});
   return()=>controller.abort();
- },[opened,relativeSelected,detailPriority,benchmarkDate,comparisonKey,currentDaily?.r2Available,publishedIndex,official,retry]);
+ },[run,indexKey,relativeSelected,detailPriority,benchmarkDate,comparisonKey,currentDaily?.r2Available,publishedIndex,official,retry]);
  const benchmarkStatus=benchmark&&indexPosition?`${benchmark.date}${benchmark.date<targetDate?'（最近共同交易日）':''} 大盤位階 ${indexPosition.tier}/3：${indexPosition.lines.length?'站上 '+indexPosition.lines.join('/')+' 日線':'跌破 5/10/20 日線'} → ${indexPosition.tier===3?'比較月線乖離與當日漲跌幅':indexPosition.tier===0?'篩選站上 5 日線的強勢股':'篩選位階更高且站上 5 日線的股票'}`:
   indexResult?.date===benchmarkDate||(!benchmarkDate&&dailyChecked===generation+':'+retry)?'尚無共同交易日的大盤與個股均線資料':'讀取大盤日線基準中';
  const financialFilters=selected.some(c=>['threeRatesUp','cashFountain','yoy','yoy50','growing','revenueHigh'].includes(c));
- const hasRevenueSummary=Object.values(financials).some(batch=>batch.revenueSummary);
- const needTech=selected.some(c=>['ma5','ma10','ma20','aligned','tangled','volume','bigRed','high20','kdCross','kdLow','kdHigh','macdTurn','macdBull','rsiBull'].includes(c)),needRevenue=selected.includes('growing')||selected.includes('revenueHigh'),dateKey=(data.snapshot?.calendar||[]).filter(d=>d<=(data.snapshot?.quoteDate||data.snapshot?.date||'')).slice(-21).reverse().join(',');
- const historyTarget=needTech?(selected.some(c=>c==='macdTurn'||c==='macdBull')?60:21):5,historyKey=`${generation}:${retry}:${historyTarget}`;
- useEffect(()=>{if(strategyMode||!ready||!generation||!opened||detailPriority||dailyChecked!==`${generation}:${retry}`||dailyStatus==='available'||dailyStatus==='loading')return;const controller=backgroundController();let canceled=false;if(historyLoaded.current.generation!==generation||historyLoaded.current.retry!==retry)historyLoaded.current={generation,window:0,retry};void(async()=>{try{for(const window of [historyTarget]){if(historyLoaded.current.window>=window)continue;const query=new URLSearchParams({screen:'history',window:String(window),...(retry?{refresh:'1'}:{})}),response=await fetch('/api/today-dashboard?'+query,{cache:'no-store',signal:controller.signal}),value=await response.json();if(!response.ok)throw Error(value.errorCode||'R2_HISTORY_UNAVAILABLE');if(canceled)return;historyLoaded.current={generation,window,retry};
- const grouped=new Map<string,MarketDay>();for(const stock of value.series||[])for(const bar of stock.bars||[]){const [date,close,volume,high]=bar,key=stock.market+':'+date;if(!grouped.has(key))grouped.set(key,{market:stock.market,date,source:'R2 historical generation',stocks:[]});grouped.get(key)!.stocks.push({symbol:stock.symbol,market:stock.market,date,close,volume,high,open:null,low:null});}
- setDays(old=>mergeScreenDays(old,[...grouped.values()]));setBase(old=>{const next={...old};for(const r of (Array.isArray(value?.records)?value.records:[]).filter((row:any)=>row?.symbol))next[r.market+':'+r.symbol]={...next[r.market+':'+r.symbol],...r};return next;});setProgress(`R2 歷史 ${value.availableDates?.length||0} 個交易日 · 不足 N 日不計 N 日均線／均量`);if(value.errors?.length)setErrors(old=>[...new Set([...old,...value.errors.map((e:any)=>`${e.date||''} ${e.errorCode}`)])]);
- // Optional browser-only whole-market supplement. This never blocks R2 results and never sends stock IDs.
- if(needTech&&window===21&&(value.availableDates?.length||0)<21){const missing=dateKey.split(',').filter(d=>d&&!(value.availableDates||[]).includes(d)).slice(0,2);for(const date of missing){const replies=await Promise.allSettled((['TWSE','TPEx'] as const).map(async market=>{const url=market==='TWSE'?`https://www.twse.com.tw/exchangeReport/MI_INDEX?date=${date.replace(/-/g,'')}&type=ALLBUT0999&response=json`:`https://www.tpex.org.tw/www/zh-tw/afterTrading/otc?date=${date.replace(/-/g,'/')}&type=EW&id=&response=json`,r=await withRequestTimeout(2500,signal=>fetch(url,{credentials:'omit',cache:'no-store',signal}),controller.signal);if(!r.ok)throw Error('BROWSER_BATCH_HTTP_'+r.status);return parseMarketDay(await r.json(),market,date,url);}));if(canceled)return;const found=replies.flatMap(r=>r.status==='fulfilled'?[r.value]:[]);if(found.length)setDays(old=>mergeScreenDays(old,found));for(const reply of replies)if(reply.status==='rejected')setErrors(old=>[...new Set([...old,`${date} 瀏覽器批次補充不可用，保留 R2 已算結果`])]);}}
- }}catch(e){if(!canceled&&!controller.signal.aborted&&!isRequestAbort(e))setErrors(old=>[...old,e instanceof Error?e.message:'R2_HISTORY_UNAVAILABLE']);}finally{if(!canceled)setHistoryChecked(historyKey);}})();return()=>{canceled=true;controller.abort();};},[ready,generation,opened,dateKey,needTech,retry,detailPriority,dailyChecked,dailyStatus,historyTarget,historyKey,strategyMode]);
- const revenueMonth=Object.values(base).map(m=>m.revenueMonth||'').sort().at(-1)||'';
- useEffect(()=>{if(!ready||!financialChecked||hasRevenueSummary||!needRevenue||!revenueMonth||detailPriority)return;const controller=backgroundController();let canceled=false;void(async()=>{const [y,m]=revenueMonth.split('-').map(Number),months=Array.from({length:selected.includes('revenueHigh')?11:2},(_,i)=>new Date(Date.UTC(y,m-2-i,1)).toISOString().slice(0,7));let known=current.current.revenues;try{for(let i=0;i<months.length&&!canceled;i+=2){const response=await fetch('/api/today-dashboard?'+new URLSearchParams({screen:'revenue-history',months:months.slice(i,i+2).join(',')}),{cache:'no-store',signal:controller.signal}),value=await response.json();if(!response.ok)throw Error(value.errorCode||'SCREEN_REVENUE_UNAVAILABLE');if(canceled)return;known=[...new Map([...known,...value.revenues||[]].map(r=>[r.market+':'+r.symbol+':'+r.month,r])).values()];setRevenues(known);if(value.errors?.length){setErrors(old=>[...new Set([...old,...value.errors.map((e:any)=>`${e.market} ${e.month} ${e.errorCode}`)])]);if(value.errors.some((e:any)=>/HTTP_(401|403|429)$/.test(e.errorCode)))break;}}}catch(e){if(!canceled&&!controller.signal.aborted&&!isRequestAbort(e))setErrors(old=>[...old,e instanceof Error?e.message:'SCREEN_REVENUE_UNAVAILABLE']);}})();return()=>{canceled=true;controller.abort();};},[ready,financialChecked,hasRevenueSummary,needRevenue,selected.includes('revenueHigh'),revenueMonth,retry,detailPriority]);
  useEffect(()=>{if(!ready||!generation)return;const timer=setTimeout(()=>{retained={revision:SCREEN_REVISION,generation,metrics:base,days,revenues,historyWindow:historyLoaded.current.window,daily:daily||undefined};void screenDisk(retained);},250);return()=>clearTimeout(timer);},[ready,generation,base,days,revenues,daily]);
- const metrics=useMemo(()=>{const currentDays=new Map<string,MarketDay>(),quotes:ScreenMetric[]=(data.snapshot?.quotes||[]).map(q=>({symbol:q.symbol,market:q.market,date:q.date,open:q.open,high:q.high,low:q.low,close:q.close,volume:q.shares}));for(const m of [...quotes,...Object.values(base)]){if(!m.date||m.close==null||m.close<=0)continue;const key=m.market+':'+m.date;if(!currentDays.has(key))currentDays.set(key,{market:m.market,date:m.date,source:'R2 latest',stocks:[]});const existing=currentDays.get(key)!.stocks.findIndex(b=>b.symbol===m.symbol);if(existing>=0)currentDays.get(key)!.stocks.splice(existing,1);currentDays.get(key)!.stocks.push({symbol:m.symbol,market:m.market,date:m.date,close:m.close,open:m.open??null,high:m.high??null,low:m.low??null,volume:m.volume??null});}const all={...base},dayMetrics=metricsFromMarketDays(mergeScreenDays(days,[...currentDays.values()]));for(const [key,m]of Object.entries(dayMetrics))all[key]={...all[key],...m};if(!daily?.r2Available)for(const [key,m]of Object.entries(canonical))if(!all[key]?.date||m.date!>=all[key].date!)all[key]={...all[key],...m};for(const [key,m]of Object.entries(daily?.records||{}))all[key]={...all[key],...m};for(const batch of Object.values(financials))for(const financial of batch.records){
-  const {market,symbol,period,revenueMonth,revenue,mom,yoy,revenueGrowthMonths,revenueGrowing,revenueHigh12,cashFlow}=financial,key=market+':'+symbol;
-  all[key]={...all[key],market,symbol,...(period!==null?{financial:{...financial,period}}:{}),
-   ...(cashFlow?{cashFlow}:{}),
-   ...(revenueMonth&&revenueMonth>=(all[key]?.revenueMonth||'')?{revenueMonth,revenue,mom,yoy,revenueGrowthMonths,revenueGrowing,revenueHigh12}: {})};
- }return hasRevenueSummary?all:revenueScreenMetrics(all,revenues);},[base,days,revenues,data.snapshot?.quotes,canonical,daily,financials,hasRevenueSummary]);
- const screenStocks=useMemo(()=>{if(!financialFilters&&!selected.includes('burger')&&!relativeSelected&&!selected.some(c=>smartConditions.some(v=>v[0]===c&&v[2]==='技術')))return data.stocks;const map=new Map(data.stocks.map(s=>[s.market+':'+screenSymbol(s.symbol),{...s,symbol:screenSymbol(s.symbol)}]));for(const q of data.snapshot?.quotes||[])if(!map.has(q.market+':'+screenSymbol(q.symbol)))map.set(q.market+':'+screenSymbol(q.symbol),{symbol:screenSymbol(q.symbol),market:q.market,name:q.name,days:[]});for(const m of Object.values(base))if(m.burgerVersion&&!map.has(m.market+':'+m.symbol))map.set(m.market+':'+m.symbol,{symbol:m.symbol,market:m.market,name:m.burgerName,days:[]});for(const m of Object.values(daily?.records||{}))if(!map.has(m.market+':'+m.symbol))map.set(m.market+':'+m.symbol,{symbol:m.symbol,market:m.market,days:[]});if(financialFilters)for(const batch of Object.values(financials))for(const {market,symbol,name} of batch.records){
+ const screenStocks=useMemo(()=>{const map=new Map(data.stocks.map(s=>[s.market+':'+screenSymbol(s.symbol),{...s,symbol:screenSymbol(s.symbol)}]));for(const q of data.snapshot?.quotes||[])if(!map.has(q.market+':'+screenSymbol(q.symbol)))map.set(q.market+':'+screenSymbol(q.symbol),{symbol:screenSymbol(q.symbol),market:q.market,name:q.name,days:[]});for(const m of Object.values(base))if((m.burgerVersion||financialFilters&&(m.revenueMonth||m.valuationDate))&&!map.has(m.market+':'+m.symbol))map.set(m.market+':'+m.symbol,{symbol:m.symbol,market:m.market,name:m.burgerName,days:[]});for(const m of Object.values(daily?.records||{}))if(!map.has(m.market+':'+m.symbol))map.set(m.market+':'+m.symbol,{symbol:m.symbol,market:m.market,days:[]});if(financialFilters)for(const batch of Object.values(financials))for(const {market,symbol,name} of batch.records){
   const key=market+':'+symbol;if(!map.has(key))map.set(key,{market,symbol,name,days:[]});
  }return [...map.values()];},[data.stocks,data.snapshot?.quotes,base,selected,daily,financials,financialFilters]);
- const snapshot=useMemo(()=>data.snapshot?{...data.snapshot,quotes:data.snapshot.quotes.map(q=>{const m=base[q.market+':'+q.symbol];return m?.date===q.date?{...q,open:m.open??q.open,high:m.high??q.high,low:m.low??q.low}:q;})}:null,[data.snapshot,base]),pool=useMemo(()=>activeScreenPool(snapshot,data.stocks,canonical,300),[snapshot,data.stocks,metrics]),facts=useMemo(()=>smartStockFacts(snapshot,screenStocks,metrics,selected,benchmark),[snapshot,screenStocks,metrics,selected,benchmark]),matches=facts.filter(r=>r.matches).sort((a,b)=>relativeSelected&&a.relative&&b.relative?
+ const snapshot=useMemo(()=>data.snapshot?{...data.snapshot,quotes:data.snapshot.quotes.map(q=>{const m=base[q.market+':'+q.symbol];return m?.date===q.date?{...q,open:m.open??q.open,high:m.high??q.high,low:m.low??q.low}:q;})}:null,[data.snapshot,base]),pool=useMemo(()=>activeScreenPool(snapshot,data.stocks,canonical,300),[snapshot,data.stocks,canonical]),facts=useMemo(()=>smartStockFacts(snapshot,screenStocks,metrics,selected,benchmark,strengthMetrics),[snapshot,screenStocks,metrics,selected,benchmark,strengthMetrics]),matches=facts.filter(r=>r.matches).sort((a,b)=>relativeSelected&&a.relative&&b.relative?
   b.relative.tier-a.relative.tier||b.relative.bias-a.relative.bias||(b.pct??-Infinity)-(a.pct??-Infinity)||a.symbol.localeCompare(b.symbol):
   Number(pool.has(b.market+':'+b.symbol))-Number(pool.has(a.market+':'+a.symbol))||Math.abs(b.amount||0)-Math.abs(a.amount||0)),unknown=facts.filter(r=>r.unknown.length);
- const candidates=useMemo(()=>[...pool].slice(0,300).join(','),[pool]);
+ const technical=selected.filter(c=>c==='relativeStrength'||smartConditions.some(([id,,group])=>id===c&&group==='技術'&&c!=='strong'&&c!=='limit'));
+ const needTech=active&&technical.length>0;
+ const dateKey=(snapshot?.calendar??[]).filter(d=>d<=quoteDate).slice(-21).reverse().join(',');
+ const historyTarget=technical.some(c=>c==='macdTurn'||c==='macdBull')?60:21;
+ const historyKey=requestKey+':'+historyTarget;
+ const missingDaily=needTech?facts.filter(row=>technical.some(c=>c==='relativeStrength'
+  ? !strengthPosition(strengthMetrics[row.market+':'+row.symbol]??{})||!!benchmark&&row.truth.relativeStrength===undefined
+  :row.truth[c]===undefined)).map(row=>row.market+':'+row.symbol):[];
+ const historyPending=!!missingDaily.length&&dailyChecked===requestKey&&historyChecked!==historyKey;
+  useEffect(()=>{if(strategyMode||!ready||!generation||!historyPending||detailPriority)return;const controller=backgroundController();let canceled=false;if(historyLoaded.current.generation!==generation||historyLoaded.current.retry!==retry)historyLoaded.current={generation,window:0,retry};void(async()=>{try{for(const window of [historyTarget]){if(historyLoaded.current.window>=window)continue;const query=new URLSearchParams({screen:'history',window:String(window),...(retry?{refresh:'1'}:{})}),value=await withRequestTimeout(24000,signal=>fetch('/api/today-dashboard?'+query,{cache:'no-store',signal}).then(readApiJson),controller.signal);if(canceled)return;historyLoaded.current={generation,window,retry};
+ const grouped=new Map<string,MarketDay>();for(const stock of value.series||[])for(const bar of stock.bars||[]){const [date,close,volume,high]=bar,key=stock.market+':'+date;if(!grouped.has(key))grouped.set(key,{market:stock.market,date,source:'R2 historical generation',stocks:[]});grouped.get(key)!.stocks.push({symbol:stock.symbol,market:stock.market,date,close,volume,high,open:null,low:null});}
+ setDays(old=>mergeScreenDays(old,[...grouped.values()]));setBase(old=>{const next={...old};for(const r of (Array.isArray(value?.records)?value.records:[]).filter((row:any)=>row?.symbol))next[r.market+':'+r.symbol]=mergeScreenMetric(next[r.market+':'+r.symbol],r);return next;});setProgress(`R2 歷史 ${value.availableDates?.length||0} 個交易日 · 不足 N 日不計 N 日均線／均量`);if(value.errors?.length)setErrors(old=>[...new Set([...old,...value.errors.map((e:any)=>`${e.date||''} ${e.errorCode}`)])]);
+ // Optional browser-only whole-market supplement. This never blocks R2 results and never sends stock IDs.
+ if(needTech&&window===21&&(value.availableDates?.length||0)<21){const missing=dateKey.split(',').filter(d=>d&&!(value.availableDates||[]).includes(d)).slice(0,2);for(const date of missing){const replies=await Promise.allSettled((['TWSE','TPEx'] as const).map(async market=>{const url=market==='TWSE'?`https://www.twse.com.tw/exchangeReport/MI_INDEX?date=${date.replace(/-/g,'')}&type=ALLBUT0999&response=json`:`https://www.tpex.org.tw/www/zh-tw/afterTrading/otc?date=${date.replace(/-/g,'/')}&type=EW&id=&response=json`,r=await withRequestTimeout(2500,signal=>fetch(url,{credentials:'omit',cache:'no-store',signal}),controller.signal);if(!r.ok)throw Error('BROWSER_BATCH_HTTP_'+r.status);return parseMarketDay(await r.json(),market,date,url);}));if(canceled)return;const found=replies.flatMap(r=>r.status==='fulfilled'?[r.value]:[]);if(found.length)setDays(old=>mergeScreenDays(old,found));for(const reply of replies)if(reply.status==='rejected')setErrors(old=>[...new Set([...old,`${date} 瀏覽器批次補充不可用，保留 R2 已算結果`])]);}}
+ }}catch(e){if(!canceled&&!controller.signal.aborted&&!isRequestAbort(e))setErrors(old=>[...old,e instanceof Error?e.message:'R2_HISTORY_UNAVAILABLE']);}finally{if(!canceled&&!controller.signal.aborted)setHistoryChecked(historyKey);}})();return()=>{canceled=true;controller.abort();};},[ready,generation,historyPending,dateKey,needTech,retry,detailPriority,dailyChecked,dailyStatus,historyTarget,historyKey,strategyMode]);
+
+ const [queueDone,setQueueDone]=useState('');
+ const queueKey=[historyKey,technical.join(','),screenStocks.length,benchmark?.date].join('|');
+ const queuePending=historyChecked===historyKey&&queueDone!==queueKey&&missingDaily.some(id=>!attempted.current.has(id));
+ const financialReadyForQueue=!financialFilters||financialDone===requestKey&&!financialLoading;
+ const missingRef=useRef(missingDaily);
+ missingRef.current=missingDaily;
  useEffect(()=>{attempted.current.clear();setCanonicalProgress('');},[generation,retry]);
- useEffect(()=>{if(strategyMode||!ready||!opened||!needTech||!candidates||detailPriority||dailyStatus!=='absent'||dailyChecked!==`${generation}:${retry}`||historyChecked!==historyKey)return;const controller=backgroundController();let stopped=false,next=0,done=0;const factsByKey=new Map(facts.map(f=>[f.market+':'+f.symbol,f])),technical=selected.filter(c=>c!=='burger'&&smartConditions.some(v=>v[0]===c&&v[2]==='技術')),ids=candidates.split(',').filter(k=>!attempted.current.has(k)&&technical.some(c=>factsByKey.get(k)?.truth[c]===undefined));if(!ids.length){setCanonicalProgress('R2／本地日線指標已就緒 · 無需逐檔補讀');return;}setCanonicalProgress(`真實日K候選池 0/${ids.length} 檔`);void Promise.all(Array.from({length:3},async()=>{while(!stopped&&next<ids.length){const key=ids[next++],[market,symbol]=key.split(':') as ['TWSE'|'TPEx',string];try{const value=await withRequestTimeout(16000,signal=>readCanonicalMetric(symbol,market,signal),controller.signal);if(stopped)return;attempted.current.add(key);setCanonical(old=>({...old,[key]:value}));}catch(e){if(controller.signal.aborted)return;attempted.current.add(key);const reason=e instanceof Error?e.message:'CANONICAL_HISTORY_FAILED';setErrors(old=>[...new Set([...old,`${symbol} 真實日K：${reason}`])].slice(-100));if(/HTTP_429$/.test(reason))stopped=true;}done++;if(!controller.signal.aborted)setCanonicalProgress(`真實日K候選池 ${done}/${ids.length} 檔 · 上限300檔；已滿期結果即時呈現`);}})).catch(()=>{});return()=>{stopped=true;controller.abort();};},[ready,opened,needTech,candidates,generation,retry,detailPriority,dailyStatus,dailyChecked,historyChecked,historyKey,strategyMode]);
+ useEffect(()=>{
+  if(!queuePending||detailPriority||data.loading||dailyChecked!==requestKey||!financialReadyForQueue)return;
+  const controller=backgroundController(),{signal}=controller;
+  const ids=missingRef.current.filter(id=>!attempted.current.has(id));
+  let done=0,limited=false;
+  const report=()=>setCanonicalProgress('日線補讀 '+done+' / '+ids.length+' 檔');
+  report();
+  async function read(key:string){
+   const [market,symbol]=key.split(':') as ['TWSE'|'TPEx',string];
+   try{
+    const value=await withRequestTimeout(16000,s=>readCanonicalMetric(symbol,market,s),signal);
+    if(!signal.aborted)setCanonical(old=>({...old,[key]:value}));
+   }catch(error){
+    if(signal.aborted)return;
+    if(/429|RATE_BUDGET|COOLDOWN/.test(String(error))){
+     limited=true;
+     setErrors(old=>[...new Set([...old,'日線補讀已達來源限額'])]);
+    }
+   }
+   if(!signal.aborted){attempted.current.add(key);done++;report();}
+  }
+  void (async()=>{
+   for(let i=0;i<ids.length&&!signal.aborted&&!limited;i+=3){
+    await Promise.all(ids.slice(i,i+3).map(read));
+   }
+   if(!signal.aborted)setQueueDone(queueKey);
+  })();
+  return()=>controller.abort();
+ },[queuePending,queueKey,financialReadyForQueue,detailPriority,data.loading,dailyChecked,requestKey]);
+
+ const financialReady=financialChecked&&!financialLoading&&financialDone===requestKey;
+ const checkMarkets=active&&financialReady&&!data.loading&&overviewDone===requestKey;
+ const backupKey=requestKey+':'+data.stocks.length+':'+(snapshot?.quotes.length??0);
+ const backupPending=checkMarkets&&selected.includes('threeRatesUp')&&backupDone!==backupKey;
+ const latestFacts=useRef(facts);
+ latestFacts.current=facts;
+ useEffect(()=>{
+  if(!backupPending||detailPriority)return;
+  const controller=backgroundController();
+  void Promise.allSettled(missingMarkets(latestFacts.current,['threeRatesUp']).map(async market=>{
+   const data=await withRequestTimeout(20000,signal=>fetch('/api/today-dashboard?screen=financial-backup&financialMarket='+market,{signal}).then(readApiJson),controller.signal);
+   if(controller.signal.aborted||data.market!==market||!Array.isArray(data.records))return;
+   setFinancials(old=>{
+    const prior=old[market];
+    const rows=new Map(prior?.records.map(row=>[row.symbol,row]));
+    for(const row of data.records){
+     if(row?.market!==market||!Number.isInteger(row.period))continue;
+     const primary=rows.get(row.symbol);
+     rows.set(row.symbol,primary?mergeFinancialRows(row,primary):row);
+    }
+    return {...old,[market]:{readAt:Date.now(),generationId:null,...prior,records:[...rows.values()]}};
+   });
+  })).then(()=>{if(!controller.signal.aborted)setBackupDone(backupKey);});
+  return()=>controller.abort();
+ },[backupPending,backupKey,detailPriority]);
+
+ const revenueConditions=selected.filter(c=>c==='revenueHigh'||c==='growing'||c==='yoy'||c==='yoy50');
+ const revenueKey=backupKey+':'+revenueConditions.join(',');
+ const revenuePending=checkMarkets&&revenueConditions.length>0&&revenueDone!==revenueKey;
+ useEffect(()=>{
+  if(!revenuePending||detailPriority)return;
+  const controller=backgroundController();
+  const rows=latestFacts.current;
+  const work=missingMarkets(rows,revenueConditions).map(async market=>{
+   const months=new Set<string>();
+   const latest=rows.filter(r=>r.market===market).map(r=>r.metrics?.revenueMonth||'').sort().at(-1)
+    ||(quoteDate?new Date(Date.UTC(Number(quoteDate.slice(0,4)),Number(quoteDate.slice(5,7))-2,1)).toISOString().slice(0,7):'');
+   for(const row of rows){
+    const month=row.metrics?.revenueMonth||latest;
+    if(row.market!==market||!month||!/^\d{4}-\d{2}$/.test(month))continue;
+    const [year,m]=month.split('-').map(Number);
+    if(!revenueConditions.some(c=>row.unknown.includes(c)))continue;
+    if(row.metrics?.revenue==null)months.add(month);
+    if(row.unknown.includes('yoy')||row.unknown.includes('yoy50'))months.add(String(year-1)+month.slice(4));
+    const count=row.unknown.includes('revenueHigh')?11:row.unknown.includes('growing')?2:0;
+    for(let i=1;i<=count;i++)months.add(new Date(Date.UTC(year,m-i-1,1)).toISOString().slice(0,7));
+   }
+   const ordered=[...months].sort().reverse();
+   for(let i=0;i<ordered.length&&!controller.signal.aborted;i+=2){
+    const query=new URLSearchParams({screen:'revenue-history',financialMarket:market,months:ordered.slice(i,i+2).join(',')});
+    const value=await withRequestTimeout(14000,signal=>fetch('/api/today-dashboard?'+query,{signal}).then(readApiJson),controller.signal);
+    if(controller.signal.aborted)return;
+    const found:ScreenRevenue[]=Array.isArray(value.revenues)?value.revenues.filter((r:ScreenRevenue)=>r?.market===market&&Number.isFinite(r.revenue)):[];
+    if(found.length&&ordered.slice(i,i+2).includes(latest))setBase(old=>{
+     const next={...old};
+     for(const row of found)if(row.month===latest){
+      const key=market+':'+row.symbol;
+      next[key]=mergeScreenMetric({market,symbol:row.symbol,revenueMonth:latest,revenue:row.revenue},next[key]??{market,symbol:row.symbol});
+     }
+     return next;
+    });
+    if(found.length)setRevenues(old=>[...new Map([...old,...found].map(r=>[r.market+':'+r.symbol+':'+r.month,r])).values()]);
+    if(value.errors?.some((e:{errorCode:string})=>/HTTP_(401|403|429)$/.test(e.errorCode)))break;
+   }
+  });
+  void Promise.allSettled(work).then(()=>{if(!controller.signal.aborted)setRevenueDone(revenueKey);});
+  return()=>controller.abort();
+ },[revenuePending,revenueKey,detailPriority]);
  const burgerCandidates=useMemo(()=>{const all=new Set([...(snapshot?.quotes||[]).map(q=>q.market+':'+q.symbol),...data.stocks.map(s=>s.market+':'+s.symbol)].filter(k=>/^(TWSE|TPEx):[1-9]\d{3,5}$/.test(k)));return [...all].sort().join(',');},[snapshot?.quotes,data.stocks]);
  const burgerScanDate=snapshot?.quoteDate||snapshot?.date||'',burgerRetry=useRef(retry);
+ const burgerKey=String(strategyMode)+requestKey+':'+burgerScanDate+':'+burgerCandidates;
  useEffect(()=>{
-  if(!ready||!opened||!selected.includes('burger')||!burgerCandidates||detailPriority)return;
+  if(!ready||!run||!selected.includes('burger')||!burgerCandidates||detailPriority)return;
+  setBurgerDone('');
   const controller=backgroundController(),ids=burgerCandidates.split(','),revisit=burgerRetry.current!==retry;burgerRetry.current=retry;
   const state=new Map<string,'match'|'no-match'|'unavailable'>(),reasons=new Map<string,string>();
   for(const key of ids){const m=current.current.base[key];if(m?.burgerScanDate===burgerScanDate&&m.burgerState&&!revisit){state.set(key,m.burgerState);if(m.burgerReason)reasons.set(key,m.burgerReason);}}
@@ -151,7 +304,7 @@ export function SmartStockScreener({onPick,strategyMode=false,watch=[],onToggleW
     const saved=revisit||meta.embeddedSummary?null:await minuteScreenCache<{records:ScreenMetric[];cursor:number|null;loadedShards:number;processedShards?:number;errors:any[]}>(version);
     const records=meta.embeddedSummary?meta.records:saved?.records;
     const found=new Map<string,ScreenMetric>((Array.isArray(records)?records:[]).filter(row=>row?.symbol).map((row:ScreenMetric)=>[row.market+':'+row.symbol,row]));let cursor:number|null=meta.embeddedSummary?null:saved?saved.cursor:meta.nextCursor,loadedShards=saved?.loadedShards||0,processedShards=saved?.processedShards??(saved?(saved.cursor??meta.totalShards):0);const warnings:any[]=Array.isArray(saved?.errors)?[...saved.errors.filter(Boolean)]:[];
-    const render=()=>{if(controller.signal.aborted)return;setBase(old=>{const next={...old};for(const [key,value]of Object.entries(next))if(value?.burgerVersion!==version)next[key]={...value,burger:undefined,burgerState:undefined,burgerDate:undefined,burgerValues:undefined};for(const [key,row]of found)next[key]={...next[key],...row,burgerVersion:version,burgerScanDate};return next;});const rows=[...found.values()],matched=rows.filter(row=>row.burger===true).length,unknown=rows.filter(row=>row.burgerState==='unavailable').length;setBurgerProgress(`🍔 已自 R2 載入 ${rows.length} 檔分 K（${meta.targetTradeDate||meta.asOf}）· ${meta.embeddedSummary?'總表摘要（免讀分片）':`分片 ${processedShards}/${meta.totalShards} · 成功 ${loadedShards} · 跳過 ${warnings.length}`} · 符合 ${matched} · 分鐘資料待補 ${unknown} · 全市場其餘 ${Math.max(0,ids.length-rows.length)} 檔尚未納入R2`);};
+    const render=()=>{if(controller.signal.aborted)return;setBase(old=>{const next={...old};for(const [key,value]of Object.entries(next))if(value?.burgerVersion!==version)next[key]={...value,burger:undefined,burgerState:undefined,burgerDate:undefined,burgerValues:undefined};for(const [key,row]of found)next[key]={...mergeScreenMetric(next[key],row),burgerVersion:version,burgerScanDate};return next;});const rows=[...found.values()],matched=rows.filter(row=>row.burger===true).length,unknown=rows.filter(row=>row.burgerState==='unavailable').length;setBurgerProgress(`🍔 已自 R2 載入 ${rows.length} 檔分 K（${meta.targetTradeDate||meta.asOf}）· ${meta.embeddedSummary?'總表摘要（免讀分片）':`分片 ${processedShards}/${meta.totalShards} · 成功 ${loadedShards} · 跳過 ${warnings.length}`} · 符合 ${matched} · 分鐘資料待補 ${unknown} · 全市場其餘 ${Math.max(0,ids.length-rows.length)} 檔尚未納入R2`);};
     render();
     if(meta.embeddedSummary){void minuteScreenCache(version,{records:[...found.values()],cursor:null,loadedShards:0,processedShards:0,errors:[]});return;}
     if(strategyMode)return;
@@ -188,15 +341,29 @@ export function SmartStockScreener({onPick,strategyMode=false,watch=[],onToggleW
     break;
    }}
    report('掃描完成');if(reasons.size&&!controller.signal.aborted)setErrors(old=>[...new Set([...old,...[...reasons].map(([key,reason])=>`🍔 ${key}：${reason}（資料暫缺，未判定不符合）`)])].slice(-100));
-  })();return()=>controller.abort();
- },[ready,opened,selected.includes('burger'),burgerCandidates,burgerScanDate,retry,detailPriority,strategyMode]);
- const [savedRows,setSavedRows]=useMarketSession<typeof facts>('smart-results',[]);
- const [savedConditions,setSavedConditions]=useMarketSession<Condition[]>('smart-result-conditions',[]);
- useEffect(()=>{if(!strategyMode&&screenStocks.length&&selected.length){setSavedRows(matches);setSavedConditions(selected);}},[screenStocks.length,metrics,selected,benchmark,strategyMode]);
- const displayRows=screenStocks.length?matches:!relativeSelected&&JSON.stringify(savedConditions)===JSON.stringify(selected)?savedRows.filter(row=>row?.symbol):[];
- const list=(rows:typeof facts)=>rows.slice(0,limit).map(r=><button key={r.market+r.symbol} onClick={()=>{writeMarketSession("smart-results",displayRows);selectStockPool(displayRows.map(r=>r.symbol),"智能選股");onPick(r.symbol);}}><span><b>{r.symbol} {r.name} <PriceLimitBadge quote={{symbol:r.symbol,close:r.price,pct:r.pct}}/></b><small>{r.market==='TPEx'?'上櫃':'上市'} · 法人 {r.date}{r.metrics?.date?' · 價量 '+r.metrics.date:''}{r.metrics?.availablePriceDays!==undefined?' · 日線歷史 '+r.metrics.availablePriceDays+'日':''}{r.metrics?.burgerDate&&selected.includes('burger')?' · 分K '+r.metrics.burgerDate:''}{r.metrics?.valuationDate?' · 估值 '+r.metrics.valuationDate:''}{r.metrics?.revenueMonth?' · 營收 '+r.metrics.revenueMonth:''}{selected.includes('threeRatesUp')&&r.metrics?.financial?' · 財報 '+financialPeriodLabel(r.metrics.financial.period):''}</small><span className="smart-match-tags">{r.tags.map(t=><i key={t} className={t.startsWith(cashFountainName)?'cash-fountain-badge':undefined}>{t}</i>)}</span></span><span className="smart-result-price"><strong>{r.price??'—'}</strong><small className={(r.pct??0)>=0?'matrix-buy':'matrix-sell'}>{r.pct==null?'—':(r.pct>0?'+':'')+r.pct.toFixed(2)+'%'}</small></span></button>);
+  })().catch(()=>{}).finally(()=>{if(!controller.signal.aborted)setBurgerDone(burgerKey);});return()=>controller.abort();
+ },[ready,run,burgerKey,selected.includes('burger'),burgerCandidates,burgerScanDate,retry,detailPriority,strategyMode]);
+ const total=Math.max(facts.length,snapshot?.masterCount??0);
+ const covered=facts.length-unknown.length;
+ const unavailable=total-covered;
+ const loading=data.loading||!ready||(!generation&&!data.error)||!!generation&&(
+  dailyStatus==='loading'||dailyChecked!==requestKey||overviewDone!==requestKey||historyPending||queuePending||
+  run&&!financialReady||backupPending||revenuePending||
+  selected.includes('burger')&&!!burgerCandidates&&burgerDone!==burgerKey||
+  relativeSelected&&!!benchmarkDate&&!validBenchmark(publishedIndex,benchmarkDate)&&indexDone!==indexKey);
+ const displayRows=conflicts.length?[]:matches;
+ const reset=()=>{setEdited(true);setSelected([]);setLimit(50);writeMarketSession('smart-results',[]);};
+ const list=(rows:typeof facts)=>rows.slice(0,limit).map(r=><button key={r.market+r.symbol} onClick={()=>{writeMarketSession("smart-results",displayRows);selectStockPool(displayRows.map(r=>r.symbol),"智能選股");onPick(r.symbol);}}><span><b>{r.symbol} {r.name} <PriceLimitBadge quote={{symbol:r.symbol,close:r.price,pct:r.pct}}/></b><small>{r.market==='TPEx'?'上櫃':'上市'} · 法人 {r.date}{r.metrics?.date?' · 價量 '+(r.relativeDate??r.metrics.date):''}{r.metrics?.availablePriceDays!==undefined?' · 日線歷史 '+r.metrics.availablePriceDays+'日':''}{r.metrics?.burgerDate&&selected.includes('burger')?' · 分K '+r.metrics.burgerDate:''}{r.metrics?.valuationDate?' · 估值 '+r.metrics.valuationDate:''}{r.metrics?.revenueMonth?' · 營收 '+r.metrics.revenueMonth:''}{selected.includes('threeRatesUp')&&r.metrics?.financial?' · 財報 '+financialPeriodLabel(r.metrics.financial.period):''}</small><span className="smart-match-tags">{r.tags.map(t=><i key={t} className={t.startsWith(cashFountainName)?'cash-fountain-badge':undefined}>{t}</i>)}</span></span><span className="smart-result-price"><strong>{r.price??'—'}</strong><small className={(r.pct??0)>=0?'matrix-buy':'matrix-sell'}>{r.pct==null?'—':(r.pct>0?'+':'')+r.pct.toFixed(2)+'%'}</small></span></button>);
  if(strategyMode)return <StrategySelection facts={facts} snapshot={snapshot} watch={watch} onToggleWatch={onToggleWatch} onPick={onPick} query={query} benchmarkStatus={benchmarkStatus}/>;
- return <><details className="smart-screen" open={opened} onToggle={e=>setOpened(e.currentTarget.open)}><summary>智能選股 <span>籌碼 × 基本 × 技術{selected.length?` · ${selected.length} 條件`:''}</span></summary><p>全市場條件取交集；優先使用 R2 日線預計算指標，未滿期明確標示，僅缺少 R2 指標與足夠歷史時使用舊備援。</p><div className="smart-filter-groups">{['獨家戰法','籌碼','技術','基本'].map(group=><fieldset key={group} className={group==='獨家戰法'?'signature-strategies':undefined}><legend>{group==='獨家戰法'?group:group+'面'}</legend>{smartConditions.filter(c=>c[2]===group).map(([id,label])=><label key={id}><input type="checkbox" checked={selected.includes(id)} onChange={e=>{setSelected(old=>e.target.checked?[...old,id]:old.filter(c=>c!==id));setLimit(50);}}/><span>{label}</span>{group==='獨家戰法'&&<small>{id==='burger'?'15 分 K × 60 分 K 雙週期均線共振 · 收盤≥MA5／MA10 · 3棒斜率≥−0.5%':id==='threeRatesUp'?threeRatesStrategyDescription:id==='cashFountain'?cashFountainDescription:'個股均線位階高於大盤、逆勢站上均線'}</small>}</label>)}</fieldset>)}</div><div className="smart-filter-actions"><button onClick={()=>{setSelected([]);setLimit(50);}}>清除條件</button><button onClick={()=>setRetry(n=>n+1)}>更新批次資料</button></div>{relativeSelected&&<p className="market-benchmark-status" role="status">{benchmarkStatus}</p>}<p role="status">全市場已讀 {facts.length} 檔 · {daily?.r2Available?`已自 R2 載入全市場日線指標 ${Object.keys(daily.records).length} 檔 · 歷史 ${daily.minHistoryDays}～${daily.maxHistoryDays} 日（${daily.asOf}）`:progress||'已保留現有資料，總表載入後即時計算'}{dailyStatus!=='available'&&canonicalProgress?' · '+canonicalProgress:''}{selected.includes('burger')&&burgerProgress?' · '+burgerProgress:''}{(selected.includes('threeRatesUp')||selected.includes('cashFountain'))&&<>{Object.values(financials).length?' · 財報已載入 '+Object.values(financials).reduce((sum,batch)=>sum+batch.records.length,0)+' 檔':''}{financialLoading?' · 更新財報中':''}{!financialLoading&&!Object.values(financials).length?' · 財報暫無可用資料':''}</>}</p></details>
- {selected.length>0&&<section className="smart-screen smart-result-card" aria-label="智能選股結果"><h2>🎯 智能選股結果（共 {displayRows.length} 檔）</h2><p>均線／均量滿期計算 · {unknown.length} 檔缺少本次所選條件的資料；日線使用每檔指標資料日與同日收盤。</p><div className="smart-results">{list(displayRows)}</div>{displayRows.length>limit&&<button className="smart-more" onClick={()=>setLimit(n=>n+50)}>顯示更多（{Math.min(limit,displayRows.length)}/{displayRows.length}）</button>}<small>量增：今日量超過前5或20日均量1.5倍；爆量長紅另需收高於開3%。均線需各自滿5／10／20日，均量需滿5／20個先前交易日。均線糾結：最高／最低均線差小於3%。營收連增需3個相鄰月份；12月新高需12個實際月份。官方「月均價」不作20MA替代。</small></section>}
+ return <><details className="smart-screen" open={opened} onToggle={e=>setOpened(e.currentTarget.open)}><summary>智能選股 <span>籌碼 × 基本 × 技術{selected.length?` · ${selected.length} 條件`:''}</span></summary><p>全市場條件取交集；優先使用 R2 日線預計算指標，未滿期明確標示，僅缺少 R2 指標與足夠歷史時使用舊備援。</p><div className="smart-filter-groups">{['獨家戰法','籌碼','技術','基本'].map(group=><fieldset key={group} className={group==='獨家戰法'?'signature-strategies':undefined}><legend>{group==='獨家戰法'?group:group+'面'}</legend>{smartConditions.filter(c=>c[2]===group).map(([id,label])=><label key={id}><input type="checkbox" checked={selected.includes(id)} onChange={e=>{setEdited(true);setSelected(e.target.checked?[...selected,id]:selected.filter(c=>c!==id));setLimit(50);}}/><span>{label}</span>{group==='獨家戰法'&&<small>{id==='burger'?'15 分 K × 60 分 K 雙週期均線共振 · 收盤≥MA5／MA10 · 3棒斜率≥−0.5%':id==='threeRatesUp'?threeRatesStrategyDescription:id==='cashFountain'?cashFountainDescription:'個股均線位階高於大盤、逆勢站上均線'}</small>}</label>)}</fieldset>)}</div><div className="smart-filter-actions"><button onClick={reset}>清除條件</button><button onClick={()=>setRetry(n=>n+1)}>更新批次資料</button></div>{relativeSelected&&<p className="market-benchmark-status" role="status">{benchmarkStatus}</p>}<p role="status">全市場已讀 {facts.length} 檔 · {daily?.r2Available?`已自 R2 載入全市場日線指標 ${Object.keys(daily.records).length} 檔 · 歷史 ${daily.minHistoryDays}～${daily.maxHistoryDays} 日（${daily.asOf}）`:progress||'已保留現有資料，總表載入後即時計算'}{queuePending&&canonicalProgress?' · '+canonicalProgress:''}{selected.includes('burger')&&burgerProgress?' · '+burgerProgress:''}{(selected.includes('threeRatesUp')||selected.includes('cashFountain'))&&<>{Object.values(financials).length?' · 財報已載入 '+Object.values(financials).reduce((sum,batch)=>sum+batch.records.length,0)+' 檔':''}{financialLoading?' · 更新財報中':''}{!financialLoading&&!Object.values(financials).length?' · 財報暫無可用資料':''}</>}</p></details>
+ {selected.length>0&&<section className="smart-screen smart-result-card" aria-label="智能選股結果"><div className="smart-filter-actions"><strong>目前套用條件（共 {selected.length} 項）</strong><button onClick={reset}>一鍵清除條件</button></div>
+ {!edited&&<p>已還原上次篩選條件</p>}
+ <div className="smart-match-tags">{selected.map(c=><i key={c}>{smartConditions.find(([id])=>id===c)?.[1]}</i>)}</div>
+ {conflicts.length?<p role="alert" className="matrix-buy">條件互斥，請取消其中一項：{conflicts.join('、')}</p>:<>
+ <h2 role="status">智能選股結果 · {resultStatus(loading,total,unavailable,matches.length)}</h2>
+ <p>有效覆蓋 {covered} / {total} 檔{loading&&matches.length?' · 已符合 '+matches.length+' 檔':''}
+ {unavailable>0&&<> · 有 {unavailable} 檔因缺資料無法判定</>}</p>
+ {queuePending&&<p>{canonicalProgress||'正在補讀日線'}</p>}</>}
+<div className="smart-results">{list(displayRows)}</div>{displayRows.length>limit&&<button className="smart-more" onClick={()=>setLimit(n=>n+50)}>顯示更多（{Math.min(limit,displayRows.length)}/{displayRows.length}）</button>}<small>量增：今日量超過前5或20日均量1.5倍；爆量長紅另需收高於開3%。均線需各自滿5／10／20日，均量需滿5／20個先前交易日。均線糾結：最高／最低均線差小於3%。營收連增需3個相鄰月份；12月新高需12個實際月份。官方「月均價」不作20MA替代。</small></section>}
  {errors.length>0&&diagnosticsTarget&&createPortal(<details className="smart-api-records"><summary>API 請求狀態紀錄</summary>{errors.map((e,i)=><p key={i}>{e}</p>)}</details>,diagnosticsTarget)}</>;
 }

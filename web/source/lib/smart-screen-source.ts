@@ -41,7 +41,7 @@ export async function smartScreenOverview(){
 }
 export const smartScreenFundamentals=smartScreenOverview;
 export async function smartScreenTechnical(dates:string){const days:any[]=[],errors:any[]=[];await Promise.all(dates.split(',').flatMap(date=>(['TWSE','TPEx'] as const).map(async market=>{try{days.push(await wholeMarketDay(market,date));}catch(e){errors.push({market,date,errorCode:screenError(e)});}})));return {kind:'technical',asOf:latestCompletedDate(),days,records:[],errors};}
-export async function smartScreenRevenue(months:string){const records:any[]=[],errors:any[]=[];await Promise.all(months.split(',').flatMap(month=>(['TWSE','TPEx'] as const).map(async market=>{try{const rows=await officialRevenueReport(market==='TWSE'?'上市':'上櫃',month);for(const r of rows)if(/^[1-9]\d{3}$/.test(r.symbol))records.push({symbol:r.symbol,market,month:r.month,revenue:r.revenue});}catch(e){errors.push({market,month,errorCode:screenError(e)});}})));return {kind:'revenue-history',asOf:latestCompletedDate(),revenues:records,records:[],errors};}
+export async function smartScreenRevenue(months:string,exchange=''){const records:any[]=[],errors:any[]=[];await Promise.all(months.split(',').flatMap(month=>(['TWSE','TPEx'] as const).filter(m=>!exchange||exchange===m).map(async market=>{try{const rows=await officialRevenueReport(market==='TWSE'?'上市':'上櫃',month);for(const r of rows)if(/^[1-9]\d{3}$/.test(r.symbol))records.push({symbol:r.symbol,market,month:r.month,revenue:r.revenue});}catch(e){errors.push({market,month,errorCode:screenError(e)});}})));return {kind:'revenue-history',asOf:latestCompletedDate(),revenues:records,records:[],errors};}
 async function smartScreenFinancials(market:'TWSE'|'TPEx',refresh:boolean){
  const summary=await readNasFinancialSummary(refresh);
  const recordsForMarket=summary?.records.filter(row=>row.market===market);
@@ -54,7 +54,13 @@ async function smartScreenFinancials(market:'TWSE'|'TPEx',refresh:boolean){
  ));
  return {asOf:published.length?publication!.generatedAt.slice(0,10):null,market,records,generationId:published.length?publication!.generationId:null};
 }
-export function smartScreenRead(screen:string,dates='',months='',window:5|21|60=21,fresh=false,cursor?:string,generation='',financialMarket=''){if(isIndexScreen(screen))return readIndexChart(screen,fresh&&screen.endsWith('-tape'));
+export async function smartScreenRead(screen:string,dates='',months='',window:5|21|60=21,fresh=false,cursor?:string,generation='',financialMarket=''){if(isIndexScreen(screen))return readIndexChart(screen,fresh&&screen.endsWith('-tape'));
+ if(screen==='financial-backup'){
+  const market=financialMarket==='TPEx'?'TPEx':'TWSE';
+  const rows=await financialMarketReports(market);
+  return {market,asOf:latestCompletedDate(),records:rows.map(({market,symbol,name,period,comparison,changes,threeRatesUp,rates,quarterEps,cumulativeEps})=>
+   ({market,symbol,name,period,comparison,changes,threeRatesUp,rates,quarterEps,cumulativeEps}))};
+ }
  if(screen==='market-chips')return dashboardMemo(screen,120,()=>readMarketChips(fresh),value=>!!value.report,fresh);
  if(screen==='premarket')return dashboardMemo(screen,60,()=>readNasPremarket(fresh),value=>!!value.report);
  if(screen==='premarket-live')return dashboardMemo(screen,90,refreshPremarket,value=>!!value.report&&(value.r2Available||value.report.updatedQuotes>0||!!value.report.night));
@@ -65,4 +71,4 @@ export function smartScreenRead(screen:string,dates='',months='',window:5|21|60=
   ?{date:dates,close:published.close,changePercent:Number.isFinite(published.change)&&published.close>published.change?100*published.change/(published.close-published.change):null}:null;
  const history=Array.isArray(report?.indexDaily?.TWSE)?report.indexDaily.TWSE:[];
  return {asOf:dates,benchmark:await indexBenchmark(dates,official,history)};
-},value=>!!value.benchmark);return screen==='financials'?smartScreenFinancials(financialMarket==='TPEx'?'TPEx':'TWSE',fresh):screen==='market'?readNasTodayMarket(fresh).then(market=>({snapshot:dashboardMarketSeed(market),index:market.index,asOf:market.dataDate})):screen==='daily'?readNasDailyTechnicals(fresh):screen==='minutes'?r2MinuteScreen(fresh,cursor,generation):screen==='history'?readR2ScreenHistory(window,fresh):screen==='technical'?smartScreenTechnical(dates):screen==='revenue-history'?smartScreenRevenue(months):smartScreenOverview();}
+},value=>!!value.benchmark);return screen==='financials'?smartScreenFinancials(financialMarket==='TPEx'?'TPEx':'TWSE',fresh):screen==='market'?readNasTodayMarket(fresh).then(market=>({snapshot:dashboardMarketSeed(market),index:market.index,asOf:market.dataDate})):screen==='daily'?readNasDailyTechnicals(fresh):screen==='minutes'?r2MinuteScreen(fresh,cursor,generation):screen==='history'?readR2ScreenHistory(window,fresh):screen==='technical'?smartScreenTechnical(dates):screen==='revenue-history'?smartScreenRevenue(months,financialMarket):smartScreenOverview();}

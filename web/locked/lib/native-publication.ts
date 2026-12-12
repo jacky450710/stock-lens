@@ -1,4 +1,4 @@
-// @ts-expect-error Hosting supplies Workers runtime bindings.
+// Hosting supplies Workers runtime bindings.
 import {env} from 'cloudflare:workers';
 import {readSnapshot} from './server-snapshot';
 import {validDate,latestCompletedDate,assertSnapshotIntegrity} from './data-integrity';
