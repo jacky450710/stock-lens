@@ -34,7 +34,7 @@ html[data-theme] .td-notes.pm-preview h3 {margin:0;font-size:17px;font-weight:70
 .pm-up,.pm-down {color:var(--pm-tone)}
 .pm-up {--pm-tone:color-mix(in srgb,var(--mm-buy) 82%,var(--mm-text))}
 .pm-down {--pm-tone:color-mix(in srgb,var(--mm-sell) 88%,var(--mm-text))}
-.pm-percent,.pm-drivers>span {
+.pm-percent {
  display:inline-flex;align-items:baseline;gap:6px;line-height:1.45;
  border-radius:999px;white-space:nowrap;font-size:14px;font-weight:700;padding:2px 8px;
  background:color-mix(in srgb,var(--pm-tone,var(--mm-secondary)) 10%,transparent);
@@ -43,7 +43,7 @@ html[data-theme] .td-notes.pm-preview h3 {margin:0;font-size:17px;font-weight:70
  display:block;margin:10px 0;padding:10px 12px;border:0;border-inline-start:3px solid var(--mm-mint);
  border-radius:4px 10px 10px 4px;background:var(--mm-mint-soft);color:var(--mm-text);text-wrap:pretty;
 }
-.pm-cutoff,.pm-status,.pm-footnote,.pm-detail small,.pm-night-label {
+.pm-cutoff,.pm-status,.pm-detail small {
  font-size:13px;color:var(--mm-secondary);line-height:1.55;
 }
 .pm-open {
@@ -67,7 +67,7 @@ html[data-theme] .td-notes.pm-preview h3 {margin:0;font-size:17px;font-weight:70
  padding:0 max(12px,env(safe-area-inset-right)) calc(20px + env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));
 }
 .pm-detail-header {
- position:sticky;top:0;z-index:1;display:grid;align-items:center;
+ position:sticky;top:0;z-index:1;height:auto;border:0;display:grid;align-items:center;
  grid-template-columns:auto minmax(0,1fr) auto;gap:5px 9px;
  padding:calc(10px + env(safe-area-inset-top)) 0 12px;background:var(--mm-midnight);
 }
@@ -75,76 +75,71 @@ html[data-theme] .td-notes.pm-preview h3 {margin:0;font-size:17px;font-weight:70
 .pm-detail h1,.pm-panel h2,.pm-panel h3 {color:var(--mm-text);font-weight:700;line-height:1.4;margin:0}
 .pm-detail h1 {font-size:clamp(16px,4.8vw,21px);text-wrap:balance}
 .pm-panel {
- background:var(--mm-card);border:1px solid var(--mm-border);border-radius:16px;
- padding:clamp(12px,3.5vw,18px);margin-bottom:12px;
+ background:var(--mm-card);border:1px solid var(--mm-border);border-radius:12px;
+ color:var(--mm-text);padding:14px 16px;margin-bottom:10px;
 }
-.pm-panel h2 {font-size:17px;margin-bottom:12px}
-.pm-panel h3 {font-size:16px}
-.pm-panel p {margin:6px 0;line-height:1.6;text-wrap:pretty}
-.pm-conclusion {background:linear-gradient(120deg,var(--mm-amber-soft),var(--mm-card) 72%);border-color:color-mix(in srgb,var(--mm-amber) 45%,var(--mm-border))}
-.pm-conclusion h2 {color:var(--mm-amber);margin-bottom:6px}
-.pm-night-price {
- display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;margin:4px 0 8px;
- font-size:16px;font-weight:650;
+.pm-panel h2 {font-size:17px;margin-bottom:9px;letter-spacing:.01em}
+.pm-panel p {margin:0;line-height:1.55}
+.pm-panel .pm-source {color:var(--mm-secondary);font-size:13px;margin-top:7px}
+.pm-panel.pm-signal {
+ border-top:4px solid var(--pm-tone,var(--mm-amber));
+ background:linear-gradient(120deg,color-mix(in srgb,var(--pm-tone,var(--mm-amber)) 8%,var(--mm-card)),var(--mm-card));
 }
-.pm-night-price>strong {font-size:clamp(30px,8vw,40px);line-height:1.15;font-weight:780;letter-spacing:-.025em}
-.pm-night-price>span {white-space:nowrap}
-.pm-night-price .pm-percent {font-size:16px}
-.pm-drivers {display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
-.pm-drivers>span {border-radius:7px;padding:5px 8px;font-size:13px;font-weight:550}
-.pm-drivers b {font-weight:750}
-.pm-table-scroll {overflow-x:auto}
-.pm-panel table {border-collapse:collapse;width:100%;font-size:15px}
-.pm-panel th,.pm-panel td {padding:10px 7px;border-bottom:1px solid var(--mm-line);text-align:left;vertical-align:middle}
-.pm-panel th {font-weight:650}
-.pm-panel thead th {font-size:13px;color:var(--mm-secondary);white-space:nowrap}
-.pm-panel small {display:block}
-.pm-panel .pm-mobile {display:none}
-.pm-markets :is(td,th):nth-child(n+2):nth-child(-n+4) {text-align:right;white-space:nowrap}
-.pm-markets td:last-child {padding-left:16px}
-.pm-observations td:last-child,.pm-levels dd,.pm-focus p {color:var(--mm-secondary)}
-.pm-observations th {min-width:7em}
-.pm-levels {margin:10px 0 0}
-.pm-levels>div {display:grid;grid-template-columns:6em minmax(0,1fr);gap:8px;padding:6px 0}
-.pm-levels dt {font-weight:600}
-.pm-levels dd {margin:0}
-.pm-focus {padding-left:22px;margin:0}
-.pm-focus li+li {border-top:1px solid var(--mm-line);padding-top:12px;margin-top:12px}
-.pm-focus li::marker,.pm-focus b {color:var(--mm-amber);font-weight:700}
-.pm-footnote {margin:12px 2px}
+.pm-signal h2 {font-size:19px;color:var(--pm-tone,var(--mm-amber));margin-bottom:5px}
+.pm-signal p {font-size:14px;line-height:1.7}
+.pm-signal b {font-weight:700;white-space:nowrap}
+
+/* Keep the figures in natural-width columns. Only deliberate label / code pairs stack. */
+.pm-panel table {
+ width:100%;border-collapse:collapse;table-layout:auto;
+ font-size:14px;font-variant-numeric:tabular-nums;line-height:1.35;
+}
+.pm-panel caption {text-align:left;font-size:14px;color:var(--mm-mint);font-weight:650;padding:0 0 6px}
+.pm-markets+.pm-markets {margin-top:12px}
+.pm-panel :is(th,td) {
+ /* Override global cell padding only inside the outlook. */
+ padding:6px 7px!important;font-size:inherit;text-align:right;white-space:nowrap;vertical-align:middle;
+ border-bottom:1px solid var(--mm-line);
+}
+.pm-panel tr>:first-child {text-align:left}
+.pm-panel thead th {font-size:13px;background:var(--mm-raised);color:var(--mm-secondary);font-weight:550}
+.pm-panel tbody th {font-weight:650}
+.pm-panel tbody td {font-weight:550}
+.pm-panel tbody :is(.pm-up,.pm-down) {font-weight:700}
+.pm-panel table small,.pm-ohlc b {display:block;font-size:13px;line-height:1.3;font-weight:450}
+.pm-ohlc b {font-weight:700}
+.pm-indicators td:last-child {font-size:13px;color:var(--mm-secondary)}
+.pm-points {margin:9px 0 0}
+.pm-points>div {display:flex;gap:8px;padding:3px 0;line-height:1.5}
+.pm-points dt,.pm-focus strong,.pm-sectors strong {font-weight:700;color:var(--mm-text)}
+.pm-points dt {flex:none}
+.pm-points dd {margin:0;font-size:14px;align-self:baseline}
+.pm-points dd span {display:inline-block;white-space:nowrap}
+.pm-points dd small {display:block}
+.pm-focus,.pm-sectors {margin:0;padding-left:1.4em}
+.pm-focus {list-style:decimal}
+.pm-sectors {list-style:disc}
+.pm-focus li+li {margin-top:8px}
+.pm-focus li::marker,.pm-sectors li::marker {font-weight:750;color:var(--mm-mint)}
+.pm-focus p,.pm-sectors li {font-size:14px;line-height:1.55;text-wrap:pretty}
+.pm-focus small {display:block}
+.pm-sectors {margin-bottom:10px}
+.pm-sectors li+li {margin-top:3px}
 @media (max-width:639.98px) {
+ .pm-detail-inner {padding-inline:max(8px,env(safe-area-inset-left)) max(8px,env(safe-area-inset-right))}
  .pm-detail-header .pm-refresh {padding-inline:7px}
- .pm-table-scroll {overflow:visible}
- .pm-panel table,.pm-panel tbody {display:block}
- .pm-panel thead {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden;white-space:nowrap}
- .pm-panel tbody tr {
-  padding:11px 10px;border-radius:11px;border:1px solid var(--mm-line);
-  background:color-mix(in srgb,var(--mm-raised) 55%,var(--mm-card));
- }
- .pm-panel tbody tr+tr {margin-top:7px}
- .pm-panel tbody :is(th,td) {display:block;padding:0;border:0;min-width:0}
- .pm-panel tbody th {font-size:16px}
- .pm-panel .pm-wide {display:none}
- .pm-panel .pm-mobile {display:inline-block;white-space:nowrap}
- .pm-markets tbody tr {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);align-items:center;gap:4px 8px}
- .pm-markets tbody th {grid-area:1/1/3/2;text-wrap:balance}
- .pm-markets th small {font-weight:450;margin-top:3px;text-wrap:wrap}
- .pm-markets .pm-return {grid-area:1/2}
- .pm-markets .pm-percent {font-size:17px}
- .pm-markets tbody td.pm-last {
-  grid-area:2/2;display:flex;align-items:baseline;justify-content:flex-end;flex-wrap:wrap;gap:1px 6px;
-  font-size:13px;font-weight:550;color:var(--mm-secondary);
- }
- .pm-observations tbody tr {display:flex;align-items:baseline;flex-wrap:wrap;gap:5px 12px}
- .pm-observations tbody th {flex:1 1 7em;text-wrap:balance}
- .pm-observations tbody td:nth-child(2) {
-  flex:1 1 auto;max-width:100%;font-weight:600;text-align:right;text-wrap:pretty;
- }
- .pm-observations td:last-child {flex:1 0 100%;font-size:14px;line-height:1.55}
+ .pm-detail-header {column-gap:6px}
+ .pm-panel {padding:11px 9px}
+ .pm-panel h2 {font-size:16px}
+ .pm-panel table {font-size:13px}
+ .pm-panel :is(th,td) {padding:5px 3px!important}
+ .pm-ohlc :is(th,td) {padding-inline:2px!important}
+ .pm-points>div {gap:6px;font-size:14px;align-items:baseline}
+ .pm-points dd,.pm-signal p {font-size:13px}
+ .pm-signal h2 {font-size:18px}
 }
 @media (max-width:359px) {
- .pm-detail-header .pm-refresh {gap:3px;padding-inline:5px}
- .pm-detail-header {column-gap:6px}
- .pm-night-price {gap:4px 7px;font-size:14px}
- .pm-night-price .pm-percent {font-size:14px}
+ .pm-panel {padding-inline:6px}
+ .pm-panel :is(th,td) {padding-inline:1px!important;letter-spacing:-.02em}
+ .pm-detail-header .pm-refresh {padding-inline:4px}
 }

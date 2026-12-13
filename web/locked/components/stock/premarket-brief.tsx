@@ -4,6 +4,8 @@ import {useEffect,useMemo,useState} from 'react';
 import {createPortal} from 'react-dom';
 import {ArrowLeft,ArrowRight,RefreshCw} from 'lucide-react';
 import {buildPremarketReport,finite,pmNumber,pmSigned} from '@/lib/premarket-report';
+import type {ChipsReport} from '@/lib/index-tape';
+import type {ForeignReading} from '@/lib/today-market-summary';
 import './premarket-brief.css';
 const stamp=(value:any)=>value&&Number.isFinite(Date.parse(value))?new Date(value).toLocaleString('zh-TW',{timeZone:'Asia/Taipei',hour12:false}):value||'尚未取得';
 const tone=(value:any)=>finite(value)?value>0?'pm-up':value<0?'pm-down':'':'';
@@ -68,73 +70,146 @@ function PremarketKpis({view}:{view:ReportView}){
  </>;
 }
 
-function MarketTable({markets}:{markets:Quote[]}){
- return <div className="pm-table-scroll"><table className="pm-markets">
-  <thead><tr><th>名稱 / 代號</th><th>收盤／最新價</th><th>漲跌點</th><th>漲跌幅</th><th>資料日</th></tr></thead>
-  <tbody>{markets.map(q=>{
-   const status=!finite(q.close)?'待更新':q.retained?'沿用':q.mode==='latest'?'最新':'收盤';
-   return <tr key={q.symbol}>
-    <th scope="row">{q.name}<small><span>{q.symbol}</span><span className="pm-mobile"> · {status} {shortDate(q.date)}</span></small></th>
-    <td className="pm-last">{price(q.close)}<small className="pm-wide">{status}</small>
-     <span className={'pm-mobile '+tone(q.change)}>{delta(q.change)}</span>
-    </td>
-    <td className={'pm-wide '+tone(q.change)}>{delta(q.change)}</td>
-    <td className="pm-return"><Percent value={q.changePercent}/></td>
-    <td className="pm-wide">{q.date||'尚未取得'}<small>{q.unavailable?'該交易日收盤待更新':q.quoteTime?stamp(q.quoteTime):q.source||'等待可核對來源'}</small></td>
-   </tr>;
-  })}</tbody>
- </table></div>;
+type Context={chips?:ChipsReport;foreign?:ForeignReading|null};
+type Night={
+ contractMonth:string;date:string;quoteDate?:string;quoteMode?:string;retained?:boolean;
+ open?:number;high?:number;low?:number;close?:number;change?:number;changePercent?:number;
+ reference?:number;dayDate?:string;dayClose?:number;dayHigh?:number;dayLow?:number;daySettlement?:number;
+};
+const positive=(n:unknown):n is number=>finite(n)&&n>0;
+const points=(v:unknown)=>positive(v)?price(v,0):'—';
+const signedPoints=(v:unknown)=>finite(v)?(v>0?'+':'')+price(v,Number.isInteger(v)?0:2):'—';
+const range=(low:unknown,high:unknown)=>positive(low)&&positive(high)&&high>=low?points(low)+'–'+points(high):'—';
+
+function MarketTable({title,markets}:{title:string;markets:Quote[]}){
+ const live=markets.some(q=>q.mode==='latest');
+ return <table className="pm-markets">
+  <caption>{title}</caption>
+  <thead><tr><th>名稱 / 代號</th><th>{live?'最新價':'收盤'}</th><th>漲跌點數</th><th>漲跌幅</th></tr></thead>
+  <tbody>{markets.map(q=>
+   <tr key={q.symbol}>
+    <th scope="row">{q.symbol==='^IXIC'?'Nasdaq':q.name}
+     <small>{q.symbol}{q.retained?' · 沿用':q.mode==='latest'?' · 盤中':''}</small>
+    </th>
+    <td>{price(q.close)}</td>
+    <td className={tone(q.change)}>{delta(q.change)}</td>
+    <td className={tone(q.changePercent)}>{delta(q.changePercent,'%')}</td>
+   </tr>)}</tbody>
+ </table>;
 }
 
-export function PremarketOutlook({view}:{view:ReportView}){
- const {night,nightPending}=view;
- const drivers=['^SOX','TSM','NVDA'].map(symbol=>view.markets.find((q:Quote)=>q.symbol===symbol));
+function NightSession({night:n,pending}:{night?:Night|null;pending:boolean}){
+ const live=n?.quoteMode==='latest';
+ const day=n?.dayClose,close=n?.close;
+ const diff=positive(day)&&positive(close)?close-day:null;
+ const high=n?.high,low=n?.low;
+ const settlement=n?.daySettlement;
+ return <section className="pm-panel">
+  <h2>2 | 台指期夜盤與開盤預測</h2>
+  <table className="pm-ohlc" aria-label="台指期夜盤行情">
+   <thead><tr><th>合約 / 時段</th><th>開</th><th>高</th><th>低</th><th>{live?'最新':'收'}</th><th>官方漲跌</th></tr></thead>
+   <tbody><tr>
+    <th scope="row">{n?'TX '+n.contractMonth:'台指期'}<small>{shortDate(n?.quoteDate||n?.date)} 夜盤</small></th>
+    {[n?.open,high,low,close].map((v,i)=><td key={i}>{positive(v)?String(v):'—'}</td>)}
+    <td className={tone(n?.changePercent??n?.change)}>{signedPoints(n?.change)}<b>{delta(n?.changePercent,'%')}</b></td>
+   </tr></tbody>
+  </table>
+  <dl className="pm-points">
+   <div><dt>官方版</dt><dd>夜盤{live?'最新':'收盤'} {points(close)}，前盤結算 {points(settlement)}
+    {!positive(settlement)&&positive(n?.reference)&&<small>官方參考價 {points(n.reference)}，結算價未提供</small>}
+   </dd></div>
+   <div><dt>另計</dt><dd>日盤 {points(day)} → 夜盤 {points(close)}
+    {finite(diff)&&positive(day)&&<span className={tone(diff)}>（{signedPoints(diff)} / {delta(diff/day*100,'%')}）</span>}
+   </dd></div>
+   <div><dt>期貨波動區間</dt><dd><span>夜 {range(low,high)}</span> / <span>日 {range(n?.dayLow,n?.dayHigh)}</span></dd></div>
+   <div><dt>防守 / 壓力</dt><dd>短線支撐 {points(low)} / 壓力 {points(high)}</dd></div>
+  </dl>
+  <p className="pm-source">來源：期交所{n?.dayDate&&'・日盤 '+shortDate(n.dayDate)}{n?.date&&'・夜盤交易日 '+shortDate(n.date)}{pending?'・待更新，僅供回顧':n?.retained?'・沿用上次報價':''}</p>
+ </section>;
+}
+
+function IndicatorTable({view,chips,foreign}:{view:ReportView}&Context){
+ const {values,targetTradeDate,futuresTradeDate}=chips??{};
+ const spot=view.observations?.foreignSpot;
+ const latest=[foreign,{amount:values?.foreign,date:targetTradeDate},spot]
+  .filter(v=>typeof v?.date==='string'&&v.date&&finite(v.amount)).sort((a,b)=>b.date.localeCompare(a.date))[0];
+ const amount=(n:unknown)=>finite(n)?delta(n/1e8,' 億'):'—';
+ const fx=view.macro.find((q:Quote)=>q.symbol==='TWD=X');
+ const yield10=view.macro.find((q:Quote)=>q.symbol==='^TNX');
+ const rows=[
+  {label:'外資現貨',value:amount(latest?.amount),net:latest?.amount,date:latest?.date,base:'上市'},
+  {label:'投信現貨',value:amount(values?.trust),net:values?.trust,date:targetTradeDate,base:'上市'},
+  {label:'三大法人合計',value:amount(values?.total),net:values?.total,date:targetTradeDate,base:'上市'},
+  {label:'USD/TWD',value:price(fx?.close,3),date:fx?.date,base:'台幣'},
+  {label:'美債 10 年殖利率',value:finite(yield10?.close)?price(yield10.close,3)+'%':'—',date:yield10?.date,base:'美國'},
+ ];
+ const openInterest=values?.foreignTx;
+ const position=view.observations?.foreignFutures;
+ const net=finite(openInterest)?openInterest:position?.value;
+ if(finite(net))rows.push({label:'外資台指淨未平倉',value:signedPoints(net)+' 口',net,
+  date:finite(openInterest)?(futuresTradeDate===undefined?targetTradeDate:futuresTradeDate):position.date,base:'期交所'});
  return <>
-  <section className="pm-panel pm-conclusion">
-   <h2>今日結論</h2>
-   {finite(night?.close)?<>
-    <div className="pm-night-label">
-     台指期夜盤{night.quoteMode==='latest'?'最新':'收盤'} · {shortDate(night.quoteDate||night.date)}{nightPending?' · 待更新':''}
-    </div>
-    <div className={'pm-night-price '+tone(night.changePercent??night.change)}>
-     <strong>{price(night.close,0)}</strong>
-     <span>{delta(night.change,' 點')}</span>
-     <Percent value={night.changePercent}/>
-    </div>
-   </>:<div className="pm-night-label">台指期夜盤報價尚未取得</div>}
-   <p>{view.conclusion.rhythm}</p>
-   <div className="pm-drivers">{drivers.map(q=>q&&
-    <span key={q.symbol} className={tone(q.changePercent)}>{q.name} <b>{delta(q.changePercent,'%')}</b></span>
-   )}</div>
-  </section>
-  <section className="pm-panel"><h2>1. 國際股市與 ADR 表現</h2>
-   <MarketTable markets={view.markets}/>
-  </section>
-  <section className="pm-panel"><h2>2. 台指期夜盤與開盤預測</h2>
-   <div className="pm-table-scroll"><table className="pm-observations">
-    <thead><tr><th>項目</th><th>價格 / 變化</th><th>比較基準</th></tr></thead>
-    <tbody>{view.nightTable.map((row:{item:string;value:string;comparison:string})=>
-     <tr key={row.item}><th scope="row">{row.item}</th><td>{row.value}</td><td>{row.comparison}</td></tr>)}</tbody>
-   </table></div>
-   <dl className="pm-levels">{view.nightLevels.map((row:{label:string;value:string})=>
-    <div key={row.label}><dt>{row.label}</dt><dd>{row.value}</dd></div>)}</dl>
-  </section>
-  <section className="pm-panel"><h2>3. 今日 3 大盤前焦點</h2>
-   <ol className="pm-focus">{view.focus.map((item:{title:string;fact:string;impact:string})=>
-    <li key={item.title}><h3>{item.title}</h3><p>{item.fact}</p><p><b>可能影響</b>　{item.impact}</p></li>)}</ol>
-  </section>
-  <section className="pm-panel"><h2>4. 重點觀測族群與指標</h2>
-   <div className="pm-table-scroll"><table className="pm-observations">
-    <thead><tr><th>指標 / 族群</th><th>數值 / 狀態</th><th>觀察重點</th></tr></thead>
-    <tbody>{view.watch.map((row:{indicator:string;value:string;observation:string})=>
-     <tr key={row.indicator}><th scope="row">{row.indicator}</th><td>{row.value}</td><td>{row.observation}</td></tr>)}</tbody>
-   </table></div>
-  </section>
-  <p className="pm-footnote">各市場的交易日可能不同。夜盤日報與即時報價有時間差，請留意各項資料日期。</p>
+  <table className="pm-indicators">
+   <thead><tr><th>指標</th><th>最新值</th><th>基準 / 日期</th></tr></thead>
+   <tbody>{rows.map(row=><tr key={row.label}>
+    <th scope="row">{row.label}</th><td className={tone(row.net)}>{row.value}</td>
+    <td>{row.base} {row.value==='—'?'—':shortDate(row.date)||'—'}</td>
+   </tr>)}</tbody>
+  </table>
+  <p className="pm-source">現貨為上市買賣超{latest?.scope==='外資（含外資自營商）'?'，外資含外資自營商':''}。匯率、殖利率取自 Yahoo Finance。</p>
  </>;
 }
 
-export function PremarketBrief({report,onChange,onReading}:{report:any;onChange:(value:any)=>void;onReading?:(busy:boolean)=>void}){
+export function PremarketOutlook({view,chips,foreign}:{view:ReportView}&Context){
+ const markets:Quote[]=view.markets;
+ const n:Night|null=view.night;
+ const pct=(symbol:string)=>markets.find(q=>q.symbol===symbol)?.changePercent;
+ const sox=pct('^SOX'),tsm=pct('TSM'),nvda=pct('NVDA'),nasdaq=pct('^IXIC');
+ const us=markets.slice(0,3).map(q=>q.changePercent).filter(finite);
+ const breadth=us.length===3?us.filter(v=>v>0).length+'漲'+us.filter(v=>v<0).length+'跌':'資料未齊';
+ const usDate=shortDate(view.usTradeDate);
+ const nightDate=shortDate(n?.quoteDate||n?.date);
+ const live=n?.quoteMode==='latest';
+ const focus=[
+  {title:'半導體與台積電',date:usDate,source:'Yahoo Finance',text:
+   finite(sox)&&finite(tsm)?'費半 '+delta(sox,'%')+'，台積電 ADR '+delta(tsm,'%')+'。開盤看晶圓代工與封測能否同步。':'報價未齊，開盤留意晶圓代工與封測走勢。'},
+  {title:'AI 與大型科技股',date:usDate,source:'Yahoo Finance',text:
+   finite(nvda)&&finite(nasdaq)?'輝達 '+delta(nvda,'%')+'，Nasdaq '+delta(nasdaq,'%')+'。留意伺服器供應鏈量能。':'科技股報價未齊，先觀察伺服器供應鏈量能。'},
+  {title:'夜盤與現貨',date:nightDate,source:'期交所',text:view.nightPending?'前次夜盤僅供回顧，先觀察現貨開盤方向。':view.conclusion.rhythm},
+ ];
+ return <>
+  <section className={'pm-panel pm-signal '+tone(view.conclusion.direction)}>
+   <h2>今日訊號：{view.conclusion.signal}</h2>
+   <p>美股 {breadth} · 費半 <b className={tone(sox)}>{delta(sox,'%')}</b> · 台積電 ADR <b className={tone(tsm)}>{delta(tsm,'%')}</b></p>
+   {!positive(n?.close)?<p>台指期夜盤報價尚未取得</p>:<>
+   <p>台指期夜盤{live?'最新':'收盤'} <b>{points(n?.close)}</b> <b className={tone(n?.change)}>{signedPoints(n?.change)} 點（{delta(n?.changePercent,'%')}）</b></p>
+   <p>夜盤區間 <b>{range(n?.low,n?.high)}</b> 點{view.nightPending?'・僅供回顧':'・開盤方向為推估'}</p>
+   </>}
+  </section>
+  <section className="pm-panel">
+   <h2>1 | 國際股市與 ADR 表現</h2>
+   <MarketTable title="美股四大指數" markets={markets.slice(0,4)}/>
+   <MarketTable title="台股連動 ADR 與關鍵科技股" markets={markets.slice(4)}/>
+   <p className="pm-source">來源：Yahoo Finance・{markets.some(q=>q.mode==='latest')?'最新':'收盤'} {usDate||'待更新'}</p>
+  </section>
+  <NightSession night={n} pending={view.nightPending}/>
+  <section className="pm-panel"><h2>3 | 今日三大盤前焦點</h2>
+   <ol className="pm-focus">{focus.map(f=><li key={f.title}>
+    <strong>{f.title}{f.date&&'（'+f.date+'）'}</strong>
+    <p>{f.text}</p><small>來源：{f.source}</small>
+   </li>)}</ol>
+  </section>
+  <section className="pm-panel"><h2>4 | 重點觀測族群與指標</h2>
+   <ul className="pm-sectors">
+    <li><strong>AI 伺服器 / 散熱：</strong>觀察輝達走勢是否帶動台廠成交量。</li>
+    <li><strong>半導體 / 先進製程：</strong>比較晶圓代工、封測與費半的強弱。</li>
+   </ul>
+   <IndicatorTable view={view} chips={chips} foreign={foreign}/>
+  </section>
+ </>;
+}
+
+export function PremarketBrief({report,onChange,onReading,chips,foreign}:Context&{report:any;onChange:(value:any)=>void;onReading?:(busy:boolean)=>void}){
  const [open,setOpen]=useState(false),[busy,setBusy]=useState(false),[message,setMessage]=useState('');
  const view=useMemo(()=>buildPremarketReport(report||{}),[report]);
  useEffect(()=>{if(!open)return;const old=document.body.style.overflow;document.body.style.overflow='hidden';const escape=(e:KeyboardEvent)=>{if(e.key==='Escape')setOpen(false);};document.addEventListener('keydown',escape);return()=>{document.body.style.overflow=old;document.removeEventListener('keydown',escape);};},[open]);
@@ -172,7 +247,7 @@ export function PremarketBrief({report,onChange,onReading}:{report:any;onChange:
       <small>資料截止時間 {stamp(view.dataCutoff)}（台北）</small>
      </header>
      {message&&<p className="pm-status" role="status">{message}</p>}
-     <PremarketOutlook view={view}/>
+     <PremarketOutlook view={view} chips={chips} foreign={foreign}/>
     </div>
    </div>,document.body)}
  </>;

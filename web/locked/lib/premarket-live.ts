@@ -62,6 +62,10 @@ const daySession=(s:string)=>/^(一般(?:交易(?:時段)?)?|日盤|regular(?: t
 
 async function officialFutures(now:Date,calendar:Promise<readonly string[]>,signal:AbortSignal) {
  const [rows,closures]=await Promise.all([json(signal,'https://openapi.taifex.com.tw/v1/DailyMarketReportFut'),calendar]);
+ return parseTaifexPublication(rows,now,closures);
+}
+
+export function parseTaifexPublication(rows:unknown,now:Date,closures:readonly string[]){
  if (!Array.isArray(rows)) throw Error('TAIFEX_SCHEMA_INVALID');
  const parsed=rows.flatMap((r:any)=>{
   const month=String(r['ContractMonth(Week)']||r.ContractMonth||r['到期月份(週別)']||'').trim();
@@ -69,17 +73,24 @@ async function officialFutures(now:Date,calendar:Promise<readonly string[]>,sign
   if (String(r.Contract??r['契約']).trim()!=='TX' || !d || !activeTaifexMonth(month,d) || !finite(close) || close<=0) return [];
   const change=num(r.Change??r['漲跌價']), reference=change!==null && close-change>0 ? close-change : null;
   const changePercent=num(r['Change%']??r['漲跌%']??r['漲跌幅%']) ?? (reference && change!==null ? change/reference*100 : null);
-  return [{symbol:'TX',contractMonth:month,date:d,close,change,changePercent,high:num(r.High??r['最高價']),low:num(r.Low??r['最低價']),reference,session,quoteMode:'closed',source:'TAIFEX 官方每日盤後行情'}];
+  return [{symbol:'TX',contractMonth:month,date:d,close,change,changePercent,
+   open:num(r.Open??r['開盤價']),settlement:num(r.SettlementPrice??r.Settlement??r['結算價']),
+   high:num(r.High??r['最高價']),low:num(r.Low??r['最低價']),reference,session,quoteMode:'closed',source:'TAIFEX 官方每日盤後行情'}];
  });
  const night=parsed.filter(row=>nightSession(row.session)&&row.date<=latestNightSession(now,closures)&&activeTaifexMonth(row.contractMonth,row.date,now)).sort((a,b)=>b.date.localeCompare(a.date)||a.contractMonth.localeCompare(b.contractMonth))[0];
  return {night,days:parsed.filter(row=>daySession(row.session))};
 }
 
-function withDayComparison(night:any, days:any[]) {
+export function withDayComparison(night:any, days:any[],closures:readonly string[],prior?:any) {
  if (!night) return null;
- // TAIFEX labels after-hours by its following trading day.
- const day=days.filter(row=>row.contractMonth===night.contractMonth&&row.date<night.date).sort((a,b)=>b.date.localeCompare(a.date))[0];
- return day ? {...night,dayClose:day.close,dayDate:day.date} : night;
+ if (!validDate(night.date)) return night;
+ // A Friday night quote carries Monday's trade date. Never use Monday's day session.
+ const date=businessDay(night.date,-1,closures);
+ const day=days.find(row=>row.contractMonth===night.contractMonth&&row.date===date);
+ const saved=[night,prior].find(row=>row?.contractMonth===night.contractMonth&&row.dayDate===date);
+ return {...night,dayDate:day||saved?date:null,
+  dayClose:day?.close??saved?.dayClose??null,dayHigh:day?.high??saved?.dayHigh??null,
+  dayLow:day?.low??saved?.dayLow??null,daySettlement:day?.settlement??saved?.daySettlement??null};
 }
 export function parseTaifexNightQuote(doc:any,now:Date,closures?:readonly string[]){
  const envelope=doc?.RtData,rows=envelope?.QuoteList;
@@ -113,7 +124,7 @@ export function parseTaifexNightQuote(doc:any,now:Date,closures?:readonly string
   const reference=num(row.CRefPrice),change=num(row.CDiff)??(reference&&reference>0?close-reference:null);
   const changePercent=num(row.CDiffRate)??(reference&&reference>0&&change!==null?change/reference*100:null);
   const closed=String(row.Status||'').trim()==='TC'||Date.parse(shiftDate(start,1)+'T05:00:00+08:00')<=now.getTime();
-  return [{symbol:'TX',contractMonth:month,date:session,tradeDate:session,quoteDate,quoteTime:time,quoteAt,close,high:num(row.CHighPrice),low:num(row.CLowPrice),
+  return [{symbol:'TX',contractMonth:month,date:session,tradeDate:session,quoteDate,quoteTime:time,quoteAt,close,open:num(row.COpenPrice),high:num(row.CHighPrice),low:num(row.CLowPrice),
    reference,change,changePercent,session:'盤後',quoteMode:closed?'closed':'latest',source:closed?'TAIFEX 公開報價／夜盤最後成交':'TAIFEX 公開報價／來源時刻'}];
  });
  return parsed.sort((a,b)=>b.date.localeCompare(a.date)||a.contractMonth.localeCompare(b.contractMonth)
@@ -126,7 +137,10 @@ export function selectTaifexNight(live:any,published:any,prior:any,now:Date,clos
   (!night||prior.date>night.date||night===live&&prior.date===night.date&&prior.contractMonth===night.contractMonth&&prior.quoteAt>night.quoteAt)){
   night={...prior,retained:true};
  }
- return night?{...night,awaitingUpdate:night.date<latestNightSession(now,closures)}:null;
+ if(!night)return null;
+ // Only the opening price is immutable between snapshots of the same contract/session.
+ const sameSession=[published,prior].find(q=>q?.date===night.date&&q.contractMonth===night.contractMonth&&q.open>0);
+ return {...night,open:night.open>0?night.open:sameSession?.open??null,awaitingUpdate:night.date<latestNightSession(now,closures)};
 }
 
 let holidayCache:{year:number;at:number;closures:string[]}|undefined;
@@ -161,7 +175,7 @@ export function refreshPremarket(){if(cached&&Date.now()-cached.at<30000)return 
  const [latest,official,spot]=await futures;
  const live=latest.status==='fulfilled'?latest.value:null, publication=official.status==='fulfilled'?official.value:null;
  const nightClosures=await closures;
- const night=withDayComparison(selectTaifexNight(live,publication?.night,retained.night,nightNow,nightClosures),publication?.days||[]);
+ const night=withDayComparison(selectTaifexNight(live,publication?.night,retained.night,nightNow,nightClosures),publication?.days||[],nightClosures,retained.night);
  if (!night) errors.push({symbol:'TX',errorCode:'TAIFEX_NIGHT_SESSION_NOT_PUBLISHED'});
  else if(night.awaitingUpdate)errors.push({symbol:'TX',errorCode:'TAIFEX_LATEST_NIGHT_PENDING',date:night.date});
  for(const [label,result]of [['TAIFEX_LATEST',latest],['TAIFEX_DAILY',official],['FOREIGN_SPOT',spot]] as const)if(result.status==='rejected')errors.push({symbol:label,errorCode:(result.reason as Error)?.message||'UNAVAILABLE'});

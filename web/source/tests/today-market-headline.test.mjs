@@ -11,10 +11,11 @@ const bundle = await build({
   import {PremarketBrief,PremarketOutlook} from './components/stock/premarket-brief';
   import {buildPremarketReport} from './lib/premarket-report';
   import {SmartResultRow} from './components/stock/smart-stock-screener';
-  export function premarket(report){
+  export {parseTaifexPublication,withDayComparison,selectTaifexNight} from './lib/premarket-live';
+  export function premarket(report,chips,foreign){
    return {
     preview:renderToStaticMarkup(createElement(PremarketBrief,{report})),
-    outlook:renderToStaticMarkup(createElement(PremarketOutlook,{view:buildPremarketReport(report)})),
+    outlook:renderToStaticMarkup(createElement(PremarketOutlook,{view:buildPremarketReport(report),chips,foreign})),
    };
   }
   export function resultRow(stock,conditions){
@@ -160,10 +161,37 @@ test('six premarket tiles keep the actual overnight date, one cutoff and distinc
  assert.match(preview,/台指期夜盤.*12\/12.*39,829.*\+0\.28%/s);
  assert.equal(preview.match(/07:05:11/g)?.length,1);
  assert.doesNotMatch(preview,/04:59:55|交易日 2026|最新盤後待更新|NaN|undefined/);
- assert.match(outlook,/pm-night-price pm-up.*39,829.*\+110\.00 點.*\+0\.28%/s);
- assert.match(outlook,/pm-drivers.*費城半導體.*\+4\.24%.*台積電 ADR.*\+2\.07%.*pm-down.*輝達.*-1\.56%/s);
- assert.match(outlook,/\^SOX.*收盤 12\/11/s);
- assert.equal(outlook.match(/class="pm-observations"/g)?.length,2);
+ assert.match(outlook,/今日訊號：震盪觀察.*費半.*\+4\.24%.*台積電 ADR.*\+2\.07%.*39,829.*\+110 點.*\+0\.28%/s);
+ const tables=[...outlook.matchAll(/<table class="([^"]+)"[^>]*>(.*?)<\/table>/gs)];
+ assert.deepEqual(tables.map(([,name,content])=>[name,content.match(/<th>/g).length,content.match(/<th scope="row"/g).length]),
+  [['pm-markets',4,4],['pm-markets',4,5],['pm-ohlc',6,1],['pm-indicators',3,5]]);
+ assert.match(outlook,/\^SOX.*輝達.*-1\.56%.*來源：Yahoo Finance・收盤 12\/11/s);
+ assert.equal(outlook.match(/<li><strong>.*?（12\/1[12]）/g)?.length,3);
+ assert.doesNotMatch(outlook,/外資台指淨未平倉|undefined|NaN/);
+});
+
+test('TAIFEX Monday session uses Friday day prices and settlement of the same contract only',()=>{
+ const {parseTaifexPublication,withDayComparison,selectTaifexNight}=mod.exports;
+ const now=new Date('2026-12-12T00:00:00Z');
+ const day={Contract:'TX',ContractMonth:'202612',Date:'20261211',TradingSession:'一般',
+  Last:'41,356',SettlementPrice:'41,029',High:'41680',Low:'40034'};
+ const {night,days}=parseTaifexPublication([
+  {...day,ContractMonth:'202701',Last:45000},{...day,Date:'20261214',Last:44000},day,
+  {...day,Date:'20261214',TradingSession:'盤後',Open:'39890',Last:39829,Change:-1200,High:40100,Low:38761}
+ ],now,[]);
+ const merged=selectTaifexNight({...night,open:null,quoteDate:'2026-12-12'},night,null,now,[]);
+ const n=withDayComparison(merged,days,[]);
+ assert.deepEqual([n.open,n.dayDate,n.daySettlement,n.dayClose,n.dayHigh,n.dayLow],[39890,'2026-12-11',41029,41356,41680,40034]);
+ assert.equal(withDayComparison(merged,days.slice(0,2),[]).dayClose,null);
+ assert.equal(withDayComparison(merged,[],[],n).daySettlement,41029);
+ const report={night:{...n,contractMonth:'209912'}};
+ const chips={targetTradeDate:'2026-12-11',values:{trust:1234000000,total:-560000000,foreignTx:-5000}};
+ const {outlook}=mod.exports.premarket(report,chips,{date:'2026-12-11',amount:2345000000});
+ assert.match(outlook,/今日訊號：偏空開低.*前盤結算 41,029.*41,356 → 夜盤 39,829.*-1,527 \/ -3\.69%.*38,761–40,100.*40,034–41,680/s);
+ assert.match(outlook,/外資現貨.*\+23\.45 億.*投信現貨.*\+12\.34 億.*三大法人合計.*-5\.60 億.*-5,000 口/s);
+ const rising={...report.night,daySettlement:null,changePercent:1,change:100,reference:39729};
+ assert.match(mod.exports.premarket({night:rising}).outlook,/今日訊號：偏多開高.*前盤結算 —.*官方參考價 39,729/s);
+ assert.match(mod.exports.premarket({night:{...rising,awaitingUpdate:true}}).outlook,/今日訊號：夜盤待更新/);
 });
 
 test('missing premarket quotes keep the grid and never become neutral returns',()=>{
