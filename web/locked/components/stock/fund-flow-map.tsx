@@ -8,7 +8,7 @@ import {reclassifyRows} from '@/lib/classification-snapshot';
 import {INDUSTRY_FILTERS,matchesIndustry} from '@/lib/industry-classification';
 import {mergeDatedRows} from "@/lib/sector-leaders";
 import {researchSectorFrame,sectorFlowDetail} from "@/lib/fund-sector-model";
-import {QUADRANTS,placeQuadrantBubbles,selectQuadrantBubbles,bubbleP90,separateAnimatedBubbles} from "@/lib/fund-bubble-layout";
+import {bubbleAmount,bubbleText,QUADRANTS,placeQuadrantBubbles,selectQuadrantBubbles,bubbleP90,separateAnimatedBubbles} from "@/lib/fund-bubble-layout";
 import {ChartErrorBoundary} from './chart-error-boundary';
 import {useRotationMotion} from './use-rotation-motion';
 import {SectorFlowDetail} from "./sector-flow-detail";
@@ -429,15 +429,16 @@ function FundFlowMapContent({
                 {visible.filter((s) => Number.isFinite(s.y)).map((s) => {
                   const diameter=s.diameter;
                   const label=labels.get(s.name)??s.name;
-                  const lines=label.split('\n');
-                  const units=Math.max(1,...lines.map(line=>Array.from(line).reduce((sum,c)=>sum+(/[A-Za-z0-9]/.test(c) ? .78 : 1),0)));
-                  const fontSize=Math.min(14,diameter*.29,(diameter-6)*(lines.length>1 ? .78 : .94)/units);
-                  const amount=(s.coverageCount!==undefined&&s.coverageCount<s.count?'≈ ':'')+money(s.netAmount);
+                  const amount=bubbleAmount(s.netAmount,s.coverageCount!==undefined && s.coverageCount<s.count);
+                  const rows=bubbleText(label,amount);
+                  const hot=hotspots.some(item=>item.name===s.name);
+                  const lead=s.resonance?.kind!=="none" ? s.resonance : undefined;
+                  const description=[s.name,amount,s.quadrant,lead?.label,hot && '熱門'].filter(Boolean).join('，');
                   return (
                     <button
                       key={s.name}
                       className={`fund-bubble ${s.quadrant === "加速流入" ? "hot" : s.quadrant === "流入放緩" ? "warm" : s.quadrant === "加速流出" ? "cold" : "turn"}`}
-                      title={`${s.name} ${money(s.netAmount)}`}
+                      title={description}
                       aria-pressed={selectedName===s.name}
                       data-sector-id={s.name}
                       onPointerEnter={e=>{if(e.pointerType==='mouse')setHoverName(s.name)}}
@@ -451,16 +452,25 @@ function FundFlowMapContent({
                         height: diameter,
                       }}
                       onClick={() => setSelectedName(value=>value===s.name?"":s.name)}
-                      aria-label={`${s.name} ${money(s.netAmount)}，${s.quadrant}${s.resonance && s.resonance.kind !== "none" ? `，${s.resonance?.label}` : ""}`}
+                      aria-label={description}
                     >
-                      <b style={{fontSize}}>{label}</b>
-                      {diameter>=(lines.length>1?68:54)&&amount.length*7+15<=diameter&&<span>{amount}</span>}
+                      <svg className="star-type" aria-hidden="true" viewBox="0 0 100 100">
+                        {rows.map(({text,y,size,width})=>(
+                          <text key={y} x="50" y={y} textAnchor="middle" style={{fontSize:size}}
+                            textLength={width} lengthAdjust="spacingAndGlyphs">{text}</text>
+                        ))}
+                      </svg>
+                      {(lead || hot) && (
+                        <i className="star-badge" data-signal={lead?.kind ?? 'hot'} aria-hidden="true">
+                          {hot && <Flame strokeWidth={2.5} />}
+                        </i>
+                      )}
                     </button>
                   );
                 })}
               </div>
               <div className="star-caption" aria-live="polite">{caption?
-                <><strong>{caption.name}</strong> · {caption.coverageCount!==undefined&&caption.coverageCount<caption.count?'≈ ':''}{money(caption.netAmount)}{caption.resonance&&caption.resonance.kind!=='none'&&' · '+caption.resonance.label}</>:
+                <><strong>{caption.name}</strong> · {bubbleAmount(caption.netAmount,caption.coverageCount!==undefined && caption.coverageCount<caption.count)}{caption.resonance&&caption.resonance.kind!=='none'&&' · '+caption.resonance.label}{hotspots.some(item=>item.name===caption.name)&&' · 熱門'}</>:
                 '點選泡泡查看完整板塊名稱與金額'}</div>
             </div>
           ) : (

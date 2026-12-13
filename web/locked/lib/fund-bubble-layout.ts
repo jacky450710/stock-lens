@@ -3,6 +3,33 @@ type Bubble={name:string;quadrant:string;netAmount:number;x:number;y:number;size
 type Positioned={name:string;quadrant:string;px:number;py:number;diameter:number};
 export const BUBBLE_GAP=9;
 const clamp=(n:number,lo:number,hi:number)=>Math.min(hi,Math.max(lo,n));
+export function bubbleAmount(netAmount: number, partial: boolean) {
+  const absolute = Math.abs(netAmount);
+  // Avoid turning a small net flow into a signed zero.
+  const value = absolute > 0 && absolute < .05
+    ? (absolute * 10000).toLocaleString('zh-TW', {maximumFractionDigits: 4, useGrouping: false}) + '萬'
+    : absolute.toFixed(1) + '億';
+  return (partial ? '≈' : '') + (netAmount < 0 ? '−' : '+') + value;
+}
+
+/** A 100-unit circle keeps the same text and badge clearances at every replay scale.
+ * Each row is capped at the chord along its outer edge, including glyph descenders. */
+export function bubbleText(label: string, amount: string) {
+  const names = label.split('\n');
+  const stacked = names.length > 1;
+  function row(text: string, y: number, size: number, limit: number) {
+    const units = Array.from(text).reduce((sum, c) => {
+      const em = /[0-9]/.test(c) ? .62 : c === '.' ? .3 : /[A-Za-z+−≈]/.test(c) ? .74 : 1;
+      return sum + em;
+    }, 0);
+    return {text, y, size, width: Math.min(limit, units * size)};
+  }
+  return [
+    ...names.map((text, i) => stacked ? row(text, 40 + i * 19, 19, i === 0 ? 70 : 80) : row(text, 49, 22, 80)),
+    stacked ? row(amount, 77, 17, 68) : row(amount, 71, 19, 76),
+  ];
+}
+
 export function bubbleP90(values:number[]){const sorted=values.filter(Number.isFinite).map(Math.abs).sort((a,b)=>a-b);return Math.max(.01,sorted[Math.max(0,Math.ceil(sorted.length*.9)-1)]||.01);}
 export const signedBubbleScale=(value:number,domain:number)=>Number.isFinite(value)?Math.sign(value)*Math.sqrt(Math.min(1,Math.abs(value)/Math.max(.01,domain))):0;
 export function selectQuadrantBubbles<T extends Bubble>(rows:T[],focus=true){return QUADRANTS.flatMap(q=>rows.filter(r=>r.quadrant===q.id&&Number.isFinite(r.netAmount)&&Number.isFinite(r.y)).sort((a,b)=>Math.abs(b.netAmount)-Math.abs(a.netAmount)||a.name.localeCompare(b.name)).slice(0,focus?4:Infinity));}
@@ -53,7 +80,7 @@ export function placeQuadrantBubbles<T extends Bubble>(rows:T[],focus=true,width
  const fit=capacity>2?Math.min(68,pair(w),pair(h)):
   capacity===2?Math.max(Math.min(pair(w),h),Math.min(w,pair(h))):Math.min(w,h);
  const maxDiameter=Math.min(84,.24*Math.min(width,height),fit);
- const minDiameter=Math.min(36,maxDiameter*.82);
+ const minDiameter=Math.min(54,maxDiameter*.9);
  // P90 only controls compression. Do not clip the largest amounts to one size.
  const peak=Math.max(.01,Number.isFinite(domains?.peak)?domains!.peak!:0,...chosen.map(n=>Math.abs(n.netAmount)));
  const scaleMax=Math.log1p(8*peak/amount);

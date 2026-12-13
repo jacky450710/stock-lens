@@ -116,27 +116,45 @@
 .star-caption{min-height:2.8em;line-height:1.4;margin:10px 4px 0;font-size:13px;text-align:center;color:var(--mm-secondary);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .star-caption strong{color:var(--mm-text)}
 
-/* Layout owns the entire circle including the rim; hover never scales it. */
-.sector-star-canvas .hot,.sector-star-canvas .q1{--flow-tint:248 117 109}
-.sector-star-canvas .warm,.sector-star-canvas .q4{--flow-tint:235 178 87}
-.sector-star-canvas .cold,.sector-star-canvas .q3{--flow-tint:47 202 170}
-.sector-star-canvas .turn,.sector-star-canvas .q2{--flow-tint:89 176 232}
+/* The two rings share four pixels of the gap on each side. Never scale on hover. */
+.sector-star-canvas .hot,.sector-star-canvas .q1{--flow-tint:255 94 66;--flow-mid:#dc3429;--flow-edge:#9e1b29}
+.sector-star-canvas .warm,.sector-star-canvas .q4{--flow-tint:255 177 26;--flow-mid:#c66a04;--flow-edge:#944308}
+.sector-star-canvas .cold,.sector-star-canvas .q3{--flow-tint:13 207 151;--flow-mid:#008568;--flow-edge:#005447}
+.sector-star-canvas .turn,.sector-star-canvas .q2{--flow-tint:65 159 255;--flow-mid:#205bbd;--flow-edge:#113a80}
 .fund-flow-v1 .sector-star-canvas .q{color:color-mix(in srgb,rgb(var(--flow-tint)) 48%,var(--mm-text))}
 .fund-flow-v1 .sector-star-canvas .fund-bubble{
- --glow:rgb(var(--flow-tint)/.18);
+ --glow:rgb(var(--flow-tint)/.32);
  min-width:0!important;min-height:0!important;box-sizing:border-box;
- transform:translate(-50%,-50%);padding:0!important;gap:1px;
- border:1px solid rgb(var(--flow-tint)/.52);outline:none;
- color:var(--mm-text);font-variant-numeric:tabular-nums;
- background:radial-gradient(ellipse at 30% 16%,#ffffff3b,transparent 45%),
-  radial-gradient(circle at 40% 35%,rgb(var(--flow-tint)/.42),rgb(var(--flow-tint)/.16) 70%,rgb(var(--flow-tint)/.33));
- box-shadow:inset 0 1px 3px #ffffff33,inset 0 -3px 9px var(--glow),0 3px 12px var(--glow);
+ transform:translate(-50%,-50%);padding:0!important;overflow:visible;
+ border:1px solid #ffffff73;outline:none;
+ color:#fff;font-variant-numeric:tabular-nums;
+ background:radial-gradient(ellipse 48% 25% at 34% 10%,#ffffff75,transparent),
+  radial-gradient(circle at 42% 28%,rgb(var(--flow-tint)),var(--flow-mid) 56%,var(--flow-edge) 88%);
+ box-shadow:inset 0 1px 3px #ffffff66,inset 0 -3px 6px #14132747,
+  0 0 0 2px var(--glow),0 0 0 4px rgb(var(--flow-tint)/.16),
+  0 3px 13px var(--glow),0 5px 8px #09122747;
 }
 .fund-flow-v1 .sector-star-canvas .fund-bubble:is(:hover,:focus-visible,[aria-pressed=true]){
- border-color:var(--mm-text);--glow:rgb(var(--flow-tint)/.36);z-index:4;
+ border-color:white;--glow:rgb(var(--flow-tint)/.72);z-index:4;
 }
-.fund-flow-v1 .sector-star-canvas .fund-bubble b{
- display:block;line-height:1.12;font-weight:700;white-space:pre;max-width:none;overflow:visible;
- text-shadow:none;letter-spacing:0;margin:0;
+.fund-flow-v1 .fund-bubble .star-type{
+ position:absolute;inset:0;display:block;width:100%;height:100%;pointer-events:none;
 }
-.fund-flow-v1 .sector-star-canvas .fund-bubble span{color:inherit;font-size:10px;line-height:1.1;white-space:nowrap;margin:0}
+.fund-flow-v1 .fund-bubble .star-type text{
+ fill:#fff!important;font-weight:800;letter-spacing:0;font-variant-numeric:tabular-nums;
+ text-shadow:0 1px 3px #170f27a6;stroke:#17122947;stroke-width:1.5;paint-order:stroke fill;
+}
+.fund-flow-v1 .fund-bubble .star-badge{
+ --signal:#ff5243;
+ position:absolute;top:12%;right:18%;transform:translate(50%,-50%);
+ display:grid;place-items:center;width:18%;height:18%;border-radius:50%;
+ background:radial-gradient(circle at 32% 20%,#ffffffc9,transparent 38%),var(--signal);
+ box-shadow:inset 0 -1px 2px #0004,0 0 0 1px #fff,0 2px 4px #08122a80;
+ pointer-events:none;
+}
+.fund-bubble .star-badge[data-signal=collaboration]{--signal:#ffda27}
+.fund-bubble .star-badge[data-signal=foreign]{--signal:#349aff}
+.fund-bubble .star-badge[data-signal=trust]{--signal:#ff8921}
+.fund-bubble .star-badge[data-signal=dealer]{--signal:#b868ff}
+.fund-bubble .star-badge[data-signal=abandon]{--signal:#f92350}
+.fund-flow-v1 .fund-bubble .star-badge svg{width:88%;height:88%;fill:white;stroke:#873311}

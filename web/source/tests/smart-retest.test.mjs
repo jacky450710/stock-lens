@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {loadTS} from './load-ts.mjs';
 const {missingScoreNotice,scanMessage,suggestRelaxation,marketCount}=await loadTS('lib/screen-feedback.ts');
-const {placeQuadrantBubbles,bubbleSpacingPass,separateAnimatedBubbles}=await loadTS('lib/fund-bubble-layout.ts');
+const {bubbleAmount,bubbleText,placeQuadrantBubbles,bubbleSpacingPass,separateAnimatedBubbles}=await loadTS('lib/fund-bubble-layout.ts');
 const {tpexValuationRows,loadTpexValuations,tpexValuationUrl}=await loadTS('lib/tpex-valuation.ts');
 const {createOfficialPublicReader}=await loadTS('lib/official-public-read.ts');
 const {officialValuationMetrics}=await loadTS('lib/fundamental-normalization.ts');
@@ -113,5 +113,30 @@ test('moving bubbles protect both axes and the top and bottom captions',()=>{
     assert.ok(['加速流入','流出放緩'].includes(quadrant)?py+r<=height/2:py-r>=height/2);
    }
   }
+ }
+});
+test('each star keeps signed flow beneath the name and clear of the top right badge',async()=>{
+ const {bubbleLabels}=await loadTS('lib/star-map-trails.ts');
+ const {FUND_SECTORS}=await loadTS('lib/fund-sector-registry.ts');
+ for(const label of bubbleLabels(FUND_SECTORS.map(s=>s.name)).values()){
+  for(const [net,partial,expected] of [[168.7,false,'+168.7億'],[-21.5,false,'−21.5億'],[.001,true,'≈+10萬'],[0,false,'+0.0億']]){
+   const rows=bubbleText(label,bubbleAmount(net,partial));
+   assert.deepEqual(rows.map(r=>r.text),[...label.split('\n'),expected]);
+   for(const {width,y,size} of rows){
+    const top=y-size*.9,bottom=y+size*.25;
+    assert.ok(Math.hypot(width/2,Math.max(50-top,bottom-50))<49);
+    assert.ok(Math.hypot(Math.max(0,32-width/2),top-12)>9);
+   }
+  }
+ }
+});
+test('four stars per quadrant retain readable diameters and clear both halo rings',()=>{
+ const rows=['加速流入','流入放緩','流出放緩','加速流出'].flatMap(quadrant=>
+  [0,.01,21.5,168.7].map(netAmount=>({name:quadrant+netAmount,netAmount,quadrant,y:10})));
+ for(const width of [280,320,360,768]){
+  const {nodes}=placeQuadrantBubbles(rows,true,width);
+  assert.equal(nodes.length,16);
+  assert.ok(nodes.every(n=>n.diameter>=50));
+  assert.ok(bubbleSpacingPass(nodes,8));
  }
 });
