@@ -8,6 +8,15 @@ const bundle = await build({
  stdin: {contents: `
   import {createElement} from 'react';
   import {renderToStaticMarkup} from 'react-dom/server';
+  import {TodaySentiment} from './components/stock/today-dashboard';
+  import {marketBreadth} from './lib/today-dashboard-model';
+  export {dashboardSyncState} from './components/stock/today-dashboard';
+  export {searchCatalog} from './components/stock/stock-search';
+  export {matches,resolve} from './lib/catalog';
+  export function sentiment(changes,fear) {
+   const breadth=marketBreadth(changes.map(pct=>({close:100,shares:100,pct})));
+   return renderToStaticMarkup(createElement(TodaySentiment,{breadth,fear}));
+  }
   import {TodayMarketNumbers} from './components/stock/today-dashboard';
   import {IndexMarket,homeOfficialForeign,listedIndexQuote} from './components/stock/index-market';
   export {dashboardMemo} from './lib/screen-market-source';
@@ -83,4 +92,34 @@ test('a late unforced response cannot replace a refreshing request result', asyn
  older.resolve(1);
  await pending;
  assert.equal(await dashboardMemo('market-chips-race',120,async()=>3,usable),2);
+});
+
+test('today describes the prevailing side, excludes missing changes and keeps the fear meter tone',()=>{
+ const {sentiment}=mod.exports;
+ const down=sentiment([-2,-1,-1,1,0,null,undefined,NaN],80);
+ assert.match(down,/6\.0 成<\/b>下跌/);
+ assert.match(down,/data-tone="fearful".*恐慌/);
+ const up=sentiment([1,1,1,-1],25);
+ assert.match(up,/7\.5 成<\/b>上漲/);
+ assert.match(up,/data-tone="optimistic".*樂觀/);
+ assert.match(sentiment([-1,1],50),/data-tone="neutral".*漲跌家數相同/);
+ assert.match(sentiment([0],null),/全數平盤/);
+ assert.doesNotMatch(sentiment([],null),/成<\/b>|上漲 0/);
+});
+test('pending index cannot advertise completed sync, optional background reads do not block a ready snapshot',()=>{
+ const {dashboardSyncState}=mod.exports;
+ assert.deepEqual(dashboardSyncState(true,false,true),{synced:false,syncing:true});
+ assert.deepEqual(dashboardSyncState(true,true,false),{synced:true,syncing:false});
+ assert.deepEqual(dashboardSyncState(false,false,false),{synced:false,syncing:false});
+});
+test('stock suggestions are immediately available and merge official names without duplicate symbols',()=>{
+ const {searchCatalog,matches,resolve}=mod.exports;
+ const initial=searchCatalog([]);
+ assert.equal(matches(initial,'台積電')[0].id,'2330');
+ assert.equal(resolve(initial,'００５０').id,'0050');
+ const merged=searchCatalog([{id:'2330',name:'台積電',fullName:'台灣積體電路製造股份有限公司',market:'上市'}],
+  [{symbol:'2330',name:'台積電',market:'TWSE'},{symbol:'9999',market:'TPEx',name:'測試&amp;公司'}]);
+ assert.equal(matches(merged,'2330').filter(s=>s.id==='2330').length,1);
+ assert.equal(resolve(merged,'臺灣積體電路製造股份有限公司').id,'2330');
+ assert.equal(matches(merged,'測試&公司')[0].market,'上櫃');
 });

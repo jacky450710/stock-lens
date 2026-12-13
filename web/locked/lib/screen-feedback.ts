@@ -19,8 +19,9 @@ export function suggestRelaxation<T>(rows:T[],filters:{name:string;test:(row:T)=
 export function marketCount(count:unknown,observed:number){
  return typeof count==='number'&&Number.isSafeInteger(count)&&count>0?count:observed;
 }
-export function scanMessage(loading:boolean,pending:boolean,suspended:boolean,scanned:number,total:number,hits:number){
+export function scanMessage(loading:boolean,pending:boolean,suspended:boolean,scanned:number,total:number,hits:number,query=''){
  if(loading)return '資料讀取／掃描中…';
+ if(!pending&&!hits&&query.trim())return '找不到『'+query.trim()+'』';
  const phase=pending?(suspended?'背景掃描已暫停':'背景掃描中'):'掃描完成';
  return phase+(total?' '+scanned+' / '+total:'')+(hits||!pending?' · 已符合 '+hits+' 檔':'');
 }

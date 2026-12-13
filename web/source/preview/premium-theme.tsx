@@ -1,7 +1,7 @@
 'use client';
 import {createContext,useContext,useLayoutEffect,useState,type ReactNode} from 'react';
 import {Sun,Moon} from 'lucide-react';
-import {premiumThemeKey,type PremiumTheme} from './premium-theme-policy';
+import {premiumChrome,premiumThemeKey,type PremiumTheme} from './premium-theme-policy';
 const ThemeContext=createContext<{theme:PremiumTheme;toggle:()=>void}|null>(null);
 export function PremiumThemeProvider({children}:{children:ReactNode}){
  const [theme,setTheme]=useState<PremiumTheme>('dark');
@@ -11,7 +11,7 @@ export function PremiumThemeProvider({children}:{children:ReactNode}){
   root.classList.toggle('dark',next==='dark');
   root.classList.toggle('light',next==='light');
   root.style.colorScheme=next;
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content',next==='light'?'#F4F8FC':'#0B1729');
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content',premiumChrome[next]);
   setTheme(next);
  }
  useLayoutEffect(()=>{

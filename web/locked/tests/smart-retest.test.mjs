@@ -140,3 +140,11 @@ test('four stars per quadrant retain readable diameters and clear both halo ring
   assert.ok(bubbleSpacingPass(nodes,8));
  }
 });
+
+test('strategy list reports the local keyword only for a completed empty scan',()=>{
+ assert.equal(scanMessage(false,false,false,0,0,0,'  聯發  '),'找不到『聯發』');
+ for(const [loading,pending,suspended,hits] of [[true,false,false,0],[false,true,false,0],[false,true,true,0],[false,false,false,1]]){
+  assert.doesNotMatch(scanMessage(loading,pending,suspended,1,2,hits,'聯發'),/找不到/);
+ }
+ assert.doesNotMatch(scanMessage(false,false,false,0,0,0,'   '),/找不到/);
+});

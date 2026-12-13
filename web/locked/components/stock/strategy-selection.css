@@ -55,3 +55,12 @@
 .strategy-minute-status details p{margin-top:4px;overflow-wrap:anywhere}
 
 @media(max-width:380px){.strategy-result-row{gap:4px;padding-inline:6px}.strategy-icons{max-width:29px}}
+.strategy-list-filter { margin: 12px 0 8px; padding: 2px 6px 2px 12px; min-height: 46px; }
+.strategy-list-filter label { flex: none; color: var(--mm-secondary); font-size: 13px; }
+.strategy-list-filter input { min-height: 40px; padding: 0; scroll-margin-top: 8px; }
+.strategy-list-filter button {
+ flex: none; width: 40px; height: 40px; font-size: 22px; border: 0; border-radius: 50%;
+ background: transparent; color: var(--mm-text);
+}
+.strategy-list-filter button:is(:focus-visible,:active) { background: var(--mm-blue-soft); }
+.strategy-progress p { overflow-wrap: anywhere; }

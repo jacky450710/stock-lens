@@ -40,7 +40,7 @@ export function PremiumSevenSteps({data,comparison,preview=false,onDecision,asse
  const metrics=active?.metrics.filter(metric=>!/待補|^—$/.test(metric.value))||[];
  return <section className="premium-card premium-seven" aria-labelledby="premium-seven-title">
   <div className="premium-card-heading"><h2 id="premium-seven-title">七大面向評估</h2><span className="midnight-state" aria-label={'整體評分：'+view.label}><i/>{view.label}</span></div>
-  <div className="premium-seven-summary"><span className="premium-tap-hint">點選看依據 <ChevronDown size={14}/></span></div>
+  <div className="premium-seven-summary"><span className="premium-tap-hint">點圓圈看依據 <ChevronDown size={14}/></span></div>
   <div className="premium-step-flow" aria-label="由左至右，先上排再下排">
    {view.nodes.map((node,index)=>{const Icon=icons[index],chosen=node.key===selected;return <button type="button" key={node.key} className={'premium-step premium-step-'+node.status} data-node={node.key} style={{gridRow:index<4?1:2,gridColumn:index<4?`${index*3+1} / span 3`:`${(index-4)*4+1} / span 4`}} aria-expanded={chosen} aria-controls="premium-step-evidence" aria-label={node.label+'：'+aspectStatus(node)+'，展開依據'} onClick={()=>setSelected(chosen?null:node.key)}><span className="premium-step-icon"><Icon size={23}/></span><b>{node.label}</b><span className="premium-step-status">{node.text==='分類已確認'?'已確認':aspectStatus(node)}</span></button>})}
   </div>

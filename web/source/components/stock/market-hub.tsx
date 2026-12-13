@@ -288,6 +288,13 @@ export function MarketHub({
       document.removeEventListener("visibilitychange", visible);
     };
   }, []);
+  function scrollToMarketSearch() {
+    // Wait for React to reveal the hub when leaving a stock detail page.
+    requestAnimationFrame(() => {
+      const target = document.querySelector('.market-tab-search') ?? document.getElementById('market-hub');
+      target?.scrollIntoView({behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth',block:'start'});
+    });
+  }
   function choose(next: string) {
     if (next === "account") {
       if (isTrialEmbed) window.parent.postMessage({ type: "stock-lens:open-account" }, "https://stock-lens-trial-jacky.jacky450710.chatgpt.site");
@@ -296,9 +303,7 @@ export function MarketHub({
     }
     if(next==='ranking')setRankingIntent('institution');
     onTabChange(next);
-    document
-      .getElementById("market-hub")
-      ?.scrollIntoView({ behavior: "smooth", block: "start" });
+    scrollToMarketSearch();
   }
   function toggle() {
     if (data?.id) toggleWatch(data.id);
@@ -344,7 +349,7 @@ export function MarketHub({
         )}
         {tab==='ranking'&&<div className="ranking-info-line"><span>法人 {analytics.anomalies?.tradeDate||analytics.snapshot?.date||'讀取中'} · 行情 {analytics.snapshot?.quoteDate||analytics.snapshot?.date||'讀取中'}</span><button aria-label="重新讀取籌碼資料" title="重新讀取 R2" disabled={analytics.loading} onClick={()=>void refreshNasAnalytics(true)}><RefreshCw size={16}/></button></div>}
         {!["dashboard","today","waterfall","ranking"].includes(tab)&&sourceNotice}
-        {tab === "dashboard" && !detailOpen && <TodayDashboard watch={watch} sourceNotice={sourceNotice} marketSnapshot={heatmap} onAnalyze={onAnalyze} onRanking={()=>{setRankingIntent('anomaly');onTabChange('ranking');document.getElementById('market-hub')?.scrollIntoView({block:'start'});}}/>}
+        {tab === "dashboard" && !detailOpen && <TodayDashboard watch={watch} sourceNotice={sourceNotice} marketSnapshot={heatmap} onAnalyze={onAnalyze} onRanking={()=>{setRankingIntent('anomaly');onTabChange('ranking');scrollToMarketSearch();}}/>}
         {tab === "today" && !heatmap && (
           <div className="hub-empty">
             <Activity className="spin" />

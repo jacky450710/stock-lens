@@ -7,6 +7,7 @@ import {minuteFilterStatus,minutePeriods,scoreWithinRanges,useStrategyScan,type 
 import {missingScoreNotice,scanMessage,suggestRelaxation} from '@/lib/screen-feedback';
 import {smartConditions,type Condition, type smartStockFacts} from '@/lib/smart-stock-screen';
 import type {TodaySnapshot} from '@/lib/today-dashboard-model';
+import {normalize} from '@/lib/catalog';
 import {chineseStockName} from '@/lib/stock-display';
 import {formatPrice} from '@/lib/price-format';
 import {stockIdentity} from '@/lib/stock-universe';
@@ -54,10 +55,10 @@ function compareScores(a:number|undefined,b:number|undefined,order:StrategyOrder
 export function selectStrategyRows(facts:Fact[],market:string,strategies:StrategyFilter[],query='',activeOverlays:Overlay[]=[]){
  const requiredStrategies=strategies.map(rulesFor);
  const required=overlays.filter(([key])=>activeOverlays.includes(key)).flatMap(([, ,conditions])=>conditions);
- const search=(query||'').trim().toLowerCase();
+ const search=normalize(query||'');
  return (Array.isArray(facts)?facts:[]).filter(row=>row?.truth&&typeof row.symbol==='string'&&(market==='all'||row.market===market)&&requiredStrategies.every(group=>group.some(key=>row.truth[key]===true))&&
   required.every(key=>row.truth[key]===true)&&
-  (!search||`${row.symbol} ${chineseStockName(row.symbol,row.name)}`.toLowerCase().includes(search)))
+  (!search||normalize(row.symbol+chineseStockName(row.symbol,row.name)).includes(search)))
   .sort((a,b)=>signatureConditions.filter(key=>b.truth[key]).length-signatureConditions.filter(key=>a.truth[key]).length||a.symbol.localeCompare(b.symbol));
 }
 /** Presentation uses only the existing screener facts. No per-symbol reads or alternate strategy formulas. */
@@ -145,7 +146,18 @@ const StrategyResult=memo(function StrategyResult({row,rank,assessment,quoteDate
   </div>}</div>
  </li>;
 });
-export function StrategySelection({loading=false,facts,snapshot,watch,onToggleWatch,onPick,query='',benchmarkStatus}:{loading?:boolean;facts:Fact[];snapshot:TodaySnapshot|null;watch:string[];onToggleWatch?:(symbol:string)=>void;onPick:(symbol:string)=>void;query?:string;benchmarkStatus?:string}){
+export function StrategySelection({loading=false,facts,snapshot,watch,onToggleWatch,onPick,benchmarkStatus}:{loading?:boolean;facts:Fact[];snapshot:TodaySnapshot|null;watch:string[];onToggleWatch?:(symbol:string)=>void;onPick:(symbol:string)=>void;benchmarkStatus?:string}){
+ const [query,setQuery]=useState('');
+ const [composing,setComposing]=useState(false);
+ const listFilter=useRef<HTMLInputElement>(null);
+ useEffect(()=>{
+  if(!query.trim()||composing)return;
+  const timer=setTimeout(()=>{
+   // Anchor the input just above the results, keeping it reachable above the keyboard.
+   listFilter.current?.scrollIntoView({block:'start',behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
+  },300);
+  return ()=>clearTimeout(timer);
+ },[query,composing]);
  const [market,setMarket,marketReady]=useMarketSession('strategy-market','all');
  const [savedStrategies,setStrategies,strategyReady]=useMarketSession<StrategyFilter[]>('strategy-filters',[]);
  const [paused,setPaused]=useState(false);
@@ -273,10 +285,20 @@ export function StrategySelection({loading=false,facts,snapshot,watch,onToggleWa
     {minutePeriods.map(period=><button type="button" key={period} aria-pressed={periods.includes(period)} onClick={()=>setPeriods(toggle(periods,period))}>MA{period}</button>)}
    </div></fieldset>}
   </div>
+  <div className="screen-search strategy-list-filter">
+   <label htmlFor="strategy-list-query">篩選本頁清單</label>
+   <input ref={listFilter} id="strategy-list-query" placeholder="代號或名稱" autoComplete="off"
+    value={query} onChange={e=>setQuery(e.target.value)} onCompositionStart={()=>setComposing(true)}
+    onCompositionEnd={()=>setComposing(false)} onKeyDown={e=>{
+     if(e.key==='Enter'&&!e.nativeEvent.isComposing)e.currentTarget.blur();
+    }}/>
+   {query&&<button type="button" aria-label="清除本頁篩選" onClick={()=>{setQuery('');listFilter.current?.focus();}}>×</button>}
+  </div>
   <div className="strategy-progress">
    {(strategies.includes('relativeStrength')||strategies.includes('short'))&&benchmarkStatus&&<p role="status">{benchmarkStatus}</p>}
    <p role="status">{!waiting&&!pending&&!displayed.length&&(missing||incomplete.length||unavailable.length||bands.length&&missingScores)
-    ?'部分資料不足，無法確認結果':scanMessage(waiting,pending,suspended,scanned,candidates.length,matching.length)}{retained&&' · 完成後更新排序'}</p>
+    ?'部分資料不足，無法確認結果'
+    :scanMessage(waiting,pending,suspended,scanned,candidates.length,matching.length,query)}{retained&&' · 完成後更新排序'}</p>
    {!waiting&&missing>0&&<small>有 {missing} 檔缺少戰法或籌碼資料</small>}
    {rescue&&<div className="smart-filter-actions"><span>依已讀資料，「{rescue.name}」{rescue.added?'單獨淘汰最多（'+rescue.added+' 檔）':'排除最多（'+rescue.excluded+' 檔），仍受其他條件限制'}，放寬後可確認 {rescue.total} 檔。</span><button onClick={rescue.remove}>放寬此條件</button></div>}
    {generation&&pending&&<button type="button" className="strategy-pause" aria-pressed={paused}

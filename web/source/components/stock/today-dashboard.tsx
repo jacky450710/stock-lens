@@ -38,6 +38,29 @@ export function TodayMarketNumbers({index,foreign,quoteDate,loadingIndex=false}:
   <p className="td-foreign-value">{!foreign?'外資（上市官方）':foreign.scope==='外資（含外資自營商）'?foreign.scope:'外資（不含外資自營商）'}{foreign&&quoteDate&&foreign.date!==quoteDate&&` · ${foreign.date.slice(5).replace('-','/')}`} <b className={direction(foreign?.amount??null)}>{foreign?money(foreign.amount):'—'}</b></p>
  </>;
 }
+export function TodaySentiment({breadth,fear}:{breadth:ReturnType<typeof marketBreadth>;fear:number|null}){
+ const {up,down,known}=breadth;
+ const falling=down>up;
+ const mood=fear===null?'讀取中':fear<35?'樂觀':fear>=75?'恐慌':fear>65?'偏恐慌':'觀望';
+ const tone=fear===null?'pending':fear<35?'optimistic':fear>65?'fearful':'neutral';
+ return <div className="td-market-secondary">
+  <div className="td-sentiment" data-tone={tone}>
+   <div><b>今日情緒</b><strong>{fear} <span>{mood}</span></strong></div>
+   <div className="td-sentiment-track">{fear!==null&&<i style={{left:fear+'%'}}/>}</div>
+   <div className="td-timeline-labels"><span>樂觀</span><span>恐慌</span></div>
+  </div>
+  <p className="td-breadth">{!known?'漲跌家數讀取中':<>
+   {up===down?(up?'漲跌家數相同':'全數平盤'):<>約 <b>{((falling?down:up)/known*10).toFixed(1)} 成</b>{falling?'下跌':'上漲'}</>}
+   <br/><span>上漲 {up.toLocaleString()} · 下跌 {down.toLocaleString()} 家</span>
+  </>}</p>
+ </div>;
+}
+
+export function dashboardSyncState(coreReady:boolean,loading:boolean,loadingIndex:boolean){
+ const synced=coreReady&&!loadingIndex;
+ return {synced,syncing:!synced&&(loading||loadingIndex)};
+}
+
 function DashboardSync({syncing,synced,reload,lastSynced,total,loaded:published}:{
  syncing:boolean;synced:boolean;reload:()=>void;lastSynced:Date|null;total:number;loaded:number;
 }){
@@ -131,8 +154,8 @@ export function TodayDashboard({onAnalyze,onRanking,marketSnapshot,sourceNotice,
  useEffect(()=>{const controller=new AbortController();void withRequestTimeout(12000,signal=>fetch('/api/today-dashboard?screen=premarket'+(summaryRefresh?'&refresh=1':''),{cache:'no-store',signal}).then(async response=>{if(response.ok){const value=await response.json();if(!controller.signal.aborted&&value?.report)updatePremarket(value.report);}}),controller.signal).catch(()=>{});return()=>controller.abort();},[summaryRefresh,updatePremarket]);
  function reload(){setMarketChecked(false);setSummaryRefresh(n=>n+1);void refreshNasAnalytics(Boolean(!synced&&(failure||loaded<total)));}
  const coreSynced=coreMarketReady(analytics,r2Market?.snapshot);
- const synced=coreSynced&&marketChecked&&chipChecked;
- const syncing=!synced&&(loading||!marketChecked||!chipChecked);
+ const loadingIndex=!finite(listed.close)&&(!marketChecked||!chipChecked||!tapeChecked||validIndexDate&&needsMarketSummary&&summaryChecked!==summaryKey);
+ const {synced,syncing}=dashboardSyncState(coreSynced&&marketChecked&&chipChecked,loading||!marketChecked||!chipChecked,loadingIndex);
  const [lastSynced,setLastSynced]=useState<Date|null>(null);
  useEffect(()=>{if(synced)setLastSynced(new Date());},[synced,snapshot?.generationId]);
  function openSector(name:string){setDrawer(name);}
@@ -140,18 +163,18 @@ export function TodayDashboard({onAnalyze,onRanking,marketSnapshot,sourceNotice,
  return <div className="today-dashboard">
   {!coreSynced&&sourceNotice}
   <div className="td-heading"><div className="td-date-line">{marketDate&&<span>{enriched.date===marketDate?'資料日':'行情日'} <b>{marketDate}</b></span>}{enriched.date&&enriched.date!==marketDate&&<span>法人日 <b>{enriched.date}</b></span>}</div></div>
-  <StockSearch compact busy={false} onSearch={onAnalyze} onSectorSearch={sectorSearch} placeholder="個股、ETF 代號 / 板塊名稱"/>
+  <StockSearch compact quotes={source.quotes} busy={false} onSearch={onAnalyze} onSectorSearch={sectorSearch} placeholder="個股、ETF 代號 / 板塊名稱"/>
   <div className="td-progress" role="status">{source.generatedAt?`${source===marketSeed?'行情':'R2'} 更新 ${new Date(source.generatedAt).toLocaleString('zh-TW',{timeZone:'Asia/Taipei',hour12:false})}`:marketDate?'行情資料日 '+marketDate:loading?'正在讀取行情':'尚未取得行情'}</div>
   <>
    <section className="td-card td-market-card">
-    <div className="td-card-heading"><h2>今日市場 <small>{marketDate.slice(5).replace('-','/')}</small></h2><DashboardSync syncing={syncing} synced={synced} reload={reload} lastSynced={lastSynced} total={total} loaded={loaded}/></div>
+    <div className="td-card-heading"><h2>今日市場 <small>{marketDate.slice(5).replace('-','/')}</small></h2><DashboardSync syncing={syncing} synced={synced} reload={reload} lastSynced={lastSynced} total={loadingIndex?0:total} loaded={loaded}/></div>
     <div className="td-market-layout">
      <div className="td-market-primary">
       <TodayMarketNumbers index={listed} foreign={officialForeign} quoteDate={indexDate}
-       loadingIndex={!marketChecked||!chipChecked||!tapeChecked||validIndexDate&&needsMarketSummary&&summaryChecked!==summaryKey}/>
+       loadingIndex={loadingIndex}/>
       <svg className="td-foreign-spark" viewBox="0 0 200 56" role="img" aria-label="近十日外資淨額估算"><line x1="0" x2="200" y1="28" y2="28" stroke="currentColor" opacity=".15"/>{history.map((h,i)=>h.amount===null?<text key={h.date} x={i*20+4} y="32" fill="currentColor" fontSize="8">—</text>:<rect key={h.date} x={i*20+3} y={h.amount>=0?28-Math.abs(h.amount)/maxForeign*24:28} width="12" height={Math.max(1,Math.abs(h.amount)/maxForeign*24)} rx="1" fill={h.amount>=0?'#eb754c':'#248c74'}/>)}</svg><div className="td-timeline-labels"><span>近 10 日</span><span>今日</span></div>
      </div>
-     <div className="td-market-secondary"><div className="td-sentiment"><div><b>今日情緒</b><strong>{fear===null?'續讀中':fear} <span>{fear===null?'依來源更新':fear<35?'樂觀':fear>=75?'恐慌':fear>65?'偏恐慌':'觀望'}</span></strong></div><div className="td-sentiment-track">{fear!==null&&<i style={{left:`${fear}%`}}/>}</div><div className="td-timeline-labels"><span>樂觀</span><span>恐慌</span></div></div><p className="td-breadth">約 <b>{breadth.known?(breadth.up/breadth.known*10).toFixed(1):'計算中'} 成</b>股票上漲<br/><span>上漲 {breadth.up.toLocaleString()} · 下跌 {breadth.down.toLocaleString()} 家</span></p></div>
+     <TodaySentiment breadth={breadth} fear={fear}/>
     </div>
     <PremarketBrief report={premarket} onChange={updatePremarket}/>
     <IndexMarket foreign={officialForeign} snapshot={source} listed={listed} chips={chips} refresh={summaryRefresh}/>

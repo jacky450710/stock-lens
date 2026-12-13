@@ -11,9 +11,9 @@ import "../preview/resonance.css";
 import "../preview/premium-theme.css";
 import "./mobile-readability.css";
 import {PremiumThemeProvider} from '../preview/premium-theme';
-import {premiumThemeBootstrap} from '../preview/premium-theme-policy';
+import {premiumChrome,premiumThemeBootstrap} from '../preview/premium-theme-policy';
 
-export const viewport: Viewport = {width: 'device-width', initialScale: 1, viewportFit: 'cover', themeColor: '#0B1729'};
+export const viewport: Viewport = {width: 'device-width', initialScale: 1, viewportFit: 'cover', themeColor: premiumChrome.dark};
 
 export const metadata: Metadata = {
   title: "Stock Lens Premium — Midnight Mint",
