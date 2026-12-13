@@ -165,6 +165,7 @@ function FundFlowMapContent({
     [view, setView] = useState<"map" | "list">("map"),
     [major, setMajor] = useState("全部"),
     [resFilter, setResFilter] = useState<"all" | ResonanceKind>("all"),
+    [hoverName,setHoverName]=useState(""),
     [selectedName, setSelectedName] = useState(""),
     [mobile, setMobile] = useState(false);
   useEffect(() => {
@@ -255,6 +256,7 @@ function FundFlowMapContent({
   const targets=useMemo(()=>placement.nodes.map(n=>({...n,id:n.name})),[placement]);
   const visible=useRotationMotion(targets,playing?1450/speed:650,playing,(points,previous,goals)=>separateAnimatedBubbles(points,previous.filter(p=>goals.some(g=>g.name===p.name)),goals,canvasWidth,placement.height),false);
   const trails=useMemo(()=>sectorFrames.slice(Math.max(0,index-2),index).map(frame=>placeQuadrantBubbles(frame,focusMode,canvasWidth,0,domains,visible.map(n=>n.name)).nodes),[sectorFrames,index,focusMode,canvasWidth,domains,targets]);
+  const caption=visible.find(s=>s.name===(hoverName||selectedName));
   const selected = signaled.find((s) => s.name === selectedName) || visible[0] || signaled[0],
     hotspots = historyReady
       ? [...signaled]
@@ -426,12 +428,19 @@ function FundFlowMapContent({
                 {(playing||historyTrail)&&<svg className="fund-motion-trails" width="100%" height="100%" opacity="0.35" aria-label="最近三日資金短軌跡">{visible.filter(n=>!selectedName||n.name===selectedName).map(n=>{const points=shortStarTrail([...trails.flatMap(f=>f.filter(p=>p.name===n.name)),n],Math.min(100,canvasWidth*.28)),color=starTrailColor(n.quadrant,n.resonance?.kind),id='fund-trail-'+encodeURIComponent(n.name);return <g key={n.name} opacity={selectedName?1:.45}><defs><linearGradient id={id} gradientUnits="userSpaceOnUse" x1={points[0]?.px} y1={points[0]?.py} x2={n.px} y2={n.py}><stop stopColor={color} stopOpacity=".05"/><stop offset="1" stopColor={color} stopOpacity=".9"/></linearGradient></defs>{points.length>1&&<polyline points={points.map(p=>`${p.px},${p.py}`).join(' ')} fill="none" stroke={`url(#${id})`} strokeWidth="1.25"/>}{points.slice(0,-1).map((p,i)=><circle key={i} cx={p.px} cy={p.py} r={2} fill={color} opacity={.15+i*.1}/>)}</g>;})}</svg>}
                 {visible.filter((s) => Number.isFinite(s.y)).map((s) => {
                   const diameter = Math.min(s.diameter, Math.min(canvasWidth,placement.height)*.24,60);
+                  const shortName=shortStarLabel(s.name.split('｜').pop()||s.name);
+                  const label=Array.from(shortName).slice(0,Math.max(1,Math.floor((diameter-14)/10))).join('');
+                  const amount=(s.coverageCount!==undefined&&s.coverageCount<s.count?'≈ ':'')+money(s.netAmount);
                   return (
                     <button
                       key={s.name}
                       className={`fund-bubble ${s.quadrant === "加速流入" ? "hot" : s.quadrant === "流入放緩" ? "warm" : s.quadrant === "加速流出" ? "cold" : "turn"} ${s.resonance?resonanceClass(s.resonance):''}`}
                       title={`${s.name} ${money(s.netAmount)}`}
                       data-sector-id={s.name}
+                      onPointerEnter={e=>{if(e.pointerType==='mouse')setHoverName(s.name)}}
+                      onPointerLeave={()=>setHoverName('')}
+                      onFocus={()=>setHoverName(s.name)}
+                      onBlur={()=>setHoverName('')}
                       style={{
                         left: s.px,
                         top: s.py,
@@ -449,12 +458,15 @@ function FundFlowMapContent({
                             : s.resonance?.icon}
                         </i>
                       )}
-                      <b title={s.name}>{shortStarLabel(s.name)}</b>
-                      <span>{s.coverageCount!==undefined&&s.coverageCount<s.count?'≈ ':''}{money(s.netAmount)}</span>
+                      <b>{label}</b>
+                      {diameter>=52&&amount.length*7+12<=diameter&&<span>{amount}</span>}
                     </button>
                   );
                 })}
               </div>
+              <div className="star-caption" aria-live="polite">{caption?
+                <><strong>{caption.name}</strong> · {caption.coverageCount!==undefined&&caption.coverageCount<caption.count?'≈ ':''}{money(caption.netAmount)}</>:
+                '點選泡泡查看完整板塊名稱與金額'}</div>
             </div>
           ) : (
             <div className="fund-list">

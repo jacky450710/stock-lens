@@ -124,6 +124,12 @@ export function useStrategyScan(targets:ScoreTarget[],config:{
   const ranges:ScoreRange[]=JSON.parse(rangeKey);
   const controller=backgroundController(),{signal}=controller;
   let cursor=0;
+  let repaint:ReturnType<typeof setTimeout>|undefined;
+  const flush=()=>{
+   clearTimeout(repaint);
+   repaint=undefined;
+   if(!signal.aborted)render(version=>version+1);
+  };
   async function next(){
    while(!signal.aborted&&cursor<batch.length){
     const target=batch[cursor++];
@@ -138,11 +144,14 @@ export function useStrategyScan(targets:ScoreTarget[],config:{
      await enqueue(target,frame,generation,signal);
      updated=true;
     }
-    if(updated&&!signal.aborted)render(version=>version+1);
+    if(updated&&!signal.aborted&&repaint===undefined)repaint=setTimeout(flush,500);
    }
   }
-  void Promise.all([next(),next(),next()]).finally(()=>controller.abort());
-  return ()=>controller.abort();
+  void Promise.all([next(),next(),next()]).finally(()=>{
+   if(repaint!==undefined)flush();
+   controller.abort();
+  });
+  return ()=>{clearTimeout(repaint);controller.abort();};
  },[serialized,rangeKey,frame,generation,tradeDate,paused,priority,hidden]);
  return {
   suspended:paused||!!priority||hidden,

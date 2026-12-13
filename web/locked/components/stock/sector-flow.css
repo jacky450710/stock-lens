@@ -131,3 +131,7 @@
 .fund-flow-v1 .sector-star-canvas {isolation:isolate}
 .fund-flow-v1 .sector-star-canvas .q {z-index:8;pointer-events:none;background:var(--card);padding:1px 4px;border-radius:5px}
 .fund-flow-v1 .sector-star-canvas .fund-bubble {min-width:0!important;min-height:0!important;max-width:24%;max-height:24%}
+
+.fund-flow-v1 .sector-star-canvas .fund-bubble b{display:block;font-size:10px!important;line-height:1;white-space:nowrap;overflow:visible;max-width:none;letter-spacing:0}
+.star-caption{min-height:2.8em;line-height:1.4;margin:10px 4px 0;font-size:13px;text-align:center;color:var(--mm-secondary);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.star-caption strong{color:var(--mm-text)}

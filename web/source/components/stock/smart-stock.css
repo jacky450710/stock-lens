@@ -19,3 +19,7 @@
 :is(html[data-theme=dark], [data-theme=night]) .cash-fountain-badge{--cash-badge-bg:#3c3320;--cash-badge-border:#9d8050;--cash-badge-color:#f4d995}
 
 .matrix-daily{width:100%;font-variant-numeric:tabular-nums;margin:8px 0}.matrix-daily th,.matrix-daily td{padding:5px 4px;white-space:nowrap}.matrix-daily th:first-child{text-align:left}
+
+.smart-advanced{grid-column:1/-1;border-block-start:1px solid var(--mm-border);margin-top:8px}
+.smart-screen .smart-advanced>summary{padding:12px 0;cursor:pointer;font-size:14px;font-weight:600}
+.smart-advanced>summary span{float:right;color:var(--mm-secondary);font-variant-numeric:tabular-nums}

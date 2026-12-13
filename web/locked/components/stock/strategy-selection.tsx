@@ -1,5 +1,5 @@
 'use client';
-import {memo,useCallback,useId,useMemo,useRef,useState} from 'react';
+import {memo,useEffect,useCallback,useId,useMemo,useRef,useState} from 'react';
 import {ChevronDown} from 'lucide-react';
 import {useMarketSession} from '@/lib/market-session';
 import type {DecisionAssessment,ScoreTarget} from '@/lib/decision-score-client';
@@ -189,9 +189,19 @@ export function StrategySelection({loading=false,facts,snapshot,watch,onToggleWa
  const incomplete=evaluated.filter(row=>row.status==='insufficient');
  const unavailable=evaluated.filter(row=>row.status==='unavailable');
  const missingScores=evaluated.filter(row=>row.assessment===null).length;
- const displayed=evaluated.filter(row=>row.status==='match')
+ const matching=evaluated.filter(row=>row.status==='match')
   .sort((a,b)=>compareScores(a.assessment?.value,b.assessment?.value,order));
  const pending=scanned<candidates.length;
+ // A new score must not move the row currently being read. Release the
+ // full sorted set at completion, or when the user explicitly pauses.
+ const viewKey=JSON.stringify([market,strategies,bands,order,activeOverlays,frame,periods,query]);
+ const committed=useRef<{key:string;rows:typeof matching}|null>(null);
+ const updating=(pending||loading)&&!suspended;
+ const retained=updating&&committed.current?.key===viewKey&&committed.current.rows.length?committed.current.rows:null;
+ const displayed=retained??matching;
+ useEffect(()=>{
+  if(!updating||(!retained&&matching.length>=10))committed.current={key:viewKey,rows:matching};
+ },[updating,retained,matching,viewKey]);
  const resultSymbols=useRef<string[]>([]);
  resultSymbols.current=displayed.map(({row})=>row.symbol);
  const conditions=overlays.filter(([key])=>activeOverlays.includes(key)).map(([,name])=>name).join('、');
@@ -265,7 +275,7 @@ export function StrategySelection({loading=false,facts,snapshot,watch,onToggleWa
   <div className="strategy-progress">
    {(strategies.includes('relativeStrength')||strategies.includes('short'))&&benchmarkStatus&&<p role="status">{benchmarkStatus}</p>}
    <p role="status">{!waiting&&!pending&&!displayed.length&&(missing||incomplete.length||unavailable.length||bands.length&&missingScores)
-    ?'部分資料不足，無法確認結果':scanMessage(waiting,pending,suspended,scanned,candidates.length,displayed.length)}</p>
+    ?'部分資料不足，無法確認結果':scanMessage(waiting,pending,suspended,scanned,candidates.length,matching.length)}{retained&&' · 完成後更新排序'}</p>
    {!waiting&&missing>0&&<small>有 {missing} 檔缺少戰法或籌碼資料</small>}
    {rescue&&<div className="smart-filter-actions"><span>依已讀資料，「{rescue.name}」{rescue.added?'單獨淘汰最多（'+rescue.added+' 檔）':'排除最多（'+rescue.excluded+' 檔），仍受其他條件限制'}，放寬後可確認 {rescue.total} 檔。</span><button onClick={rescue.remove}>放寬此條件</button></div>}
    {generation&&pending&&<button type="button" className="strategy-pause" aria-pressed={paused}

@@ -13,7 +13,7 @@ import {marketBreadth,foreignHistory,rankedSectors,distinctSectorLeaders,unusual
 import './today-dashboard.css';
 import {dashboardBaseline,dashboardNotes,dashboardPriceDates} from '@/lib/today-settlement';
 import {retainedDashboard,retainDashboard} from '@/lib/today-retained-cache';
-import {coreMarketReady,useNasAnalytics,refreshNasAnalytics} from '@/lib/nas-analytics-client';
+import {useShardProgress,coreMarketReady,useNasAnalytics,refreshNasAnalytics} from '@/lib/nas-analytics-client';
 import {marketSentiment,type ForeignReading,type IndexReading,type TodayMarketSummary} from '@/lib/today-market-summary';
 import {homeAnomalyFlows} from '@/lib/nas-analytics';
 import {dashboardMarketSeed} from '@/lib/today-market-seed';
@@ -37,6 +37,25 @@ export function TodayMarketNumbers({index,foreign,quoteDate,loadingIndex=false}:
   {change&&<div className={`td-index-change ${direction(index.change??index.pct)}`}>{change}</div>}
   <p className="td-foreign-value">{!foreign?'外資（上市官方）':foreign.scope==='外資（含外資自營商）'?foreign.scope:'外資（不含外資自營商）'}{foreign&&quoteDate&&foreign.date!==quoteDate&&` · ${foreign.date.slice(5).replace('-','/')}`} <b className={direction(foreign?.amount??null)}>{foreign?money(foreign.amount):'—'}</b></p>
  </>;
+}
+function DashboardSync({syncing,synced,reload,lastSynced,total,loaded:published}:{
+ syncing:boolean;synced:boolean;reload:()=>void;lastSynced:Date|null;total:number;loaded:number;
+}){
+ const count=useShardProgress();
+ const loaded=syncing&&total?Math.max(published,Math.min(count,total)):published;
+ const syncLabel=syncing?(total?`同步中 · ${loaded}/${total} 分片`:'正在同步今日資料'):synced?'今日資料已同步':'部分資料待更新';
+ const progress=total>0?Math.floor(100*Math.min(loaded,total)/total):null;
+ const progressText=syncing?(progress===null?'讀取中':progress+'%'):synced?'已同步':'待同步';
+ const syncTime=lastSynced?.toLocaleTimeString('zh-TW',{timeZone:'Asia/Taipei',hour12:false});
+ const syncHint=[syncLabel,syncTime&&`上次同步 ${syncTime}（台北）`,!syncing&&'點擊重新整理'].filter(Boolean).join(' · ');
+ return <span className="td-sync-control">
+      <button type="button" className="td-sync-pill" data-state={syncing?'busy':synced?'done':'partial'}
+       aria-disabled={syncing} onClick={()=>{if(!syncing)reload();}} aria-label={[syncHint,syncing&&progressText].filter(Boolean).join(' · ')}>
+       <span className="td-sync-mark" aria-hidden="true">{syncing?<><i/><i/><i/></>:<i/>}</span>
+       {progressText}
+      </button>
+      <span className="td-sync-tip" aria-hidden="true">{syncHint}</span>
+     </span>;
 }
 export function TodayDashboard({onAnalyze,onRanking,marketSnapshot,sourceNotice,watch}:{watch:string[];sourceNotice?:ReactNode;onAnalyze:(symbol:string)=>void;onRanking:()=>void;marketSnapshot?:unknown}){
  const [cached,setCached]=useState<{snapshot:TodaySnapshot;stocks:TodayStock[]}|null>(null);
@@ -66,7 +85,7 @@ export function TodayDashboard({onAnalyze,onRanking,marketSnapshot,sourceNotice,
   }),controller.signal).catch(()=>{}).finally(()=>{if(!controller.signal.aborted)setMarketChecked(true);});
   return ()=>controller.abort();
  },[summaryRefresh]);
- const useRetained=!!cached&&!(snapshot?.serverCalculated&&stocks.length>0)&&(loading||!!failure)&&!stocks.length;
+ const useRetained=!!cached&&(loading||!!failure)&&(!stocks.length||loaded<total);
  // A failed institutional read can retain its own generation without replacing newer quotes.
  const source=useMemo(()=>[r2Market?.snapshot,snapshot,marketSeed,cached?.snapshot]
   .filter((value):value is TodaySnapshot=>Array.isArray(value?.quotes)&&!!value.quotes.length)
@@ -114,13 +133,8 @@ export function TodayDashboard({onAnalyze,onRanking,marketSnapshot,sourceNotice,
  const coreSynced=coreMarketReady(analytics,r2Market?.snapshot);
  const synced=coreSynced&&marketChecked&&chipChecked;
  const syncing=!synced&&(loading||!marketChecked||!chipChecked);
- const syncLabel=syncing?(total?`同步中 · ${loaded}/${total} 分片`:'正在同步今日資料'):synced?'今日資料已同步':'部分資料待更新';
  const [lastSynced,setLastSynced]=useState<Date|null>(null);
  useEffect(()=>{if(synced)setLastSynced(new Date());},[synced,snapshot?.generationId]);
- const progress=total>0?Math.floor(100*Math.min(loaded,total)/total):null;
- const progressText=syncing?(progress===null?'讀取中':progress+'%'):synced?'已同步':'待同步';
- const syncTime=lastSynced?.toLocaleTimeString('zh-TW',{timeZone:'Asia/Taipei',hour12:false});
- const syncHint=[syncLabel,syncTime&&`上次同步 ${syncTime}（台北）`,!syncing&&'點擊重新整理'].filter(Boolean).join(' · ');
  function openSector(name:string){setDrawer(name);}
  function sectorSearch(query:string){const q=query.trim().toLowerCase();if(!q)return false;const match=enriched?.sectors.find(s=>s.name.toLowerCase().includes(q));if(!match)return false;openSector(match.name);return true;}
  return <div className="today-dashboard">
@@ -130,14 +144,7 @@ export function TodayDashboard({onAnalyze,onRanking,marketSnapshot,sourceNotice,
   <div className="td-progress" role="status">{source.generatedAt?`${source===marketSeed?'行情':'R2'} 更新 ${new Date(source.generatedAt).toLocaleString('zh-TW',{timeZone:'Asia/Taipei',hour12:false})}`:marketDate?'行情資料日 '+marketDate:loading?'正在讀取行情':'尚未取得行情'}</div>
   <>
    <section className="td-card td-market-card">
-    <div className="td-card-heading"><h2>今日市場 <small>{marketDate.slice(5).replace('-','/')}</small></h2><span className="td-sync-control">
-      <button type="button" className="td-sync-pill" data-state={syncing?'busy':synced?'done':'partial'}
-       aria-disabled={syncing} onClick={()=>{if(!syncing)reload();}} aria-label={[syncHint,syncing&&progressText].filter(Boolean).join(' · ')}>
-       <span className="td-sync-mark" aria-hidden="true">{syncing?<><i/><i/><i/></>:<i/>}</span>
-       {progressText}
-      </button>
-      <span className="td-sync-tip" aria-hidden="true">{syncHint}</span>
-     </span></div>
+    <div className="td-card-heading"><h2>今日市場 <small>{marketDate.slice(5).replace('-','/')}</small></h2><DashboardSync syncing={syncing} synced={synced} reload={reload} lastSynced={lastSynced} total={total} loaded={loaded}/></div>
     <div className="td-market-layout">
      <div className="td-market-primary">
       <TodayMarketNumbers index={listed} foreign={officialForeign} quoteDate={indexDate}

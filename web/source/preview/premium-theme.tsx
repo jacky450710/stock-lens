@@ -1,19 +1,33 @@
 'use client';
-import {createContext,useContext,useEffect,useState,type ReactNode} from 'react';
+import {createContext,useContext,useLayoutEffect,useState,type ReactNode} from 'react';
 import {Sun,Moon} from 'lucide-react';
-import {premiumThemeKey,resolvePremiumTheme,type PremiumTheme} from './premium-theme-policy';
+import {premiumThemeKey,type PremiumTheme} from './premium-theme-policy';
 const ThemeContext=createContext<{theme:PremiumTheme;toggle:()=>void}|null>(null);
 export function PremiumThemeProvider({children}:{children:ReactNode}){
  const [theme,setTheme]=useState<PremiumTheme>('dark');
- useEffect(()=>{
-  const media=typeof window.matchMedia==='function'?window.matchMedia('(prefers-color-scheme: light)'):null;
-  const apply=(next:PremiumTheme)=>{document.documentElement.dataset.theme=next;document.documentElement.style.colorScheme=next;document.querySelector('meta[name="theme-color"]')?.setAttribute('content',next==='light'?'#F4F8FC':'#0B1729');setTheme(next)};
-  const read=()=>{let saved=null;try{saved=localStorage.getItem(premiumThemeKey)}catch{}apply(resolvePremiumTheme(saved,media?.matches??null))};
-  read();const storage=(event:StorageEvent)=>{if(event.key===premiumThemeKey)read()};
-  media?.addEventListener('change',read);window.addEventListener('storage',storage);
-  return()=>{media?.removeEventListener('change',read);window.removeEventListener('storage',storage)};
+ function apply(next:PremiumTheme){
+  const root=document.documentElement;
+  root.dataset.theme=next;
+  root.classList.toggle('dark',next==='dark');
+  root.classList.toggle('light',next==='light');
+  root.style.colorScheme=next;
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content',next==='light'?'#F4F8FC':'#0B1729');
+  setTheme(next);
+ }
+ useLayoutEffect(()=>{
+  // The head script already resolved preference and system mode before paint.
+  apply(document.documentElement.dataset.theme==='light'?'light':'dark');
+  const storage=(event:StorageEvent)=>{
+   if(event.key===premiumThemeKey&&(event.newValue==='light'||event.newValue==='dark'))apply(event.newValue);
+  };
+  window.addEventListener('storage',storage);
+  return()=>window.removeEventListener('storage',storage);
  },[]);
- const toggle=()=>{const next=document.documentElement.dataset.theme==='light'?'dark':'light';try{localStorage.setItem(premiumThemeKey,next)}catch{}document.documentElement.dataset.theme=next;document.documentElement.style.colorScheme=next;document.querySelector('meta[name="theme-color"]')?.setAttribute('content',next==='light'?'#F4F8FC':'#0B1729');setTheme(next)};
+ const toggle=()=>{
+  const next=document.documentElement.dataset.theme==='light'?'dark':'light';
+  try{localStorage.setItem(premiumThemeKey,next)}catch{}
+  apply(next);
+ };
  // children retain their identity: theme changes do not remount or recompute stock analysis.
  return <ThemeContext.Provider value={{theme,toggle}}>{children}</ThemeContext.Provider>;
 }

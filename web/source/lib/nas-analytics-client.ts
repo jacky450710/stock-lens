@@ -14,6 +14,20 @@ const initial:AnalyticsState={snapshot:null,stocks:[],anomalies:null,loading:fal
 const listeners=new Set<()=>void>(),emit=(next:AnalyticsState)=>{state=next;for(const notify of listeners)notify();};
 export const getNasAnalyticsState=()=>state;
 
+// Progress has a separate subscription so only the sync indicator repaints.
+const progressListeners=new Set<()=>void>();
+let completedShards=0;
+function reportProgress(count:number){
+ completedShards=count;
+ for(const notify of progressListeners)notify();
+}
+export function useShardProgress(){
+ return useSyncExternalStore(notify=>{
+  progressListeners.add(notify);
+  return ()=>{progressListeners.delete(notify);};
+ },()=>completedShards,()=>0);
+}
+
 
 type Correction=TodayStock['days'][number]&{symbol:string;market:string;source:string;unit:string;fetchedAt:string};
 const correctionCache=new Map<string,Correction>();
@@ -60,7 +74,7 @@ export function shareOfficialCorrection(symbol:string,data:any){
 async function finishPublication(value:AnalyticsState,force:boolean){
  const date=value.snapshot?.calendarByMarket?.TWSE?.at(-1);
  if(date&&value.stocks.length&&(force||date!==checkedDay||Date.now()-checkedAt>900000)){
-  emit({...value,loading:true});
+
   try{
    const payload=await withRequestTimeout(7500,signal=>fetch('/api/today-dashboard?screen=t86&dates='+date,{signal,cache:'no-store'}).then(readApiJson));
    if(payload.asOf===date&&Array.isArray(payload.records)&&payload.records.length){
@@ -69,7 +83,9 @@ async function finishPublication(value:AnalyticsState,force:boolean){
    }
   }catch{/* A failed official read leaves the admitted R2 publication intact. */}
  }
- emit(reconcileState({...value,loading:false,checkingVersion:false}));
+ const next=reconcileState({...value,loading:false,checkingVersion:false});
+ if(next.snapshot===state.snapshot&&next.stocks===state.stocks&&!state.loading&&!state.checkingVersion&&!state.error)return;
+ emit(next);
 }
 function normalizedSnapshot(snapshot:TodaySnapshot):TodaySnapshot{
  const quotes=(Array.isArray(snapshot.quotes)?snapshot.quotes:[]).filter(quote=>quote?.symbol&&typeof quote.date==='string');
@@ -119,13 +135,16 @@ async function refreshCachedPublication<T extends AnalyticsState | DiskAnalytics
 type Progress={generation:string;root:TodaySnapshot;total:number;parts:Map<number,AnalyticsPart>;stocks:Map<number,Map<string,TodayStock>>;completed:Set<number>;counts:Map<number,number>;shards:Map<number,Set<string>>;attempted:Set<number>;issues:Map<number,number>};let progress:Progress|undefined;
 export function refreshNasAnalytics(force=false):Promise<void>{
  if(pending)return pending;if(!force&&checked&&Date.now()-checked<60000)return Promise.resolve();
- let previous=state;emit({...state,loading:true,checkingVersion:!force,error:''});pending=(async()=>{
+ reportProgress(0);
+ let previous=state;
+ if(force||!state.stocks.length||state.loaded!==state.total)emit({...state,loading:true,checkingVersion:!force,error:''});
+ pending=(async()=>{
  const diskTask=readAnalyticsDisk().then(disk=>{
   if(!disk)return null;
   if(state.snapshot?.generationId===disk.generationId&&state.loaded===state.total&&state.stocks.length)return disk;
   const restored={...disk,snapshot:normalizedSnapshot(disk.snapshot),stocks:disk.stocks.filter(stock=>stock?.symbol).map(normalizedStock),
    anomalies: disk.anomalies?.coverage&&Array.isArray(disk.anomalies.records)?{...disk.anomalies,records:disk.anomalies.records.filter(row=>row?.symbol)}:null};
-  if(!state.snapshot){previous={...restored,loading:true,error:'',cacheOrigin:'indexeddb',checkingVersion:true};emit(previous);}
+  if(!state.snapshot){previous={...restored,loading:force,error:'',cacheOrigin:'indexeddb',checkingVersion:true};emit(previous);}
   return restored;
  });
  let version:any=null;try{version=await nasPageJson('/api/today-dashboard?meta=1&refresh=1');}catch(e){if([401,403,429].includes((e as any)?.status))throw e;}
@@ -140,11 +159,12 @@ export function refreshNasAnalytics(force=false):Promise<void>{
   total=seed.totalShards;
  }
  if(!progress||progress.generation!==root.generationId)progress={generation:root.generationId,root,total,parts:new Map(),stocks:new Map(),completed:new Set(),counts:new Map(),shards:new Map(),attempted:new Set(),issues:new Map()};const p=progress;
- const publish=(loading:boolean,error='')=>{const facts=[...p.stocks.values()].flatMap(m=>[...m.values()]),loaded=[...p.counts.values()].reduce((a,b)=>a+b,0);const issueCount=[...p.issues.values()].reduce((a,b)=>a+b,0);let merged:{snapshot:TodaySnapshot;anomalies:NasAnomalySnapshot}|null=null;try{merged=mergeNasAnalytics(p.root,[...p.parts.values()],loaded<p.total||issueCount>0);}catch{/* Individual page failures never remove the root/cached chart. */}
+ const assemble=(error=''):AnalyticsState=>{const facts=[...p.stocks.values()].flatMap(m=>[...m.values()]),loaded=[...p.counts.values()].reduce((a,b)=>a+b,0);const issueCount=[...p.issues.values()].reduce((a,b)=>a+b,0);let merged:{snapshot:TodaySnapshot;anomalies:NasAnomalySnapshot}|null=null;try{merged=mergeNasAnalytics(p.root,[...p.parts.values()],loaded<p.total||issueCount>0);}catch{/* Individual page failures never remove the root/cached chart. */}
  const snapshot={...(merged?.snapshot||p.root)};if(loaded===p.total&&facts.length)snapshot.sectors=aggregateDashboardSectors(snapshot,facts);
- emit({snapshot,stocks:facts,anomalies:merged?.anomalies||null,loading,loaded,total:p.total,processed:Math.min(p.total,[...p.attempted].reduce((n,c)=>n+Math.min(NAS_ANALYTICS_BATCH_SIZE,p.total-c),0)),warnings:Math.max(0,p.total-loaded)+issueCount,error,cacheOrigin:'network',checkingVersion:false});};
+ return {snapshot,stocks:facts,anomalies:merged?.anomalies||null,loading:true,loaded,total:p.total,processed:Math.min(p.total,[...p.attempted].reduce((n,c)=>n+Math.min(NAS_ANALYTICS_BATCH_SIZE,p.total-c),0)),warnings:Math.max(0,p.total-loaded)+issueCount,error,cacheOrigin:'network',checkingVersion:false};};
  // Root/retained data appears before a single institutional shard is required.
- publish(true);let lastError='';
+ if(!state.snapshot)emit(assemble());
+ let lastError='';
  const cursors=Array.from({length:Math.ceil(p.total/NAS_ANALYTICS_BATCH_SIZE)},(_,i)=>i*NAS_ANALYTICS_BATCH_SIZE).filter(c=>!p.completed.has(c));
  let stopped=false;for(let at=0;at<cursors.length;at+=2){const selected=cursors.slice(at,at+2);for(const c of selected)p.attempted.add(c);
  const settled=await Promise.allSettled(selected.map(cursor=>nasPageJson('/api/today-dashboard?'+new URLSearchParams({cursor:String(cursor),generation:p.generation,lean:'1'}))));
@@ -162,9 +182,16 @@ export function refreshNasAnalytics(force=false):Promise<void>{
  p.issues.set(cursor,batch.errors?.filter(issue=>issue&&
   (typeof issue.path!=='string'||!issue.path||issue.path.includes('#'))).length||0);if(batch.upstreamStopped){lastError='R2_UPSTREAM_DEFERRED';stopped=true;}
  }catch(e){lastError=e instanceof Error&&/^[A-Z][A-Z0-9_]+$/.test(e.message)?e.message:'NAS_BATCH_RETRY_PENDING';if((e as any)?.status===409){progress=undefined;stopped=true;}if([401,403,429].includes((e as any)?.status))stopped=true;}}
- publish(true,lastError);if(stopped)break;}
- checked=Date.now();publish(true,p.completed.size<Math.ceil(p.total/NAS_ANALYTICS_BATCH_SIZE)?lastError||'NAS_PARTIAL_SHARDS_RETRY_PENDING':'');
- await finishPublication(state,force);
+ if(state.loading)reportProgress([...p.counts.values()].reduce((sum,count)=>sum+count,0));
+ // At most one cold-start preview. Keep subsequent pages private until reconciliation.
+ if(!state.stocks.length&&p.completed.size>=12&&at+2<cursors.length)emit(assemble(lastError));
+ if(stopped)break;}
+ checked=Date.now();const next=assemble(p.completed.size<Math.ceil(p.total/NAS_ANALYTICS_BATCH_SIZE)?lastError||'NAS_PARTIAL_SHARDS_RETRY_PENDING':'');
+ if((next.loaded<next.total||!next.stocks.length)&&state.stocks.length&&state.loaded===state.total){
+  emit({...state,loading:false,checkingVersion:false,error:next.error||'NAS_PARTIAL_SHARDS_RETRY_PENDING'});
+  return;
+ }
+ await finishPublication(next,force);
  if(state.snapshot&&state.stocks.length&&state.loaded===state.total)await writeAnalyticsDisk({revision:NAS_DISK_REVISION,generationId:state.snapshot.generationId,savedAt:Date.now(),snapshot:state.snapshot,stocks:state.stocks,anomalies:state.anomalies,loaded:state.loaded,total:state.total,warnings:state.warnings});
  })().catch(error=>{emit({...state,loading:false,checkingVersion:false,error:error instanceof Error&&/^[A-Z][A-Z0-9_]+$/.test(error.message)?error.message:'NAS_READ_RETRY_PENDING'});}).finally(()=>{pending=undefined;});return pending;
 }

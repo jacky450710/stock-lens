@@ -29,8 +29,13 @@ import {NasFundFlowMap} from "./nas-fund-flow-map";
 import { MarketHeatmap } from "./market-heatmap";
 import {chineseStockName} from '@/lib/stock-display';
 
-const InstitutionalScreener=lazy(()=>loadWithChunkRecovery(()=>import('./institutional-screener')
- .then(module=>({default:module.InstitutionalScreener}))));
+const loadRanking=()=>import('./institutional-screener').then(module=>({default:module.InstitutionalScreener}));
+const InstitutionalScreener=lazy(()=>loadWithChunkRecovery(loadRanking));
+function RankingSkeleton(){
+ return <div role="status" className="ranking-skeleton">正在載入籌碼排行榜…
+  {[1,2,3,4,5,6].map(n=><i key={n} aria-hidden="true"/>)}
+ </div>;
+}
 
 const tabs = [
   ["dashboard", "今日", Radio],
@@ -58,6 +63,10 @@ export function MarketHub({
   detailOpen?: boolean;
 }) {
   const analytics=useNasAnalytics();
+  useEffect(()=>{
+   const timer=setTimeout(()=>void loadRanking().catch(()=>{}),750);
+   return()=>clearTimeout(timer);
+  },[]);
   const [rankingIntent,setRankingIntent]=useState<'institution'|'anomaly'>('institution');
   const isTrialEmbed = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("trialEmbed") === "1";
   useEffect(()=>{if(!isTrialEmbed)return;const navigate=(event:MessageEvent)=>{if(event.origin==='https://stock-lens-trial-jacky.jacky450710.chatgpt.site'&&event.source===window.parent&&event.data?.type==='stock-lens:navigate'&&tabs.some(t=>t[0]===event.data.tab))onTabChange(event.data.tab)};window.addEventListener('message',navigate);return()=>window.removeEventListener('message',navigate)},[isTrialEmbed,onTabChange]);
@@ -350,8 +359,8 @@ export function MarketHub({
         )}{" "}
         {tab === "waterfall" && <NasFundFlowMap onPick={onAnalyze}/>}
         {tab === "ranking" && (
-          <Suspense fallback={<p className="hub-empty" role="status">正在載入籌碼排行榜…</p>}>
-           <InstitutionalScreener key={rankingIntent} initialView={rankingIntent} onPick={onAnalyze} watch={watch} onToggleWatch={toggleWatch}/>
+          <Suspense fallback={<RankingSkeleton/>}>
+           {!analytics.stocks.length&&!analytics.error&&(analytics.loading||!analytics.snapshot)?<RankingSkeleton/>:<InstitutionalScreener key={rankingIntent} initialView={rankingIntent} onPick={onAnalyze} watch={watch} onToggleWatch={toggleWatch}/>}
           </Suspense>
 
         )}{" "}
