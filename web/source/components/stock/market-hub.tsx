@@ -1,4 +1,5 @@
 'use client';
+import {HoldingHealth,type HealthLookup} from './holding-health';
 import './market-compact.css';
 import {PriceLimitBadge} from './price-limit-badge';
 import {formatPrice} from '@/lib/price-format';
@@ -46,6 +47,7 @@ const tabs = [
 ] as const;
 
 export function MarketHub({
+  health,
   memberNavigation=false,
   data,
   onAnalyze,
@@ -56,6 +58,7 @@ export function MarketHub({
 }: {
   data: any;
   onAnalyze: (id: string) => void;
+  health?:HealthLookup;
   memberNavigation?:boolean;
   activeTab: string;
   onTabChange: (tab: string) => void;
@@ -382,7 +385,7 @@ export function MarketHub({
             </div>
             <div className="watch-list">
               {watch.length ? (
-                watch.map((id)=>{const quotes=analytics.snapshot?.quotes,quote=Array.isArray(quotes)?quotes.find(q=>q?.symbol===id):undefined;return <button key={id} onClick={()=>onAnalyze(id)}><span><b>{chineseStockName(id,quote?.name)}</b> <small>{id}</small></span><span>{quote?`${formatPrice(quote.close,id)} · ${typeof quote.pct!=='number'||!Number.isFinite(quote.pct)?'漲跌待更新':(quote.pct>0?'+':'')+quote.pct.toFixed(2)+'%'}`:'立即分析 →'} <PriceLimitBadge quote={{symbol:id,close:quote?.close,changePercent:quote?.pct}}/></span></button>;})
+                watch.map((id)=>{const quotes=analytics.snapshot?.quotes,quote=Array.isArray(quotes)?quotes.find(q=>q?.symbol===id):undefined;return <button key={id} onClick={()=>onAnalyze(id)}><span><b>{chineseStockName(id,quote?.name)}</b> <small>{id}</small><HoldingHealth lookup={health} id={id} compact/></span><span>{quote?`${formatPrice(quote.close,id)} · ${typeof quote.pct!=='number'||!Number.isFinite(quote.pct)?'漲跌待更新':(quote.pct>0?'+':'')+quote.pct.toFixed(2)+'%'}`:'立即分析 →'} <PriceLimitBadge quote={{symbol:id,close:quote?.close,changePercent:quote?.pct}}/></span></button>;})
               ) : (
                 <p>尚未加入自選股。</p>
               )}

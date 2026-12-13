@@ -1,4 +1,6 @@
 'use client';
+import {focusPresets} from '@/lib/focus-health';
+import {rememberHealthDaily} from './holding-health';
 import {useDetailPriority,backgroundController} from '@/lib/stock-detail-priority';
 import {isRequestAbort,withRequestTimeout} from '@/lib/request-timeout';
 import {readApiJson} from '@/lib/client-api-error';
@@ -42,7 +44,7 @@ export function SmartStockScreener({onPick,strategyMode=false,watch=[],onToggleW
  const run=opened||active;
  useEffect(()=>{let canceled=false;setReady(false);void(async()=>{const cached=retained||await screenDisk<Cache>();if(!canceled){if(cached?.generation===generation&&cached?.revision===SCREEN_REVISION&&cached.metrics&&typeof cached.metrics==='object'){setBase(Object.fromEntries(Object.entries(cached.metrics).filter(([,row])=>!!row)));setDaily(cached.daily??null);setDays(Array.isArray(cached.days)?cached.days.filter(day=>day&&Array.isArray(day.stocks)):[]);setRevenues(Array.isArray(cached.revenues)?cached.revenues.filter(Boolean):[]);if(cached.generation===generation&&cached.revision===SCREEN_REVISION)historyLoaded.current={generation,window:cached.historyWindow||0,retry};}else{setBase({});setDaily(null);setDays([]);setRevenues([]);}setReady(true);}})();return()=>{canceled=true;};},[generation]);
  // Independent R2-only read: official valuation/revenue endpoints cannot delay technical selection.
- useEffect(()=>{if(!ready||!generation||detailPriority)return;const controller=backgroundController();setDailyStatus('loading');setDailyChecked('');void(async()=>{try{const value=await withRequestTimeout(6000,signal=>fetch('/api/today-dashboard?screen=daily&refresh=1',{cache:'no-store',signal}).then(readApiJson),controller.signal);if(controller.signal.aborted)return;const records=normalizeDailyScreenRecords(value.records),r2Available=Object.keys(records).length>0;setDaily(old=>{
+ useEffect(()=>{if(!ready||!generation||detailPriority)return;const controller=backgroundController();setDailyStatus('loading');setDailyChecked('');void(async()=>{try{const value=await withRequestTimeout(6000,signal=>fetch('/api/today-dashboard?screen=daily&refresh=1',{cache:'no-store',signal}).then(readApiJson),controller.signal);if(controller.signal.aborted)return;const records=normalizeDailyScreenRecords(value.records),r2Available=Object.keys(records).length>0;rememberHealthDaily(value.generationId,records);setDaily(old=>{
  if(old&&old.generationId===value.generationId&&old.asOf===value.asOf){
   const combined={...old.records};
   for(const [key,row] of Object.entries(records))combined[key]=mergeScreenMetric(combined[key],row);
@@ -378,7 +380,22 @@ export function SmartStockScreener({onPick,strategyMode=false,watch=[],onToggleW
  const common=new Set<Condition>(['foreignBuy','trustBuy','together','ma5','ma20','volume','yoy','pe']);
  const advancedCount=smartConditions.filter(([id,,group])=>group!=='獨家戰法'&&!common.has(id)&&selected.includes(id)).length;
  const fieldset=(group:string)=><fieldset key={group} className={group==='獨家戰法'?'signature-strategies':undefined}><legend>{group==='獨家戰法'||group==='常用條件'?group:group+'面'}</legend>{smartConditions.filter(([id,,category])=>common.has(id)?group==='常用條件':category===group).map(([id,label])=><label key={id}><input type="checkbox" checked={selected.includes(id)} onChange={e=>{if(id==='burger'){setBurgerDone('');setBurgerProgress('');}setEdited(true);setSelected(e.target.checked?[...selected,id]:selected.filter(c=>c!==id));setLimit(50);}}/><span>{label}</span>{group==='獨家戰法'&&<small>{id==='burger'?'15 分 K × 60 分 K 雙週期均線共振 · 收盤≥MA5／MA10 · 3棒斜率≥−0.5%':id==='threeRatesUp'?threeRatesStrategyDescription:id==='cashFountain'?cashFountainDescription:'個股均線位階高於大盤、逆勢站上均線'}</small>}</label>)}</fieldset>;
- return <><details className="smart-screen" open={opened} onToggle={e=>setOpened(e.currentTarget.open)}><summary>智能選股 <span>籌碼 × 基本 × 技術{selected.length?` · ${selected.length} 條件`:''}</span></summary><p>全市場條件取交集；優先使用 R2 日線預計算指標，未滿期明確標示，僅缺少 R2 指標與足夠歷史時使用舊備援。</p><div className="smart-filter-groups">{fieldset('獨家戰法')}{fieldset('常用條件')}
+ const preset=focusPresets.find(item=>item.conditions.length===selected.length&&item.conditions.every(id=>selected.includes(id)));
+ function applyPreset(conditions:Condition[]){
+  if(conditions.includes('burger')&&!selected.includes('burger')){
+   setBurgerDone('');setBurgerProgress('');
+  }
+  setEdited(true);
+  setSelected([...conditions]);
+  setLimit(50);
+  setOpened(false);
+ }
+ return <><section className="focus-presets" aria-label="一鍵焦點策略">
+  <h2>一鍵焦點策略</h2>
+  <div>{focusPresets.map(item=><button type="button" key={item.name} aria-pressed={preset===item}
+    onClick={()=>applyPreset(item.conditions)}>{item.name}</button>)}</div>
+  <p role="status">{preset?.note??'點選策略可取代目前條件，展開智能選股可再調整。'}</p>
+ </section><details className="smart-screen" open={opened} onToggle={e=>setOpened(e.currentTarget.open)}><summary>智能選股 <span>籌碼 × 基本 × 技術{selected.length?` · ${selected.length} 條件`:''}</span></summary><p>全市場條件取交集；優先使用 R2 日線預計算指標，未滿期明確標示，僅缺少 R2 指標與足夠歷史時使用舊備援。</p><div className="smart-filter-groups">{fieldset('獨家戰法')}{fieldset('常用條件')}
  <details className="smart-advanced">
   <summary>進階條件篩選（可展開）<span>已選 {advancedCount} 項</span></summary>
   <div className="smart-filter-groups">{['籌碼','技術','基本'].map(fieldset)}</div>
@@ -389,7 +406,7 @@ export function SmartStockScreener({onPick,strategyMode=false,watch=[],onToggleW
  {selected.includes('burger')&&<> · {burgerDone!==burgerKey?'雙層漢堡掃描中… '+burgerProgress:'分 K '+facts.filter(r=>r.truth.burger!==undefined).length+' / '+total}</>}</>}</p></details>
  {selected.length>0&&<section className="smart-screen smart-result-card" aria-label="智能選股結果"><div className="smart-filter-actions"><strong>目前套用條件（共 {selected.length} 項）</strong><button onClick={reset}>一鍵清除條件</button></div>
  {!edited&&<p>已還原上次篩選條件</p>}
- <div className="smart-match-tags">{selected.map(c=><i key={c}>{smartConditions.find(([id])=>id===c)?.[1]}</i>)}</div>
+ <div className="smart-match-tags" data-focus={preset?true:undefined}>{selected.map(c=><i key={c}>{smartConditions.find(([id])=>id===c)?.[1]}</i>)}</div>
  {conflicts.length?<p role="alert" className="matrix-buy">條件互斥，請取消其中一項：{conflicts.join('、')}</p>:<>
  <h2 role="status">智能選股結果 · {resultStatus(loading,total,unavailable,matches.length)}</h2>
  {!loading&&<p>有效覆蓋 {covered} / {total} 檔（全市場普通股主清單）

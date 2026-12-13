@@ -1,0 +1,13 @@
+.health-card{margin:10px 0;padding:12px;border:1px solid var(--mm-border);border-radius:14px;background:var(--mm-card);color:var(--mm-text)}
+.health-card h2{font-size:15px;margin:0 0 5px}
+.health-mini,.health-item{display:flex;align-items:center;gap:6px;font-size:12px;line-height:1.55;font-variant-numeric:tabular-nums}
+.watch-list .health-mini{margin-top:4px;gap:10px;flex-wrap:wrap}
+.watch-list .health-mini .health-item{color:var(--mm-secondary);gap:3px}
+.health-item i{width:9px;height:9px;border-radius:50%;background:var(--lamp,#8996aa);box-shadow:inset 0 0 0 1px #0002;flex:none}
+.health-item[data-tone=green]{--lamp:#14b880}
+.health-item[data-tone=yellow]{--lamp:#e8ab19}
+.health-item[data-tone=red]{--lamp:#ef5059}
+.health-card .health-item{display:grid;grid-template-columns:9px 7.8em 1fr;padding:7px 0;align-items:baseline}
+.health-card .health-item+.health-item{border-top:1px solid var(--mm-border)}
+.health-card .health-item span{color:var(--mm-secondary);font-size:13px}
+@media(max-width:400px){.health-card .health-item{grid-template-columns:9px 1fr;row-gap:1px}.health-card .health-item span{grid-column:2}}

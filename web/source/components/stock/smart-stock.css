@@ -23,3 +23,11 @@
 .smart-advanced{grid-column:1/-1;border-block-start:1px solid var(--mm-border);margin-top:8px}
 .smart-screen .smart-advanced>summary{padding:12px 0;cursor:pointer;font-size:14px;font-weight:600}
 .smart-advanced>summary span{float:right;color:var(--mm-secondary);font-variant-numeric:tabular-nums}
+
+.focus-presets{margin:10px 0;padding:12px;border-radius:14px;border:1px solid var(--mm-border);background:var(--mm-card);color:var(--mm-text);font-variant-numeric:tabular-nums}
+.focus-presets h2{margin:0 0 9px;font-size:15px}
+.focus-presets div{display:flex;flex-wrap:wrap;gap:6px}
+.focus-presets button{font-size:13px;line-height:1.4;padding:7px 10px;border-radius:24px;border:1px solid var(--mm-border);background:var(--mm-raised);color:var(--mm-text)}
+.focus-presets button[aria-pressed=true],.smart-screen .smart-filter-groups label:has(input:checked){border-color:var(--mm-accent,#17ad94);background:color-mix(in srgb,var(--mm-raised) 84%,#17ad94);box-shadow:inset 0 0 0 1px #17ad9490}
+.focus-presets p{margin:8px 0 0;font-size:13px;color:var(--mm-secondary);line-height:1.6}
+.smart-result-card .smart-match-tags[data-focus] i{border-color:#17ad94;color:var(--mm-text);background:color-mix(in srgb,var(--mm-raised) 85%,#17ad94);font-size:12px;padding:3px 7px}
