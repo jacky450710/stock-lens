@@ -7,8 +7,8 @@ import {safeFlowTime,flowStatusLine} from '@/lib/flow-presentation';
 import {reclassifyRows} from '@/lib/classification-snapshot';
 import {INDUSTRY_FILTERS,matchesIndustry} from '@/lib/industry-classification';
 import {mergeDatedRows} from "@/lib/sector-leaders";
-import {researchSectorFrame,sectorFlowDetail} from "@/lib/fund-sector-model";
-import {bubbleAmount,bubbleText,QUADRANTS,placeQuadrantBubbles,selectQuadrantBubbles,bubbleP90,separateAnimatedBubbles} from "@/lib/fund-bubble-layout";
+import {fundSectorDefinitions,researchSectorFrame,sectorFlowDetail} from "@/lib/fund-sector-model";
+import {bubbleAmount,bubbleText,QUADRANTS,placeQuadrantBubbles,distinctBaskets,bubbleP90,separateAnimatedBubbles} from "@/lib/fund-bubble-layout";
 import {ChartErrorBoundary} from './chart-error-boundary';
 import {useRotationMotion} from './use-rotation-motion';
 import {SectorFlowDetail} from "./sector-flow-detail";
@@ -17,7 +17,7 @@ import { useEffect, useMemo, useState, useRef } from "react";
 import {
   ChevronLeft,
   ChevronRight,
-  Flame,
+  Flame, Moon,
   Pause,
   Play,
   Table2,
@@ -100,7 +100,8 @@ const resonanceFilters: { id: "all" | ResonanceKind; label: string }[] = [
   { id: "dealer", label: "🟣 自營主導" },
   { id: "abandon", label: "🔴 三大棄守" },
 ];
-function dailyStrength(days:Day[],end:number,kind:Investor,major:string,cash=false){if(end<0)return new Map<string,number>();return new Map(researchSectorFrame(days,end,1,kind,major).map(s=>[s.name,cash?s.netAmount:s.strength]));}
+const tickText=(value:number)=>value===0?'0':(value>0?'+':'−')+Number(Math.abs(value).toPrecision(2));
+function dailyStrength(days:Day[],end:number,kind:Investor,major:string){if(end<0)return new Map<string,number>();return new Map(researchSectorFrame(days,end,1,kind,major).map(s=>[s.name,s.netAmount]));}
 const EMPTY_FRAMES:SectorSnapshotFrame[]=[];
 const EMPTY_ROWS:FlowRow[]=[];
 const EMPTY_STOCKS:TodayStock[]=[];
@@ -155,7 +156,6 @@ function FundFlowMapContent({
     return ordered.slice(nasCashFlow?-40:-20);
   }, [classifiedDays, frames, rows, date,candidateRows,candidateDate,nasCashFlow]);
   const frozenDays=useRef(liveNormalized);if(!playing)frozenDays.current=liveNormalized;const normalized=playing?frozenDays.current:liveNormalized;
-  const playbackStart=Math.max(0,normalized.length-20),playbackLength=normalized.length-playbackStart;
   const historyReady =
     new Set(frames.map((f) => f.date)).size >= 10 || normalized.length >= 10;
   const [period, setPeriod] = useState<(typeof periods)[number]>(1),
@@ -167,6 +167,9 @@ function FundFlowMapContent({
     [hoverName,setHoverName]=useState(""),
     [selectedName, setSelectedName] = useState(""),
     [mobile, setMobile] = useState(false);
+  const playbackStart=Math.max(0,normalized.length-20,Math.min(normalized.length-1,Math.max(9,period-1)));
+  const playbackLength=normalized.length-playbackStart;
+  useEffect(()=>{setIndex(i=>Math.max(i,playbackStart))},[playbackStart]);
   useEffect(() => {
     const media = matchMedia("(max-width:760px)"),
       sync = () => setMobile(media.matches);
@@ -180,16 +183,20 @@ function FundFlowMapContent({
   );
   useEffect(() => {
     if(!playing)return;
-    if(normalized.length<2||index>=normalized.length-1){setPlaying(false);return;}
-    const timer=setTimeout(()=>setIndex(Math.min(index+1,normalized.length-1)),1450/speed);
+    if(playbackLength<2){setPlaying(false);return;}
+    const timer=setTimeout(()=>{
+      if(index>=normalized.length-1)setPlaying(false);
+      else setIndex(index+1);
+    },2200/speed);
     return()=>clearTimeout(timer);
-  },[playing,index,normalized.length,speed]);
+  },[playing,index,normalized.length,playbackLength,speed]);
   const sectorFrames=useMemo(()=>{
-    const dailyMaps=normalized.map((d,i)=>{const result=dailyStrength(normalized,i,kind,major,nasCashFlow);if(kind==='total'&&publishedSectors)for(const row of publishedFlowSectors(publishedSectors,d.date,1))if(!result.has(row.name))result.set(row.name,row.netAmount);return result;});
+    const dailyMaps=normalized.map((d,i)=>{const result=dailyStrength(normalized,i,kind,major);if(kind==='total'&&publishedSectors)for(const row of publishedFlowSectors(publishedSectors,d.date,1))if(!result.has(row.name))result.set(row.name,row.netAmount);return result;});
+    const membership=new Map(fundSectorDefinitions(normalized).map(d=>[d.name,d.ids]));
+    for(const item of publishedSectors?.sectors??[])if(!membership.has(item.name))membership.set(item.name,item.members.map(m=>m.symbol));
     const values=normalized.map((_,index)=>{
     const found=researchSectorFrame(normalized,index,period,kind,'全部'),names=new Set(found.map(s=>s.name)),fallback=kind==='total'&&publishedSectors?publishedFlowSectors(publishedSectors,normalized[index]?.date||date,period).filter(s=>!names.has(s.name)):[];const base:Sector[]=[...found,...fallback].filter(s=>major==='全部'||s.major===major).map(s=>({...s,strength:nasCashFlow?s.netAmount:s.strength})),recent=Array.from({length:5},(_,i)=>dailyMaps[index-i]||new Map<string,number>()),prior=Array.from({length:5},(_,i)=>dailyMaps[index-5-i]||new Map<string,number>());
     for (const s of base) {
-        if((s as any).publishedSector){s.hotScore=0;continue;}
         const avg = (set: Map<string, number>[]) => {
           const vals = set
             .map((m) => m.get(s.name))
@@ -200,26 +207,21 @@ function FundFlowMapContent({
         };
         const recentAvg = avg(recent),
           priorAvg = avg(prior);
-        s.sampleHistoryReady=historyReady&&[...recent,...prior].every(m=>m.has(s.name));s.acceleration = s.sampleHistoryReady ? recentAvg - priorAvg : 0;
+        s.sampleHistoryReady=historyReady&&index+1>=period&&[...recent,...prior].every(m=>m.has(s.name));s.acceleration = s.sampleHistoryReady ? recentAvg - priorAvg : 0;
       s.hotScore =
-        historyReady && s.strength > 0 && s.acceleration > 0
+        !s.publishedSector && s.netAmount > 0 && s.acceleration > 0
           ? s.acceleration *
             (s.breadth / 100) *
             (1 + Math.min(2, s.activity / 12))
           : 0;
     }
-      return base;
+      return distinctBaskets(base,s=>membership.get(s.name)??[]);
     });
-    const all=values.flat(),xScale=Math.max(.01,...all.map(s=>Math.abs(s.strength))),yScale=Math.max(.01,...all.map(s=>Math.abs(s.acceleration))),maxImportance=Math.max(1,...all.map(s=>Math.log1p(Math.abs(s.netAmount))*.62+s.activity*.38));
     for(const base of values){
     for (const s of base) {
-      s.x=50+s.strength/xScale*40;
-      s.y = s.sampleHistoryReady
-        ? 50-s.acceleration/yScale*40
-        : Number.NaN;
-      s.size = 38 + ((Math.log1p(Math.abs(s.netAmount)) * .62 + s.activity * .38 - 0) / (maxImportance - 0 || 1)) * 27;
+      s.y = s.sampleHistoryReady ? s.acceleration : Number.NaN;
       s.quadrant = s.netAmount===0?"平衡":s.sampleHistoryReady
-        ? s.strength >= 0
+        ? s.netAmount >= 0
           ? s.acceleration >= 0
             ? "加速流入"
             : "流入放緩"
@@ -244,20 +246,27 @@ function FundFlowMapContent({
         : signaled.filter((s) => s.resonance?.kind === resFilter),
     [signaled, resFilter],
   );
+  const detailRef=useRef<HTMLElement>(null);
   const canvasRef=useRef<HTMLDivElement>(null),stageRef=useRef<HTMLDivElement>(null);
   useEffect(()=>{if(!nasCashFlow||window.innerWidth>760)return;const id=requestAnimationFrame(()=>{const stage=stageRef.current;if(stage&&stage.getBoundingClientRect().bottom>window.innerHeight-80)window.scrollTo({top:Math.max(0,window.scrollY+stage.getBoundingClientRect().top-(window.innerHeight<=650?12:64)),behavior:"auto"});});return()=>cancelAnimationFrame(id);},[nasCashFlow]);
   const [canvasWidth,setCanvasWidth]=useState(320),[bubblePage,setBubblePage]=useState(0);
   useEffect(()=>{const node=canvasRef.current;if(!node)return;const sync=()=>setCanvasWidth(node.clientWidth||320);sync();if(typeof ResizeObserver==='undefined')return;const observer=new ResizeObserver(sync);observer.observe(node);return ()=>observer.disconnect();},[view]);
   const lockedCohort=useRef<string[]|null>(null);
-  const domains=useMemo(()=>{const names=playing&&lockedCohort.current?lockedCohort.current:selectQuadrantBubbles(filtered,focusMode).map(s=>s.name),scope=(playing?sectorFrames.slice(-20).flat():filtered).filter(s=>names.includes(s.name));return {peak:playing?Math.max(0,...scope.map(s=>Math.abs(s.netAmount))):undefined,amount:bubbleP90(scope.map(s=>s.netAmount)),momentum:bubbleP90(scope.map(s=>s.acceleration))};},[sectorFrames,filtered,focusMode,playing]);
+  const domains=useMemo(()=>{
+    const scope=playing?sectorFrames.slice(-20).flat().filter(s=>lockedCohort.current?.includes(s.name)):filtered;
+    const amounts=scope.map(s=>s.netAmount).filter(Number.isFinite);
+    const changes=scope.map(s=>s.acceleration).filter(Number.isFinite);
+    return {peak:Math.max(.01,...amounts.map(Math.abs)),changePeak:Math.max(.01,...changes.map(Math.abs)),
+      amount:bubbleP90(amounts),momentum:bubbleP90(changes)};
+  },[sectorFrames,filtered,playing]);
   const eligible=useMemo(()=>filtered.filter(s=>quadrantFilter==='all'||s.quadrant===quadrantFilter),[filtered,quadrantFilter]);
-  const placement=useMemo(()=>placeQuadrantBubbles(playing?signaled:eligible,focusMode,canvasWidth,bubblePage,domains,playing?lockedCohort.current||undefined:undefined),[signaled,eligible,focusMode,canvasWidth,bubblePage,domains,playing]);
+  const placement=useMemo(()=>placeQuadrantBubbles(playing?signaled:eligible,focusMode,canvasWidth,bubblePage,domains,playing?lockedCohort.current||undefined:undefined,playing?undefined:selectedName),[selectedName,signaled,eligible,focusMode,canvasWidth,bubblePage,domains,playing]);
   const targets=useMemo(()=>placement.nodes.map(n=>({...n,id:n.name})),[placement]);
-  const visible=useRotationMotion(targets,playing?1450/speed:650,playing,(points,previous,goals)=>separateAnimatedBubbles(points,previous,goals,placement.width,placement.height),false);
+  const visible=useRotationMotion(targets,playing?2000/speed:650,playing,(points,previous,goals)=>separateAnimatedBubbles(points,previous,goals,placement.width,placement.height),false);
   const trails=useMemo(()=>sectorFrames.slice(Math.max(0,index-2),index).map(frame=>placeQuadrantBubbles(frame,focusMode,canvasWidth,0,domains,visible.map(n=>n.name)).nodes),[sectorFrames,index,focusMode,canvasWidth,domains,targets]);
   const labels=useMemo(()=>bubbleLabels(signaled.map(s=>s.name)),[signaled]);
-  const caption=visible.find(s=>s.name===(hoverName||selectedName));
-  const selected = signaled.find((s) => s.name === selectedName) || visible[0] || signaled[0],
+  const caption=targets.find(s=>s.name===(hoverName||selectedName));
+  const selected = signaled.find((s) => s.name === selectedName) || targets[0] || signaled[0],
     hotspots = historyReady
       ? [...signaled]
           .filter((s) => s.hotScore > 0)
@@ -348,7 +357,7 @@ function FundFlowMapContent({
           </div>
           <div className="quadrant-summary" role="group" aria-label="四象限板塊篩選"><button aria-pressed={quadrantFilter==='all'} onClick={()=>setQuadrantFilter('all')}>全部象限</button>{QUADRANTS.map(q=><button key={q.id} aria-pressed={quadrantFilter===q.id} onClick={()=>{setQuadrantFilter(q.id);setSelectedName('')}}>{q.label} <b>{filtered.filter(s=>s.quadrant===q.id).length}</b></button>)}<span>逆勢買超 {filtered.filter(s=>s.netAmount>0&&(sectorFlowDetail(s.name,normalized,current.date,1,kind)?.priceChange??0)<0).length} 個板塊</span></div>
           <div className="bubble-density" role="group" aria-label="泡泡顯示密度"><button aria-pressed={focusMode} onClick={()=>setFocusMode(true)}>重點 · 每象限最多4個</button><button aria-pressed={!focusMode} onClick={()=>setFocusMode(false)}>全部</button><details className="compact-density-help"><summary>顯示說明</summary><p>泡泡越大，資金淨流入或淨流出規模越大。點選可查看板塊全名與金額。播放或查看歷史時顯示最近三日短軌跡。</p></details></div>
-          {!focusMode&&<div className="bubble-density"><button disabled={placement.currentPage===0} onClick={()=>setBubblePage(placement.currentPage-1)}>上一頁</button><span>{placement.currentPage+1} / {placement.pages}</span><button disabled={placement.currentPage+1>=placement.pages} onClick={()=>setBubblePage(placement.currentPage+1)}>下一頁</button></div>}
+          {!focusMode&&<div className="bubble-density"><button disabled={placement.currentPage===0} onClick={()=>{setSelectedName("");setBubblePage(placement.currentPage-1)}}>上一頁</button><span>{placement.currentPage+1} / {placement.pages}</span><button disabled={placement.currentPage+1>=placement.pages} onClick={()=>{setSelectedName("");setBubblePage(placement.currentPage+1)}}>下一頁</button></div>}
 </details>
           <div ref={stageRef} className="star-playback-stage">        <div className="flow-transport">
           <button
@@ -363,10 +372,10 @@ function FundFlowMapContent({
           </button>
           <button
             className="play"
-            disabled={normalized.length<2}
+            disabled={playbackLength<2}
             onClick={(event) => {
               if(!playing){const stage=event.currentTarget.closest('.star-playback-stage');if(stage)window.scrollTo({top:Math.max(0,window.scrollY+stage.getBoundingClientRect().top-(window.innerHeight<=650?12:64)),behavior:'smooth'});}
-              if(normalized.length<2)return;
+              if(playbackLength<2)return;
               if(!playing){lockedCohort.current=placement.nodes.map(n=>n.name);setHistoryTrail(false);}
               if (!playing&&index >= normalized.length - 1) setIndex(playbackStart);
               setPlaying((v) => !v);
@@ -399,16 +408,28 @@ function FundFlowMapContent({
           <input aria-label="資金流向交易日" type="range" min={0} max={Math.max(0,playbackLength-1)} value={Math.max(0,Math.min(index-playbackStart,Math.max(0,playbackLength-1)))} onChange={e=>{setPlaying(false);setHistoryTrail(Number(e.target.value)<playbackLength-1);setIndex(playbackStart+Number(e.target.value));}}/>
         </div>
           {view === "map" ? (
-            <div ref={canvasRef} className="star-scroll sector-star-scroll">
+            <div className="star-scroll sector-star-scroll">
               {!visible.length&&<p className="flow-coverage-note" role="status">尚無足夠的逐日資料定位象限；可切換{nasCashFlow ? "產業排行" : "列表"}查看已知資金。</p>}
-              <div
+              <div className="flow-axis-title">Y ↑ 資金變化差（億）</div>
+              <div className="flow-plot">
+                {placement.yTicks.map(t=><span key={t.fraction} className="flow-y-tick" style={{top:t.position}}>{tickText(t.value)}</span>)}
+              <div ref={canvasRef}
                 className="star-canvas sector-star-canvas"
                 style={{height:placement.height,"--star-height":`${placement.height}px`} as React.CSSProperties}
                 role="group"
                 aria-label={`${current.date} ${investorLabels[kind]}資金星圖`}
               >
                 <div className="axis axis-x" />
-                <div className="axis axis-y" /><span className="sector-origin" aria-hidden="true">0</span>
+                <div className="axis axis-y" />
+                <svg className="flow-grid" width="100%" height="100%" aria-hidden="true">
+                  {placement.xTicks.filter(t=>t.fraction).map(t=><line key={t.fraction} x1={t.position} x2={t.position} y2="100%"/>)}
+                  {placement.yTicks.filter(t=>t.fraction).map(t=><line key={t.fraction} y1={t.position} y2={t.position} x2="100%"/>)}
+                  {!playing&&targets.map(s=>Math.hypot(s.anchorX-s.px,s.anchorY-s.py)>s.diameter/2&&
+                    <g key={s.name} color={starTrailColor(s.quadrant,s.resonance?.kind)}>
+                      <line x1={s.anchorX} y1={s.anchorY} x2={s.px} y2={s.py}/>
+                      <circle cx={s.anchorX} cy={s.anchorY} r={2.5} fill="currentColor"/>
+                    </g>)}
+                </svg>
                 <span className="q q1">
                   漲潮<small>加速流入</small>
                 </span>
@@ -421,16 +442,13 @@ function FundFlowMapContent({
                 <span className="q q4">
                   輪動<small>流入但放緩</small>
                 </span>
-                <span className="axis-label x-left">← 資金流出</span>
-                <span className="axis-label x-right">資金流入 →</span>
-                <span className="axis-label y-top">↑ 資金加速</span>
-                <span className="axis-label y-bottom">↓ 資金減速</span>
                 {(playing||historyTrail)&&<svg className="fund-motion-trails" width="100%" height="100%" opacity="0.35" aria-label="最近三日資金短軌跡">{visible.filter(n=>!selectedName||n.name===selectedName).map(n=>{const points=shortStarTrail([...trails.flatMap(f=>f.filter(p=>p.name===n.name)),n],Math.min(100,canvasWidth*.28)),color=starTrailColor(n.quadrant,n.resonance?.kind),id='fund-trail-'+encodeURIComponent(n.name);return <g key={n.name} opacity={selectedName?1:.45}><defs><linearGradient id={id} gradientUnits="userSpaceOnUse" x1={points[0]?.px} y1={points[0]?.py} x2={n.px} y2={n.py}><stop stopColor={color} stopOpacity=".05"/><stop offset="1" stopColor={color} stopOpacity=".9"/></linearGradient></defs>{points.length>1&&<polyline points={points.map(p=>`${p.px},${p.py}`).join(' ')} fill="none" stroke={`url(#${id})`} strokeWidth="1.25"/>}{points.slice(0,-1).map((p,i)=><circle key={i} cx={p.px} cy={p.py} r={2} fill={color} opacity={.15+i*.1}/>)}</g>;})}</svg>}
                 {visible.filter((s) => Number.isFinite(s.y)).map((s) => {
                   const diameter=s.diameter;
                   const label=labels.get(s.name)??s.name;
                   const amount=bubbleAmount(s.netAmount,s.coverageCount!==undefined && s.coverageCount<s.count);
                   const rows=bubbleText(label,amount);
+                  const cooling=s.quadrant==="流出放緩";
                   const hot=hotspots.some(item=>item.name===s.name);
                   const lead=s.resonance?.kind!=="none" ? s.resonance : undefined;
                   const description=[s.name,amount,s.quadrant,lead?.label,hot && '熱門'].filter(Boolean).join('，');
@@ -451,7 +469,7 @@ function FundFlowMapContent({
                         width: diameter,
                         height: diameter,
                       }}
-                      onClick={() => setSelectedName(value=>value===s.name?"":s.name)}
+                      onClick={() => {setPlaying(false);setSelectedName(value=>value===s.name?"":s.name)}}
                       aria-label={description}
                     >
                       <svg className="star-type" aria-hidden="true" viewBox="0 0 100 100">
@@ -460,18 +478,30 @@ function FundFlowMapContent({
                             textLength={width} lengthAdjust="spacingAndGlyphs">{text}</text>
                         ))}
                       </svg>
-                      {(lead || hot) && (
-                        <i className="star-badge" data-signal={lead?.kind ?? 'hot'} aria-hidden="true">
-                          {hot && <Flame strokeWidth={2.5} />}
+                      {(lead || hot || cooling) && (
+                        <i className="star-badge" data-signal={lead?.kind ?? (cooling?'cool':'hot')} aria-hidden="true">
+                          {hot ? <Flame strokeWidth={2.5} /> : cooling ? <Moon/> : null}
                         </i>
                       )}
                     </button>
                   );
                 })}
               </div>
+                <div className="flow-x-ticks">
+                  {placement.xTicks.map(t=><span key={t.fraction} style={{left:t.position,transform:'translateX('+(-50-22*t.fraction)+'%)'}}>{tickText(t.value)}</span>)}
+                </div>
+              </div>
+              <div className="flow-axis-title">X 法人淨買賣（億）→</div>
               <div className="star-caption" aria-live="polite">{caption?
-                <><strong>{caption.name}</strong> · {bubbleAmount(caption.netAmount,caption.coverageCount!==undefined && caption.coverageCount<caption.count)}{caption.resonance&&caption.resonance.kind!=='none'&&' · '+caption.resonance.label}{hotspots.some(item=>item.name===caption.name)&&' · 熱門'}</>:
+                <><strong>{caption.name}</strong> · {bubbleAmount(caption.netAmount,caption.coverageCount!==undefined && caption.coverageCount<caption.count)}{caption.resonance&&caption.resonance.kind!=='none'&&' · '+caption.resonance.label}{hotspots.some(item=>item.name===caption.name)&&' · 熱門'} · 變化 {money(caption.acceleration)}
+                {selectedName===caption.name&&<button onClick={()=>detailRef.current?.scrollIntoView({block:'start',behavior:'smooth'})}>查看詳情 ↓</button>}</>:
                 '點選泡泡查看完整板塊名稱與金額'}</div>
+              <div className="flow-legend">
+                <div>紅色漲潮為流入加快，金色輪動為流入放慢。藍色觀望為流出收斂，綠色退潮為流出加快。</div>
+                <div>越大代表淨額越大。雙軸採對數壓縮，引線指回原座標。變化差為近 5 日日均淨額減前 5 日日均淨額。</div>
+                <div>圓點　🟡 土洋合作　🔵 外資　🟠 投信　🟣 自營　🔴 三大棄守</div>
+                <div><Flame/> 資金新熱點　<Moon/> 流出放緩</div>
+              </div>
             </div>
           ) : (
             <div className="fund-list">
@@ -500,7 +530,7 @@ function FundFlowMapContent({
                     {money(s.netAmount)}
                   </strong>
                   <span>{nasCashFlow?money(s.strength):pct(s.strength)}</span>
-                  <span>{historyReady ? (nasCashFlow?money(s.acceleration):pct(s.acceleration)) : "—"}</span>
+                  <span>{s.sampleHistoryReady ? money(s.acceleration) : "—"}</span>
                   <span>{s.publishedSector?'成分明細續讀':Math.round(s.breadth)+'%'}</span>
                 </button>
               ))}
@@ -533,14 +563,18 @@ function FundFlowMapContent({
             <div>
               {hotspots.length ? (
                 hotspots.map((s, i) => (
-                  <button key={s.name} onClick={() => setSelectedName(value=>value===s.name?"":s.name)}>
+                  <button key={s.name} aria-pressed={selectedName===s.name} onClick={() => {
+                    setPlaying(false);setResFilter("all");setQuadrantFilter("all");
+                    setView("map");setHoverName("");setSelectedName(s.name);
+                    requestAnimationFrame(()=>canvasRef.current?.scrollIntoView({block:"center",behavior:"smooth"}));
+                  }}>
                     <em>{i + 1}</em>
                     <b title={s.name}>{shortStarLabel(s.name)}</b>
                     <span>
                       近{period}日 {money(s.netAmount)}
                     </span>
                     <small>
-                      加速度 {nasCashFlow?money(s.acceleration):pct(s.acceleration)} · 廣度{" "}
+                      加速度 {money(s.acceleration)} · 廣度{" "}
                       {s.publishedSector?'成分明細續讀':Math.round(s.breadth)+'%'}
                     </small>
                   </button>
@@ -552,8 +586,8 @@ function FundFlowMapContent({
           </div>
           </>}
         </section>
-        {!showIndustryRanking && <aside className="sector-detail">
-          {selected?.publishedSector&&publishedSectors?<section><h3>{selected.name} 成分股</h3>{publishedSectors.sectors.find(s=>s.name===selected.name)?.members.map(m=>{const q=publishedSectors.quotes.find(q=>q.symbol===m.symbol&&q.market===m.market);return <button key={m.market+':'+m.symbol} onClick={()=>onPick(m.symbol)}><span>{q?.name||m.symbol} {m.symbol}</span><b>{q?.close!=null?q.close.toLocaleString('zh-TW'):'行情未提供'}</b></button>})}<small>板塊合計已發布，個股法人明細在背景逐批補齊。</small></section>:selected?<SectorFlowDetail key={selected.name+':'+current.date} name={selected.name} quadrant={selected.quadrant} days={normalized} date={current.date} kind={kind} onPick={onPick}/>:<><h3>成分股</h3><p>點選泡泡查看板塊資料。</p></>}
+        {!showIndustryRanking && <aside ref={detailRef} className="sector-detail" data-selected={!!selectedName&&selectedName===selected?.name}>
+          {selected?.publishedSector&&publishedSectors?<section><h3>{selected.name} · {period===1?"今日":period+" 日"} {money(selected.netAmount)} 成分股</h3>{publishedSectors.sectors.find(s=>s.name===selected.name)?.members.map(m=>{const q=publishedSectors.quotes.find(q=>q.symbol===m.symbol&&q.market===m.market);return <button key={m.market+':'+m.symbol} onClick={()=>onPick(m.symbol)}><span>{q?.name||m.symbol} {m.symbol}</span><b>{q?.close!=null?q.close.toLocaleString('zh-TW'):'行情未提供'}</b></button>})}<small>板塊合計已發布，個股法人明細在背景逐批補齊。</small></section>:selected?<SectorFlowDetail key={selected.name+':'+current.date+':'+period} period={period} onPeriodChange={p=>{setPlaying(false);setPeriod(p)}} name={selected.name} quadrant={selected.quadrant} days={normalized} date={current.date} kind={kind} onPick={onPick}/>:<><h3>成分股</h3><p>點選泡泡查看板塊資料。</p></>}
         </aside>}
       </div>
       {!showIndustryRanking && <details className="compact-classification-note"><summary>分類口徑</summary><p>大產業 → 資金主題 → 細分板塊。明列研究成分，不混入同主題個股；跨板塊可能重疊，請勿相加。</p></details>}

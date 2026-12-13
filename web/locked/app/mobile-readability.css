@@ -138,3 +138,65 @@ html[data-premium-preview] .premium-production :is(.premium-quote-date, .stock-d
   .premium-production .strategy-filters { grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr); }
   .premium-production .strategy-filters label:last-child { grid-column: 1/-1; }
 }
+
+/* Body copy, supporting labels and aligned figures share the same reading rhythm. */
+html[data-premium-preview] .premium-production {
+  font-size:var(--font-body,16px);
+  line-height:1.5;
+  font-variant-numeric:tabular-nums;
+}
+html[data-premium-preview] .premium-production :is(button,input,select,textarea,table,output,svg text) {
+  font-variant-numeric:tabular-nums;
+}
+html[data-premium-preview] .premium-production :is(p,li,summary,dd,.stock-tab-panel,.sector-detail,.decision-body) {
+  font-size:max(15px,1em);
+  line-height:1.5;
+}
+html[data-premium-preview] .premium-production :is(small,time,figcaption,caption,dt,label,th,.industry-ranking-meta,.star-caption,.screen-nav button,.heatmap-filters button) {
+  font-size:clamp(13px,.875em,16px);
+  line-height:1.5;
+}
+.premium-production .reading-key { display:block; color:var(--mm-secondary); margin:5px 0; text-wrap:pretty }
+html[data-premium-preview] .premium-production .stock-detail-tabs {
+  background:var(--mm-midnight) !important;
+  backdrop-filter:none;
+  opacity:1;
+}
+.premium-production :is(.heatmap-filters,.screen-nav)[data-more-right] {
+  -webkit-mask-image:linear-gradient(to right,#000 calc(100% - 32px),transparent);
+  mask-image:linear-gradient(to right,#000 calc(100% - 32px),transparent);
+}
+.premium-production .heatmap-key {
+  font-size:13px;
+  text-align:center;
+  color:var(--mm-secondary);
+  padding-inline:6px;
+}
+.premium-production .heatmap-key .heatmap-legend {
+  display:grid;
+  grid-template-columns:repeat(7,minmax(0,1fr));
+  gap:3px;
+  margin:6px 0;
+}
+.premium-production .heatmap-key .heatmap-legend span {
+  display:flex;
+  flex-direction:column;
+  font-size:13px;
+  gap:2px;
+  font-variant-numeric:tabular-nums;
+}
+.premium-production .heatmap-key .heatmap-legend i { height:5px; width:100% }
+
+/* Keep the opaque sticky surface intact. Only fade its trailing buttons. */
+.premium-production .stock-detail-tabs[data-more-right]::after {
+  content:"";
+  position:sticky;
+  z-index:2;
+  right:-5px;
+  flex:0 0 32px;
+  margin-left:-36px;
+  pointer-events:none;
+  background:linear-gradient(to right,transparent,var(--mm-midnight));
+}
+html[data-premium-preview] .premium-production .stock-detail-tabs button { font-size:16px; padding-inline:8px }
+html[data-premium-preview] .premium-production :is(.fund-controls .control-group>span,.flow-transport button,.quadrant-summary button,.bubble-density button,.flow-legend,.sector-period-cards span,.flow-meta,.heatmap-title p,.heatmap-key) { font-size:13px; line-height:1.5 }

@@ -26,6 +26,7 @@ export function DecisionState({data,overview,compact=false}:{data:any;overview:R
   </section>
   <section className="decision-state-section">
    <h3>多空能量</h3>
+   <small className="reading-key">分數越高，短中期偏多訊號越多。風險升高會扣分。</small>
    {energy.score===null?<p>暫無明確能量訊號</p>:<>
     <div className="decision-energy-score"><strong>{energy.score}<small> / 100</small></strong><span className="decision-pill" data-direction={energyTone}>{energy.state}</span></div>
     <progress className="decision-energy-meter" value={energy.score} max={100} data-direction={energyTone} aria-label="多空能量"/>

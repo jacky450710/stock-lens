@@ -90,6 +90,7 @@
     "components/stock/today-sector-drawer.tsx",
     "components/stock/trade-plan-panel.tsx",
     "components/stock/use-rotation-motion.ts",
+    "components/stock/use-scroll-strip.ts",
     "components/stock/v2-fundamentals.tsx",
     "components/stock/viewport-dock.tsx",
     "components/stock/visuals/chart-frame.tsx",

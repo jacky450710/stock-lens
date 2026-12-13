@@ -65,7 +65,6 @@
 .sector-star-canvas .q3{bottom:8px;left:8px;top:auto}.sector-star-canvas .q4{bottom:8px;right:8px;top:auto;left:auto}
 @media(max-width:760px){.fund-flow-v1 .sector-star-canvas{height:auto;max-height:none}.sector-star-canvas .axis-label{display:none}.sector-section-heading>div{flex-wrap:wrap}.sector-section-heading button{padding:7px;font-size:12px}}
 
-.sector-star-canvas .sector-origin{position:absolute;left:50%;top:50%;transform:translate(4px,3px);font-size:11px;color:var(--muted-foreground)}
 
 
 /* v84: isolate detail headings from legacy horizontal card-header styles. */
@@ -158,3 +157,32 @@
 .fund-bubble .star-badge[data-signal=dealer]{--signal:#b868ff}
 .fund-bubble .star-badge[data-signal=abandon]{--signal:#f92350}
 .fund-flow-v1 .fund-bubble .star-badge svg{width:88%;height:88%;fill:white;stroke:#873311}
+
+/* The scale gutter is outside the measured plotting surface. */
+.flow-plot, .flow-x-ticks { position:relative }
+.flow-plot { margin:0 7px 0 47px; font-variant-numeric:tabular-nums; container-type:inline-size }
+.flow-axis-title, .flow-x-ticks, .flow-y-tick { font-size:13px; color:var(--mm-secondary); line-height:1.5 }
+.flow-axis-title { text-align:center; margin:5px auto; font-weight:650 }
+.flow-y-tick, .flow-x-ticks span { position:absolute; white-space:nowrap }
+.flow-y-tick { right:calc(100% + 4px); transform:translateY(-50%) }
+.flow-x-ticks { height:21px; margin-top:3px }
+@container (max-width:255px) { .flow-x-ticks span:nth-child(even) {display:none} }
+.fund-flow-v1 .flow-plot .star-canvas::before, .fund-flow-v1 .flow-plot .star-canvas::after { content:none }
+.flow-grid { position:absolute; inset:0; pointer-events:none; color:var(--mm-secondary) }
+.flow-grid line { stroke:currentColor; stroke-width:1 }
+.flow-grid > line { opacity:.23; stroke-dasharray:2 4 }
+.fund-flow-v1 .flow-plot .q, .fund-flow-v1 .flow-plot .q small { font-size:13px; line-height:1.18 }
+.fund-flow-v1 .flow-plot :is(.q1,.q2) { top:4px }
+.fund-flow-v1 .flow-plot :is(.q3,.q4) { bottom:4px }
+.fund-flow-v1 .fund-bubble .star-badge[data-signal=cool] { --signal:#3470bc }
+.fund-flow-v1 .fund-bubble .star-badge svg.lucide-moon { stroke:#20375b }
+.fund-flow-v1 .sector-star-canvas .fund-bubble[aria-pressed=true] { outline:2px solid var(--mm-text); outline-offset:3px; z-index:6 }
+.fund-flow-v1 :is(.hotspots button[aria-pressed=true],.sector-detail[data-selected=true]) {
+  outline:2px solid var(--mm-mint); outline-offset:-2px; box-shadow:0 0 16px var(--mm-glow); border-radius:14px
+}
+.sector-detail { scroll-margin-top:calc(90px + env(safe-area-inset-top)) }
+.fund-flow-v1 .sector-period-cards { grid-template-columns:repeat(auto-fit,minmax(min(120px,100%),1fr)) }
+.fund-flow-v1 .sector-period-cards button { overflow-wrap:anywhere }
+.star-caption button { color:var(--mm-mint); padding:5px 8px; font-weight:700 }
+.flow-legend { display:grid; gap:4px; padding:10px 4px; border-top:1px solid var(--mm-line); color:var(--mm-secondary); font-size:13px; line-height:1.55 }
+.flow-legend svg { display:inline-block; width:15px; height:15px; vertical-align:middle; color:var(--mm-amber) }

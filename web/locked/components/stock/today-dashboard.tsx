@@ -48,6 +48,7 @@ export function TodaySentiment({breadth,fear}:{breadth:ReturnType<typeof marketB
    <div><b>今日情緒</b><strong>{fear} <span>{mood}</span></strong></div>
    <div className="td-sentiment-track">{fear!==null&&<i style={{left:fear+'%'}}/>}</div>
    <div className="td-timeline-labels"><span>樂觀</span><span>恐慌</span></div>
+   <small className="reading-key">下跌家數越多、指數跌幅越大，恐慌分數越高。</small>
   </div>
   <p className="td-breadth">{!known?'漲跌家數讀取中':<>
    {up===down?(up?'漲跌家數相同':'全數平盤'):<>約 <b>{((falling?down:up)/known*10).toFixed(1)} 成</b>{falling?'下跌':'上漲'}</>}

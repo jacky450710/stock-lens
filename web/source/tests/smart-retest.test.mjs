@@ -148,3 +148,40 @@ test('strategy list reports the local keyword only for a completed empty scan',(
  }
  assert.doesNotMatch(scanMessage(false,false,false,0,0,0,'   '),/找不到/);
 });
+
+test('signed logarithmic axes use the same projection for anchors and replay ticks',async()=>{
+ const {flowScale}=await loadTS('lib/fund-bubble-layout.ts');
+ const domain={amount:20,momentum:2,peak:156,changePeak:16};
+ const {project,ticks}=flowScale(156,20);
+ for(const {value,fraction} of ticks)assert.ok(Math.abs(project(value)-fraction)<1e-9);
+ assert.ok(project(3.9)>3.9/156);
+ const row={name:'A',quadrant:'流出放緩',netAmount:-156,acceleration:16,y:16};
+ const render=(netAmount,acceleration)=>placeQuadrantBubbles([{...row,netAmount,acceleration}],true,420,0,domain);
+ const large=render(-156,16),small=render(-3.9,2);
+ assert.equal(large.nodes[0].anchorX,large.xTicks[0].position);
+ assert.equal(large.nodes[0].anchorY,large.yTicks.at(-1).position);
+ assert.ok(large.nodes[0].diameter>small.nodes[0].diameter*1.4);
+ assert.deepEqual(large.xTicks,small.xTicks);
+ assert.deepEqual(large.yTicks,small.yTicks);
+ const mid=render(-25,4).nodes[0], shifted=render(-26,4.1).nodes[0];
+ assert.ok(shifted.px<mid.px&&shifted.py<mid.py);
+ const crossing=separateAnimatedBubbles([{...mid,px:210}], [mid], [shifted],420,400);
+ assert.equal(crossing[0].px,210);
+});
+test('same basket is shown once, and a fifth hotspot can be brought into view',async()=>{
+ const {distinctBaskets}=await loadTS('lib/fund-bubble-layout.ts');
+ const rows=[['銅箔基板 CCL',['a','b']],['銅箔基板',['b','a']],['其他',['a','c']]];
+ assert.deepEqual(distinctBaskets(rows,r=>r[1]),[rows[0],rows[2]]);
+ const stars=[5,4,3,2,1].map(n=>({name:String(n),quadrant:'加速流入',netAmount:n,acceleration:n,y:n}));
+ const shown=placeQuadrantBubbles(stars,true,320,0,undefined,undefined,'1').nodes;
+ assert.equal(shown.length,4);
+ assert.ok(shown.some(n=>n.name==='1')&&bubbleSpacingPass(shown));
+});
+test('heatmap labels fit the full line box or use a readable upright pair',async()=>{
+ const {fitHeatmapLabel}=await loadTS('lib/heatmap-labels.ts');
+ const ctx={measureText(s){return {width:s.length*Number(this.font.match(/(\d+)px/)[1])}}};
+ const fit=(width,height)=>fitHeatmapLabel(ctx,{width,height},{name:'台灣公司',symbol:'1234'},String);
+ assert.deepEqual(fit(12,14).labels,[]);
+ assert.equal(fit(12,25).labels.map(t=>t.text).join(''),'台灣');
+ for(const label of fit(30,14).labels)assert.ok(label.text.length>=2&&label.y+label.height<=13);
+});

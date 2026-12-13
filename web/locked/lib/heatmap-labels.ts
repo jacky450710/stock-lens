@@ -21,7 +21,7 @@ export function fitHeatmapLabel(ctx: Measure, tile: {width: number; height: numb
  const name = tileCompanyLabel(stock.name, stock.symbol), cap = tile.width >= 110 && tile.height >= 100 ? 22 : tile.width >= 65 && tile.height >= 48 ? 16 : 12;
  const label = (text: string, size: number, y: number, weight = 700): TileLabel => ({text, size, weight, x: pad, y, width: width(ctx, text, size, weight), height: size * 1.2});
  let horizontal = 0;
- for (let size = cap; size >= 9; size--) if (width(ctx, name, size) <= w && size <= h && (size * 1.2 <= h || size === 9)) {horizontal = size; break;}
+ for (let size = cap; size >= 9; size--) if (width(ctx, name, size) <= w && size * 1.2 <= h) {horizontal = size; break;}
  // Han glyphs remain upright; each Latin/number run stays horizontal and intact.
  const runs = name.match(/\p{Script=Han}|[^\p{Script=Han}]+/gu) || [];
  let vertical = 0;
@@ -46,12 +46,11 @@ export function fitHeatmapLabel(ctx: Measure, tile: {width: number; height: numb
   if (glyphs.length<length) continue;
   const short=glyphs.slice(0,length), text=short.join('');
   for (let size=11;size>=9;size--) {
-   if (size<=h && width(ctx,text,size)<=w) return {mode:'horizontal',labels:[label(text,size,pad)]};
+   if (size*1.2<=h && width(ctx,text,size)<=w) return {mode:'horizontal',labels:[label(text,size,pad)]};
    if (short.every(ch=>width(ctx,ch,size)<=w) && size*1.2*length<=h)
     return {mode:'vertical',labels:short.map((ch,i)=>label(ch,size,pad+i*size*1.2))};
   }
  }
  for (let size = Math.min(12, cap); size >= 9; size--) if (width(ctx, stock.symbol, size) <= w && size * 1.2 <= h) return {mode: 'symbol', labels: [label(stock.symbol, size, pad)]};
- if (glyphs[0] && width(ctx,glyphs[0],9)<=w) return {mode:'horizontal',labels:[label(glyphs[0],9,pad)]};
  return {mode: 'hidden', labels: []};
 }
