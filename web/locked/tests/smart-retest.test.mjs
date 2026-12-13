@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {loadTS} from './load-ts.mjs';
-const {scanMessage,suggestRelaxation,marketCount}=await loadTS('lib/screen-feedback.ts');
-const {placeQuadrantBubbles}=await loadTS('lib/fund-bubble-layout.ts');
+const {missingScoreNotice,scanMessage,suggestRelaxation,marketCount}=await loadTS('lib/screen-feedback.ts');
+const {placeQuadrantBubbles,bubbleSpacingPass,separateAnimatedBubbles}=await loadTS('lib/fund-bubble-layout.ts');
 const {tpexValuationRows,loadTpexValuations,tpexValuationUrl}=await loadTS('lib/tpex-valuation.ts');
 const {createOfficialPublicReader}=await loadTS('lib/official-public-read.ts');
 const {officialValuationMetrics}=await loadTS('lib/fundamental-normalization.ts');
@@ -57,5 +57,61 @@ test('extreme inflows stay within short-side limit',()=>{
   const [node]=layout.nodes;
   assert.ok(node.diameter/2<=.12*Math.min(width,layout.height));
   assert.ok(node.py-node.diameter/2>=36);
+ }
+});
+
+test('daily assessment gaps are reported only after loading and scanning both finish',()=>{
+ for(const [waiting,pending] of [[true,true],[true,false],[false,true]]){
+  assert.equal(missingScoreNotice(waiting,pending,7),'');
+ }
+ assert.equal(missingScoreNotice(false,false,0),'');
+ assert.equal(missingScoreNotice(false,false,7),'日 K 評析暫缺 7 檔');
+});
+test('sector names stay distinct, intact and at most two lines',async()=>{
+ const {bubbleLabels}=await loadTS('lib/star-map-trails.ts');
+ const {FUND_SECTORS}=await loadTS('lib/fund-sector-registry.ts');
+ const names=FUND_SECTORS.map(s=>s.name);
+ const labels=bubbleLabels(names);
+ const flat=name=>labels.get(name).replace(/\s/g,'');
+ assert.equal(new Set(names.map(flat)).size,names.length);
+ assert.equal(flat('銀行／金控'),'銀行金控');
+ assert.equal(flat('散熱風扇'),'散熱風扇');
+ assert.notEqual(flat('晶圓代工'),flat('先進製程晶圓代工'));
+ for(const label of labels.values()){
+  assert.ok(label.split('\n').length<=2);
+  assert.doesNotMatch(label,/[／/](\n|$)/);
+ }
+ const aliases=['金融｜銀行/金控','其他｜銀行／金控','銀行／金控'];
+ assert.equal(new Set(bubbleLabels(aliases).values()).size,3);
+ assert.deepEqual(bubbleLabels(aliases),bubbleLabels(aliases.reverse()));
+});
+test('absolute flow controls diameter beyond P90 without flattening the leaders',()=>{
+ const rows=[1,100,500,-500].map((netAmount,i)=>({
+  name:String(i),netAmount,quadrant:netAmount>0?'加速流入':'加速流出',y:1,
+ }));
+ for(const width of [280,360,768]){
+  const {nodes}=placeQuadrantBubbles([...rows,rows[0]],true,width,0,{amount:50,momentum:100});
+  assert.equal(nodes.length,4);
+  const [small,medium,large,out]=nodes.map(n=>n.diameter);
+  assert.ok(small<medium&&medium<large&&large<=84);
+  assert.equal(large,out);
+  assert.ok(bubbleSpacingPass(nodes));
+ }
+});
+test('moving bubbles protect both axes and the top and bottom captions',()=>{
+ const rows=['加速流入','流出放緩','加速流出','流入放緩'].flatMap(quadrant=>
+  Array.from({length:4},(_,i)=>({name:quadrant+i,quadrant,netAmount:10**i,y:1})));
+ for(const width of [180,280,320,390,820]){
+  const {nodes,height}=placeQuadrantBubbles(rows,true,width);
+  const crossing=nodes.map(n=>({...n,px:width-n.px,py:height-n.py}));
+  for(const frame of [nodes,separateAnimatedBubbles(crossing,[],nodes,width,height)]){
+   assert.ok(bubbleSpacingPass(frame));
+   for(const {px,py,diameter,quadrant} of frame){
+    const r=diameter/2;
+    assert.ok(py-r>=44&&py+r<=height-44);
+    assert.ok(quadrant.includes('流出')?px+r<=width/2:px-r>=width/2);
+    assert.ok(['加速流入','流出放緩'].includes(quadrant)?py+r<=height/2:py-r>=height/2);
+   }
+  }
  }
 });

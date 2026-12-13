@@ -4,7 +4,7 @@ import {ChevronDown} from 'lucide-react';
 import {useMarketSession} from '@/lib/market-session';
 import type {DecisionAssessment,ScoreTarget} from '@/lib/decision-score-client';
 import {minuteFilterStatus,minutePeriods,scoreWithinRanges,useStrategyScan,type MinuteFrame,type MinutePeriod,type ScoreRange} from '@/lib/strategy-minute-screen';
-import {scanMessage,suggestRelaxation} from '@/lib/screen-feedback';
+import {missingScoreNotice,scanMessage,suggestRelaxation} from '@/lib/screen-feedback';
 import {smartConditions,type Condition, type smartStockFacts} from '@/lib/smart-stock-screen';
 import type {TodaySnapshot} from '@/lib/today-dashboard-model';
 import {chineseStockName} from '@/lib/stock-display';
@@ -216,6 +216,7 @@ export function StrategySelection({loading=false,facts,snapshot,watch,onToggleWa
  },[snapshot?.sectors]);
  const open=useCallback((symbol:string)=>openTechnicalStock(symbol,resultSymbols.current,'戰法選股',onPick),[onPick]);
  const waiting=loading||!generation||!marketReady||!strategyReady||!bandsReady||!overlaysReady||!frameReady||!periodsReady;
+ const scoreNotice=missingScoreNotice(waiting,pending,missingScores);
  const rules=[
   ...strategies.map(key=>({name:strategyOptions.find(([id])=>id===key)![1],
    test:(r:Fact)=>rulesFor(key).some(c=>r.truth[c])?true:rulesFor(key).every(c=>r.truth[c]===false)?false:undefined,
@@ -281,8 +282,8 @@ export function StrategySelection({loading=false,facts,snapshot,watch,onToggleWa
    {generation&&pending&&<button type="button" className="strategy-pause" aria-pressed={paused}
     onClick={()=>setPaused(value=>!value)}>{paused?'繼續':'暫停'}</button>}
   </div>
-  {(missingScores>0||incomplete.length>0||unavailable.length>0)&&<div className="strategy-minute-status">
-   {missingScores>0&&<p>日 K 評析暫缺 {missingScores} 檔</p>}
+  {(scoreNotice||incomplete.length>0||unavailable.length>0)&&<div className="strategy-minute-status">
+   {scoreNotice&&<p>{scoreNotice}</p>}
    {incomplete.length>0&&<details><summary>分 K 樣本不足 {incomplete.length} 檔</summary><p>{incomplete.map(row=>row.symbol+'（'+(row.minute?.samples??0)+' 根）').join('、')}</p></details>}
    {unavailable.length>0&&<details><summary>分 K 資料未取得 {unavailable.length} 檔</summary><p>{unavailable.map(row=>row.symbol).join('、')}</p></details>}
   </div>}

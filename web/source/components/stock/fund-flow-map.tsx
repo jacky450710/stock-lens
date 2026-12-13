@@ -1,5 +1,5 @@
 "use client";
-import {shortStarTrail,starTrailColor,shortStarLabel} from '@/lib/star-map-trails';
+import {bubbleLabels,shortStarTrail,starTrailColor,shortStarLabel} from '@/lib/star-map-trails';
 import {publishedFlowSectors} from '@/lib/nas-flow-fallback';
 import type {TodaySnapshot,TodayStock} from '@/lib/today-dashboard-model';
 import "./sector-flow.css";
@@ -26,7 +26,6 @@ import {
 import {buildSectorSnapshots,type SectorSnapshotFrame } from "@/lib/sector-snapshot";
 import {
   assessInstitutionalResonance,
-  resonanceClass,
   type InstitutionalAmounts,
   type Resonance,
   type ResonanceKind,
@@ -250,12 +249,13 @@ function FundFlowMapContent({
   const [canvasWidth,setCanvasWidth]=useState(320),[bubblePage,setBubblePage]=useState(0);
   useEffect(()=>{const node=canvasRef.current;if(!node)return;const sync=()=>setCanvasWidth(node.clientWidth||320);sync();if(typeof ResizeObserver==='undefined')return;const observer=new ResizeObserver(sync);observer.observe(node);return ()=>observer.disconnect();},[view]);
   const lockedCohort=useRef<string[]|null>(null);
-  const domains=useMemo(()=>{const names=playing&&lockedCohort.current?lockedCohort.current:selectQuadrantBubbles(filtered,focusMode).map(s=>s.name),scope=(playing?sectorFrames.slice(-20).flat():filtered).filter(s=>names.includes(s.name));return {amount:bubbleP90(scope.map(s=>s.netAmount)),momentum:bubbleP90(scope.map(s=>s.acceleration))};},[sectorFrames,filtered,focusMode,playing]);
+  const domains=useMemo(()=>{const names=playing&&lockedCohort.current?lockedCohort.current:selectQuadrantBubbles(filtered,focusMode).map(s=>s.name),scope=(playing?sectorFrames.slice(-20).flat():filtered).filter(s=>names.includes(s.name));return {peak:playing?Math.max(0,...scope.map(s=>Math.abs(s.netAmount))):undefined,amount:bubbleP90(scope.map(s=>s.netAmount)),momentum:bubbleP90(scope.map(s=>s.acceleration))};},[sectorFrames,filtered,focusMode,playing]);
   const eligible=useMemo(()=>filtered.filter(s=>quadrantFilter==='all'||s.quadrant===quadrantFilter),[filtered,quadrantFilter]);
   const placement=useMemo(()=>placeQuadrantBubbles(playing?signaled:eligible,focusMode,canvasWidth,bubblePage,domains,playing?lockedCohort.current||undefined:undefined),[signaled,eligible,focusMode,canvasWidth,bubblePage,domains,playing]);
   const targets=useMemo(()=>placement.nodes.map(n=>({...n,id:n.name})),[placement]);
-  const visible=useRotationMotion(targets,playing?1450/speed:650,playing,(points,previous,goals)=>separateAnimatedBubbles(points,previous.filter(p=>goals.some(g=>g.name===p.name)),goals,canvasWidth,placement.height),false);
+  const visible=useRotationMotion(targets,playing?1450/speed:650,playing,(points,previous,goals)=>separateAnimatedBubbles(points,previous,goals,placement.width,placement.height),false);
   const trails=useMemo(()=>sectorFrames.slice(Math.max(0,index-2),index).map(frame=>placeQuadrantBubbles(frame,focusMode,canvasWidth,0,domains,visible.map(n=>n.name)).nodes),[sectorFrames,index,focusMode,canvasWidth,domains,targets]);
+  const labels=useMemo(()=>bubbleLabels(signaled.map(s=>s.name)),[signaled]);
   const caption=visible.find(s=>s.name===(hoverName||selectedName));
   const selected = signaled.find((s) => s.name === selectedName) || visible[0] || signaled[0],
     hotspots = historyReady
@@ -347,7 +347,7 @@ function FundFlowMapContent({
             ))}
           </div>
           <div className="quadrant-summary" role="group" aria-label="四象限板塊篩選"><button aria-pressed={quadrantFilter==='all'} onClick={()=>setQuadrantFilter('all')}>全部象限</button>{QUADRANTS.map(q=><button key={q.id} aria-pressed={quadrantFilter===q.id} onClick={()=>{setQuadrantFilter(q.id);setSelectedName('')}}>{q.label} <b>{filtered.filter(s=>s.quadrant===q.id).length}</b></button>)}<span>逆勢買超 {filtered.filter(s=>s.netAmount>0&&(sectorFlowDetail(s.name,normalized,current.date,1,kind)?.priceChange??0)<0).length} 個板塊</span></div>
-          <div className="bubble-density" role="group" aria-label="泡泡顯示密度"><button aria-pressed={focusMode} onClick={()=>setFocusMode(true)}>重點 · 每象限最多4個</button><button aria-pressed={!focusMode} onClick={()=>setFocusMode(false)}>全部</button><details className="compact-density-help"><summary>顯示說明</summary><p>依淨額與動能展開，適度分散以保持清晰；金額以泡泡標示為準。播放或查看歷史時顯示最近三日短軌跡。</p></details></div>
+          <div className="bubble-density" role="group" aria-label="泡泡顯示密度"><button aria-pressed={focusMode} onClick={()=>setFocusMode(true)}>重點 · 每象限最多4個</button><button aria-pressed={!focusMode} onClick={()=>setFocusMode(false)}>全部</button><details className="compact-density-help"><summary>顯示說明</summary><p>泡泡越大，資金淨流入或淨流出規模越大。點選可查看板塊全名與金額。播放或查看歷史時顯示最近三日短軌跡。</p></details></div>
           {!focusMode&&<div className="bubble-density"><button disabled={placement.currentPage===0} onClick={()=>setBubblePage(placement.currentPage-1)}>上一頁</button><span>{placement.currentPage+1} / {placement.pages}</span><button disabled={placement.currentPage+1>=placement.pages} onClick={()=>setBubblePage(placement.currentPage+1)}>下一頁</button></div>}
 </details>
           <div ref={stageRef} className="star-playback-stage">        <div className="flow-transport">
@@ -427,15 +427,18 @@ function FundFlowMapContent({
                 <span className="axis-label y-bottom">↓ 資金減速</span>
                 {(playing||historyTrail)&&<svg className="fund-motion-trails" width="100%" height="100%" opacity="0.35" aria-label="最近三日資金短軌跡">{visible.filter(n=>!selectedName||n.name===selectedName).map(n=>{const points=shortStarTrail([...trails.flatMap(f=>f.filter(p=>p.name===n.name)),n],Math.min(100,canvasWidth*.28)),color=starTrailColor(n.quadrant,n.resonance?.kind),id='fund-trail-'+encodeURIComponent(n.name);return <g key={n.name} opacity={selectedName?1:.45}><defs><linearGradient id={id} gradientUnits="userSpaceOnUse" x1={points[0]?.px} y1={points[0]?.py} x2={n.px} y2={n.py}><stop stopColor={color} stopOpacity=".05"/><stop offset="1" stopColor={color} stopOpacity=".9"/></linearGradient></defs>{points.length>1&&<polyline points={points.map(p=>`${p.px},${p.py}`).join(' ')} fill="none" stroke={`url(#${id})`} strokeWidth="1.25"/>}{points.slice(0,-1).map((p,i)=><circle key={i} cx={p.px} cy={p.py} r={2} fill={color} opacity={.15+i*.1}/>)}</g>;})}</svg>}
                 {visible.filter((s) => Number.isFinite(s.y)).map((s) => {
-                  const diameter = Math.min(s.diameter, Math.min(canvasWidth,placement.height)*.24,60);
-                  const shortName=shortStarLabel(s.name.split('｜').pop()||s.name);
-                  const label=Array.from(shortName).slice(0,Math.max(1,Math.floor((diameter-14)/10))).join('');
+                  const diameter=s.diameter;
+                  const label=labels.get(s.name)??s.name;
+                  const lines=label.split('\n');
+                  const units=Math.max(1,...lines.map(line=>Array.from(line).reduce((sum,c)=>sum+(/[A-Za-z0-9]/.test(c) ? .78 : 1),0)));
+                  const fontSize=Math.min(14,diameter*.29,(diameter-6)*(lines.length>1 ? .78 : .94)/units);
                   const amount=(s.coverageCount!==undefined&&s.coverageCount<s.count?'≈ ':'')+money(s.netAmount);
                   return (
                     <button
                       key={s.name}
-                      className={`fund-bubble ${s.quadrant === "加速流入" ? "hot" : s.quadrant === "流入放緩" ? "warm" : s.quadrant === "加速流出" ? "cold" : "turn"} ${s.resonance?resonanceClass(s.resonance):''}`}
+                      className={`fund-bubble ${s.quadrant === "加速流入" ? "hot" : s.quadrant === "流入放緩" ? "warm" : s.quadrant === "加速流出" ? "cold" : "turn"}`}
                       title={`${s.name} ${money(s.netAmount)}`}
+                      aria-pressed={selectedName===s.name}
                       data-sector-id={s.name}
                       onPointerEnter={e=>{if(e.pointerType==='mouse')setHoverName(s.name)}}
                       onPointerLeave={()=>setHoverName('')}
@@ -450,22 +453,14 @@ function FundFlowMapContent({
                       onClick={() => setSelectedName(value=>value===s.name?"":s.name)}
                       aria-label={`${s.name} ${money(s.netAmount)}，${s.quadrant}${s.resonance && s.resonance.kind !== "none" ? `，${s.resonance?.label}` : ""}`}
                     >
-                      {s.resonance && s.resonance.kind !== "none" && (
-                        <i className="resonance-mark" aria-hidden="true">
-                          {s.resonance?.kind === "collaboration" &&
-                          s.resonance.level === 3
-                            ? "✨"
-                            : s.resonance?.icon}
-                        </i>
-                      )}
-                      <b>{label}</b>
-                      {diameter>=52&&amount.length*7+12<=diameter&&<span>{amount}</span>}
+                      <b style={{fontSize}}>{label}</b>
+                      {diameter>=(lines.length>1?68:54)&&amount.length*7+15<=diameter&&<span>{amount}</span>}
                     </button>
                   );
                 })}
               </div>
               <div className="star-caption" aria-live="polite">{caption?
-                <><strong>{caption.name}</strong> · {caption.coverageCount!==undefined&&caption.coverageCount<caption.count?'≈ ':''}{money(caption.netAmount)}</>:
+                <><strong>{caption.name}</strong> · {caption.coverageCount!==undefined&&caption.coverageCount<caption.count?'≈ ':''}{money(caption.netAmount)}{caption.resonance&&caption.resonance.kind!=='none'&&' · '+caption.resonance.label}</>:
                 '點選泡泡查看完整板塊名稱與金額'}</div>
             </div>
           ) : (

@@ -24,3 +24,7 @@ export function scanMessage(loading:boolean,pending:boolean,suspended:boolean,sc
  const phase=pending?(suspended?'背景掃描已暫停':'背景掃描中'):'掃描完成';
  return phase+(total?' '+scanned+' / '+total:'')+(hits||!pending?' · 已符合 '+hits+' 檔':'');
 }
+
+export function missingScoreNotice(waiting:boolean,pending:boolean,count:number){
+ return !waiting&&!pending&&count>0?'日 K 評析暫缺 '+count+' 檔':'';
+}
