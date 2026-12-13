@@ -8,6 +8,18 @@ const bundle = await build({
  stdin: {contents: `
   import {createElement} from 'react';
   import {renderToStaticMarkup} from 'react-dom/server';
+  import {PremarketBrief,PremarketOutlook} from './components/stock/premarket-brief';
+  import {buildPremarketReport} from './lib/premarket-report';
+  import {SmartResultRow} from './components/stock/smart-stock-screener';
+  export function premarket(report){
+   return {
+    preview:renderToStaticMarkup(createElement(PremarketBrief,{report})),
+    outlook:renderToStaticMarkup(createElement(PremarketOutlook,{view:buildPremarketReport(report)})),
+   };
+  }
+  export function resultRow(stock,conditions){
+   return renderToStaticMarkup(createElement(SmartResultRow,{stock,conditions}));
+  }
   import {TodaySentiment} from './components/stock/today-dashboard';
   import {marketBreadth} from './lib/today-dashboard-model';
   export {dashboardSyncState} from './components/stock/today-dashboard';
@@ -122,4 +134,42 @@ test('stock suggestions are immediately available and merge official names witho
  assert.equal(matches(merged,'2330').filter(s=>s.id==='2330').length,1);
  assert.equal(resolve(merged,'臺灣積體電路製造股份有限公司').id,'2330');
  assert.equal(matches(merged,'測試&公司')[0].market,'上櫃');
+});
+
+test('compact screen results retain the quote, limit and only matched condition names',()=>{
+ const stock={name:'範例股',symbol:'2330',market:'TWSE',price:1100,pct:10,
+  truth:{threeRatesUp:true,relativeStrength:true,burger:false},
+  date:'2026-12-11',metrics:{availablePriceDays:59,revenueMonth:'2026-11',valuationDate:'2026-12-11'}};
+ const row=mod.exports.resultRow(stock,['threeRatesUp','relativeStrength','burger']);
+ assert.match(row,/範例股.*2330.*漲停.*上市.*三級火箭.*脫離引力.*1,100.*\+10\.00%/s);
+ assert.doesNotMatch(row,/日線歷史|2026-|雙層漢堡/);
+ const missing=mod.exports.resultRow({...stock,market:'TPEx',price:null,pct:NaN},[]);
+ assert.match(missing,/上櫃/);
+ assert.doesNotMatch(missing,/NaN|matrix-buy|matrix-sell|漲停/);
+});
+
+test('six premarket tiles keep the actual overnight date, one cutoff and distinct outlook signals',()=>{
+ const report={generatedAt:'2026-12-12T23:05:11Z',tradeDate:'2026-12-14',
+  night:{date:'2026-12-14',quoteDate:'2026-12-12',quoteTime:'04:59:55',quoteMode:'closed',
+   contractMonth:'209912',close:39829,change:110,changePercent:0.28,awaitingUpdate:false,source:'TAIFEX'},
+  markets:[['^DJI','道瓊',0],['^SOX','費城半導體',4.24],['TSM','台積電 ADR',2.07],['NVDA','輝達',-1.56]]
+   .map(([symbol,name,changePercent])=>({symbol,name,date:'2026-12-11',close:1234.56,changePercent}))};
+ const {preview,outlook}=mod.exports.premarket(report);
+ assert.equal(preview.match(/class="pm-kpi"/g)?.length,6);
+ assert.match(preview,/12\/11.*1,234\.56.*0\.00%/s);
+ assert.match(preview,/台指期夜盤.*12\/12.*39,829.*\+0\.28%/s);
+ assert.equal(preview.match(/07:05:11/g)?.length,1);
+ assert.doesNotMatch(preview,/04:59:55|交易日 2026|最新盤後待更新|NaN|undefined/);
+ assert.match(outlook,/pm-night-price pm-up.*39,829.*\+110\.00 點.*\+0\.28%/s);
+ assert.match(outlook,/pm-drivers.*費城半導體.*\+4\.24%.*台積電 ADR.*\+2\.07%.*pm-down.*輝達.*-1\.56%/s);
+ assert.match(outlook,/\^SOX.*收盤 12\/11/s);
+ assert.equal(outlook.match(/class="pm-observations"/g)?.length,2);
+});
+
+test('missing premarket quotes keep the grid and never become neutral returns',()=>{
+ const {preview,outlook}=mod.exports.premarket({markets:[]});
+ assert.equal(preview.match(/class="pm-kpi"/g)?.length,6);
+ assert.match(preview,/待更新/);
+ assert.match(outlook,/台指期夜盤報價尚未取得/);
+ assert.doesNotMatch(preview+outlook,/NaN|undefined|0\.00%/);
 });

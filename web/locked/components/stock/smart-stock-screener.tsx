@@ -18,13 +18,47 @@ import {parseMarketDay} from '@/lib/screen-day-parser';
 import {cachedIntraday,requestIntraday,clearIntradayCache,setIntradayCacheVersion,minuteScreenCache} from '@/lib/intraday-client-cache';
 import {doubleBurger} from '@/lib/intraday-candles';
 import {mergeFinancialRows,cachedFinancialScreen,currentFinancialScreen,requestFinancialScreen,type FinancialScreenSnapshot} from '@/lib/financial-screen-client';
-import {cashFountainDescription,cashFountainName,threeRatesStrategyDescription,financialPeriodLabel,type FinancialMarket} from '@/lib/financial-report';
+import {cashFountainDescription,threeRatesStrategyDescription,type FinancialMarket} from '@/lib/financial-report';
+import {formatPrice} from '@/lib/price-format';
 import {PriceLimitBadge} from './price-limit-badge';
 import {StrategySelection,signatureConditions} from './strategy-selection';
 import './smart-stock.css';
 type DailyCache={benchmark?:MarketBenchmark|null;officialIndex?:{date:string;close:number;changePercent:number}|null;key:string;generationId:string;asOf:string;r2Available:boolean;records:Record<string,ScreenMetric>;minHistoryDays:number;maxHistoryDays:number};
 type Cache={daily?:DailyCache;revision:string;generation:string;metrics:Record<string,ScreenMetric>;days:MarketDay[];revenues:ScreenRevenue[];historyWindow?:number};
 let retained:Cache|null=null;
+type ResultStock=ReturnType<typeof smartStockFacts>[number];
+const conditionById=new Map(smartConditions.map(entry=>[entry[0],entry]));
+const shortCondition:Partial<Record<Condition,string>>={
+ aligned:'均線多頭排列',volume:'成交量大增',red:'今日紅 K',trustTurn:'投信剛轉買',
+ participation:'法人佔量 > 10%',high20:'20 日新高',revenueHigh:'營收近一年新高',
+};
+export function SmartResultRow({stock,conditions,onOpen}:{stock:ResultStock;conditions:Condition[];onOpen:()=>void}){
+ const {name,symbol,market,price,pct,truth}=stock;
+ const change=typeof pct==='number'&&Number.isFinite(pct)?pct:null;
+ return <button type="button" onClick={onOpen}>
+  <span className="smart-result-identity">
+   <span className="smart-result-name">
+    <b>{name}</b><span>{symbol}</span><PriceLimitBadge quote={{symbol,close:price,pct:change}}/>
+   </span>
+   <span className="smart-match-tags">
+    <span>{market==='TPEx'?'上櫃':'上市'}</span>
+    {conditions.map(id=>{
+     const condition=conditionById.get(id);
+     return truth[id]&&condition?<i key={id} title={condition[1]} data-signature={condition[2]==='獨家戰法'}>
+      {shortCondition[id]??condition[1]}
+     </i>:null;
+    })}
+   </span>
+  </span>
+  <span className="smart-result-price">
+   <strong>{formatPrice(price,symbol)}</strong>
+   <span className={change===null||change===0?'':change>0?'matrix-buy':'matrix-sell'}>
+    {change===null?'—':(change>0?'+':'')+change.toFixed(2)+'%'}
+   </span>
+  </span>
+ </button>;
+}
+
 export function SmartStockScreener({onPick,strategyMode=false,watch=[],onToggleWatch,query=''}:{onPick:(symbol:string)=>void;strategyMode?:boolean;watch?:string[];onToggleWatch?:(symbol:string)=>void;query?:string}){
  const detailPriority=useDetailPriority();
  const [diagnosticsTarget,setDiagnosticsTarget]=useState<HTMLElement|null>(null);useEffect(()=>{setDiagnosticsTarget(document.getElementById('smart-api-status'));},[]);
@@ -375,7 +409,13 @@ export function SmartStockScreener({onPick,strategyMode=false,watch=[],onToggleW
  const previousRows=lastResults.current?.key===filterKey?lastResults.current.rows:null;
  const displayRows=conflicts.length?[]:loading&&previousRows?.length?previousRows:matches;
  const reset=()=>{setEdited(true);setSelected([]);setLimit(50);writeMarketSession('smart-results',[]);};
- const list=(rows:typeof facts)=>rows.slice(0,limit).map(r=><button key={r.market+r.symbol} onClick={()=>{writeMarketSession("smart-results",displayRows);selectStockPool(displayRows.map(r=>r.symbol),"智能選股");onPick(r.symbol);}}><span><b>{r.symbol} {r.name} <PriceLimitBadge quote={{symbol:r.symbol,close:r.price,pct:r.pct}}/></b><small>{r.market==='TPEx'?'上櫃':'上市'} · 法人 {r.date}{r.metrics?.date?' · 價量 '+(r.relativeDate??r.metrics.date):''}{r.metrics?.availablePriceDays!==undefined?' · 日線歷史 '+r.metrics.availablePriceDays+'日':''}{r.metrics?.burgerDate&&selected.includes('burger')?' · 分K '+r.metrics.burgerDate:''}{r.metrics?.valuationDate?' · 估值 '+r.metrics.valuationDate:''}{r.metrics?.revenueMonth?' · 營收 '+r.metrics.revenueMonth:''}{selected.includes('threeRatesUp')&&r.metrics?.financial?' · 財報 '+financialPeriodLabel(r.metrics.financial.period):''}</small><span className="smart-match-tags">{r.tags.map(t=><i key={t} className={t.startsWith(cashFountainName)?'cash-fountain-badge':undefined}>{t}</i>)}</span></span><span className="smart-result-price"><strong>{r.price??'—'}</strong><small className={(r.pct??0)>=0?'matrix-buy':'matrix-sell'}>{r.pct==null?'—':(r.pct>0?'+':'')+r.pct.toFixed(2)+'%'}</small></span></button>);
+ const list=(rows:typeof facts)=>rows.slice(0,limit).map(stock=>
+  <SmartResultRow key={stock.market+stock.symbol} stock={stock} conditions={selected} onOpen={()=>{
+   writeMarketSession('smart-results',displayRows);
+   selectStockPool(displayRows.map(r=>r.symbol),'智能選股');
+   onPick(stock.symbol);
+  }}/>
+ );
  if(strategyMode)return <StrategySelection loading={loading} facts={facts} snapshot={snapshot} watch={watch} onToggleWatch={onToggleWatch} onPick={onPick} benchmarkStatus={benchmarkStatus}/>;
  const common=new Set<Condition>(['foreignBuy','trustBuy','together','ma5','ma20','volume','yoy','pe']);
  const advancedCount=smartConditions.filter(([id,,group])=>group!=='獨家戰法'&&!common.has(id)&&selected.includes(id)).length;
