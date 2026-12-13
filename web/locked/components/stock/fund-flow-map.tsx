@@ -425,7 +425,7 @@ function FundFlowMapContent({
                 <span className="axis-label y-bottom">↓ 資金減速</span>
                 {(playing||historyTrail)&&<svg className="fund-motion-trails" width="100%" height="100%" opacity="0.35" aria-label="最近三日資金短軌跡">{visible.filter(n=>!selectedName||n.name===selectedName).map(n=>{const points=shortStarTrail([...trails.flatMap(f=>f.filter(p=>p.name===n.name)),n],Math.min(100,canvasWidth*.28)),color=starTrailColor(n.quadrant,n.resonance?.kind),id='fund-trail-'+encodeURIComponent(n.name);return <g key={n.name} opacity={selectedName?1:.45}><defs><linearGradient id={id} gradientUnits="userSpaceOnUse" x1={points[0]?.px} y1={points[0]?.py} x2={n.px} y2={n.py}><stop stopColor={color} stopOpacity=".05"/><stop offset="1" stopColor={color} stopOpacity=".9"/></linearGradient></defs>{points.length>1&&<polyline points={points.map(p=>`${p.px},${p.py}`).join(' ')} fill="none" stroke={`url(#${id})`} strokeWidth="1.25"/>}{points.slice(0,-1).map((p,i)=><circle key={i} cx={p.px} cy={p.py} r={2} fill={color} opacity={.15+i*.1}/>)}</g>;})}</svg>}
                 {visible.filter((s) => Number.isFinite(s.y)).map((s) => {
-                  const diameter = s.diameter;
+                  const diameter = Math.min(s.diameter, Math.min(canvasWidth,placement.height)*.24,60);
                   return (
                     <button
                       key={s.name}

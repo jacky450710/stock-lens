@@ -24,7 +24,8 @@ export function placeQuadrantBubbles<T extends Bubble>(rows:T[],focus=true,width
  const pool=cohort?all.filter(r=>cohort.includes(r.name)):all;
  const names=QUADRANTS.flatMap(q=>pool.filter(r=>r.quadrant===q.id).sort((a,b)=>Math.abs(b.netAmount)-Math.abs(a.netAmount)||a.name.localeCompare(b.name)).slice(cohort?0:currentPage*4,cohort?4:currentPage*4+4).map(r=>r.name)),chosen=all.filter(r=>names.includes(r.name));
  const amount=Number.isFinite(domains?.amount)?Math.max(.01,domains!.amount):bubbleP90(chosen.map(r=>r.netAmount)),momentum=Number.isFinite(domains?.momentum)?Math.max(.01,domains!.momentum):bubbleP90(chosen.map(r=>Number.isFinite(r.acceleration)?r.acceleration!:50-r.y));
- const maxDiameter=Math.max(24,Math.min(68,(width/2-18-BUBBLE_GAP)/2,(height/2-44-BUBBLE_GAP)/2)),minDiameter=Math.min(40,maxDiameter-8);
+ const maxRadius=Math.min(30,Math.min(width,height)*.12);
+ const maxDiameter=Math.max(24,Math.min(maxRadius*2,(width/2-18-BUBBLE_GAP)/2,(height/2-44-BUBBLE_GAP)/2)),minDiameter=Math.min(40,maxDiameter-8);
  const nodes=chosen.map(r=>({...r,diameter:minDiameter+(maxDiameter-minDiameter)*Math.sqrt(Math.min(1,Math.abs(r.netAmount)/amount)),px:0,py:0}));
  const project=()=>{for(const n of nodes){const b=bounds(n,width,height),sx=Math.abs(signedBubbleScale(n.netAmount,amount)),sy=Math.abs(signedBubbleScale(Number.isFinite(n.acceleration)?n.acceleration!:50-n.y,momentum));n.px=left(n.quadrant)?b.x1-sx*(b.x1-b.x0):b.x0+sx*(b.x1-b.x0);n.py=top(n.quadrant)?b.y1-sy*(b.y1-b.y0):b.y0+sy*(b.y1-b.y0);}};
  project();relax(nodes,width,height);

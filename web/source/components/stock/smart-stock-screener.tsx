@@ -6,6 +6,7 @@ import {useMarketSession,selectStockPool,writeMarketSession} from '@/lib/market-
 import {createPortal} from 'react-dom';
 import {useEffect,useMemo,useState,useRef} from 'react';
 import {useNasAnalytics} from '@/lib/nas-analytics-client';
+import {marketCount,suggestRelaxation} from '@/lib/screen-feedback';
 import {mergeScreenMetric,resultStatus,screenConflicts,missingMarkets,normalizeDailyScreenRecords,relativeStrengthDates,screenSymbol,smartConditions,smartStockFacts,type Condition,type ScreenMetric} from '@/lib/smart-stock-screen';
 import {SCREEN_REVISION,activeScreenPool,mergeScreenDays,metricsFromMarketDays,revenueScreenMetrics,type MarketDay,type ScreenRevenue} from '@/lib/screen-batch-model';
 import {strengthPosition,validBenchmark,type MarketBenchmark} from '@/lib/market-strength';
@@ -144,9 +145,17 @@ export function SmartStockScreener({onPick,strategyMode=false,watch=[],onToggleW
   indexResult?.date===benchmarkDate||(!benchmarkDate&&dailyChecked===generation+':'+retry)?'尚無共同交易日的大盤與個股均線資料':'讀取大盤日線基準中';
  const financialFilters=selected.some(c=>['threeRatesUp','cashFountain','yoy','yoy50','growing','revenueHigh'].includes(c));
  useEffect(()=>{if(!ready||!generation)return;const timer=setTimeout(()=>{retained={revision:SCREEN_REVISION,generation,metrics:base,days,revenues,historyWindow:historyLoaded.current.window,daily:daily||undefined};void screenDisk(retained);},250);return()=>clearTimeout(timer);},[ready,generation,base,days,revenues,daily]);
- const screenStocks=useMemo(()=>{const map=new Map(data.stocks.map(s=>[s.market+':'+screenSymbol(s.symbol),{...s,symbol:screenSymbol(s.symbol)}]));for(const q of data.snapshot?.quotes||[])if(!map.has(q.market+':'+screenSymbol(q.symbol)))map.set(q.market+':'+screenSymbol(q.symbol),{symbol:screenSymbol(q.symbol),market:q.market,name:q.name,days:[]});for(const m of Object.values(base))if((m.burgerVersion||financialFilters&&(m.revenueMonth||m.valuationDate))&&!map.has(m.market+':'+m.symbol))map.set(m.market+':'+m.symbol,{symbol:m.symbol,market:m.market,name:m.burgerName,days:[]});for(const m of Object.values(daily?.records||{}))if(!map.has(m.market+':'+m.symbol))map.set(m.market+':'+m.symbol,{symbol:m.symbol,market:m.market,days:[]});if(financialFilters)for(const batch of Object.values(financials))for(const {market,symbol,name} of batch.records){
-  const key=market+':'+symbol;if(!map.has(key))map.set(key,{market,symbol,name,days:[]});
- }return [...map.values()];},[data.stocks,data.snapshot?.quotes,base,selected,daily,financials,financialFilters]);
+ // Supplemental tables enrich the admitted universe. They never add a second universe.
+ const screenStocks=useMemo(()=>{
+  const map=new Map(data.stocks.map(s=>[s.market+':'+screenSymbol(s.symbol),{...s,symbol:screenSymbol(s.symbol)}]));
+  const target=marketCount(data.snapshot?.masterCount,Infinity);
+  for(const q of data.snapshot?.quotes??[]){
+   const symbol=screenSymbol(q.symbol),key=q.market+':'+symbol;
+   if(map.size>=target)break;
+   if(/^[1-9]\d{3}$/.test(symbol)&&!map.has(key))map.set(key,{market:q.market,symbol,name:q.name,days:[]});
+  }
+  return [...map.values()];
+ },[data.stocks,data.snapshot]);
  const snapshot=useMemo(()=>data.snapshot?{...data.snapshot,quotes:data.snapshot.quotes.map(q=>{const m=base[q.market+':'+q.symbol];return m?.date===q.date?{...q,open:m.open??q.open,high:m.high??q.high,low:m.low??q.low}:q;})}:null,[data.snapshot,base]),pool=useMemo(()=>activeScreenPool(snapshot,data.stocks,canonical,300),[snapshot,data.stocks,canonical]),facts=useMemo(()=>smartStockFacts(snapshot,screenStocks,metrics,selected,benchmark,strengthMetrics),[snapshot,screenStocks,metrics,selected,benchmark,strengthMetrics]),matches=facts.filter(r=>r.matches).sort((a,b)=>relativeSelected&&a.relative&&b.relative?
   b.relative.tier-a.relative.tier||b.relative.bias-a.relative.bias||(b.pct??-Infinity)-(a.pct??-Infinity)||a.symbol.localeCompare(b.symbol):
   Number(pool.has(b.market+':'+b.symbol))-Number(pool.has(a.market+':'+a.symbol))||Math.abs(b.amount||0)-Math.abs(a.amount||0)),unknown=facts.filter(r=>r.unknown.length);
@@ -178,7 +187,7 @@ export function SmartStockScreener({onPick,strategyMode=false,watch=[],onToggleW
   const controller=backgroundController(),{signal}=controller;
   const ids=missingRef.current.filter(id=>!attempted.current.has(id));
   let done=0,limited=false;
-  const report=()=>setCanonicalProgress('日線補讀 '+done+' / '+ids.length+' 檔');
+  const report=()=>setCanonicalProgress(done?'日線補讀 '+done+' / '+ids.length+' 檔':'日線補讀中…');
   report();
   async function read(key:string){
    const [market,symbol]=key.split(':') as ['TWSE'|'TPEx',string];
@@ -271,7 +280,7 @@ export function SmartStockScreener({onPick,strategyMode=false,watch=[],onToggleW
   void Promise.allSettled(work).then(()=>{if(!controller.signal.aborted)setRevenueDone(revenueKey);});
   return()=>controller.abort();
  },[revenuePending,revenueKey,detailPriority]);
- const burgerCandidates=useMemo(()=>{const all=new Set([...(snapshot?.quotes||[]).map(q=>q.market+':'+q.symbol),...data.stocks.map(s=>s.market+':'+s.symbol)].filter(k=>/^(TWSE|TPEx):[1-9]\d{3,5}$/.test(k)));return [...all].sort().join(',');},[snapshot?.quotes,data.stocks]);
+ const burgerCandidates=useMemo(()=>screenStocks.map(s=>s.market+':'+s.symbol).sort().join(','),[screenStocks]);
  const burgerScanDate=snapshot?.quoteDate||snapshot?.date||'',burgerRetry=useRef(retry);
  const burgerKey=String(strategyMode)+requestKey+':'+burgerScanDate+':'+burgerCandidates;
  useEffect(()=>{
@@ -280,7 +289,7 @@ export function SmartStockScreener({onPick,strategyMode=false,watch=[],onToggleW
   const controller=backgroundController(),ids=burgerCandidates.split(','),revisit=burgerRetry.current!==retry;burgerRetry.current=retry;
   const state=new Map<string,'match'|'no-match'|'unavailable'>(),reasons=new Map<string,string>();
   for(const key of ids){const m=current.current.base[key];if(m?.burgerScanDate===burgerScanDate&&m.burgerState&&!revisit){state.set(key,m.burgerState);if(m.burgerReason)reasons.set(key,m.burgerReason);}}
-  const report=(phase:string)=>{if(controller.signal.aborted)return;const values=[...state.values()],matched=values.filter(v=>v==='match').length,unavailable=values.filter(v=>v==='unavailable').length;setBurgerProgress(`🍔 ${phase} · 已掃描 ${state.size}/${ids.length} · 符合 ${matched} · 不符合 ${values.length-matched-unavailable} · 資料暫缺 ${unavailable} · 尚未掃描 ${ids.length-state.size}`);};
+  const report=(phase:string)=>{if(!controller.signal.aborted)setBurgerProgress(phase+(state.size?' · 已掃描 '+state.size+' / '+ids.length:''));};
   const write=(key:string,result:ReturnType<typeof doubleBurger>|null,reason='')=>{if(controller.signal.aborted)return;const [market,symbol]=key.split(':') as ['TWSE'|'TPEx',string],status=result?.complete?(result.match?'match':'no-match'):'unavailable';state.set(key,status);if(reason)reasons.set(key,reason);const describe=(n:any)=>`MA5 ${n.ma5.toFixed(2)} (${n.slope5.toFixed(2)}%) / MA10 ${n.ma10.toFixed(2)} (${n.slope10.toFixed(2)}%)`;setBase(old=>({...old,[key]:{...old[key],symbol,market,burger:result?.complete?result.match:undefined,burgerDate:result?.date,burgerValues:result?.complete?`最新收盤 ${result.fifteen!.close.toFixed(2)} · 15分 ${describe(result.fifteen)}；60分 ${describe(result.sixty)}`:undefined,burgerScanDate,burgerState:status,burgerReason:reason||undefined}}));};
   const pause=(ms:number)=>new Promise<void>(resolve=>{const done=()=>{clearTimeout(timer);controller.signal.removeEventListener('abort',done);resolve();},timer=setTimeout(done,ms);controller.signal.addEventListener('abort',done,{once:true});if(controller.signal.aborted)done();});
   const evaluate=(fine:any,hour:any)=>{if(!fine)return null;try{return doubleBurger(fine,hour||undefined);}catch{return null;}};
@@ -295,7 +304,7 @@ export function SmartStockScreener({onPick,strategyMode=false,watch=[],onToggleW
     const saved=revisit||meta.embeddedSummary?null:await minuteScreenCache<{records:ScreenMetric[];cursor:number|null;loadedShards:number;processedShards?:number;errors:any[]}>(version);
     const records=meta.embeddedSummary?meta.records:saved?.records;
     const found=new Map<string,ScreenMetric>((Array.isArray(records)?records:[]).filter(row=>row?.symbol).map((row:ScreenMetric)=>[row.market+':'+row.symbol,row]));let cursor:number|null=meta.embeddedSummary?null:saved?saved.cursor:meta.nextCursor,loadedShards=saved?.loadedShards||0,processedShards=saved?.processedShards??(saved?(saved.cursor??meta.totalShards):0);const warnings:any[]=Array.isArray(saved?.errors)?[...saved.errors.filter(Boolean)]:[];
-    const render=()=>{if(controller.signal.aborted)return;setBase(old=>{const next={...old};for(const [key,value]of Object.entries(next))if(value?.burgerVersion!==version)next[key]={...value,burger:undefined,burgerState:undefined,burgerDate:undefined,burgerValues:undefined};for(const [key,row]of found)next[key]={...mergeScreenMetric(next[key],row),burgerVersion:version,burgerScanDate};return next;});const rows=[...found.values()],matched=rows.filter(row=>row.burger===true).length,unknown=rows.filter(row=>row.burgerState==='unavailable').length;setBurgerProgress(`🍔 已自 R2 載入 ${rows.length} 檔分 K（${meta.targetTradeDate||meta.asOf}）· ${meta.embeddedSummary?'總表摘要（免讀分片）':`分片 ${processedShards}/${meta.totalShards} · 成功 ${loadedShards} · 跳過 ${warnings.length}`} · 符合 ${matched} · 分鐘資料待補 ${unknown} · 全市場其餘 ${Math.max(0,ids.length-rows.length)} 檔尚未納入R2`);};
+    const render=()=>{if(controller.signal.aborted)return;setBase(old=>{const next={...old};for(const [key,value]of Object.entries(next))if(value?.burgerVersion!==version)next[key]={...value,burger:undefined,burgerState:undefined,burgerDate:undefined,burgerValues:undefined};for(const [key,row]of found)next[key]={...mergeScreenMetric(next[key],row),burgerVersion:version,burgerScanDate};return next;});setBurgerProgress(processedShards?'已讀 '+processedShards+' / '+meta.totalShards+' 分片':'讀取分 K 摘要');};
     render();
     if(meta.embeddedSummary){void minuteScreenCache(version,{records:[...found.values()],cursor:null,loadedShards:0,processedShards:0,errors:[]});return;}
     if(strategyMode)return;
@@ -334,27 +343,36 @@ export function SmartStockScreener({onPick,strategyMode=false,watch=[],onToggleW
    report('掃描完成');if(reasons.size&&!controller.signal.aborted)setErrors(old=>[...new Set([...old,...[...reasons].map(([key,reason])=>`🍔 ${key}：${reason}（資料暫缺，未判定不符合）`)])].slice(-100));
   })().catch(()=>{}).finally(()=>{if(!controller.signal.aborted)setBurgerDone(burgerKey);});return()=>controller.abort();
  },[ready,run,burgerKey,selected.includes('burger'),burgerCandidates,burgerScanDate,retry,detailPriority,strategyMode]);
- const total=Math.max(facts.length,snapshot?.masterCount??0);
+ const total=marketCount(snapshot?.masterCount,facts.length);
  const covered=facts.length-unknown.length;
- const unavailable=total-covered;
+ const unavailable=Math.max(unknown.length,total-covered);
  const loading=data.loading||!ready||(!generation&&!data.error)||!!generation&&(
-  dailyStatus==='loading'||dailyChecked!==requestKey||overviewDone!==requestKey||historyPending||queuePending||
+  dailyStatus==='loading'||dailyChecked!==requestKey||!strategyMode&&overviewDone!==requestKey||historyPending||queuePending||
   run&&!financialReady||backupPending||revenuePending||
   selected.includes('burger')&&!!burgerCandidates&&burgerDone!==burgerKey||
   relativeSelected&&!!benchmarkDate&&!validBenchmark(publishedIndex,benchmarkDate)&&indexDone!==indexKey);
+ const rescue=loading||strategyMode?null:suggestRelaxation(facts,selected.map(key=>({
+  name:smartConditions.find(([id])=>id===key)![1],test:(row:typeof facts[number])=>row.truth[key],
+  remove:()=>{setSelected(selected.filter(id=>id!==key));setEdited(true);setLimit(50);}
+ })),matches.length);
  const displayRows=conflicts.length?[]:matches;
  const reset=()=>{setEdited(true);setSelected([]);setLimit(50);writeMarketSession('smart-results',[]);};
  const list=(rows:typeof facts)=>rows.slice(0,limit).map(r=><button key={r.market+r.symbol} onClick={()=>{writeMarketSession("smart-results",displayRows);selectStockPool(displayRows.map(r=>r.symbol),"智能選股");onPick(r.symbol);}}><span><b>{r.symbol} {r.name} <PriceLimitBadge quote={{symbol:r.symbol,close:r.price,pct:r.pct}}/></b><small>{r.market==='TPEx'?'上櫃':'上市'} · 法人 {r.date}{r.metrics?.date?' · 價量 '+(r.relativeDate??r.metrics.date):''}{r.metrics?.availablePriceDays!==undefined?' · 日線歷史 '+r.metrics.availablePriceDays+'日':''}{r.metrics?.burgerDate&&selected.includes('burger')?' · 分K '+r.metrics.burgerDate:''}{r.metrics?.valuationDate?' · 估值 '+r.metrics.valuationDate:''}{r.metrics?.revenueMonth?' · 營收 '+r.metrics.revenueMonth:''}{selected.includes('threeRatesUp')&&r.metrics?.financial?' · 財報 '+financialPeriodLabel(r.metrics.financial.period):''}</small><span className="smart-match-tags">{r.tags.map(t=><i key={t} className={t.startsWith(cashFountainName)?'cash-fountain-badge':undefined}>{t}</i>)}</span></span><span className="smart-result-price"><strong>{r.price??'—'}</strong><small className={(r.pct??0)>=0?'matrix-buy':'matrix-sell'}>{r.pct==null?'—':(r.pct>0?'+':'')+r.pct.toFixed(2)+'%'}</small></span></button>);
- if(strategyMode)return <StrategySelection facts={facts} snapshot={snapshot} watch={watch} onToggleWatch={onToggleWatch} onPick={onPick} query={query} benchmarkStatus={benchmarkStatus}/>;
- return <><details className="smart-screen" open={opened} onToggle={e=>setOpened(e.currentTarget.open)}><summary>智能選股 <span>籌碼 × 基本 × 技術{selected.length?` · ${selected.length} 條件`:''}</span></summary><p>全市場條件取交集；優先使用 R2 日線預計算指標，未滿期明確標示，僅缺少 R2 指標與足夠歷史時使用舊備援。</p><div className="smart-filter-groups">{['獨家戰法','籌碼','技術','基本'].map(group=><fieldset key={group} className={group==='獨家戰法'?'signature-strategies':undefined}><legend>{group==='獨家戰法'?group:group+'面'}</legend>{smartConditions.filter(c=>c[2]===group).map(([id,label])=><label key={id}><input type="checkbox" checked={selected.includes(id)} onChange={e=>{setEdited(true);setSelected(e.target.checked?[...selected,id]:selected.filter(c=>c!==id));setLimit(50);}}/><span>{label}</span>{group==='獨家戰法'&&<small>{id==='burger'?'15 分 K × 60 分 K 雙週期均線共振 · 收盤≥MA5／MA10 · 3棒斜率≥−0.5%':id==='threeRatesUp'?threeRatesStrategyDescription:id==='cashFountain'?cashFountainDescription:'個股均線位階高於大盤、逆勢站上均線'}</small>}</label>)}</fieldset>)}</div><div className="smart-filter-actions"><button onClick={reset}>清除條件</button><button onClick={()=>setRetry(n=>n+1)}>更新批次資料</button></div>{relativeSelected&&<p className="market-benchmark-status" role="status">{benchmarkStatus}</p>}<p role="status">全市場已讀 {facts.length} 檔 · {daily?.r2Available?`已自 R2 載入全市場日線指標 ${Object.keys(daily.records).length} 檔 · 歷史 ${daily.minHistoryDays}～${daily.maxHistoryDays} 日（${daily.asOf}）`:progress||'已保留現有資料，總表載入後即時計算'}{queuePending&&canonicalProgress?' · '+canonicalProgress:''}{selected.includes('burger')&&burgerProgress?' · '+burgerProgress:''}{(selected.includes('threeRatesUp')||selected.includes('cashFountain'))&&<>{Object.values(financials).length?' · 財報已載入 '+Object.values(financials).reduce((sum,batch)=>sum+batch.records.length,0)+' 檔':''}{financialLoading?' · 更新財報中':''}{!financialLoading&&!Object.values(financials).length?' · 財報暫無可用資料':''}</>}</p></details>
+ if(strategyMode)return <StrategySelection loading={loading} facts={facts} snapshot={snapshot} watch={watch} onToggleWatch={onToggleWatch} onPick={onPick} query={query} benchmarkStatus={benchmarkStatus}/>;
+ return <><details className="smart-screen" open={opened} onToggle={e=>setOpened(e.currentTarget.open)}><summary>智能選股 <span>籌碼 × 基本 × 技術{selected.length?` · ${selected.length} 條件`:''}</span></summary><p>全市場條件取交集；優先使用 R2 日線預計算指標，未滿期明確標示，僅缺少 R2 指標與足夠歷史時使用舊備援。</p><div className="smart-filter-groups">{['獨家戰法','籌碼','技術','基本'].map(group=><fieldset key={group} className={group==='獨家戰法'?'signature-strategies':undefined}><legend>{group==='獨家戰法'?group:group+'面'}</legend>{smartConditions.filter(c=>c[2]===group).map(([id,label])=><label key={id}><input type="checkbox" checked={selected.includes(id)} onChange={e=>{if(id==='burger'){setBurgerDone('');setBurgerProgress('');}setEdited(true);setSelected(e.target.checked?[...selected,id]:selected.filter(c=>c!==id));setLimit(50);}}/><span>{label}</span>{group==='獨家戰法'&&<small>{id==='burger'?'15 分 K × 60 分 K 雙週期均線共振 · 收盤≥MA5／MA10 · 3棒斜率≥−0.5%':id==='threeRatesUp'?threeRatesStrategyDescription:id==='cashFountain'?cashFountainDescription:'個股均線位階高於大盤、逆勢站上均線'}</small>}</label>)}</fieldset>)}</div><div className="smart-filter-actions"><button onClick={reset}>清除條件</button><button onClick={()=>setRetry(n=>n+1)}>更新批次資料</button></div>{relativeSelected&&<p className="market-benchmark-status" role="status">{benchmarkStatus}</p>}<p role="status">{!total||!facts.length?'全市場資料讀取中…':<>全市場普通股（主清單）{facts.length} / {total} 檔
+ {progress&&historyPending&&<> · {progress}</>}
+ {daily?.r2Available&&<> · 日線 {facts.filter(r=>daily.records[r.market+':'+r.symbol]).length} / {total}（{daily.asOf}）</>}
+ {financialLoading?' · 財報讀取中…':financialReady&&financialFilters?' · 財報 '+facts.filter(r=>r.metrics?.financial).length+' / '+total:''}
+ {selected.includes('burger')&&<> · {burgerDone!==burgerKey?'雙層漢堡掃描中… '+burgerProgress:'分 K '+facts.filter(r=>r.truth.burger!==undefined).length+' / '+total}</>}</>}</p></details>
  {selected.length>0&&<section className="smart-screen smart-result-card" aria-label="智能選股結果"><div className="smart-filter-actions"><strong>目前套用條件（共 {selected.length} 項）</strong><button onClick={reset}>一鍵清除條件</button></div>
  {!edited&&<p>已還原上次篩選條件</p>}
  <div className="smart-match-tags">{selected.map(c=><i key={c}>{smartConditions.find(([id])=>id===c)?.[1]}</i>)}</div>
  {conflicts.length?<p role="alert" className="matrix-buy">條件互斥，請取消其中一項：{conflicts.join('、')}</p>:<>
  <h2 role="status">智能選股結果 · {resultStatus(loading,total,unavailable,matches.length)}</h2>
- <p>有效覆蓋 {covered} / {total} 檔{loading&&matches.length?' · 已符合 '+matches.length+' 檔':''}
- {unavailable>0&&<> · 有 {unavailable} 檔因缺資料無法判定</>}</p>
+ {!loading&&<p>有效覆蓋 {covered} / {total} 檔（全市場普通股主清單）
+ {unavailable>0&&<> · 有 {unavailable} 檔因缺資料無法判定</>}</p>}
  {queuePending&&<p>{canonicalProgress||'正在補讀日線'}</p>}</>}
+{rescue&&<div className="smart-filter-actions"><span>「{rescue.name}」{rescue.added?'單獨淘汰最多（'+rescue.added+' 檔）':'排除最多（'+rescue.excluded+' 檔），仍受其他條件限制'}，放寬後可確認 {rescue.total} 檔。</span><button onClick={rescue.remove}>放寬此條件</button></div>}
 <div className="smart-results">{list(displayRows)}</div>{displayRows.length>limit&&<button className="smart-more" onClick={()=>setLimit(n=>n+50)}>顯示更多（{Math.min(limit,displayRows.length)}/{displayRows.length}）</button>}<small>量增：今日量超過前5或20日均量1.5倍；爆量長紅另需收高於開3%。均線需各自滿5／10／20日，均量需滿5／20個先前交易日。均線糾結：最高／最低均線差小於3%。營收連增需3個相鄰月份；12月新高需12個實際月份。官方「月均價」不作20MA替代。</small></section>}
  {errors.length>0&&diagnosticsTarget&&createPortal(<details className="smart-api-records"><summary>API 請求狀態紀錄</summary>{errors.map((e,i)=><p key={i}>{e}</p>)}</details>,diagnosticsTarget)}</>;
 }
