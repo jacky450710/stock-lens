@@ -8,6 +8,10 @@ const bundle = await build({
  stdin: {contents: `
   import {createElement} from 'react';
   import {renderToStaticMarkup} from 'react-dom/server';
+  import {ChartStyle} from './components/ui/chart';
+  export function chartStyle(id,config){
+   return renderToStaticMarkup(createElement(ChartStyle,{id,config}));
+  }
   import {PremarketBrief,PremarketOutlook} from './components/stock/premarket-brief';
   import {buildPremarketReport} from './lib/premarket-report';
   import {SmartResultRow} from './components/stock/smart-stock-screener';
@@ -44,7 +48,7 @@ const bundle = await build({
   }
  `, resolveDir: process.cwd(), loader: 'js'},
  bundle: true, write: false, platform: 'node', format: 'cjs', jsx: 'automatic',
- external: ['react','react/*','react-dom','react-dom/*'], loader: {'.css':'empty'},
+ external: ['recharts','react','react/*','react-dom','react-dom/*'], loader: {'.css':'empty'},
  plugins: [{name:'fixture-runtime',setup(plugin) {
   plugin.onResolve({filter:/^cloudflare:workers$/}, () => ({path:'cloudflare:workers',namespace:'fixture'}));
   plugin.onLoad({filter:/.*/,namespace:'fixture'}, () => ({contents:'export const env={}; export function waitUntil(){throw Error("Unexpected background work");}'}));
@@ -200,4 +204,14 @@ test('missing premarket quotes keep the grid and never become neutral returns',(
  assert.match(preview,/待更新/);
  assert.match(outlook,/台指期夜盤報價尚未取得/);
  assert.doesNotMatch(preview+outlook,/NaN|undefined|0\.00%/);
+});
+
+test('chart style keeps theme colors as text and rejects markup or invalid CSS tokens',()=>{
+ const {chartStyle}=mod.exports;
+ const valid={series:{theme:{light:'#112233',dark:'var(--mm-text)'}}};
+ const css=chartStyle('chart-1',valid);
+ assert.match(css,/--color-series: #112233/);
+ assert.match(css,/--color-series: var\(--mm-text\)/);
+ assert.equal(chartStyle('chart >',valid),'');
+ assert.equal(chartStyle('chart-1',{'invalid;':{color:'red'},bad:{color:'</style>'}}),'');
 });

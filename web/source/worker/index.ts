@@ -1,3 +1,5 @@
+import {readSnapshot} from './public-snapshot';
+import {isPublicAsset,secureResponse} from './response-policy';
 import {isNewsScreen,publishedNewsResponse} from '../lib/nas-institutional-reader';
 import {smartScreenRead} from '../lib/smart-screen-source';
 import {analyticsReaderOptions} from '../lib/dashboard-reader-options';
@@ -28,10 +30,15 @@ const worker={
     const url=new URL(request.url);
     // Every read still requires the exact Source identity and explicit readonly mode.
     // Mutation routes are never mounted in this Pages Worker, regardless of env flags.
-    if(!['GET','HEAD'].includes(request.method))return jsonUtf8({errorCode:'SOURCE_METHOD_NOT_ALLOWED',writesEnabled:false},{status:405,headers:{Allow:'GET, HEAD','Cache-Control':'no-store'}});
+    if(!['GET','HEAD'].includes(request.method))return secureResponse(request,jsonUtf8({errorCode:'SOURCE_METHOD_NOT_ALLOWED',writesEnabled:false},{status:405,headers:{Allow:'GET, HEAD','Cache-Control':'no-store'}}));
     const readiness=sourceRuntimeReadiness(hosting.project_id,typeof bindings.ASSETS?.fetch==='function');
-    if(url.pathname==='/api/runtime-status'){const payload={contract:SOURCE_PAGES_CONTRACT,revision:SOURCE_PAGES_REVISION,...readiness};return new Response(request.method==='HEAD'?null:JSON.stringify(payload),{status:readiness.ready?200:503,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Stock-Lens-Revision':SOURCE_PAGES_REVISION}});}
-    if(!readiness.ready)return denied();
+    if(url.pathname==='/api/runtime-status'){const payload={contract:SOURCE_PAGES_CONTRACT,revision:SOURCE_PAGES_REVISION,...readiness};return secureResponse(request,new Response(request.method==='HEAD'?null:JSON.stringify(payload),{status:readiness.ready?200:503,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Stock-Lens-Revision':SOURCE_PAGES_REVISION}}));}
+    if(!readiness.ready)return secureResponse(request,denied());
+    return readSnapshot(request,url,ctx,()=>dispatch(request,url,bindings,ctx));
+   });
+  },
+};
+async function dispatch(request:Request,url:URL,bindings:any,ctx:any):Promise<Response>{
     if(url.pathname===MARKET_READER_PATH)return withNasReadContext(request,()=>marketReaderResponse(request));
     if(url.pathname==='/api/mode'&&['GET','HEAD'].includes(request.method))return jsonUtf8({mode:'unlocked'},{headers:{'Cache-Control':'private, no-store'}});
     if(url.pathname==='/api/youtube-analysis'){
@@ -59,13 +66,11 @@ const worker={
         const headers=new Headers(response.headers);headers.set('Cache-Control','private, no-store');
         return new Response(request.method==='HEAD'?null:response.body,{status:response.status,headers});
       }
-      if(/^\/assets\/[A-Za-z0-9_-]+\.(?:js|css|woff2?)$/.test(url.pathname)||['/favicon.svg','/manifest.webmanifest','/sw.js','/icons/icon-192.png','/icons/icon-512.png','/icons/apple-touch-icon.png'].includes(url.pathname))return bindings.ASSETS.fetch(request);
+      if(isPublicAsset(url.pathname))return bindings.ASSETS.fetch(request);
     }
     // Historical diagnostics, membership/admin and every updater stay closed,
     // including callers possessing the broad platform transport credential.
     return denied();
-   });
-  },
-};
+}
 // No queue, Workflow, Durable Object, retry or application event exports.
 export default worker;

@@ -83,38 +83,26 @@ function ChartContainer({
   )
 }
 
+// Only identifiers and color expressions belong in this inline stylesheet.
+// Render text children so configuration never becomes an HTML fragment.
+const chartIdentifier = /^[a-zA-Z0-9_-]+$/
+const chartColor = /^(?:#[a-fA-F0-9]{3,8}|[a-zA-Z]+|(?:var|rgb|rgba|hsl|hsla|hwb|lab|lch|oklab|oklch|color|color-mix)\([a-zA-Z0-9_.,%# +/()-]+\))$/i
+
 const ChartStyle = ({ id, config }: { id: string; config: ChartConfig }) => {
-  const colorConfig = Object.entries(config).filter(
-    ([, config]) => config.theme ?? config.color
-  )
-
-  if (!colorConfig.length) {
-    return null
-  }
-
-  return (
-    <style
-      dangerouslySetInnerHTML={{
-        __html: Object.entries(THEMES)
-          .map(([theme, media]) => {
-            const rule = `
-[data-chart=${id}] {
-${colorConfig
-  .map(([key, itemConfig]) => {
-    const color =
-      itemConfig.theme?.[theme as keyof typeof itemConfig.theme] ??
-      itemConfig.color
-    return color ? `  --color-${key}: ${color};` : null
-  })
-  .join("\n")}
-}
-`
-            return media ? `@media ${media} {\n${rule}}\n` : rule
-          })
-          .join("\n"),
-      }}
-    />
-  )
+  if (!chartIdentifier.test(id)) return null
+  const css = Object.entries(THEMES)
+    .map(([theme, media]) => {
+      const colors = Object.entries(config).flatMap(([key, item]) => {
+        const color = item.theme?.[theme as keyof typeof THEMES] ?? item.color
+        if (!chartIdentifier.test(key) || !color || !chartColor.test(color) || /url\s*\(/i.test(color)) return []
+        return [`  --color-${key}: ${color};`]
+      })
+      if (!colors.length) return ""
+      const rule = `[data-chart=${id}] {\n${colors.join("\n")}\n}`
+      return media ? `@media ${media} {\n${rule}\n}` : rule
+    })
+    .join("\n")
+  return css.trim() ? <style>{css}</style> : null
 }
 
 const ChartTooltip = RechartsPrimitive.Tooltip

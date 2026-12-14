@@ -1,3 +1,4 @@
+import {isPublicAsset,secureResponse} from './response-policy';
 import {assertSiteConfiguration} from '../lib/site-mode';
 import {checkLockedRequest,accessFailure} from '../lib/locked-request-access';
 import {jsonUtf8} from '../lib/json-response';
@@ -37,7 +38,7 @@ const worker = {
     // Pages advanced mode routes static requests through this Worker too.
     // Vinext's SSR router does not serve the client graph in ASSETS. Without
     // this dispatch the SSR loading screen never hydrates into the login form.
-    const publicAsset=/^\/assets\/[A-Za-z0-9_-]+\.(?:js|css|woff2?)$/.test(url.pathname)||['/favicon.svg','/manifest.webmanifest','/sw.js','/icons/icon-192.png','/icons/icon-512.png','/icons/apple-touch-icon.png'].includes(url.pathname);
+    const publicAsset=isPublicAsset(url.pathname);
     if(publicAsset){
       if(!['GET','HEAD'].includes(request.method))return new Response(null,{status:405,headers:{Allow:'GET, HEAD'}});
       return env.ASSETS.fetch(request);
@@ -64,4 +65,10 @@ const worker = {
   },
 };
 
-export default worker;
+// Keep all admission, HMAC and accounting decisions in the original handler.
+export default {
+  ...worker,
+  async fetch(request:Request, env:Env, ctx:ExecutionContext) {
+    return secureResponse(request,await worker.fetch(request,env,ctx));
+  },
+};
