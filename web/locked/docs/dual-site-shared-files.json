@@ -3,6 +3,7 @@
   "lockedProjectId": "appgprj_6ad569d4c89c8191a573bd4568f3bcda",
   "sharedFiles": [
     "app/globals.css",
+    "app/layout.tsx",
     "app/membership.css",
     "app/mobile-readability.css",
     "app/night.css",
@@ -113,6 +114,7 @@
     "lib/anomaly-display.ts",
     "lib/anomaly-ranking.ts",
     "lib/bounded-market-array.ts",
+    "lib/browser-preferences.ts",
     "lib/canonical-daily.ts",
     "lib/canonical-market.ts",
     "lib/canonical-screen-history.ts",
@@ -224,6 +226,7 @@
     "lib/market-strength.ts",
     "lib/market-structure.ts",
     "lib/market-themes.ts",
+    "lib/mode-response.ts",
     "lib/moving-average-risk.ts",
     "lib/nas-analysis-shard.ts",
     "lib/nas-analytics-client.ts",
@@ -321,6 +324,7 @@
     "lib/stock-universe.ts",
     "lib/stock-visual-data.ts",
     "lib/strategy-minute-screen.ts",
+    "lib/supabase-client.ts",
     "lib/timeframes.ts",
     "lib/today-dashboard-model.ts",
     "lib/today-market-seed.ts",
@@ -360,6 +364,7 @@
     "preview/premium-theme.tsx",
     "preview/premium.css",
     "preview/resonance.css",
+    "tests/today-market-headline.test.mjs",
     "worker/response-policy.ts"
   ],
   "lockedSecurityBaseline": {

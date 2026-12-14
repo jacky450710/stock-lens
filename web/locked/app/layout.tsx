@@ -37,7 +37,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="zh-Hant" data-premium-preview="" data-theme="dark" suppressHydrationWarning>
-      <head><link rel="manifest" href="/manifest.webmanifest" crossOrigin="use-credentials" /><script dangerouslySetInnerHTML={{__html:premiumThemeBootstrap}}/></head>
+      <head><link rel="manifest" href="/manifest.webmanifest" crossOrigin="use-credentials" /><script>{premiumThemeBootstrap}</script></head>
       <body className="antialiased"><PremiumThemeProvider>{children}</PremiumThemeProvider></body>
     </html>
   );

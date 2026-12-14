@@ -28,6 +28,10 @@ test('Locked responses always carry security headers and never share account or 
     assert.equal(h.get('Referrer-Policy'),'strict-origin-when-cross-origin');
     assert.equal(h.get('Permissions-Policy'),'camera=(), microphone=(), geolocation=()');
     assert.match(h.get('Content-Security-Policy-Report-Only'),/frame-ancestors 'none'/);
+    for(const directive of ["script-src 'self' 'unsafe-inline'","style-src 'self' 'unsafe-inline'","connect-src 'self'"]){
+     assert(h.get('Content-Security-Policy-Report-Only').split('; ').includes(directive));
+    }
+    assert.equal(h.has('Content-Security-Policy'),false);
     if(method==='POST'||!path.startsWith('/assets/'))assert.equal(h.get('Cache-Control'),'private, no-store');
     if(path==='/api/source-update')assert.equal(response.status,403);
    }

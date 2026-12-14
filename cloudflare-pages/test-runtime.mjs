@@ -23,8 +23,16 @@ function assertPolicy(response,policy){
  assert.equal(h.get('Referrer-Policy'),'strict-origin-when-cross-origin');
  assert.equal(h.get('Permissions-Policy'),'camera=(), microphone=(), geolocation=()');
  assert.match(h.get('Content-Security-Policy-Report-Only'),/frame-ancestors 'none'/);
+ for(const directive of ["script-src 'self' 'unsafe-inline'","style-src 'self' 'unsafe-inline'","connect-src 'self'"]){
+  assert(h.get('Content-Security-Policy-Report-Only').split('; ').includes(directive));
+ }
  assert.equal(h.has('Content-Security-Policy'),false);
 }
+await test('Source exposes only the public mode',async()=>{
+ const r=await handle('/api/mode');
+ assertPolicy(r,privatePolicy);
+ assert.deepEqual(await r.json(),{mode:'unlocked'});
+});
 await test('Source page, asset and refusal responses receive security headers; no mutation can be cached',async()=>{
  for(const path of ['/','/youtube-analysis','/api/mode','/api/runtime-status','/api/source-update','/api/diagnostics','/api/locked-v2-market-reader','/api/today-market-summary?date=invalid']){
   assertPolicy(await handle(path),privatePolicy);

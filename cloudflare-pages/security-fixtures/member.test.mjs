@@ -10,6 +10,15 @@ const trial=await f.signup('trial@synthetic.invalid'),expired=await f.signup('ex
 await pg.query('update locked_v2.email_sessions set expires_at=0 where member_id=$1',[expired.member.id]);
 await pg.query('update locked_v2.members set credits=0 where id=$1',[zero.member.id]);
 test.after(()=>f.close());
+test('mode response never contains delivery configuration, identifiers or credentials',async()=>{
+ const {GET}=await loadRuntime('app/api/mode/route.ts',true);
+ for(const [cookie,mode] of [['','unauthorized'],[expired.tokenCookie,'unauthorized'],[trial.tokenCookie,'trial']]){
+  const response=await GET(req('/api/mode',cookie));
+  assert.equal(response.status,200);
+  assert.equal(response.headers.get('Cache-Control'),'private, no-store');
+  assert.deepEqual(await response.json(),{mode});
+ }
+});
 async function refusal(work,status,{noGateway=false}={}){const before=await f.footprint(),calls=f.operations.length;const r=await work();assert.equal(r.status,status,await r.clone().text());assert.deepEqual(await f.footprint(),before,'denial changed protected data or used local D1/Source');if(noGateway)assert.equal(f.operations.length,calls);return r;}
 test('three-state parser and immutable deployment identity remain exact',async()=>{const mode=await loadRuntime('lib/site-mode.ts',true);for(const v of [undefined,null,'','LOCKED','Locked',' locked','locked ','lockd',0,{}])assert.equal(mode.parseSiteMode(v),'invalid');assert.equal(mode.parseSiteMode('locked'),'locked');assert.equal(mode.parseSiteMode('unlocked'),'unlocked');assert.match(readFileSync('lib/deployment-identity.ts','utf8'),/DEPLOYMENT_IDENTITY = 'premium-locked-v2-candidate' as const/);});
 test('invalid modes reject every registered API before D1, Gateway or Source',async()=>{try{for(const value of [undefined,'','lockd','LOCKED',' locked','locked ','unlocked']){env.STOCK_LENS_MODE=value;for(const path of Object.keys(access.LOCKED_API_POLICY)){const r=await refusal(()=>access.checkLockedRequest(req(path)),503,{noGateway:true});assert.equal((await r.json()).errorCode,'SITE_MODE_CONFIGURATION_INVALID');}}}finally{env.STOCK_LENS_MODE='locked';}});

@@ -1,3 +1,4 @@
+import {modeResponse} from '../lib/mode-response';
 import {readSnapshot} from './public-snapshot';
 import {isPublicAsset,secureResponse} from './response-policy';
 import {isNewsScreen,publishedNewsResponse} from '../lib/nas-institutional-reader';
@@ -40,7 +41,7 @@ const worker={
 };
 async function dispatch(request:Request,url:URL,bindings:any,ctx:any):Promise<Response>{
     if(url.pathname===MARKET_READER_PATH)return withNasReadContext(request,()=>marketReaderResponse(request));
-    if(url.pathname==='/api/mode'&&['GET','HEAD'].includes(request.method))return jsonUtf8({mode:'unlocked'},{headers:{'Cache-Control':'private, no-store'}});
+    if(url.pathname==='/api/mode'&&['GET','HEAD'].includes(request.method))return modeResponse('unlocked');
     if(url.pathname==='/api/youtube-analysis'){
       if(request.method!=='GET')return jsonUtf8({errorCode:'SOURCE_METHOD_NOT_ALLOWED'},{status:405,headers:{Allow:'GET','Cache-Control':'private, no-store'}});
       if(url.search)return jsonUtf8({errorCode:'MARKET_READER_REQUEST_INVALID'},{status:400,headers:{'Cache-Control':'private, no-store'}});

@@ -119,7 +119,6 @@ export function useStrategyScan(targets:ScoreTarget[],config:{
   if(!generation)return;
   const batch:ScoreTarget[]=JSON.parse(serialized);
   const session={generation,tradeDate};
-  if(restoreDecisionScores(batch,session))render(version=>version+1);
   if(!batch.length||paused||priority||hidden||document.hidden)return;
   const ranges:ScoreRange[]=JSON.parse(rangeKey);
   const controller=backgroundController(),{signal}=controller;
@@ -147,7 +146,10 @@ export function useStrategyScan(targets:ScoreTarget[],config:{
     if(updated&&!signal.aborted&&repaint===undefined)repaint=setTimeout(flush,500);
    }
   }
-  void Promise.all([next(),next(),next()]).finally(()=>{
+  void restoreDecisionScores(batch,session).then(restored=>{
+   if(restored)flush();
+   return Promise.all([next(),next(),next()]);
+  }).finally(()=>{
    if(repaint!==undefined)flush();
    controller.abort();
   });

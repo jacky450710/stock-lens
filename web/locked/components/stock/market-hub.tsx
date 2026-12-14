@@ -12,7 +12,6 @@ import {LineWatchImport} from './line-watch-import';
 import {AppErrorBoundary,loadWithChunkRecovery} from './app-error-boundary';
 import {ViewportDock} from './viewport-dock';
 import {stockQuery} from '@/lib/stock-client-cache';
-import {incompleteMarketData} from '@/lib/institutional-cache-policy';
 import {isRequestAbort} from '@/lib/request-timeout';
 
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
@@ -93,32 +92,7 @@ export function MarketHub({
   useEffect(() => {
     try {
       const savedWatch:unknown=JSON.parse(localStorage.getItem("stock-lens-watch")||"[]");
-      if(Array.isArray(savedWatch))setWatch(savedWatch.filter(id=>typeof id==='string'&&/^\d{4,6}$/.test(id)));
-      const saved = JSON.parse(
-          localStorage.getItem("stock-lens-market-flow-v35-anomaly-v2") || "null",
-        ),
-        history = JSON.parse(
-          localStorage.getItem("stock-lens-market-history-v36-leaders-v2") || "null",
-        ),
-        savedHeatmap = JSON.parse(
-          localStorage.getItem("stock-lens-market-heatmap-v72-main-otc") || "null",
-        );
-      if (Array.isArray(savedHeatmap?.stocks)&&savedHeatmap.stocks.length) setHeatmap(savedHeatmap);
-      if (Array.isArray(saved?.rows)&&saved.rows.length) {
-        const merged = history?.historyComplete
-          ? {
-              ...saved,
-              ...history,
-              rows: saved.rows,
-              date: saved.date,
-              fetchedAt: saved.fetchedAt,
-            }
-          : saved;
-        setFlow(merged);
-        flowRef.current = merged;
-        lastCheck.current =
-          Number(localStorage.getItem("stock-lens-market-flow-at-v24-freshness-v2")) || 0;
-      }
+      if(Array.isArray(savedWatch))setWatch(savedWatch.filter(id=>typeof id==='string'&&/^\d{4,6}[A-Z]?$/.test(id)));
     } catch {}
   }, []);
   useEffect(() => {
@@ -140,13 +114,6 @@ export function MarketHub({
     setFlow(next);
     flowRef.current = next;
     lastCheck.current = Date.now();
-    try {
-      localStorage.setItem("stock-lens-market-flow-v35-anomaly-v2", JSON.stringify(j));
-      localStorage.setItem(
-        "stock-lens-market-flow-at-v24-freshness-v2",
-        String(lastCheck.current),
-      );
-    } catch {}
   }
   async function load(force = false): Promise<boolean> {
     if (loading.current) return false;
@@ -178,11 +145,6 @@ export function MarketHub({
       );
       if(generation!==heatmapGeneration.current)return;
       setHeatmap(j);
-      try {
-        const key="stock-lens-market-heatmap-v72-main-otc";
-        if(incompleteMarketData(j))localStorage.removeItem(key);
-        else localStorage.setItem(key,JSON.stringify(j));
-      } catch {}
 
     } catch {}
   }
@@ -203,12 +165,6 @@ export function MarketHub({
         };
       setFlow(next);
       flowRef.current = next;
-      try {
-        localStorage.setItem(
-          "stock-lens-market-history-v36-leaders-v2",
-          JSON.stringify(j),
-        );
-      } catch {}
 
     } catch {
     } finally {
@@ -309,6 +265,7 @@ export function MarketHub({
     if (data?.id) toggleWatch(data.id);
   }
   function toggleWatch(symbol: string) {
+    if(typeof symbol!=='string'||!/^\d{4,6}[A-Z]?$/.test(symbol))return;
     const next = watch.includes(symbol)
       ? watch.filter((v) => v !== symbol)
       : [...watch, symbol];

@@ -1,10 +1,15 @@
 import {withLockedApi} from '@/lib/locked-request-access';
-import {locked} from '@/lib/site-mode';
-import {env} from 'cloudflare:workers';
-async function GETImpl(req:Request){
- locked(); // Locked-only build: invalid configuration is rejected by the boundary.
- const emailTransport=(env as any).RESEND_API_KEY&&(env as any).AUTH_EMAIL_FROM?'ready':'email delivery pending credential';
- try{const {authenticated}=await import('@/lib/membership');const m=await authenticated(req);return Response.json({mode:m.role==='admin'&&!m.suspended?'admin':m.mode,emailTransport},{headers:{'Cache-Control':'no-store'}})}catch{return Response.json({mode:'unauthorized',emailTransport},{headers:{'Cache-Control':'no-store'}})}
-}
+import {modeResponse} from '@/lib/mode-response';
 
-export const GET=withLockedApi(GETImpl);
+export const GET=withLockedApi(async (req:Request)=>{
+ try{
+  const {authenticated}=await import('@/lib/membership');
+  const member=await authenticated(req,{provisionAdmin:false});
+  if(member.suspended||member.status==='suspended')return modeResponse('unauthorized');
+  if(member.role==='admin')return modeResponse('admin');
+  if(member.mode==='trial'||member.mode==='member')return modeResponse(member.mode);
+ }catch{
+  // Anonymous and expired sessions expose the same public mode.
+ }
+ return modeResponse('unauthorized');
+});

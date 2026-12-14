@@ -2,11 +2,15 @@
 
 const url=process.env.NEXT_PUBLIC_SUPABASE_URL||'https://bgbafoduqrbraehzzixf.supabase.co';
 const key=process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY||'sb_publishable_JJL3Vr0Hj9KAj-ePRvT1PQ_gOr4p3Pb';
-const storageKey='stock-lens-supabase-session';
-
-export type Session={access_token:string;refresh_token:string;expires_at?:number;user:{id:string;email?:string}};
-export function session():Session|null{if(typeof window==='undefined')return null;try{return JSON.parse(localStorage.getItem(storageKey)||'null')}catch{return null}}
-function save(v:Session|null){if(typeof window==='undefined')return;v?localStorage.setItem(storageKey,JSON.stringify(v)):localStorage.removeItem(storageKey);window.dispatchEvent(new Event('supabase-auth'))}
+// Legacy account client only. Pages membership uses the server-issued HttpOnly cookie.
+export type Session={access_token:string;expires_at?:number;user:{id:string;email?:string}};
+let current:Session|null=null;
+export function session():Session|null{return typeof window==='undefined'?null:current;}
+function save(v:Session|null){
+ if(typeof window==='undefined')return;
+ current=v?{access_token:v.access_token,expires_at:v.expires_at,user:{id:v.user.id,email:v.user.email}}:null;
+ window.dispatchEvent(new Event('supabase-auth'));
+}
 async function auth(path:string,body:unknown){const r=await fetch(`${url}/auth/v1/${path}`,{method:'POST',headers:{apikey:key,'Content-Type':'application/json'},body:JSON.stringify(body)}),j=await r.json();if(!r.ok)throw Error(j.msg||j.error_description||j.message||'登入服務暫時無法完成操作');return j}
 export async function signUp(email:string,password:string){const j=await auth('signup',{email,password});if(j.access_token)save(j);return j}
 export async function signIn(email:string,password:string){const j=await auth('token?grant_type=password',{email,password});save(j);return j}

@@ -8,6 +8,14 @@ const bundle = await build({
  stdin: {contents: `
   import {createElement} from 'react';
   import {renderToStaticMarkup} from 'react-dom/server';
+  import RootLayout from './app/layout';
+  import {premiumThemeBootstrap} from './preview/premium-theme-policy';
+  export {retireBrowserCaches} from './lib/browser-preferences';
+  export {readMarketSession,writeMarketSession} from './lib/market-session';
+  export {session,signIn,signOut} from './lib/supabase-client';
+  export function themeScript(){
+   return {html:renderToStaticMarkup(createElement(RootLayout)),script:premiumThemeBootstrap};
+  }
   import {ChartStyle} from './components/ui/chart';
   export function chartStyle(id,config){
    return renderToStaticMarkup(createElement(ChartStyle,{id,config}));
@@ -214,4 +222,43 @@ test('chart style keeps theme colors as text and rejects markup or invalid CSS t
  assert.match(css,/--color-series: var\(--mm-text\)/);
  assert.equal(chartStyle('chart >',valid),'');
  assert.equal(chartStyle('chart-1',{'invalid;':{color:'red'},bad:{color:'</style>'}}),'');
+});
+
+test('the static pre-paint script survives JSX serialization intact',()=>{
+ const {html,script}=mod.exports.themeScript();
+ assert.ok(html.includes('<script>'+script+'</script>'));
+});
+
+test('only preferences persist and retired records are removed without reading old secrets',async t=>{
+ const {retireBrowserCaches,signIn,signOut,session,writeMarketSession,readMarketSession}=mod.exports;
+ const original=Object.getOwnPropertyDescriptor(globalThis,'window');
+ const records=new Map([['stock-lens-supabase-session','old-secret'],['stock-lens-watch','["2330"]'],
+  ['stock-lens:view:smart-results','old-result'],['stock-lens-public-cache:test','old-response']]);
+ const reads=[],writes=[];
+ const store={
+  get length(){return records.size;},key:i=>[...records.keys()][i],
+  getItem:k=>{reads.push(k);return records.get(k)??null;},removeItem:k=>records.delete(k),
+  setItem:(k,v)=>{writes.push(k);records.set(k,v);},
+ };
+ globalThis.window={localStorage:store,sessionStorage:store,dispatchEvent:()=>{}};
+ t.mock.method(globalThis,'fetch',async()=>Response.json({access_token:'fixture',refresh_token:'private',user:{id:'example'}}));
+ try{
+  retireBrowserCaches();
+  assert.deepEqual([...records.keys()],['stock-lens-watch']);
+  assert.deepEqual(reads,[]);
+  await signIn('user@synthetic.invalid','fixture-password');
+  assert.equal(session().access_token,'fixture');
+  writeMarketSession('smart-results',[{value:'private'}]);
+  writeMarketSession('ranking-query','private');
+  writeMarketSession('strategy-market','TWSE');
+  writeMarketSession('smart-conditions',['invalid-field']);
+  assert.equal(readMarketSession('ranking-query',''),'private');
+  await signOut();
+  assert.equal(session(),null);
+  assert.deepEqual(writes,['stock-lens:view:strategy-market']);
+  assert.equal(records.get(writes[0]),'"TWSE"');
+ }finally{
+  if(original)Object.defineProperty(globalThis,'window',original);
+  else delete globalThis.window;
+ }
 });

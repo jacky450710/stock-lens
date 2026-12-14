@@ -1,4 +1,5 @@
 'use client';
+import {retireBrowserCaches} from '../lib/browser-preferences';
 import {createContext,useContext,useLayoutEffect,useState,type ReactNode} from 'react';
 import {Sun,Moon} from 'lucide-react';
 import {premiumChrome,premiumThemeKey,type PremiumTheme} from './premium-theme-policy';
@@ -15,6 +16,7 @@ export function PremiumThemeProvider({children}:{children:ReactNode}){
   setTheme(next);
  }
  useLayoutEffect(()=>{
+  retireBrowserCaches();
   // The head script already resolved preference and system mode before paint.
   apply(document.documentElement.dataset.theme==='light'?'light':'dark');
   const storage=(event:StorageEvent)=>{
