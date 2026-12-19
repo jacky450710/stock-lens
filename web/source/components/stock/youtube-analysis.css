@@ -78,14 +78,6 @@
 .yt-disclosure[open]>summary{margin-bottom:5px}
 .yt-recommendations,.yt-gaps{margin:0;padding-inline-start:18px;font-size:.8rem}
 .yt-recommendations li small{margin-inline-start:7px}
-.yt-grid{
- display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,104px),1fr));gap:4px;
-}
-.yt-grid div{border:1px solid var(--mm-border);border-radius:6px;padding:3px 5px}
-.yt-grid dt{font-size:.72rem;color:var(--mm-secondary)}
-.yt-grid dd{font-weight:650}
-.yt-official{display:grid;gap:5px;margin-block:4px}
-.yt-official h4{font-size:.82rem}
 .yt-channel{display:flex;flex-wrap:wrap;align-items:baseline;gap:3px 8px;padding-block:3px;font-size:.8rem}
 .yt-gaps{color:var(--mm-secondary)}
 

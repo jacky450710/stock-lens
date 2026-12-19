@@ -5,7 +5,7 @@ import {ArrowLeft,ChevronRight,Clapperboard} from 'lucide-react';
 import {isStockSymbol} from '@/lib/catalog';
 import {withRequestTimeout} from '@/lib/request-timeout';
 import {reportText,chronologicalSlots,curateYoutubeReport,isVideoId,list,videosBySlot,
- type Claim,type Clip,type Evidence,type FocusStock,type Official,type Publication,type Report,type Slot,type Stance,type View} from '@/lib/youtube-analysis-focus';
+ type Claim,type Clip,type Evidence,type FocusStock,type Publication,type Report,type Slot,type Stance,type View} from '@/lib/youtube-analysis-focus';
 import {indexNames} from '@/lib/index-tape';
 import {youtubeMarketBrief,type YouTubeMarketChips,type YouTubeMarketQuotes} from '@/lib/youtube-analysis-market';
 import {PremiumThemeToggle} from '../../preview/premium-theme';
@@ -125,33 +125,6 @@ function EvidenceLine({label,evidence,id}:{label:string;evidence:Evidence;id?:st
  return <p className="yt-evidence"><b>{label}</b>{evidence.quote} <Timestamp id={id} seconds={evidence.timestamp}/></p>;
 }
 
-function OfficialView({data}:{data?:Official}){
- if(!data)return <p className="yt-muted">尚無同日官方行情。</p>;
- const {quote,institutions,technical,shares,plan}=data;
- return <div className="yt-official">
-  <h4>官方行情與法人 · {data.date}</h4>
-  <dl className="yt-grid">
-   {[['開盤',quote?.open],['最高',quote?.high],['最低',quote?.low],['收盤',quote?.close],['成交股數',quote?.shares],
-    ['外資淨買超（股）',institutions?.foreign],['投信淨買超（股）',institutions?.trust],['自營商淨買超（股）',institutions?.dealer],
-    ['法人合計（股）',institutions?.total],['已核實發行股數',shares?.shares],
-    ['投本比（%）',data.trustCapitalPercent],['投信占成交量（%）',data.trustVolumePercent],
-    ...[5,10,20,60].map(window=>['還原 MA'+window,technical?.mas?.[String(window)]] as const)]
-    .map(([name,value])=><div key={String(name)}><dt>{name}</dt><dd>{fmt(typeof value==='number'?value:null)}</dd></div>)}
-  </dl>
-  <div className="yt-meta">
-   {list(quote?.source).map((source,i)=><External key={i} url={source}>官方報價來源 {i+1} · {at(quote?.fetchedAt)}</External>)}
-   {institutions&&<External url={institutions.source}>法人來源 · {at(institutions.fetchedAt)}</External>}
-   {technical&&<External url={technical.source}>{technical.basis} · {at(technical.fetchedAt)}</External>}
-   {shares&&<External url={shares.source}>股本生效日 {shares.effectiveDate}</External>}
-  </div>
-  <h4>條件式技術推估</h4>
-  {plan?<><dl className="yt-grid">
-   <div><dt>觀察進場區間</dt><dd>{list(plan.entry).map(fmt).join('–')||'—'}</dd></div><div><dt>波段觀察上緣</dt><dd>{fmt(plan.target)}</dd></div>
-   <div><dt>防守價</dt><dd>{fmt(plan.stop)}</dd></div><div><dt>風險報酬比</dt><dd>1 : {fmt(plan.rewardRisk)}</dd></div>
-   </dl><p>{plan.basis}</p><p><b>確認條件</b> {plan.condition}</p><p><b>失效條件</b> {plan.invalidation}</p></>:
-   <p className="yt-muted">還原行情、條件或風報比未達計算標準。</p>}
- </div>;
-}
 function MarketBriefSection({date,report,market}:{date:string;report:Report;market?:MarketBrief|null}){
  const quotes=market?.indices;
  const publishedTimes=new Map<string,string[]>();
@@ -195,7 +168,7 @@ function outlook(claim:Claim){
  const label=outlookLabels[claim.stance];
  return typeof label==='string'?{label,tone:claim.stance}:null;
 }
-function FocusEvidence({stock,date,consensus}:{stock:FocusStock;date:string;consensus:boolean}){
+function FocusEvidence({stock}:{stock:FocusStock}){
  const main=stock.opinions.find(claim=>reportText(claim.reason?.quote))??stock.opinions[0];
  const reason=reportText(main?.reason?.quote)?main?.reason:null;
  const risk=main?.risk&&reportText(main.risk.quote)?main:stock.opinions.find(claim=>reportText(claim.risk?.quote));
@@ -203,12 +176,9 @@ function FocusEvidence({stock,date,consensus}:{stock:FocusStock;date:string;cons
   {main&&<EvidenceLine label={reason?'理由':'引文'} evidence={reason??main} id={main.videoId}/>}
   {risk?.risk&&<EvidenceLine label="風險" evidence={risk.risk} id={risk.videoId}/>}
   {main&&!risk?.risk&&<small>未收錄風險引文</small>}
-  {consensus&&stock.official?.date===date&&<details className="yt-disclosure yt-stock-official">
-   <summary>同日行情與籌碼</summary><OfficialView data={stock.official}/>
-  </details>}
  </div>;
 }
-function FocusTable({items,date,consensus}:{items:FocusStock[];date:string;consensus:boolean}){
+function FocusTable({items,consensus}:{items:FocusStock[];consensus:boolean}){
  const recommendations=consensus?items.filter(stock=>stock.recommendationCount>0).sort((a,b)=>
   b.recommendedBy.length-a.recommendedBy.length||b.recommendationCount-a.recommendationCount||b.videoCount-a.videoCount):[];
  return <section className="yt-panel" aria-labelledby="yt-focus-heading">
@@ -226,7 +196,7 @@ function FocusTable({items,date,consensus}:{items:FocusStock[];date:string;conse
       <th scope="row"><StockLink symbol={stock.symbol}><b>{stock.symbol}</b>{stock.name&&<span>{stock.name}</span>}</StockLink>
        {consensus&&<small>{stock.videoCount} 部 · {stock.opinions.length} 則</small>}</th>
       <td><div className="yt-outlooks">{[...labels].map(([label,tone])=><span className="yt-tag" data-tone={tone} key={label}>{label}</span>)}</div></td>
-      <td><FocusEvidence stock={stock} date={date} consensus={consensus}/></td>
+      <td><FocusEvidence stock={stock}/></td>
      </tr>;
     })}</tbody>
    </table>}
@@ -378,7 +348,7 @@ function FivePartBrief({date,slot,report,view,rawVideos,market}:{
  const videos=view.videos.map(clip=>({clip,byline:videoByline(original.get(clip.video.id)??clip)}));
  return <div className="yt-report">
   <MarketBriefSection date={date} report={report} market={market}/>
-  <FocusTable items={view.focus} date={date} consensus={slot==='2300'}/>
+  <FocusTable items={view.focus} consensus={slot==='2300'}/>
   <VideoHighlights videos={videos}/>
   <VideoIndex videos={videos} report={report} slot={slot}/>
   <IndependentOutlook market={market} focus={view.focus} curve={view.curve}/>

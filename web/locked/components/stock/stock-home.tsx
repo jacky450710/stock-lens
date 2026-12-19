@@ -543,7 +543,6 @@ function StockWorkspace({memberNavigation,activeView,setActiveView,chooseMarketT
  {<><PremiumHero data={resolved} financialReport={financialReport} cashFlow={cashFlow} id={selectedId} decisionScore={stockDecisionScore(ruleResult,held)} decisionScoreDate={ruleResult?.date} onWatch={()=>window.dispatchEvent(new CustomEvent('stock-lens-watch-toggle',{detail:{id:selectedId}}))}/>
  <HoldingHealth lookup={health} id={selectedId}/>
  <GooayeBadge key={selectedId} symbol={selectedId}/>
- <StockRuleDiagnosis key={selectedId} symbol={selectedId} result={ruleResult} held={held} onHeldChange={setHeld}/>
  <div id="stock-tabs-anchor"/><StockDetailTabs value={detailTab} onChange={switchDetailTab}/>
  <div className="stock-tab-panel" role="tabpanel" id="stock-panel-overview" aria-labelledby="stock-tab-overview" hidden={detailTab!=="overview"}>{(visitedTabs.has('overview')||detailTab==='overview')&&<><PremiumSevenSteps data={resolved} assessment={assessment} comparison={peerPe} onDecision={openDecisionSection}/>
  <PremiumOverviewSignals data={resolved} assessment={assessment} comparison={peerPe} onDecision={()=>openDecisionSection()}/></>}</div>
@@ -584,6 +583,7 @@ function StockWorkspace({memberNavigation,activeView,setActiveView,chooseMarketT
  <Panel title="✨ 近期訊號" tag={modeLabel}><RecentSignals analysis={a} bars={data.bars}/></Panel>
  </>}
  {storedLast&&<F1Cdp data={resolved} levelsOnly/>}
+ <StockRuleDiagnosis key={selectedId} symbol={selectedId} result={ruleResult} held={held} onHeldChange={setHeld}/>
  </>}</div>
  <div className="stock-tab-panel" role="tabpanel" id="stock-panel-decision" aria-labelledby="stock-tab-decision" hidden={detailTab!=="decision"}>{(visitedTabs.has('decision')||detailTab==='decision')&&<><IntegratedObservation data={resolved} fifteen={intraday15} sixty={intraday}/><PremiumAssessmentDetails data={resolved} assessment={assessment} comparison={peerPe}/><details className="stock-secondary"><summary>七步詳細評估</summary><SevenSteps data={resolved}/></details><Panel className="premium-f1" title="F1 闖 CDP｜60 分智慧共振" tag="雙週期觀察"><MidnightF1 data={resolved} intraday={intraday} onIntraday={setIntraday} requestScope={requestScope} active={detailTab==='decision'}/></Panel><div id="premium-decision-analysis">{sourceData&&<DecisionOverview data={resolved} variant="detail"/>}</div><details className="stock-secondary"><summary>條件式計畫與風報試算</summary>
  {view&&<TradePlanPanel key={a?.tradePlan?.cacheKey} plan={a?.tradePlan}/>}

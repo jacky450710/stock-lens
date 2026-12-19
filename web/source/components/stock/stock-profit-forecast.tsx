@@ -87,10 +87,10 @@ export function StockProfitForecast({symbol,market,active,requestScope,pb,quotes
     <Metric label="近一年資本支出／股本" value={fmt(expansion?.ratio,'%')}
      detail={expansion?`${cashFlowPeriodLabel(expansion.period)} · ${fmt(expansion.amount/1e8,' 億元')}${expansion.proxy?' · 投資現金流推估':''}${expansion.signal?' · '+expansion.signal:''}`:'尚無可核對的現金流或股本'}/>
    </dl>
-   {revenueForecast.annualRevenue!==null&&<p className="fund-footnote">今年已取得營收 {fmt(revenueForecast.reportedRevenue/1e8,' 億元')}。
+   {revenueForecast.annualRevenue!==null&&<p className="fund-footnote forecast-assumptions">今年已取得營收 {fmt(revenueForecast.reportedRevenue/1e8,' 億元')}。
     {revenueForecast.remainingMonths>0&&revenueForecast.average!==null&&
      `尚缺 ${revenueForecast.remainingMonths} 個月，按近 ${revenueForecast.sampleCount} 個已公布月份均值 ${fmt(revenueForecast.average/1e8)} 億元推估。`}</p>}
-   {margins&&<p className="fund-footnote">近四季稅後淨利率低／均／高 {fmt(margins.low,'%')}／{fmt(margins.mid,'%')}／{fmt(margins.high,'%')}。
+   {margins&&<p className="fund-footnote forecast-assumptions">近四季稅後淨利率低／均／高 {fmt(margins.low,'%')}／{fmt(margins.mid,'%')}／{fmt(margins.high,'%')}。
     {margins.count<4&&` 採 ${margins.count} 季可用淨利率。`}{margins.estimated&&' 缺季報營收欄位時，以同期已申報月營收估算淨利率。'}
     {estimate&&` 已公布 EPS ${fmt(estimate.ytd)} 元，其餘以營收 × 淨利率 ÷ 發行股數換算。`}</p>}
    <div className="growth-group" role="group" aria-label="選擇明年營收成長組合">
@@ -102,7 +102,7 @@ export function StockProfitForecast({symbol,market,active,requestScope,pb,quotes
      <span>{scenarioLabels[row.id]}</span><strong>{fmt(row.eps,' 元')}</strong><small>營收 {pct(row.revenueGrowth)}</small>
     </button>)}
    </div>
-   <p className="fund-footnote">近 6 月累計營收 YoY {pct(sixMonthYoY)}{sixMonthApproximate?'（依公告 YoY 回推）':''} · 3 年營收 CAGR {pct(cagr)}。
+   <p className="fund-footnote forecast-assumptions">近 6 月累計營收 YoY {pct(sixMonthYoY)}{sixMonthApproximate?'（依公告 YoY 回推）':''} · 3 年營收 CAGR {pct(cagr)}。
     {group==='momentum'&&(sixMonthYoY===null&&cagr===null?' 目前缺少營收動能，亦可切換預設組。':
      ` 基準取可用成長率較低者，保守／樂觀各減／加 ${SCENARIO_SPREAD} 個百分點，上下限 ${FORECAST_GROWTH_BOUNDS.min}% 至 +${FORECAST_GROWTH_BOUNDS.max}%。`)}</p>
    <p className="growth-result"><span>{scenarioLabels[scenario]}情境 · 明年 EPS 成長率 <b>{pct(rate)}</b></span>{category&&<b className="growth-pill">{category}</b>}</p>

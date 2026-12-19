@@ -200,3 +200,52 @@ html[data-premium-preview] .premium-production .stock-detail-tabs {
 }
 html[data-premium-preview] .premium-production .stock-detail-tabs button { font-size:16px; padding-inline:8px }
 html[data-premium-preview] .premium-production :is(.fund-controls .control-group>span,.flow-transport button,.quadrant-summary button,.bubble-density button,.flow-legend,.sector-period-cards span,.flow-meta,.heatmap-title p,.heatmap-key) { font-size:13px; line-height:1.5 }
+
+/* Keep these secondary lines below the general paragraph size on phones. */
+@media (max-width: 640px) {
+  html[data-premium-preview] .premium-production :is(
+    .news-brief-panel > .news-brief-date,
+    .heatmap-v26 .compact-market-status .market-date-line,
+    .heatmap-v26 .compact-market-status > details > summary,
+    .heatmap-v26 > .compact-market-method
+  ) {
+    color: var(--mm-secondary);
+    font-size: clamp(11px, 3vw, 12px);
+    font-variant-numeric: tabular-nums;
+    line-height: 1.5;
+    text-wrap: balance;
+  }
+  .premium-production :is(.news-brief-date, .heatmap-v26 > .compact-market-method) > span {
+    display: inline-block;
+    max-width: 100%;
+  }
+  .premium-production .heatmap-v26 .compact-market-status,
+  .premium-production .heatmap-v26 .compact-market-status .market-date-line {
+    align-items: baseline;
+    gap: 3px 6px;
+  }
+
+  .premium-production .stock-rule-details li > div > b,
+  .premium-production .health-card .health-item > b {
+    color: var(--mm-text);
+    font-size: 15px;
+    font-weight: 700;
+    line-height: 1.5;
+  }
+  .premium-production .health-card .health-item > b {
+    white-space: nowrap;
+  }
+  @media (min-width: 401px) {
+    .premium-production .health-card .health-item {
+      grid-template-columns: 9px 7.5rem minmax(0, 1fr);
+    }
+  }
+
+  html[data-premium-preview] .premium-production .stock-rule-details li > p,
+  html[data-premium-preview] .premium-production .fund-forecast :is(.forecast-assumptions, .growth-result) {
+    color: var(--mm-secondary);
+    font-size: 13px;
+    line-height: 1.5;
+    opacity: 1;
+  }
+}

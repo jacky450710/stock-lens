@@ -204,7 +204,9 @@ export function DailyNewsBriefing({watch,onPick}:{watch:string[];onPick:(symbol:
  ] as const;
  return <section className="td-card news-brief-panel" aria-label="每日 AI 簡報">
   <div className="td-card-heading"><h2>每日 AI 簡報</h2><span className="news-brief-tag" data-tone="neutral">{report.aiAssisted?'AI 協助整理':'規則摘要'}</span></div>
-  <p className="news-brief-date">消息日 {report.briefingDate} · 行情日 {report.targetTradeDate} · {stampText(report.generatedAt)} 更新</p>
+  <p className="news-brief-date">
+   <span>消息日 {report.briefingDate}</span> · <span>行情日 {report.targetTradeDate}</span> · <span>{stampText(report.generatedAt)} 更新</span>
+  </p>
   <section><h3>{sections[0][0]}</h3><BriefLines items={sections[0][1]||[]} empty={sections[0][2]}/></section>
   <section><h3>自選股動態</h3>
    {!watched.length&&<p className="news-brief-empty">{watchSet.size?'本期簡報暫無自選股相關消息。':'加入自選股後，相關動態會顯示在這裡。'}</p>}
