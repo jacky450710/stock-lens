@@ -36,3 +36,28 @@ test('small immutable R2 objects are cached as bytes; mutable release pointers s
 });
 test('suspended and zero-credit identities are still denied before bulk R2',async()=>{await f.pg.query('update locked_v2.members set credits=0 where id=$1',[member.member.id]);const before=reads;assert.equal((await handle(f.req('/api/today-dashboard?meta=1',member.tokenCookie))).status,402);await f.pg.query('update locked_v2.members set suspended=1 where id=$1',[member.member.id]);assert.equal((await handle(f.req('/api/today-dashboard?roots=1',member.tokenCookie))).status,401);assert.equal(reads,before);assert.equal(external,0);});
 test('admin adds credits atomically and idempotently, preserving used count and status',async()=>{const admin=await f.signup('synthetic-admin@synthetic.invalid');await f.pg.query("update locked_v2.members set role='admin' where id=$1",[admin.member.id]);await f.pg.query('update locked_v2.members set suspended=0,credits=2 where id=$1',[member.member.id]);const request=f.req('/api/admin/members',admin.tokenCookie,'POST',{}),p={memberId:member.member.id,action:'add_quota',delta:3,note:'isolated fixture',operationId:crypto.randomUUID()},before=(await f.adapter.sessionOperation(request,'admin_list',{memberId:member.member.id})).member;await f.adapter.sessionOperation(request,'admin_action',p);await f.adapter.sessionOperation(request,'admin_action',p);const after=(await f.adapter.sessionOperation(request,'admin_list',{memberId:member.member.id})).member;assert.equal(after.remaining,before.remaining+3);assert.equal(after.quota,before.quota+3);assert.equal(after.used,before.used);assert.equal(after.status,before.status);await assert.rejects(f.adapter.sessionOperation(f.req('/api/admin/members',member.tokenCookie,'POST',{}),'admin_action',{...p,operationId:crypto.randomUUID()}));});
+
+test('Gooaye stream authenticates before a warm edge read and always returns private data',async()=>{
+ const user=await f.signup('gooaye@synthetic.invalid');
+ const path='/api/today-dashboard?screen=gooaye-mentions';
+ const key='gooaye-mentions.json',bytes=new TextEncoder().encode('{"mentions":{}}');
+ const saved=globalThis.caches,cache=new Map(),before=reads;
+ fixture.map.set(key,bytes);
+ globalThis.caches={default:{
+  match:async key=>cache.get(key)?.clone(),
+  put:async(key,response)=>{cache.set(key,response);},
+ }};
+ try{
+  for(const cookie of [user.tokenCookie,'',user.tokenCookie]){
+   const result=await handle(f.req(path,cookie));
+   assert.equal(result.status,cookie?200:401);
+   assert.equal(result.headers.get('Cache-Control'),'private, no-store');
+   if(cookie)assert.deepEqual(await result.json(),{mentions:{}});
+  }
+  assert.equal(reads-before,1);
+  assert.equal(cache.size,1);
+ }finally{
+  globalThis.caches=saved;
+  fixture.map.delete(key);
+ }
+});

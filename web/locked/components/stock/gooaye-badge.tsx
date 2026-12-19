@@ -1,8 +1,7 @@
 'use client';
 
 import {useEffect,useState} from 'react';
-import {readApiJson} from '@/lib/client-api-error';
-import type {GooayeMentions} from '@/lib/gooaye-mentions';
+import {loadGooayeMentions,type GooayeMentions} from '@/lib/gooaye-mentions';
 import './gooaye-badge.css';
 
 const stanceClass = {'看多':'bullish','看空':'bearish','中立':'neutral'} as const;
@@ -11,19 +10,18 @@ export function GooayeBadge({symbol}:{symbol:string}) {
   const [data,setData] = useState<GooayeMentions|null>(null);
 
   useEffect(() => {
-    if (!/^[0-9]{4}$/.test(symbol)) return;
-    const controller = new AbortController();
-    const query = new URLSearchParams({screen:'gooaye',gooayeSymbol:symbol});
-    void fetch('/api/today-dashboard?' + query,{signal:controller.signal,cache:'no-store'})
-      .then(readApiJson).then(value => {
-        if (!controller.signal.aborted && value.symbol === symbol && Array.isArray(value.mentions) && value.latestEpisode) {
-          setData(value);
-        }
-      }).catch(() => {});
-    return () => controller.abort();
+    let active = true;
+    void loadGooayeMentions(symbol).then(value => {
+      if (active) setData(value);
+    }).catch(() => {});
+    return () => { active = false; };
   }, [symbol]);
 
-  if (data?.symbol !== symbol || !data.latestEpisode || !data.mentions.length) return null;
+  return data?.symbol === symbol ? <GooayeHistory data={data}/> : null;
+}
+
+export function GooayeHistory({data}:{data:GooayeMentions}) {
+  if (!data.latestEpisode || !data.mentions.length) return null;
   const {mentions,latestEpisode} = data;
   const latest = mentions[0];
 
@@ -32,11 +30,11 @@ export function GooayeBadge({symbol}:{symbol:string}) {
       <span className={`gooaye-stance ${stanceClass[latest.stance]}`}>
         股癌 {latest.episode} {latest.stance} · <time dateTime={latest.date}>{latest.date.slice(5).replace('-','/')}</time>
       </span>
-      <span className="gooaye-count">共提及 {mentions.length} 次</span>
+      {mentions.length > 1 && <span className="gooaye-count">共提及 {mentions.length} 次</span>}
     </summary>
     <div className="panel gooaye-history">
       <ul className="stock-story-list">
-        {mentions.map(row => <li key={`${row.episode}-${row.date}`}>
+        {mentions.map((row,index) => <li key={`${row.episode}-${row.date}-${index}`}>
           <div className="stock-story-meta">
             <strong>{row.episode}</strong>
             <time dateTime={row.date}>{row.date}</time>

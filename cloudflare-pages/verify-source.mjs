@@ -10,6 +10,26 @@ try{
  await check('API mode',async()=>{const r=await read('/api/mode');if(r.status!==200||JSON.parse(r.text).mode!=='unlocked')throw Error('SOURCE_MODE_FAILED');return {status:r.status};});
  await check('R2 institutional index',async()=>{const r=await read('/api/today-dashboard?meta=1&refresh=1');let j;try{j=JSON.parse(r.text);}catch{throw Error('R2_META_HTTP_'+r.status);}if(r.status!==200||!j.generationId)throw Error('R2_META_'+(j.errorCode||r.status));return {status:r.status,generationId:j.generationId,tradeDate:j.tradeDate,totalShards:j.totalShards};});
  await check('R2 market heatmap',async()=>{const r=await read('/api/market-heatmap?refresh=1'),j=JSON.parse(r.text),d=j.data||j,stocks=d.stocks;if(r.status!==200||!Array.isArray(stocks)||!stocks.length||d.nasMarket?.verified!==true)throw Error('R2_MARKET_NOT_VERIFIED:'+String(j.errorCode||r.status));return {status:r.status,generationId:d.generationId,stocks:stocks.length,twse:stocks.filter(s=>s.market==='TWSE').length,tpex:stocks.filter(s=>s.market==='TPEx').length};});
+ // This optional publication can lag the daily feed. Log only episode metadata
+ // and visible counts, never quote text. Stances and counts change over time.
+ try {
+  const stream=await read('/api/today-dashboard?screen=gooaye-mentions');
+  const publication=JSON.parse(stream.text);
+  const symbols=['2377','2330','2383','9933'];
+  if(stream.status===200 && publication?.mentions && publication.latestEpisode){
+   const samples={};
+   for(const symbol of symbols){
+    const rows=publication.mentions[symbol]??[];
+    const response=await read('/api/today-dashboard?screen=gooaye&gooayeSymbol='+symbol);
+    const result=JSON.parse(response.text);
+    if(response.status!==200 || result.symbol!==symbol || !Array.isArray(result.mentions))throw Error('INVALID_SYMBOL_RESPONSE');
+    samples[symbol]={published:rows.length,examples:rows.filter(row=>row?.stance==='舉例').length,
+     visible:result.mentions.length,latest:result.mentions[0]?.stance??null};
+   }
+   report.gooaye={status:stream.status,episode:publication.latestEpisode.episode,samples};
+  }else report.gooaye={status:stream.status,publicationAvailable:false};
+ } catch {report.gooaye={publicationAvailable:false};}
+ console.log(JSON.stringify({gooaye:report.gooaye}));
  await check('earnings calls publication route',async()=>{
   const r=await read('/api/today-dashboard?screen=earnings-calls'),j=JSON.parse(r.text);
   if(r.status===404&&j.errorCode==='NEWS_NOT_AVAILABLE')return {status:404,publicationAvailable:false};

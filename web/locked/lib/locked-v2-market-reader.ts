@@ -1,5 +1,5 @@
 import {isNewsScreen,publishedNewsResponse} from './nas-institutional-reader';
-import {getGooayeMentions} from './gooaye-mentions';
+import {getGooayeMentions} from './gooaye-reader';
 import {isStockSymbol} from './catalog';
 import {readDirectR2} from './locked-r2-reader';
 import {readerTransportHeaders} from './market-reader-transport';

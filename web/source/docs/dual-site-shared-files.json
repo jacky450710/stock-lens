@@ -165,6 +165,7 @@
     "lib/finmind-fundamentals-normalization.ts",
     "lib/flow-analysis.ts",
     "lib/gooaye-mentions.ts",
+    "lib/gooaye-reader.ts",
     "lib/flow-presentation.ts",
     "lib/fugle-60m.ts",
     "lib/fugle-otc.ts",

@@ -2,7 +2,7 @@ import {modeResponse} from '../lib/mode-response';
 import {readSnapshot} from './public-snapshot';
 import {isPublicAsset,secureResponse} from './response-policy';
 import {isNewsScreen,publishedNewsResponse} from '../lib/nas-institutional-reader';
-import {getGooayeMentions} from '../lib/gooaye-mentions';
+import {getGooayeMentions} from '../lib/gooaye-reader';
 import {smartScreenRead} from '../lib/smart-screen-source';
 import {analyticsReaderOptions} from '../lib/dashboard-reader-options';
 import {readCachedTodayMarketSummary} from '../lib/screen-market-source';

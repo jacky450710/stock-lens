@@ -1,6 +1,7 @@
 .gooaye-badge {
   margin-block: 8px 12px;
   color: var(--mm-text);
+  font-variant-numeric: tabular-nums;
   font-size: .875rem;
   line-height: 1.55;
   overflow-wrap: anywhere;
@@ -18,12 +19,12 @@
   padding: 2px 8px;
   border-radius: 999px;
   color: var(--gooaye-tone);
-  background: color-mix(in srgb, var(--gooaye-tone) 13%, var(--mm-card));
+  background: color-mix(in srgb, var(--gooaye-tone) 20%, var(--mm-card));
   font-weight: 650;
 }
 
-.gooaye-stance.bullish { --gooaye-tone: var(--mm-mint); }
-.gooaye-stance.bearish { --gooaye-tone: var(--mm-coral); }
+.gooaye-stance.bullish { --gooaye-tone: var(--mm-coral); }
+.gooaye-stance.bearish { --gooaye-tone: var(--mm-mint); }
 .gooaye-stance.neutral { --gooaye-tone: var(--mm-secondary); }
 
 .gooaye-count {

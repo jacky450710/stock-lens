@@ -8,7 +8,7 @@ import {officialCompanyProfile} from './official-market-fundamentals';
 import {readStockEtfEvidence} from './decision-etf';
 import {smartScreenRead} from './smart-screen-source';
 import {analyticsReaderOptions} from './dashboard-reader-options';
-import {getGooayeMentions} from './gooaye-mentions';
+import {getGooayeMentions} from './gooaye-reader';
 import {dashboardBatch,dashboardGeneration,dashboardRoots} from './nas-dashboard-source';
 import {readCachedTodayMarketSummary} from './screen-market-source';
 import {readNasMarketSnapshot,readNasStockPublication} from './nas-market-snapshot';

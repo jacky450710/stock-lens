@@ -54,6 +54,32 @@ await test('unexpected Source asset failures retain security headers and stay pr
  assertPolicy(head,privatePolicy);
  assert.equal(await head.text(),'');
 });
+await test('Gooaye snapshot streams published bytes through a single object cache',async()=>{
+ const original=globalThis.caches,objects=new Map();
+ const body='{"mentions": {}}\n';
+ let reads=0;
+ globalThis.caches={default:{
+  match:async key=>objects.get(key)?.clone(),
+  put:async(key,r)=>{objects.set(key,r);},
+ }};
+ const env={...bindings,R2_ACCESS_KEY_ID:'fixture-access',R2_SECRET_ACCESS_KEY:'fixture-not-real-secret'};
+ const savedFetch=globalThis.fetch;
+ globalThis.fetch=async input=>{
+  const url=new URL(String(input));
+  assert.equal(url.pathname,'/stock-lens-private/gooaye-mentions.json');
+  reads++;
+  return new Response(body,{headers:{'Content-Length':String(body.length)}});
+ };
+ try{
+  for(let i=0;i<2;i++){
+   const response=await handle('/api/today-dashboard?screen=gooaye-mentions',env);
+   assert.equal(response.status,200);
+   assertPolicy(response,publicPolicy);
+   assert.equal(await response.text(),body);
+  }
+  assert.equal(reads,1);
+ }finally{globalThis.caches=original;globalThis.fetch=savedFetch;}
+});
 await test('Source Edge Cache keys retain queries and cannot bypass admission, credential checks or refresh',async()=>{
  const saved=globalThis.caches,entries=new Map(),writes=[];
  let matches=0;

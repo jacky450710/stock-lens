@@ -17,7 +17,7 @@ type Manifest={generationId:string;targetTradeDate:string;quality:{dailyMarketPu
 export class NasReaderError extends Error {
  constructor(public code:string,public path:string,public httpStatus:number|null=null,public attempts:NasReadAttempt[]=[]){super(code);this.name='NasReaderError';}
 }
-const newsObjects={news:'news_latest.json',briefing:'briefing_latest.json','earnings-calls':'earnings_calls_latest.json','youtube-analysis':'youtube_analysis_latest.json'} as const;
+const newsObjects={news:'news_latest.json',briefing:'briefing_latest.json','earnings-calls':'earnings_calls_latest.json','youtube-analysis':'youtube_analysis_latest.json','gooaye-mentions':'gooaye-mentions.json'} as const;
 export function isNewsScreen(screen:string):screen is keyof typeof newsObjects {
  return Object.prototype.hasOwnProperty.call(newsObjects,screen);
 }
@@ -120,7 +120,7 @@ async function consumeObject(path:string,response:Response,options:ObjectReadOpt
 export function createNasObjectReader(config:{account:string;bucket:string;accessKey:string;secretKey:string},transport:typeof fetch=fetch,options:ObjectReadOptions&{timeoutMs?:number;listManifests?:boolean;cacheAlias?:boolean}={}){
  if(!/^[a-f0-9]{32}$/.test(config.account)||!/^[a-z0-9-]{3,63}$/.test(config.bucket))throw Error('NAS_R2_CONFIG_INVALID');
  return async(path:string)=>{
-  if(options.listManifests?path!=='':path!=='gooaye-mentions.json'&&!safePath(path))throw new NasReaderError('R2_PATH_INVALID','');
+  if(options.listManifests?path!=='':!safePath(path))throw new NasReaderError('R2_PATH_INVALID','');
   const env=marketReaderEnvironment(),binding=env.STOCK_LENS_R2 as any,head=options.method==='HEAD';
   const edge=head||options.selectBody||options.listManifests?undefined:
    edgeObject(path,config,env.STOCK_LENS_MODE,options.cacheAlias===true);

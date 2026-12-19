@@ -8,6 +8,13 @@ const bundle = await build({
  stdin: {contents: `
   import {createElement} from 'react';
   import {renderToStaticMarkup} from 'react-dom/server';
+  import {GooayeHistory} from './components/stock/gooaye-badge';
+  import {mentionsForSymbol} from './lib/gooaye-mentions';
+  export {loadGooayeMentions} from './lib/gooaye-mentions';
+  export function renderGooaye(publication,symbol,date) {
+   const data=mentionsForSymbol(publication,symbol,date);
+   return renderToStaticMarkup(createElement(GooayeHistory,{data}));
+  }
   import RootLayout from './app/layout';
   import {premiumThemeBootstrap} from './preview/premium-theme-policy';
   export {retireBrowserCaches} from './lib/browser-preferences';
@@ -261,4 +268,55 @@ test('only preferences persist and retired records are removed without reading o
   if(original)Object.defineProperty(globalThis,'window',original);
   else delete globalThis.window;
  }
+});
+
+test('Gooaye filters before counting, orders by date and renders only substantiated mentions',async()=>{
+ const {renderGooaye}=mod.exports;
+ const latestEpisode={date:'2026-12-05',episode:'EP720'};
+ const entry={...latestEpisode,reason:'<b>reason</b>',quote:'quote',name:'微星',stance:'看多'};
+ const example={...entry,stance:'舉例',name:'台光電'};
+ const neutral={...entry,name:'台積電',stance:'中立'};
+ const publication={latestEpisode,mentions:{
+  '2377':[entry],
+  '2330':[{...neutral,date:'2026-09-06',episode:'EP690'},example,neutral,
+          {...neutral,date:'2026-09-05',episode:'EP689'},{...neutral,date:'2026-12-06'},null],
+  '2383':[example],
+  '2317':[{...entry,name:'鴻海',stance:'看空'}],
+ }};
+ const render=symbol=>renderGooaye(publication,symbol,latestEpisode.date);
+ const msi=render('2377');
+ assert.match(msi,/gooaye-stance bullish.*股癌 EP720 看多.*12\/05/);
+ assert.doesNotMatch(msi,/共提及|<b>reason/);
+ assert.match(msi,/&lt;b&gt;reason&lt;\/b&gt;/);
+ assert.match(msi,/「quote」/);
+ const tsmc=render('2330');
+ assert.match(tsmc,/gooaye-stance neutral.*共提及 2 次/);
+ assert.ok(tsmc.indexOf('<strong>EP720')<tsmc.indexOf('<strong>EP690'));
+ assert.doesNotMatch(tsmc,/舉例|EP689|2026-12-06/);
+ assert.match(tsmc,/最新一集 EP720（2026-12-05）。/);
+ assert.equal(render('2383'),'');
+ assert.equal(render('9933'),'');
+ assert.match(render('2317'),/gooaye-stance bearish/);
+ for(const malformed of [null,{},[],{...publication,latestEpisode:null},{latestEpisode,mentions:{2377:[null,{}]}}]){
+  assert.equal(renderGooaye(malformed,'2377',latestEpisode.date),'');
+ }
+ const {readFile}=await import('node:fs/promises');
+ const css=await readFile('components/stock/gooaye-badge.css','utf8');
+ assert.match(css,/\.bullish .*--mm-coral/);
+ assert.match(css,/\.bearish .*--mm-mint/);
+ assert.match(css,/\.neutral .*--mm-secondary/);
+});
+
+test('Gooaye read tolerates missing, timed out and invalid JSON, then shares one successful read',async t=>{
+ const {loadGooayeMentions}=mod.exports;
+ const requests=t.mock.method(globalThis,'fetch',async()=>new Response('bad json',{headers:{'Content-Type':'application/json'}}));
+ assert.equal(await loadGooayeMentions('2377'),null);
+ requests.mock.mockImplementation(async()=>Response.json({},{status:404}));
+ assert.equal(await loadGooayeMentions('2377'),null);
+ requests.mock.mockImplementation(async()=>{throw new DOMException('timeout','TimeoutError');});
+ assert.equal(await loadGooayeMentions('2377'),null);
+ requests.mock.mockImplementation(async()=>Response.json({latestEpisode:{episode:'EP720',date:'2026-12-05'},mentions:{}}));
+ await Promise.all([loadGooayeMentions('2377'),loadGooayeMentions('2330')]);
+ await loadGooayeMentions('9933');
+ assert.equal(requests.mock.callCount(),4);
 });
