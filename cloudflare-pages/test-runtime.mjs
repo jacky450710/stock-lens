@@ -43,6 +43,17 @@ await test('Source page, asset and refusal responses receive security headers; n
   assert.equal(r.status,405);assertPolicy(r,privatePolicy);
  }
 });
+await test('unexpected Source asset failures retain security headers and stay private',async()=>{
+ const env={...bindings,ASSETS:{async fetch(){throw Error('fixture upstream failure');}}};
+ const response=await handle('/assets/app-test.js',env);
+ assert.equal(response.status,503);
+ assertPolicy(response,privatePolicy);
+ assert.deepEqual(await response.json(),{errorCode:'SOURCE_READ_UNAVAILABLE'});
+ const head=await handle('/assets/app-test.js',env,'HEAD');
+ assert.equal(head.status,503);
+ assertPolicy(head,privatePolicy);
+ assert.equal(await head.text(),'');
+});
 await test('Source Edge Cache keys retain queries and cannot bypass admission, credential checks or refresh',async()=>{
  const saved=globalThis.caches,entries=new Map(),writes=[];
  let matches=0;

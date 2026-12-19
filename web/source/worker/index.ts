@@ -35,7 +35,13 @@ const worker={
     const readiness=sourceRuntimeReadiness(hosting.project_id,typeof bindings.ASSETS?.fetch==='function');
     if(url.pathname==='/api/runtime-status'){const payload={contract:SOURCE_PAGES_CONTRACT,revision:SOURCE_PAGES_REVISION,...readiness};return secureResponse(request,new Response(request.method==='HEAD'?null:JSON.stringify(payload),{status:readiness.ready?200:503,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Stock-Lens-Revision':SOURCE_PAGES_REVISION}}));}
     if(!readiness.ready)return secureResponse(request,denied());
-    return readSnapshot(request,url,ctx,()=>dispatch(request,url,bindings,ctx));
+    try {
+      return await readSnapshot(request,url,ctx,()=>dispatch(request,url,bindings,ctx));
+    } catch {
+      // Keep unexpected upstream failures inside the response policy.
+      const failure = jsonUtf8({errorCode:'SOURCE_READ_UNAVAILABLE'},{status:503});
+      return secureResponse(request,request.method==='HEAD'?new Response(null,failure):failure);
+    }
    });
   },
 };
