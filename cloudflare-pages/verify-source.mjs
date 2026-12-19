@@ -10,6 +10,27 @@ try{
  await check('API mode',async()=>{const r=await read('/api/mode');if(r.status!==200||JSON.parse(r.text).mode!=='unlocked')throw Error('SOURCE_MODE_FAILED');return {status:r.status};});
  await check('R2 institutional index',async()=>{const r=await read('/api/today-dashboard?meta=1&refresh=1');let j;try{j=JSON.parse(r.text);}catch{throw Error('R2_META_HTTP_'+r.status);}if(r.status!==200||!j.generationId)throw Error('R2_META_'+(j.errorCode||r.status));return {status:r.status,generationId:j.generationId,tradeDate:j.tradeDate,totalShards:j.totalShards};});
  await check('R2 market heatmap',async()=>{const r=await read('/api/market-heatmap?refresh=1'),j=JSON.parse(r.text),d=j.data||j,stocks=d.stocks;if(r.status!==200||!Array.isArray(stocks)||!stocks.length||d.nasMarket?.verified!==true)throw Error('R2_MARKET_NOT_VERIFIED:'+String(j.errorCode||r.status));return {status:r.status,generationId:d.generationId,stocks:stocks.length,twse:stocks.filter(s=>s.market==='TWSE').length,tpex:stocks.filter(s=>s.market==='TPEx').length};});
+ // Read the same three public GETs as the stock page. Optional upstream
+ // coverage is reported separately from the deployment checks, without bodies.
+ const stock3037={};
+ for(const [name,query] of Object.entries({history:'history=1&adjusted=1',institutional:'secondary=1&dataset=institutional',etf:'secondary=1&dataset=etf'})){
+  try{
+   const r=await read('/api/stock?id=3037&'+query);
+   const data=JSON.parse(r.text),margin=data.marginEstimate;
+   const item=stock3037[name]={status:r.status,code:data.errorCode};
+   if(r.status!==200||(data.id??data.symbol)!=='3037')continue;
+   if(name==='history')Object.assign(item,{raw:data.raw?.length,through:data.latestDataDate,adjusted:data.adjusted?.length??0,
+    adjustedThrough:data.adjustedLatestDataDate,reason:data.adjustmentReason,statusText:data.adjustmentStatus});
+   if(name==='institutional')Object.assign(item,{date:data.institutionalDataDate,availability:data.marginAvailability,
+    marginDate:margin?.tradeDate,history:margin?.history?.length,balance:margin?.marginBalance,cost:margin?.estMarginCost,
+    rate:margin?.estMaintenance,readError:data.providerStatus?.institutional?.r2?.errorCode});
+   if(name==='etf')Object.assign(item,{basis:data.etfHoldingCoverage?.comparisonStatus,pairs:data.etfHoldingCoverage?.validatedPairs,eligible:data.etfHoldingCoverage?.eligiblePairs,
+    matches:data.etfHoldingCoverage?.matchingFunds,comparison:data.etfDecisionFlow?.funds?.length??0,
+    holdings:data.etfHoldings?.length,issuerDate:data.etfHoldingCoverage?.date});
+  }catch{stock3037[name]={available:false};}
+ }
+ report.stock3037=stock3037;
+ console.log(JSON.stringify({stock3037}));
  // This optional publication can lag the daily feed. Log only episode metadata
  // and visible counts, never quote text. Stances and counts change over time.
  try {

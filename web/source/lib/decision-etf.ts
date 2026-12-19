@@ -37,12 +37,18 @@ export function decisionEtfFromHoldings(data:any,symbol:string,marketDate:string
 /** Keep verified period comparisons when available, otherwise read one current
  * issuer disclosure and report a holding without inferring a holding change. */
 export async function readStockEtfEvidence(symbol:string,market:'上市'|'上櫃',date:string){
- const comparison=await readDecisionEtf(symbol,date).catch(()=>null);
+ const storage=await readEtf('passive',undefined,symbol,undefined,false,{readOnly:true}).catch(()=>undefined);
+ const comparison=storage?decisionEtfFromHoldings(storage,symbol,date):null;
  if(comparison?.funds.length)return {etfDecisionFlow:comparison};
  const fund=market==='上市'?{kind:'passive',code:'0050'}:{kind:'active',code:'00981A'};
- const report=await officialEtfRead(fund.kind,fund.code,false,true),current=report.current;
+ const coverage={comparisonStatus:storage===undefined?'unavailable':storage===null?'no-universe':
+  storage.coverage.validatedPairs===0?'no-pair':storage.coverage.total===0?'not-eligible':
+  storage.resonance?.funds.length?'not-comparable':'not-held',
+  validatedPairs:storage?.coverage.validatedPairs??null,eligiblePairs:storage?.coverage.total??null,
+  matchingFunds:storage?.resonance?.funds.length??null};
+ const report=await officialEtfRead(fund.kind,fund.code,false,true).catch(()=>null),current=report?.current;
  const row=current?.rows.find((r:any)=>r.id===symbol);
- if(!current)throw Error('ETF_HOLDINGS_SOURCE_UNAVAILABLE');
+ if(!current)return {etfDecisionFlow:comparison,etfHoldings:[],etfHoldingCoverage:coverage};
  const holding=row?{etfCode:fund.code,etfName:report.fund.etfName,date:current.dataDate,shares:row.shares,weight:row.weight,source:current.source}:null;
- return {etfDecisionFlow:comparison,etfHoldings:holding?[holding]:[],etfHoldingCoverage:{etfCode:fund.code,date:current.dataDate}};
+ return {etfDecisionFlow:comparison,etfHoldings:holding?[holding]:[],etfHoldingCoverage:{...coverage,etfCode:fund.code,date:current.dataDate}};
 }

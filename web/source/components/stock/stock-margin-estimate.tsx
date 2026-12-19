@@ -7,13 +7,18 @@ const warning=130,caution=140;
 const percent=(value:number|null|undefined)=>value==null?'—':value.toFixed(1)+'%';
 const cost=(value:number|null|undefined)=>value==null?'—':value.toLocaleString('zh-TW',{minimumFractionDigits:2,maximumFractionDigits:2})+' 元';
 
-export function StockMarginEstimateCard({data,market}:{data?:StockMarginEstimate;market?:string}){
+export function StockMarginEstimateCard({data,market,availability}:{availability?:string;data?:StockMarginEstimate;market?:string}){
  const [selected,setSelected]=useState<string|null>(null);
  const rows=data?.history??[],values=rows.flatMap(row=>row[2]===null?[]:[row[2]]);
  const unavailable=rows.flatMap(([date,,rate])=>rate===null?[date.slice(5).replace('-','/')]:[]);
  const active=Math.max(0,rows.findIndex(row=>row[0]===(selected??data?.tradeDate)));
  const focus=rows[active];
  const risk=data?.estMaintenance??null;
+ const missing=!data?(availability==='missing'?'尚缺個股融資餘額與進出歷史。':
+  availability==='invalid'?'融資歷史與最新資料未通過一致性檢查。':
+  availability==='unavailable'?'暫時無法讀取個股融資歷史。':'正在讀取個股融資資料…'):
+  data.marginBalance===0?'當日融資餘額為零，無須推估。':
+  risk===null||data.estMarginCost==null?'缺少有效收盤價或融資進出資料，無法推估。':null;
  const label=risk===null?null:risk<warning?'追繳警戒':risk<caution?'偏低':null;
  const width=340,left=43,right=326,top=13,bottom=126;
  const max=Math.max(135,...values),min=Math.min(125,...values),space=Math.max(5,(max-min)*.09);
@@ -28,12 +33,13 @@ export function StockMarginEstimateCard({data,market}:{data?:StockMarginEstimate
  }
 
  return <ChartFrame title="融資維持率（推估）" date={data?.tradeDate} className="stock-margin">
-  <div className="stock-margin-metrics">
+  {missing&&<p role="status" className="stock-margin-note">{missing}</p>}
+  {(!missing||values.length>0)&&<div className="stock-margin-metrics">
    <div><span>最新維持率</span><strong data-risk={label==='追繳警戒'?'danger':label?'caution':undefined}>{percent(risk)}</strong>
     {label&&<small data-risk={label==='追繳警戒'?'danger':'caution'}>{label}</small>}</div>
    <div><span>推估融資成本</span><strong>{cost(data?.estMarginCost)}</strong></div>
    <div><span>預設融資成數</span><strong>{loan===null?'—':Math.round(100*loan)+'%'}</strong></div>
-  </div>
+  </div>}
   {values.length>0&&<>
    <svg className="stock-margin-plot" viewBox={`0 0 ${width} 151`} tabIndex={0} role="group" aria-label="近 30 日推估融資維持率，滑動或用左右鍵查價"
     onPointerDown={event=>{event.currentTarget.setPointerCapture(event.pointerId);locate(event);}}
@@ -58,6 +64,6 @@ export function StockMarginEstimateCard({data,market}:{data?:StockMarginEstimate
    </div>}
    {unavailable.length>0&&<p className="stock-margin-note">無可用推估 · {unavailable.join('、')}</p>}
   </>}
-  <p className="stock-margin-note">依近期融資進出與預設成數推估</p>
+  {!!values.length&&<p className="stock-margin-note">依近期融資進出與預設成數推估</p>}
  </ChartFrame>;
 }

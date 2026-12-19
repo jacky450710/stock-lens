@@ -20,3 +20,12 @@ export function stockChartView(source:any,history:any,timeframe:Timeframe,mode:'
  const bars=adjusted?.adjusted||raw,revision=adjusted?.revision||'raw';
  return {...chartView(bars,source.id,timeframe,mode,revision),adjustmentVersion:revision,priceBasis:{mode,source:bars[0]?.source||null,from:bars[0].date,through:bars.at(-1).date,recordCount:bars.length,revision,completeness:adjusted?.validation.complete===false?'partial':mode==='raw'?'coverage-unverified':'complete'},...(adjusted?{resolvedAdjustedData:{value:adjusted,validation:adjusted.validation}}:{})};
 }
+
+/** Keep the strict adjusted reader separate from the UI's explicitly labelled fallback. */
+export function stockDisplayView(source:any,history:any,timeframe:Timeframe,requested:'raw'|'adjusted'){
+ if(requested==='adjusted'){
+  const chart=stockChartView(source,history,timeframe,'adjusted');
+  if(chart&&chart.priceBasis.through===source.bars?.at(-1)?.date)return chart;
+ }
+ return stockChartView(source,history,timeframe,'raw');
+}

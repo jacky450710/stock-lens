@@ -21,12 +21,21 @@ export function SevenSteps({data}:{data:any}){
 }
 export function StockEtfEvidence({data,holdings=[],coverage}:any){
  const value=data?.value,verified=!!data?.present&&value?.validation?.valid===true;
- const funds=verified?etfVisibleRows(value?.funds||[]):[],all=verified?value.funds||[]:[];
+ const all=verified&&Array.isArray(value?.funds)?value.funds.filter(Boolean):[],funds=etfVisibleRows(all);
+ holdings=Array.isArray(holdings)?holdings.filter(Boolean):[];
+ if(!funds.length&&!holdings.length){
+  const message=all.length?'本期持股數量未變動。':
+   coverage?.date&&coverage?.etfCode?coverage.etfCode+' '+coverage.date+' 公告未列此股。':
+   coverage?.validatedPairs===0?'尚缺兩期完整持股資料。':
+   coverage?.eligiblePairs>0&&coverage?.matchingFunds===0?'本期可比較的 ETF 未列此股。':
+   '暫無可核對的兩期持股資料。';
+  return <p className="dataset-date"><strong>ETF 個股動向與共振</strong> · {message}</p>;
+ }
  const resonance=(side:number)=>funds.some((f:any)=>f.kind==='active'&&Math.sign(f.sharesDelta)===side)&&funds.some((f:any)=>f.kind==='passive'&&Math.sign(f.sharesDelta)===side);
  return <section className="panel stock-etf-evidence"><div className="panel-head"><h2>ETF 個股動向與共振</h2><span>{value?.currentDate||'完整比較待補'}</span></div><div className="pad">
  {holdings.map((h:any)=><article className="etf-stock-change" key={h.etfCode}><div><b>{h.etfCode} {h.etfName}</b><span>{h.date} 持股</span></div><strong>{formatEtfQuantity(h.shares,value?.symbol)}</strong><small>{Number.isFinite(h.weight)?h.weight+'% 權重':''}</small></article>)}
  {resonance(1)&&<p>主動 + 被動 ETF 同步加碼</p>}{resonance(-1)&&<p>主動 + 被動 ETF 同步減碼</p>}
  {funds.map((f:any)=><article className="etf-stock-change" key={f.etfCode}><div><b>{f.etfCode} {f.etfName||''}</b><span>{f.kind==='active'?'主動式':'被動式'} · {f.sharesDelta>0?'加碼方向':'減碼方向'}</span></div><strong className={f.sharesDelta>0?'etf-add':'etf-reduce'}>{formatEtfQuantity(f.sharesDelta,value.symbol,true)}</strong><small>{f.previousDate} → {f.currentDate}{f.stale?' · 最近有效資料':''}</small><details><summary>其他持股資訊</summary><p>權重變化 {typeof f.weightDelta==='number'?f.weightDelta.toLocaleString('zh-TW',{maximumFractionDigits:3})+' 個百分點':'待確認'}</p><p>{f.adjustmentStatus==='adjusted'?'公司行動已校正':f.adjustmentStatus==='unverified'?'持股股數變化；公司行動仍待確認':'持股比較已驗證'}</p></details></article>)}
- {!funds.length&&<p>{all.length?'本比較期間沒有可驗證的持股數量變化。':holdings.length?'目前有單期持股，漲減碼比較需前一期資料。':coverage?coverage.etfCode+' '+coverage.date+' 公告未列此股。':'完整持股比較資料不足，暫不計算。'}</p>}
+ {!funds.length&&<p>目前僅有單期持股，暫無可比較的增減。</p>}
  </div><EtfObservationNotice/></section>
 }

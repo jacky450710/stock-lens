@@ -1,5 +1,5 @@
 import {validateDataset} from './dataset-validation';
-type Bar={date:string;symbol?:string;market?:string;open:number;high:number;low:number;close:number;volume:number;source?:string};
+type Bar={date:string;symbol?:string;market?:string;open:number;high:number;low:number;close:number;volume:number;source?:string;volumeBasis?:string};
 /** Vendor adjclose evidence, not an assertion that the corporate-action ledger is complete. */
 export async function yahooAdjustedHistory(data:Record<string,unknown>,bars:Bar[],symbol:string,market:string){
  const indicators=data.indicators as {adjclose?:{adjclose?:unknown[]}[]},stamp=data.timestamp as number[],values=indicators?.adjclose?.[0]?.adjclose;
@@ -15,3 +15,23 @@ export async function yahooAdjustedHistory(data:Record<string,unknown>,bars:Bar[
  const validation=validateDataset('adjustedPrice',{adjusted,revision},{symbol,market,raw:bars.slice(start+1)});if(!validation.valid)return reject(validation.reason||'YAHOO_ADJCLOSE_INVALID');
  return {adjusted,adjustmentVersion:revision,adjustmentTrace:{source:'Yahoo Chart adjclose',rawCount:bars.length,sourceCount:values.length,acceptedCount:adjusted.length,from:adjusted[0].date,through:adjusted.at(-1)!.date,revision,reason:start>=0?'YAHOO_ADJCLOSE_PARTIAL_SUFFIX':null,eventLedgerComplete:false}};
 }
+
+/** Apply only verified, same-session vendor ratios to the canonical OHLC.
+ * Never substitute the vendor's volume for the exchange's share count. */
+export function alignYahooFactors(raw:Bar[],vendor:{bars:Bar[];adjusted:VendorAdjustedRows|null},symbol:string,market:string){
+ const prices=new Map(vendor.bars.map(b=>[b.date,b]));
+ const factors=new Map(vendor.adjusted?.map(b=>[b.date,b]));
+ const aligned=[];
+ for(let i=raw.length-1;i>=0;i--){
+  const bar=raw[i],price=prices.get(bar.date),row=factors.get(bar.date);
+  if(!row||!price||row.symbol!==symbol||row.market!==market||price.symbol!==symbol||price.market!==market||
+    Math.abs(price.close-bar.close)>.001||row.adjustmentFactor!==row.close/price.close||
+    row.adjustmentEvidence?.field!=='indicators.adjclose[0].adjclose')break;
+  const factor=row.adjustmentFactor;
+  aligned.push({...row,open:bar.open*factor,high:bar.high*factor,low:bar.low*factor,
+   close:bar.close*factor,volume:bar.volume,volumeBasis:bar.volumeBasis??'unchanged-shares',
+   source:(bar.source||'日 K')+' × Yahoo Chart 還原因子'});
+ }
+ return aligned.length?aligned.reverse():null;
+}
+type VendorAdjustedRows=NonNullable<Awaited<ReturnType<typeof yahooAdjustedHistory>>['adjusted']>;

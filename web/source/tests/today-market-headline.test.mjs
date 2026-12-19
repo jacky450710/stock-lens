@@ -8,6 +8,13 @@ const bundle = await build({
  stdin: {contents: `
   import {createElement} from 'react';
   import {renderToStaticMarkup} from 'react-dom/server';
+  import {StockMarginEstimateCard} from './components/stock/stock-margin-estimate';
+  import {StockEtfEvidence} from './components/stock/stock-research-panels';
+  export {publishedMarginEstimate} from './lib/nas-institutional-reader';
+  export {yahooAdjustedHistory,alignYahooFactors} from './lib/yahoo-adjusted-history';
+  export {stockDisplayView} from './lib/stock-chart-state';
+  export const renderMargin=props=>renderToStaticMarkup(createElement(StockMarginEstimateCard,props));
+  export const renderEtf=props=>renderToStaticMarkup(createElement(StockEtfEvidence,props));
   import {GooayeHistory} from './components/stock/gooaye-badge';
   import {mentionsForSymbol} from './lib/gooaye-mentions';
   export {loadGooayeMentions} from './lib/gooaye-mentions';
@@ -319,4 +326,59 @@ test('Gooaye read tolerates missing, timed out and invalid JSON, then shares one
  await Promise.all([loadGooayeMentions('2377'),loadGooayeMentions('2330')]);
  await loadGooayeMentions('9933');
  assert.equal(requests.mock.callCount(),4);
+});
+
+test('3037 adjusted view preserves exchange volume, falls back explicitly on unavailable or stale factors', async()=>{
+ const {alignYahooFactors,yahooAdjustedHistory,stockDisplayView}=mod.exports;
+ const id='3037',market='上市';
+ const raw=['2025-10-01','2025-10-02','2025-10-03'].map(date=>({
+  date,symbol:id,market,open:99,high:102,low:98,close:100,volume:123456,source:'NAS R2 / TWSE',
+ }));
+ const source={id,market,bars:raw};
+ const bars=raw.map(bar=>({...bar,volume:123000,source:'Yahoo Finance Chart'}));
+ const provider={timestamp:bars.map(b=>Date.parse(b.date)/1000),indicators:{adjclose:[{adjclose:[95,100,100]}]}};
+ const vendor={bars,...await yahooAdjustedHistory(provider,bars,id,market)};
+ const adjusted=alignYahooFactors(raw,vendor,id,market);
+ const view=stockDisplayView(source,{raw,adjusted},'day','adjusted');
+ assert.equal(view.priceBasis.mode,'adjusted');
+ assert.equal(view.bars[0].close,95);
+ assert.equal(view.bars[0].volume,123456);
+ assert.equal(raw[0].close,100);
+ assert.equal(alignYahooFactors(raw,vendor,'2330',market),null);
+ assert.equal(alignYahooFactors(raw,vendor,id,'上櫃'),null);
+ assert.equal(alignYahooFactors(raw.map(b=>({...b,close:101})),vendor,id,market),null);
+ for(const candidate of [null,adjusted.slice(0,-1),[{...adjusted.at(-1),adjustmentFactor:0}]]){
+  const fallback=stockDisplayView(source,{raw,adjusted:candidate},'day','adjusted');
+  assert.equal(fallback.priceBasis.mode,'raw');
+  assert.equal(fallback.bars.length,3);
+  assert.equal(fallback.bars[0].close,100);
+ }
+});
+
+test('3037 margin accepts a short verified history, distinguishes missing, mismatched and zero balance',()=>{
+ const {publishedMarginEstimate,renderMargin}=mod.exports;
+ const calendar=['2025-10-01','2025-10-02'],tradeDate=calendar.at(-1);
+ const estimate={tradeDate,estMaintenance:166.7,estMarginCost:100,marginBalance:10,loanRatio:0.6,history:[[tradeDate,100,166.7]]};
+ const data=publishedMarginEstimate(estimate,'TWSE',calendar);
+ assert.deepEqual(data,estimate);
+ const html=renderMargin({data,market:'上市'});
+ assert.match(html,/166\.7%/);
+ assert.match(html,/100\.00 元/);
+ assert.equal(publishedMarginEstimate({...estimate,estMarginCost:99},'TWSE',calendar),undefined);
+ assert.equal(publishedMarginEstimate(estimate,'TPEx',calendar),undefined);
+ assert.match(renderMargin({availability:'missing'}),/融資餘額與進出歷史/);
+ assert.match(renderMargin({availability:'invalid'}),/一致性檢查/);
+ const zero={...estimate,estMarginCost:null,estMaintenance:null,marginBalance:0,history:[[tradeDate,null,null]]};
+ assert.match(renderMargin({data:publishedMarginEstimate(zero,'TWSE',calendar)}),/融資餘額為零/);
+});
+
+test('3037 ETF panel distinguishes no pair, single disclosure and verified movement',()=>{
+ const {renderEtf}=mod.exports;
+ const empty=renderEtf({holdings:null,coverage:{validatedPairs:0}});
+ assert.match(empty,/尚缺兩期完整持股資料/);
+ assert.doesNotMatch(empty,/<section|etf-stock-change|完整持股比較資料不足/);
+ assert.match(renderEtf({holdings:[{etfCode:'0050',date:'2025-10-01',shares:3000}]}),/單期持股/);
+ const fund={etfCode:'0050',kind:'passive',sharesDelta:5000,comparable:true,previousDate:'2025-10-01',currentDate:'2025-10-02'};
+ const data={present:true,value:{symbol:'3037',validation:{valid:true},funds:[fund]}};
+ assert.match(renderEtf({data}),/加碼方向/);
 });
