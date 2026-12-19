@@ -24,10 +24,17 @@ const scenarioLabels:Record<GrowthScenario,string>={conservative:'保守',base:'
 const groupLabels={momentum:'系統動能推估',preset:'10% / 20% / 30%'} as const;
 
 function Step({number,title,children}:{number:number;title:string;children:ReactNode}){
- return <section className="growth-step" data-step={number}><h3><span>{number}</span>{title}</h3>{children}</section>;
+ return <section className="growth-step" data-step={number}>
+  <h3 className="growth-step-title"><span>{number}</span>{title}</h3>
+  {children}
+ </section>;
 }
 function Metric({label,value,detail}:{label:string;value:ReactNode;detail?:ReactNode}){
- return <div><dt>{label}</dt><dd>{value}</dd>{detail&&<small>{detail}</small>}</div>;
+ return <div className="fund-kpi">
+  <dt className="fund-kpi-label">{label}</dt>
+  <dd className="forecast-kpi-value"><strong>{value}</strong></dd>
+  {detail&&<dd className="fund-kpi-note">{detail}</dd>}
+ </div>;
 }
 
 export function StockProfitForecast({symbol,market,active,requestScope,pb,quotes,flows,bars,report,revenue,capital,shares,cashFlow,daily}:Props){
@@ -71,7 +78,7 @@ export function StockProfitForecast({symbol,market,active,requestScope,pb,quotes
   <Step number={0} title="營收與 PE 快篩">
    {redLight&&<p className="growth-alert" data-alert="red">🚨 累計營收負成長，留意基本面轉弱。</p>}
    {peWarning&&<p className="growth-alert" data-alert="amber">⚠️ PE 估值易失真，建議搭配淨值比（PB）觀察</p>}
-   <dl className="fund-forecast-metrics">
+   <dl className="fund-kpis fund-forecast-metrics">
     <Metric label="最新單月 YoY" value={<span className={tone(latest?.yoy)}>{pct(latest?.yoy)}</span>} detail={latest?.month}/>
     <Metric label="年度累計 YoY" value={<span className={tone(cumulativeYoY)}>{pct(cumulativeYoY)}</span>} detail={latest&&[latest.month,cumulativeYoYApproximate?'依公告 YoY 回推':''].filter(Boolean).join(' · ')}/>
     <Metric label="淨值比 PB" value={fmt(pb??calculatedPb,' 倍')} detail={calculatedPb!==null?'收盤 ÷ 財報每股淨值':null}/>
@@ -80,7 +87,7 @@ export function StockProfitForecast({symbol,market,active,requestScope,pb,quotes
   </Step>
 
   <Step number={1} title="今年底盤與明年 EPS">
-   <dl className="fund-forecast-metrics forecast-year-metrics">
+   <dl className="fund-kpis fund-forecast-metrics">
     <Metric label={year+' 預估 EPS'} value={<span className={tone(estimate?.fullYear.mid)}>{fmt(estimate?.fullYear.mid,' 元')}</span>} detail={estimate?epsRange(estimate.fullYear):null}/>
     <Metric label={year+' 推估全年營收'} value={fmt(revenueForecast.annualRevenue!==null?revenueForecast.annualRevenue/1e8:null,' 億元')}/>
     <Metric label="毛利率近兩季" value={grossRising===null?'—':grossRising?'連續走升':'未連續走升'}/>
@@ -97,9 +104,11 @@ export function StockProfitForecast({symbol,market,active,requestScope,pb,quotes
     {(Object.keys(groupLabels) as GrowthScenarioGroup[]).map(id=><button key={id} type="button"
      aria-pressed={id===group} onClick={()=>setSelectedGroup(id)}>{groupLabels[id]}</button>)}
    </div>
-   <div className="growth-scenarios" role="group" aria-label="選擇後續估值情境">
-    {scenarios.map(row=><button key={row.id} type="button" aria-pressed={row.id===scenario} onClick={()=>setScenario(row.id)}>
-     <span>{scenarioLabels[row.id]}</span><strong>{fmt(row.eps,' 元')}</strong><small>營收 {pct(row.revenueGrowth)}</small>
+   <div className="fund-kpis growth-scenarios" role="group" aria-label="選擇後續估值情境">
+    {scenarios.map(row=><button key={row.id} className="fund-kpi" type="button" aria-pressed={row.id===scenario} onClick={()=>setScenario(row.id)}>
+     <span className="fund-kpi-label">{scenarioLabels[row.id]}</span>
+     <strong className={tone(row.eps)}>{fmt(row.eps,' 元')}</strong>
+     <small className="fund-kpi-note">營收 <span className={tone(row.revenueGrowth)}>{pct(row.revenueGrowth)}</span></small>
     </button>)}
    </div>
    <p className="fund-footnote forecast-assumptions">近 6 月累計營收 YoY {pct(sixMonthYoY)}{sixMonthApproximate?'（依公告 YoY 回推）':''} · 3 年營收 CAGR {pct(cagr)}。
@@ -109,7 +118,7 @@ export function StockProfitForecast({symbol,market,active,requestScope,pb,quotes
   </Step>
 
   <Step number={2} title="Forward PE">
-   <dl className="fund-forecast-metrics">
+   <dl className="fund-kpis fund-forecast-metrics">
     <Metric label={year+' Forward PE'} value={fmt(currentPE,' 倍')}/>
     <Metric label={year+1+' Forward PE · '+scenarioLabels[scenario]} value={fmt(nextPE,' 倍')}/>
     <Metric label="最新收盤" value={fmt(close,' 元')} detail={close!=null?asOf:null}/>
@@ -118,16 +127,16 @@ export function StockProfitForecast({symbol,market,active,requestScope,pb,quotes
 
   <Step number={3} title="PEG 回推">
    {redLight?<p className="fund-footnote">累計營收負成長時暫停 PEG 回推。</p>:
-    <dl className="fund-forecast-metrics">
+    <dl className="fund-kpis fund-forecast-metrics">
      <Metric label="PEG" value={fmt(peg)} detail={pegLabel}/>
-     <Metric label="成長率 G" value={pct(pegGrowth)} detail={useCagrForPeg?'低基期改採 3 年營收 CAGR':'今年至明年預估 EPS CAGR'}/>
+     <Metric label="成長率 G" value={<span className={tone(pegGrowth)}>{pct(pegGrowth)}</span>} detail={useCagrForPeg?'低基期改採 3 年營收 CAGR':'今年至明年預估 EPS CAGR'}/>
      <Metric label="保守／中性／樂觀" value={pegValue?money(pegValue):'—'} detail="PEG 0.8／1.0／1.2"/>
     </dl>}
   </Step>
 
   <Step number={4} title="籌碼避雷">
    {distribution&&<p className="growth-alert" data-alert="red">高檔出貨訊號：建議觀望／逢高減碼</p>}
-   <dl className="fund-forecast-metrics">
+   <dl className="fund-kpis fund-forecast-metrics">
     <Metric label="5 日外資" value={<span className={tone(chips.sums?.foreign)}>{sharesToLots(chips.sums?.foreign)}</span>}/>
     <Metric label="5 日投信" value={<span className={tone(chips.sums?.trust)}>{sharesToLots(chips.sums?.trust)}</span>}/>
     <Metric label="5 日自營商" value={<span className={tone(chips.sums?.dealer)}>{sharesToLots(chips.sums?.dealer)}</span>}/>

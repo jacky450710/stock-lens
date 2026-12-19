@@ -26,6 +26,26 @@ const bundle = await build({
    const bars=[{date:'2026-12-18',open:630,high:676.5,low:589.5,close:633,volume:100000}];
    return renderToStaticMarkup(createElement(DecisionOverview,{data:{id:'3037',market:'上市',bars},variant:'detail'}));
   }
+  import {FinancialReportPanel} from './components/stock/financial-report-panel';
+  import {StockProfitForecast} from './components/stock/stock-profit-forecast';
+  import {fiscalPeriod} from './lib/financial-report';
+  import {latestCompletedDate} from './lib/data-integrity';
+  export function renderForecastAndReport() {
+   const date=latestCompletedDate(),period=fiscalPeriod(Number(date.slice(0,4))-1,4);
+   const rates={gross:32,operating:20,net:16};
+   const report={symbol:'3037',name:'欣興',market:'TWSE',period,basis:'quarter',
+    source:'https://mops.twse.com.tw',rates,comparisonPeriod:null,cumulativeEps:5.75,quarterEps:1.5,
+    epsHistory:Array.from({length:4},(_,i)=>({period:period-i,quarter:1.5,cumulative:null})),
+    rateHistory:Array.from({length:4},(_,i)=>({period:period-i,rates,changes:null}))};
+   const forecast={symbol:'3037',market:'上市',active:false,requestScope:'fixture',pb:1.85,report,shares:1e9,
+    daily:{provider:'nas-r2',canonical:true,quoteType:'official-daily',date,close:678.5},
+    revenue:[{month:date.slice(0,7),revenue:10e9,yoy:-9.5,cumRevenue:10e9,cumYoy:12.5}],
+    bars:[],flows:[],quotes:[],cashFlow:null};
+   return {
+    forecast:renderToStaticMarkup(createElement(StockProfitForecast,forecast)),
+    report:renderToStaticMarkup(createElement(FinancialReportPanel,{report,loading:false})),
+   };
+  }
   import {StockMarginEstimateCard} from './components/stock/stock-margin-estimate';
   import {StockEtfEvidence} from './components/stock/stock-research-panels';
   export {stockMarginProjection} from './lib/nas-institutional-reader';
@@ -441,4 +461,24 @@ test('decision scenarios retain derived price levels and render each trigger sep
  assert.equal((html.match(/<dt>觸發條件<\/dt><dd class="scenario-condition">/g)||[]).length,3);
  assert.equal((html.match(/<dt>觀察重點<\/dt><dd class="scenario-observation">/g)||[]).length,3);
  assert.match(html,/class="scenario-condition">收盤站穩 [^<]*676\.5/);
+});
+
+
+test('forecast steps 0–4 use the report KPI card class, including selectable scenarios',()=>{
+ const {forecast,report}=mod.exports.renderForecastAndReport();
+ const expected=[
+  ['營收與 PE 快篩',3],['今年底盤與明年 EPS',7],['Forward PE',3],['PEG 回推',3],['籌碼避雷',5],
+ ];
+ assert.equal((report.match(/class="fund-kpi"/g)||[]).length,4);
+ const steps=[...forecast.matchAll(/<section class="growth-step" data-step="(\d)">(.*?)<\/section>/gs)];
+ assert.equal(steps.length,5);
+ for(const [index,[title,count]] of expected.entries()){
+  const [,step,html]=steps[index];
+  assert.equal(Number(step),index);
+  assert.ok(html.startsWith('<h3 class="growth-step-title"><span>'+index+'</span>'+title+'</h3>'));
+  assert.equal((html.match(/class="fund-kpi"/g)||[]).length,count);
+ }
+ assert.match(forecast,/<button class="fund-kpi" type="button" aria-pressed="true"><span class="fund-kpi-label">基準/);
+ assert.match(forecast,/<strong><span class="green">-9\.50%<\/span><\/strong>/);
+ assert.match(forecast,/<strong><span class="red">\+12\.50%<\/span><\/strong>/);
 });
