@@ -1,6 +1,6 @@
 import {readStockGrowthValuation} from './stock-growth-valuation-source';
 import {isEtfSymbol} from './catalog';
-import {readNasDailyPublication,registerNasEtfs} from './nas-daily-prices';
+import {readNasDailyPublication,readNasMarginPublication,registerNasEtfs} from './nas-daily-prices';
 import {readNasFinancialStock} from './nas-financial-reports';
 import {stockFinancialReport} from './official-financial-reports';
 import {retainedOfficialValuation} from './official-market-fundamentals';
@@ -138,12 +138,19 @@ async function pagesStockSecondary(symbol:string,market:'上市'|'上櫃',reques
   fields={company:profile,industry:profile.industry,datasets:{companyProfile:dataset(profile,profile.source,profile.dataDate)}};
  }else if(requested==='institutional'){
   const value=await reconciledNasInstitutional(symbol,market);
-  if(!value)throw new MarketReaderError('STOCK_INSTITUTIONAL_NOT_PUBLISHED');
-  const {marginEstimate,marginAvailability,...institutional}=value,last=institutional.days.at(-1)?.date;
-  if(!last&&!marginEstimate)throw new MarketReaderError('STOCK_INSTITUTIONAL_NOT_PUBLISHED');
-  fields={marginEstimate,marginAvailability:marginAvailability??'unavailable',...(last?{institutionalHistory:institutional.days,institutionalDataDate:last,
-   institutionalCalendar:institutional.calendarDates,officialInstitutionalReconciledDate:'officialReconciledDate' in institutional?institutional.officialReconciledDate:null,
-   datasets:{institutional:dataset(institutional,institutional.source,last)}}:{})};
+  const backup=!value?.marginEstimate||value.marginEstimate.tradeDate<date?
+   await readNasMarginPublication(symbol,market==='上市'?'TWSE':'TPEx',refresh).catch(()=>null):null;
+  const last=value?.days.at(-1)?.date;
+  const preferBackup=backup&&backup.marginTargetDate>=(value?.marginEstimate?.tradeDate||'')&&
+   (!value?.marginEstimate||!!backup.marginEstimate&&backup.marginEstimate.tradeDate>=value.marginEstimate.tradeDate);
+  if(!last&&!value?.marginEstimate&&!backup)throw new MarketReaderError('STOCK_INSTITUTIONAL_NOT_PUBLISHED');
+  fields=preferBackup?{...backup}:{marginEstimate:value?.marginEstimate,marginAvailability:value?.marginAvailability??'unavailable'};
+  if(last&&value){
+   const {marginEstimate,marginAvailability,...institutional}=value;
+   Object.assign(fields,{institutionalHistory:institutional.days,institutionalDataDate:last,
+    institutionalCalendar:institutional.calendarDates,officialInstitutionalReconciledDate:'officialReconciledDate' in institutional?institutional.officialReconciledDate:null,
+    datasets:{institutional:dataset(institutional,institutional.source,last)}});
+  }
  }else if(requested==='growth-valuation'){
   fields={growthValuation:await readStockGrowthValuation(symbol,market,date,refresh)};
  }else if(requested==='financials'){

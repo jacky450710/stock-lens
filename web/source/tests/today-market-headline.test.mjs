@@ -10,6 +10,7 @@ const bundle = await build({
   import {renderToStaticMarkup} from 'react-dom/server';
   import {StockMarginEstimateCard} from './components/stock/stock-margin-estimate';
   import {StockEtfEvidence} from './components/stock/stock-research-panels';
+  export {stockMarginProjection} from './lib/nas-daily-prices';
   export {publishedMarginEstimate} from './lib/nas-institutional-reader';
   export {yahooAdjustedHistory,alignYahooFactors} from './lib/yahoo-adjusted-history';
   export {stockDisplayView} from './lib/stock-chart-state';
@@ -381,4 +382,20 @@ test('3037 ETF panel distinguishes no pair, single disclosure and verified movem
  const fund={etfCode:'0050',kind:'passive',sharesDelta:5000,comparable:true,previousDate:'2025-10-01',currentDate:'2025-10-02'};
  const data={present:true,value:{symbol:'3037',validation:{valid:true},funds:[fund]}};
  assert.match(renderEtf({data}),/加碼方向/);
+});
+
+test('3037 margin is independent of incomplete institutional periods and cannot cross stock, market or generation',()=>{
+ const {stockMarginProjection}=mod.exports;
+ const tradeDate='2025-10-03',common={generationId:'latest',unit:'shares',targetTradeDate:tradeDate};
+ const index={...common,documentType:'institutional-index',expectedDatesByMarket:{TWSE:[tradeDate]}};
+ const marginEstimate={tradeDate,loanRatio:.6,marginBalance:5,estMarginCost:100,estMaintenance:166.7,history:[[tradeDate,100,166.7]]};
+ const stock={symbol:'3037',market:'TWSE',periods:[],marginEstimate};
+ const shard={...common,market:'TWSE',prefix:'30',count:1,stocks:[stock]};
+ const get=patch=>stockMarginProjection(index,{...shard,...patch},'3037','TWSE');
+ assert.deepEqual(get({}).marginEstimate,marginEstimate);
+ for(const patch of [{market:'TPEx'},{generationId:'old'},{targetTradeDate:'2025-10-02'},{prefix:'23'},{stocks:[{...stock,symbol:'3036'}]}])
+  assert.equal(get(patch),null);
+ assert.equal(get({stocks:[{...stock,marginEstimate:null}]}).marginAvailability,'missing');
+ assert.equal(get({stocks:[{...stock,marginEstimate:{...marginEstimate,history:[]}}]}).marginAvailability,'invalid');
+ assert.match(mod.exports.renderEtf({coverage:{comparisonStatus:'no-universe'}}),/尚無可用的 ETF 持股清單/);
 });

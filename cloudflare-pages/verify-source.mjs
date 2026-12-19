@@ -22,6 +22,7 @@ try{
    if(name==='history')Object.assign(item,{raw:data.raw?.length,through:data.latestDataDate,adjusted:data.adjusted?.length??0,
     adjustedThrough:data.adjustedLatestDataDate,reason:data.adjustmentReason,statusText:data.adjustmentStatus});
    if(name==='institutional')Object.assign(item,{date:data.institutionalDataDate,availability:data.marginAvailability,
+    marginRelease:data.marginGeneration,marginThrough:data.marginTargetDate,
     marginDate:margin?.tradeDate,history:margin?.history?.length,balance:margin?.marginBalance,cost:margin?.estMarginCost,
     rate:margin?.estMaintenance,readError:data.providerStatus?.institutional?.r2?.errorCode});
    if(name==='etf')Object.assign(item,{basis:data.etfHoldingCoverage?.comparisonStatus,pairs:data.etfHoldingCoverage?.validatedPairs,eligible:data.etfHoldingCoverage?.eligiblePairs,

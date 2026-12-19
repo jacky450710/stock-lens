@@ -26,6 +26,8 @@ export function StockEtfEvidence({data,holdings=[],coverage}:any){
  if(!funds.length&&!holdings.length){
   const message=all.length?'本期持股數量未變動。':
    coverage?.date&&coverage?.etfCode?coverage.etfCode+' '+coverage.date+' 公告未列此股。':
+   coverage?.comparisonStatus==='no-universe'?'尚無可用的 ETF 持股清單。':
+   coverage?.comparisonStatus==='not-comparable'?'持股變動尚待公司行動資料核對。':
    coverage?.validatedPairs===0?'尚缺兩期完整持股資料。':
    coverage?.eligiblePairs>0&&coverage?.matchingFunds===0?'本期可比較的 ETF 未列此股。':
    '暫無可核對的兩期持股資料。';
