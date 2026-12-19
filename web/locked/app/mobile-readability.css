@@ -158,7 +158,7 @@ html[data-premium-preview] .premium-production :is(small,time,figcaption,caption
 }
 .premium-production .reading-key { display:block; color:var(--mm-secondary); margin:5px 0; text-wrap:pretty }
 html[data-premium-preview] .premium-production .stock-detail-tabs {
-  background:var(--mm-midnight) !important;
+  background:var(--mm-card,var(--background)) !important;
   backdrop-filter:none;
   opacity:1;
 }
@@ -196,7 +196,7 @@ html[data-premium-preview] .premium-production .stock-detail-tabs {
   flex:0 0 32px;
   margin-left:-36px;
   pointer-events:none;
-  background:linear-gradient(to right,transparent,var(--mm-midnight));
+  background:linear-gradient(to right,transparent,var(--mm-card,var(--background)));
 }
 html[data-premium-preview] .premium-production .stock-detail-tabs button { font-size:16px; padding-inline:8px }
 html[data-premium-preview] .premium-production :is(.fund-controls .control-group>span,.flow-transport button,.quadrant-summary button,.bubble-density button,.flow-legend,.sector-period-cards span,.flow-meta,.heatmap-title p,.heatmap-key) { font-size:13px; line-height:1.5 }

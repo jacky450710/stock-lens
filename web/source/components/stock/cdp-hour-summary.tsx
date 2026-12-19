@@ -11,8 +11,11 @@ export function CdpHourSummaryCard({model:m,loading=false,nextSession=false}:{mo
   <header><h3>{title}</h3><span>{nextSession?m.hourDate&&`資料日 ${m.hourDate}`:'V1 · 條件觀察'}</span></header>
   {!nextSession&&<p className="cdp-hour-verdict" role="status">{m.state}</p>}
   <p className="cdp-hour-reason">{loading&&m.close60===null?'正在讀取這檔股票的 60 分 K…':m.reason}</p>
-  <dl className="cdp-hour-metrics"><div><dt>60 分收盤</dt><dd>{price(m.close60)}</dd></div><div><dt>MA60</dt><dd>{price(m.ma60)}</dd></div><div><dt>近 3 根趨勢</dt><dd>{m.trend||'資料不足'}</dd></div>{([['MA5',m.ma5],['MA10',m.ma10],['MA20',m.ma20]] as const).map(([label,value])=>value!=null&&<div key={label}><dt>{label}</dt><dd>{price(value)}</dd></div>)}</dl>
-  <p className="cdp-hour-status">MA60 位置：{m.aboveMa60===null?'資料不足':m.close60===m.ma60?'碰到':m.aboveMa60?'上方':'下方'}{!nextSession&&` · 基本共振：${m.basicResonance===null?'暫不判定':m.basicResonance?'具備偏多條件':'未形成偏多條件'}`}</p>
+  <dl className="cdp-hour-metrics"><div><dt>60 分收盤</dt><dd>{price(m.close60)}</dd></div>{m.ma60!==null&&<div><dt>MA60</dt><dd>{price(m.ma60)}</dd></div>}<div><dt>近 3 根趨勢</dt><dd>{m.trend||'資料不足'}</dd></div>{([['MA5',m.ma5],['MA10',m.ma10],['MA20',m.ma20]] as const).map(([label,value])=>value!=null&&<div key={label}><dt>{label}</dt><dd>{price(value)}</dd></div>)}</dl>
+  {(m.aboveMa60!==null||!nextSession)&&<p className="cdp-hour-status">
+   {m.aboveMa60!==null&&`MA60 位置：${m.close60===m.ma60?'碰到':m.aboveMa60?'上方':'下方'}`}
+   {!nextSession&&`${m.aboveMa60===null?'':' · '}基本共振：${m.basicResonance===null?'暫不判定':m.basicResonance?'具備偏多條件':'未形成偏多條件'}`}
+  </p>}
   {!nextSession&&<details><summary>五價位與判斷依據</summary>
    <dl className="cdp-hour-levels">{(['AH','NH','CDP','NL','AL'] as const).map(k=><div key={k}><dt>{k}</dt><dd>{price(m.levels?.[k]??null)}</dd></div>)}</dl>
    <ul>{m.reasons.map(r=><li key={r}>{r}</li>)}</ul>

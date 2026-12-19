@@ -8,6 +8,24 @@ const bundle = await build({
  stdin: {contents: `
   import {createElement} from 'react';
   import {renderToStaticMarkup} from 'react-dom/server';
+  import ResonanceChart from './components/stock/resonance-chart';
+  import {DecisionOverview} from './components/stock/decision-overview';
+  import {buildCdpResonance,hourlyIndicators} from './lib/cdp-resonance';
+  export function renderResonance(count) {
+   const bars=Array.from({length:count},(_,i)=>{
+    const time=new Date(Date.UTC(2026,10,9,1+i)).toISOString();
+    return {date:time,startTime:time,endTime:new Date(Date.parse(time)+3600000).toISOString(),
+     tradeDate:time.slice(0,10),symbol:'3037',open:600+i,high:603+i,low:598+i,close:602+i,volume:1000};
+   });
+   const {ma}=hourlyIndicators(bars);
+   const model={...buildCdpResonance(null,null),bars,ma,
+    availableMa:Object.keys(ma).filter(key=>Number.isFinite(ma[key].at(-1)))};
+   return renderToStaticMarkup(createElement(ResonanceChart,{model,zone:null,currentPrice:bars.at(-1).close,onPick(){}}));
+  }
+  export function renderDecisionScenarios() {
+   const bars=[{date:'2026-12-18',open:630,high:676.5,low:589.5,close:633,volume:100000}];
+   return renderToStaticMarkup(createElement(DecisionOverview,{data:{id:'3037',market:'上市',bars},variant:'detail'}));
+  }
   import {StockMarginEstimateCard} from './components/stock/stock-margin-estimate';
   import {StockEtfEvidence} from './components/stock/stock-research-panels';
   export {stockMarginProjection} from './lib/nas-institutional-reader';
@@ -398,4 +416,29 @@ test('3037 margin is independent of incomplete institutional periods and cannot 
  assert.equal(get({stocks:[{...stock,marginEstimate:null}]}).marginAvailability,'missing');
  assert.equal(get({stocks:[{...stock,marginEstimate:{...marginEstimate,history:[]}}]}).marginAvailability,'invalid');
  assert.match(mod.exports.renderEtf({coverage:{comparisonStatus:'no-universe'}}),/尚無可用的 ETF 持股清單/);
+});
+
+
+test('60-minute decision chart uses complete moving averages and displays up to 80 existing bars',()=>{
+ const short=mod.exports.renderResonance(50);
+ assert.match(short,/MA60 需至少 60 根已完成 K 棒，目前 50 根/);
+ assert.match(short,/50 根 \/ 50 根/);
+ assert.doesNotMatch(short,/>MA60<\/button>|data-ma="m60"/);
+
+ const first=mod.exports.renderResonance(60);
+ assert.match(first,/>MA60<\/button>/);
+ assert.match(first,/<circle[^>]*data-ma="m60"/);
+ assert.doesNotMatch(first,/MA60 需至少/);
+
+ const long=mod.exports.renderResonance(90);
+ assert.match(long,/80 根 \/ 90 根/);
+ assert.match(long,/<path[^>]*data-ma="m60"[^>]*d="[^"]*L/);
+});
+
+test('decision scenarios retain derived price levels and render each trigger separately from observations',()=>{
+ const html=mod.exports.renderDecisionScenarios();
+ for(const label of ['多方劇本','震盪劇本','轉弱劇本'])assert.match(html,new RegExp(label));
+ assert.equal((html.match(/<dt>觸發條件<\/dt><dd class="scenario-condition">/g)||[]).length,3);
+ assert.equal((html.match(/<dt>觀察重點<\/dt><dd class="scenario-observation">/g)||[]).length,3);
+ assert.match(html,/class="scenario-condition">收盤站穩 [^<]*676\.5/);
 });

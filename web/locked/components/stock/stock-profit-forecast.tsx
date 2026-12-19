@@ -24,7 +24,7 @@ const scenarioLabels:Record<GrowthScenario,string>={conservative:'保守',base:'
 const groupLabels={momentum:'系統動能推估',preset:'10% / 20% / 30%'} as const;
 
 function Step({number,title,children}:{number:number;title:string;children:ReactNode}){
- return <section className="growth-step"><h3><span>{number}</span>{title}</h3>{children}</section>;
+ return <section className="growth-step" data-step={number}><h3><span>{number}</span>{title}</h3>{children}</section>;
 }
 function Metric({label,value,detail}:{label:string;value:ReactNode;detail?:ReactNode}){
  return <div><dt>{label}</dt><dd>{value}</dd>{detail&&<small>{detail}</small>}</div>;
@@ -80,8 +80,8 @@ export function StockProfitForecast({symbol,market,active,requestScope,pb,quotes
   </Step>
 
   <Step number={1} title="今年底盤與明年 EPS">
-   <dl className="fund-forecast-metrics">
-    <Metric label={year+' 預估 EPS'} value={fmt(estimate?.fullYear.mid,' 元')} detail={estimate?epsRange(estimate.fullYear):null}/>
+   <dl className="fund-forecast-metrics forecast-year-metrics">
+    <Metric label={year+' 預估 EPS'} value={<span className={tone(estimate?.fullYear.mid)}>{fmt(estimate?.fullYear.mid,' 元')}</span>} detail={estimate?epsRange(estimate.fullYear):null}/>
     <Metric label={year+' 推估全年營收'} value={fmt(revenueForecast.annualRevenue!==null?revenueForecast.annualRevenue/1e8:null,' 億元')}/>
     <Metric label="毛利率近兩季" value={grossRising===null?'—':grossRising?'連續走升':'未連續走升'}/>
     <Metric label="近一年資本支出／股本" value={fmt(expansion?.ratio,'%')}

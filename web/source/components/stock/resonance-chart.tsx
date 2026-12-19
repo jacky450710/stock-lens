@@ -6,11 +6,22 @@ import {formatIntradayPrice as formatPrice} from '@/lib/intraday-chart-presentat
 import {chartTimeLabel,type HourBar} from '@/lib/intraday-candles';
 export default function ResonanceChart({model,zone,onPick,currentPrice}:{model:ResonanceModel;zone:ResonanceZone|null;onPick:(z:ResonanceZone)=>void;currentPrice:number}){
  const [hover,setHover]=useState<number|null>(null),[enabled,setEnabled]=useState(['m5','m10','m20','m60']);
+ const availablePeriods=[5,10,20,60].filter(period=>model.availableMa.includes('MA'+period));
  const chart=useMemo(()=>({id:model.reference?.symbol||model.bars.at(-1)?.symbol,bars:model.bars,analysis:{modeLabel:model.reference?'60 分共振 K':'60 分 K',m5:model.ma.MA5,m10:model.ma.MA10,m20:model.ma.MA20,m60:model.ma.MA60}}),[model]);
  if(!model.bars.length)return <p className="visual-empty">目前沒有可驗證的已完成 60 分 K。</p>;
  return <div className="resonance-detail" aria-label={model.reference?"60 分共振詳圖":"60 分走勢詳圖"}>
-  <div className="resonance-ma-controls" role="group" aria-label="60 分均線顯示">{[5,10,20,60].map(n=><button key={n} aria-pressed={enabled.includes('m'+n)} disabled={!model.availableMa.includes('MA'+n)} onClick={()=>setEnabled(old=>old.includes('m'+n)?old.filter(k=>k!=='m'+n):[...old,'m'+n])}>MA{n}{!model.availableMa.includes('MA'+n)?' 資料不足':''}</button>)}</div>
-  <CandleChart data={chart} count={60} hoverIndex={hover} onHover={setHover} overlays={model} visibleMa={enabled} focusZone={zone} currentPrice={currentPrice}/>
+  <div className="resonance-ma-controls" role="group" aria-label="60 分均線顯示">
+   {availablePeriods.map(period=>{
+    const key='m'+period;
+    return <button key={key} type="button" aria-pressed={enabled.includes(key)}
+     onClick={()=>setEnabled(old=>old.includes(key)?old.filter(value=>value!==key):[...old,key])}>MA{period}</button>;
+   })}
+   {!model.availableMa.includes('MA60')&&<small className="resonance-ma-note">
+    MA60 需至少 60 根已完成 K 棒，目前 {model.bars.length} 根。
+   </small>}
+  </div>
+  <CandleChart data={chart} count={Math.min(80,model.bars.length)} hoverIndex={hover} onHover={setHover} overlays={model}
+   visibleMa={availablePeriods.map(period=>'m'+period).filter(key=>enabled.includes(key))} focusZone={zone} currentPrice={currentPrice}/>
   <p className="visual-note">已完成 60 分 K · 台北時間 · {model.provisionalBars.length?'另有未完成 K，僅暫估，不參與確認。':''}</p>
   {model.reference&&<>
   {model.provisionalBars.length>0&&<details><summary>查看盤中暫估 K（不參與判讀）</summary>{model.provisionalBars.map((b:HourBar)=><p key={b.startTime}>{chartTimeLabel(b.startTime)} · 收 {formatPrice(b.close,model.reference!.symbol)} · provisional</p>)}</details>}

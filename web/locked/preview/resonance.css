@@ -9,7 +9,8 @@
 .f1-resonance-summary strong{font-size:21px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .f1-resonance-summary span,.f1-resonance-summary small{font-size:14px;color:var(--mm-secondary)}
 .resonance-detail{border-top:1px solid var(--mm-border);margin-top:18px;padding-top:16px;display:grid;gap:14px;min-width:0}
-.resonance-ma-controls{display:flex;flex-wrap:wrap;gap:6px}
+.resonance-ma-controls{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.resonance-ma-controls .resonance-ma-note{color:var(--mm-secondary);font-size:13px;line-height:1.5;font-variant-numeric:tabular-nums}
 .resonance-ma-controls button[aria-pressed=true],.resonance-zone-list button[aria-pressed=true]{border-color:var(--mm-mint);background:var(--mm-mint-soft)}
 .resonance-detail .candle-tooltip{display:flex;flex-wrap:wrap;position:static;font-size:14px;gap:8px;max-width:100%;padding:8px 0}
 .resonance-detail .price-chart-scroll{min-width:0;max-width:100%;touch-action:pan-y}
