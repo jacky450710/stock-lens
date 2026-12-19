@@ -13,16 +13,17 @@ export function heatmapClassification(row:any){
  // A partial stored classification must not erase the current cited product/theme evidence.
  return reviewed.classificationStatus==='verified'?reviewed:saved?row:reviewed;
 }
-export function prepareHeatmapUniverse(rows:any[]){
+export function prepareHeatmapUniverse(rows:unknown){
  const unique=new Map<string,any>();
- for(const row of rows){
+ for(const row of Array.isArray(rows)?rows:[]){
+  if(!row||typeof row!=='object')continue;
   // Published OHLCV without a dated previous close remains usable as turnover,
   // not as a fabricated 0% move. Only the verified Reader integration marks it.
   const nasUnpriced=row.changePercent===null&&row.nasMarketProof?.verified===true&&row.nasMarketProof?.protocol==='nas-market-v1'&&/^[a-f0-9]{64}$/.test(row.nasMarketProof?.rootHash||'')&&Number.isFinite(row.close)&&row.close>0;
   const unpricedChange=nasUnpriced||row.changePercent===null&&row.changeUnavailable===true&&row.referenceStatus==='unavailable'&&(row.remotePublication?.verified===true&&row.remotePublication?.protocol==='stock-lens-market-reader-v1'&&/^[a-f0-9]{64}$/.test(row.remotePublication?.rootHash||'')||row.estimateVerification?.verified===true&&row.estimateVerification?.protocol==='owner-estimated-heatmap-v1'&&/^[a-f0-9]{64}$/.test(row.estimateVerification?.rootHash||'')||row.officialOnline?.verified===true&&row.officialOnline?.protocol==='sites-official-online-v1'&&/^[a-f0-9]{64}$/.test(row.officialOnline?.rootHash||''))&&['open','high','low','close','volume'].every(k=>Number.isFinite(row[k]))&&row.low>0&&row.open>0&&row.close>0&&row.high>=Math.max(row.open,row.close)&&row.low<=Math.min(row.open,row.close)&&row.volume>=0;
   if(!/^\d{4,6}$/.test(String(row.symbol))||String(row.symbol).startsWith('0')||!heatmapMarket(row.market)||!Number.isFinite(row.turnoverValue)||row.turnoverValue<=0||!Number.isFinite(row.changePercent)&&!unpricedChange||row.status==='invalid'||row.status==='dataUnavailable'&&!unpricedChange||row.validation?.valid===false||row.validation?.publicationFailed)continue;
   const prior=unique.get(row.symbol);if(prior&&(prior.tradeDate||prior.dataDate||'')>(row.tradeDate||row.dataDate||''))continue;
-  const c=heatmapClassification(row);unique.set(row.symbol,{...row,...c,symbol:String(row.symbol),name:row.name||c.companyName||c.name||row.symbol,market:heatmapMarket(row.market),primarySector:c.primaryIndustry||c.officialSector||'其他／待分類'});
+  const c=heatmapClassification(row);unique.set(row.symbol,{...row,...c,symbol:String(row.symbol),name:typeof row.name==='string'&&row.name?row.name:c.companyName||c.name||String(row.symbol),market:heatmapMarket(row.market),primarySector:c.primaryIndustry||c.officialSector||'其他／待分類'});
  }
  return [...unique.values()].sort((a,b)=>b.turnoverValue-a.turnoverValue||a.symbol.localeCompare(b.symbol));
 }
@@ -33,7 +34,7 @@ export function heatmapSelection(universe:any[],filter:string,market:HeatmapMark
 }
 export function heatmapIndustryFilters(universe:any[]){
  const known=new Set(INDUSTRY_FILTERS.map(f=>f.id)),extra:string[]=[];
- for(const c of universe)if(c.classificationStatus==='verified')for(const name of [c.primaryIndustry,...(c.secondaryIndustries||[])])if(name&&!known.has('fine:'+name)){known.add('fine:'+name);extra.push(name);}
+ for(const c of universe)if(c.classificationStatus==='verified')for(const name of [c.primaryIndustry,...(Array.isArray(c.secondaryIndustries)?c.secondaryIndustries:[])])if(typeof name==='string'&&name&&!known.has('fine:'+name)){known.add('fine:'+name);extra.push(name);}
  return [...INDUSTRY_FILTERS,...extra.sort().map(name=>({id:'fine:'+name,label:name}))];
 }
 export function heatmapDateNotice(stocks:any[],market:HeatmapMarket){

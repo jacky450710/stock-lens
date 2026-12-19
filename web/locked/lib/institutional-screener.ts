@@ -5,8 +5,8 @@ export type FlowView='institution'|'quiet'|'contrarian'|'anomaly'|'cross';
 export type FlowOptions={view:FlowView;scope:FlowScope;side:'buy'|'sell';period:1|5|10;unit:'amount'|'lots';market:'all'|MarketName;query:string;cross:'same'|'opposite';streakInstitution:'foreign'|'trust'};
 export type ScreenStock={symbol:string;name:string;market:MarketName;date:string;priceDate:string;price:number|null;pct:number|null;foreign:number;trust:number;total:number;foreignStreak:number;trustStreak:number;foreignStreakShares:number;trustStreakShares:number;streakCapped:boolean;available:number;value:number;amount:number|null;lots:number};
 export function observedStreak(days:StockFlowDay[],key:'foreign'|'trust',calendar:string[]){
- const last=days.at(-1);if(!last||last[key]===0)return {days:0,shares:0};const sign=Math.sign(last[key]),dates=calendar.filter(d=>d<=last.date);let n=0,shares=0;
- for(let i=days.length-1;i>=0;i--){const day=days[i];if(Math.sign(day[key])!==sign)break;if(n&&dates.length&&dates[dates.length-1-n]!==day.date)break;n++;shares+=day[key];}return {days:n*sign,shares};
+ const last=days.at(-1);if(!last||last[key]===0||calendar.length&&last.date!==calendar.at(-1))return {days:0,shares:0};const sign=Math.sign(last[key]),dates=calendar.filter(d=>d<=last.date);let n=0,shares=0;
+ for(let i=days.length-1;i>=0;i--){const day=days[i];if(Math.sign(day[key])!==sign)break;if(n&&dates[dates.length-1-n]!==day.date)break;n++;shares+=day[key];}return {days:n*sign,shares};
 }
 export function screenFacts(snapshot:TodaySnapshot|null,stocks:TodayStock[],period:1|5|10=1):ScreenStock[]{
  const quotes=new Map(snapshot?.quotes.map(q=>[q.market+':'+q.symbol,q])||[]),calendar=[...new Set(snapshot?.calendar||[])].sort();

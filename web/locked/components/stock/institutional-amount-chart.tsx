@@ -3,7 +3,7 @@ import {useMemo,useState,useRef,useEffect} from 'react';
 import {institutionalAmountSeries,type InstitutionalRole} from '@/lib/institutional-amount-chart';
 import {useChartWidth,chartTicks} from './visuals/chart-frame';
 import './stock-chips-compact.css';
-const roles=[['total','三大法人合計'],['foreign','外資'],['trust','投信'],['dealer','自營商']] as const;
+const roles=[['total','三大法人合計'],['foreign','外資（含外資自營商）'],['trust','投信'],['dealer','自營商']] as const;
 const lots=(n:number|null)=>n===null?'—':`${n>0?'+':''}${(n/1000).toLocaleString('zh-TW',{maximumFractionDigits:1})}張`;
 const money=(v:number|null)=>v===null?'—':`${v>0?'+':''}${v.toLocaleString('zh-TW',{maximumFractionDigits:2,minimumFractionDigits:2})}億`;
 export function InstitutionalAmountChart({data}:{data:unknown}){

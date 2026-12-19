@@ -13,3 +13,29 @@ const req=(path,method='GET')=>new Request('https://stock-lens-locked-jacky.page
 test('Locked Pages client JS/CSS/assets use ASSETS instead of SSR router',async()=>{for(const p of ['/assets/member-portal-abc123.js','/assets/app-abc123.css','/manifest.webmanifest'])assert.equal((await worker.fetch(req(p),bindings,{})).status,200);assert.equal(assetCalls,3);});
 test('asset dispatch does not admit APIs, internal routes, arbitrary files or writes',async()=>{const before=assetCalls;assert.equal((await worker.fetch(req('/assets/app.js','POST'),bindings,{})).status,405);assert.equal((await worker.fetch(req('/api/member?open=1'),bindings,{})).status,404);assert.equal((await worker.fetch(req('/api/today-dashboard'),bindings,{})).status,401);assert.equal((await worker.fetch(req('/internal/private.js'),bindings,{})).status,503);assert.equal((await worker.fetch(req('/.env'),bindings,{})).status,404);assert.equal(assetCalls,before);});
 test('missing admission config still rejects before public asset dispatch',async()=>{delete cfg.LOCKED_V2_GATEWAY_SECRET;try{assert.equal((await worker.fetch(req('/assets/app.js'),bindings,{})).status,503);}finally{cfg.LOCKED_V2_GATEWAY_SECRET='synthetic-pages-gateway-test-secret';}});
+test('Locked responses always carry security headers and never share account or API state',async()=>{
+ const saved=globalThis.caches;
+ let calls=0;
+ globalThis.caches={default:{match:async()=>{calls++},put:async()=>{calls++}}};
+ try{
+  for(const path of ['/','/assets/app-test.js','/api/mode','/api/member','/api/source-update','/api/stock?id=2330','/api/today-dashboard','/api/youtube-analysis','/api/search']){
+   for(const method of ['GET','POST']){
+    const response=await worker.fetch(req(path,method),bindings,{});
+    const h=response.headers;
+    assert.equal(h.get('Strict-Transport-Security'),'max-age=31536000; includeSubDomains');
+    assert.equal(h.get('X-Frame-Options'),'DENY');
+    assert.equal(h.get('X-Content-Type-Options'),'nosniff');
+    assert.equal(h.get('Referrer-Policy'),'strict-origin-when-cross-origin');
+    assert.equal(h.get('Permissions-Policy'),'camera=(), microphone=(), geolocation=()');
+    assert.match(h.get('Content-Security-Policy-Report-Only'),/frame-ancestors 'none'/);
+    for(const directive of ["script-src 'self' 'unsafe-inline'","style-src 'self' 'unsafe-inline'","connect-src 'self'"]){
+     assert(h.get('Content-Security-Policy-Report-Only').split('; ').includes(directive));
+    }
+    assert.equal(h.has('Content-Security-Policy'),false);
+    if(method==='POST'||!path.startsWith('/assets/'))assert.equal(h.get('Cache-Control'),'private, no-store');
+    if(path==='/api/source-update')assert.equal(response.status,403);
+   }
+  }
+  assert.equal(calls,0);
+ }finally{globalThis.caches=saved;}
+});

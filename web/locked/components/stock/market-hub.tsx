@@ -1,4 +1,5 @@
 'use client';
+import {HoldingHealth,type HealthLookup} from './holding-health';
 import './market-compact.css';
 import {PriceLimitBadge} from './price-limit-badge';
 import {formatPrice} from '@/lib/price-format';
@@ -6,11 +7,12 @@ import {useNasAnalytics,refreshNasAnalytics,getNasAnalyticsState} from '@/lib/na
 import {flowStatusLine} from '@/lib/flow-presentation';
 import {requestNativeMarketUpdate,nativeUpdateMessage,NATIVE_UPDATE_STATUS,NATIVE_PUBLICATION_CHANGED} from '@/lib/native-market-refresh-client';
 import {TodayDashboard} from './today-dashboard';
+import {YouTubeAnalysisEntry} from './youtube-analysis';
 import {LineWatchImport} from './line-watch-import';
 import {AppErrorBoundary,loadWithChunkRecovery} from './app-error-boundary';
 import {ViewportDock} from './viewport-dock';
 import {stockQuery} from '@/lib/stock-client-cache';
-import {incompleteMarketData} from '@/lib/institutional-cache-policy';
+import {isRequestAbort} from '@/lib/request-timeout';
 
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import {
@@ -27,8 +29,13 @@ import {NasFundFlowMap} from "./nas-fund-flow-map";
 import { MarketHeatmap } from "./market-heatmap";
 import {chineseStockName} from '@/lib/stock-display';
 
-const InstitutionalScreener=lazy(()=>loadWithChunkRecovery(()=>import('./institutional-screener')
- .then(module=>({default:module.InstitutionalScreener}))));
+const loadRanking=()=>import('./institutional-screener').then(module=>({default:module.InstitutionalScreener}));
+const InstitutionalScreener=lazy(()=>loadWithChunkRecovery(loadRanking));
+function RankingSkeleton(){
+ return <div role="status" className="ranking-skeleton">正在載入籌碼排行榜…
+  {[1,2,3,4,5,6].map(n=><i key={n} aria-hidden="true"/>)}
+ </div>;
+}
 
 const tabs = [
   ["dashboard", "今日", Radio],
@@ -39,6 +46,7 @@ const tabs = [
 ] as const;
 
 export function MarketHub({
+  health,
   memberNavigation=false,
   data,
   onAnalyze,
@@ -49,6 +57,7 @@ export function MarketHub({
 }: {
   data: any;
   onAnalyze: (id: string) => void;
+  health?:HealthLookup;
   memberNavigation?:boolean;
   activeTab: string;
   onTabChange: (tab: string) => void;
@@ -56,6 +65,10 @@ export function MarketHub({
   detailOpen?: boolean;
 }) {
   const analytics=useNasAnalytics();
+  useEffect(()=>{
+   const timer=setTimeout(()=>void loadRanking().catch(()=>{}),750);
+   return()=>clearTimeout(timer);
+  },[]);
   const [rankingIntent,setRankingIntent]=useState<'institution'|'anomaly'>('institution');
   const isTrialEmbed = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("trialEmbed") === "1";
   useEffect(()=>{if(!isTrialEmbed)return;const navigate=(event:MessageEvent)=>{if(event.origin==='https://stock-lens-trial-jacky.jacky450710.chatgpt.site'&&event.source===window.parent&&event.data?.type==='stock-lens:navigate'&&tabs.some(t=>t[0]===event.data.tab))onTabChange(event.data.tab)};window.addEventListener('message',navigate);return()=>window.removeEventListener('message',navigate)},[isTrialEmbed,onTabChange]);
@@ -79,32 +92,7 @@ export function MarketHub({
   useEffect(() => {
     try {
       const savedWatch:unknown=JSON.parse(localStorage.getItem("stock-lens-watch")||"[]");
-      if(Array.isArray(savedWatch))setWatch(savedWatch.filter(id=>typeof id==='string'&&/^\d{4,6}$/.test(id)));
-      const saved = JSON.parse(
-          localStorage.getItem("stock-lens-market-flow-v35-anomaly-v2") || "null",
-        ),
-        history = JSON.parse(
-          localStorage.getItem("stock-lens-market-history-v36-leaders-v2") || "null",
-        ),
-        savedHeatmap = JSON.parse(
-          localStorage.getItem("stock-lens-market-heatmap-v72-main-otc") || "null",
-        );
-      if (savedHeatmap?.stocks?.length) setHeatmap(savedHeatmap);
-      if (saved?.rows?.length) {
-        const merged = history?.historyComplete
-          ? {
-              ...saved,
-              ...history,
-              rows: saved.rows,
-              date: saved.date,
-              fetchedAt: saved.fetchedAt,
-            }
-          : saved;
-        setFlow(merged);
-        flowRef.current = merged;
-        lastCheck.current =
-          Number(localStorage.getItem("stock-lens-market-flow-at-v24-freshness-v2")) || 0;
-      }
+      if(Array.isArray(savedWatch))setWatch(savedWatch.filter(id=>typeof id==='string'&&/^\d{4,6}[A-Z]?$/.test(id)));
     } catch {}
   }, []);
   useEffect(() => {
@@ -126,13 +114,6 @@ export function MarketHub({
     setFlow(next);
     flowRef.current = next;
     lastCheck.current = Date.now();
-    try {
-      localStorage.setItem("stock-lens-market-flow-v35-anomaly-v2", JSON.stringify(j));
-      localStorage.setItem(
-        "stock-lens-market-flow-at-v24-freshness-v2",
-        String(lastCheck.current),
-      );
-    } catch {}
   }
   async function load(force = false): Promise<boolean> {
     if (loading.current) return false;
@@ -143,11 +124,12 @@ export function MarketHub({
       saveSummary(j);
 
       return true;
-    } catch (e: any) {
+    } catch (e) {
+      if(isRequestAbort(e))return false;
       setError(
         flowRef.current
           ? "更新失敗，以下保留最近一次有效資料，請依資料日判讀。"
-          : e.message,
+          : e instanceof Error?e.message:'資料暫時無法取得',
       );
       return false;
     } finally {
@@ -163,11 +145,6 @@ export function MarketHub({
       );
       if(generation!==heatmapGeneration.current)return;
       setHeatmap(j);
-      try {
-        const key="stock-lens-market-heatmap-v72-main-otc";
-        if(incompleteMarketData(j))localStorage.removeItem(key);
-        else localStorage.setItem(key,JSON.stringify(j));
-      } catch {}
 
     } catch {}
   }
@@ -188,12 +165,6 @@ export function MarketHub({
         };
       setFlow(next);
       flowRef.current = next;
-      try {
-        localStorage.setItem(
-          "stock-lens-market-history-v36-leaders-v2",
-          JSON.stringify(j),
-        );
-      } catch {}
 
     } catch {
     } finally {
@@ -205,13 +176,15 @@ export function MarketHub({
     if (refreshing) return;
     setRefreshing(true);
     void (async () => {
-      const stockRefresh = onRefreshStock?.();
+      const stockRefresh = onRefreshStock?.().catch(error=>{if(!isRequestAbort(error))setError('個股資料暫時無法更新。');});
       try {
         // Owner-authorized Source updates use the same bounded native controller.
         if(!memberNavigation)await requestNativeMarketUpdate(true);
         await Promise.all([load(true),loadHeatmap(true)]);
         if (tab === "waterfall") await refreshNasAnalytics(true);
         if (tab === "ranking") { await loadAnomalySnapshot(true); window.dispatchEvent(new Event("stock-lens-anomaly-updated")); }
+      } catch(error) {
+        if(!isRequestAbort(error))setError('市場資料暫時無法更新。');
       } finally {
         await stockRefresh;
         setRefreshing(false);
@@ -239,13 +212,13 @@ export function MarketHub({
     const begin = (e: TouchEvent) => {
       start =
         window.scrollY <= 5 &&
-        !(e.target as HTMLElement).closest("button,input,select,[role=slider]")
-          ? e.touches[0].clientY
+        !(e.target instanceof Element&&e.target.closest("button,input,select,[role=slider]"))
+          ? e.touches[0]?.clientY??null
           : null;
       delta = 0;
     };
     const move = (e: TouchEvent) => {
-      if (start === null) return;
+      if (start === null||!e.touches[0]) return;
       delta = e.touches[0].clientY - start;
       if (delta > 12 && window.scrollY <= 5) e.preventDefault();
     };
@@ -271,6 +244,13 @@ export function MarketHub({
       document.removeEventListener("visibilitychange", visible);
     };
   }, []);
+  function scrollToMarketSearch() {
+    // Wait for React to reveal the hub when leaving a stock detail page.
+    requestAnimationFrame(() => {
+      const target = document.querySelector('.market-tab-search') ?? document.getElementById('market-hub');
+      target?.scrollIntoView({behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth',block:'start'});
+    });
+  }
   function choose(next: string) {
     if (next === "account") {
       if (isTrialEmbed) window.parent.postMessage({ type: "stock-lens:open-account" }, "https://stock-lens-trial-jacky.jacky450710.chatgpt.site");
@@ -279,19 +259,18 @@ export function MarketHub({
     }
     if(next==='ranking')setRankingIntent('institution');
     onTabChange(next);
-    document
-      .getElementById("market-hub")
-      ?.scrollIntoView({ behavior: "smooth", block: "start" });
+    scrollToMarketSearch();
   }
   function toggle() {
     if (data?.id) toggleWatch(data.id);
   }
   function toggleWatch(symbol: string) {
+    if(typeof symbol!=='string'||!/^\d{4,6}[A-Z]?$/.test(symbol))return;
     const next = watch.includes(symbol)
       ? watch.filter((v) => v !== symbol)
       : [...watch, symbol];
     setWatch(next);
-    localStorage.setItem("stock-lens-watch", JSON.stringify(next));
+    try{localStorage.setItem("stock-lens-watch", JSON.stringify(next));}catch{}
   }
   useEffect(()=>{const handler=(event:Event)=>{if((event as CustomEvent).detail?.id===data?.id)toggle()};window.addEventListener('stock-lens-watch-toggle',handler);return()=>window.removeEventListener('stock-lens-watch-toggle',handler)},[data?.id,watch]);
   const sourceNotice=error?(<div className="hub-empty">
@@ -327,7 +306,7 @@ export function MarketHub({
         )}
         {tab==='ranking'&&<div className="ranking-info-line"><span>法人 {analytics.anomalies?.tradeDate||analytics.snapshot?.date||'讀取中'} · 行情 {analytics.snapshot?.quoteDate||analytics.snapshot?.date||'讀取中'}</span><button aria-label="重新讀取籌碼資料" title="重新讀取 R2" disabled={analytics.loading} onClick={()=>void refreshNasAnalytics(true)}><RefreshCw size={16}/></button></div>}
         {!["dashboard","today","waterfall","ranking"].includes(tab)&&sourceNotice}
-        {tab === "dashboard" && !detailOpen && <TodayDashboard watch={watch} sourceNotice={sourceNotice} marketSnapshot={heatmap} onAnalyze={onAnalyze} onRanking={()=>{setRankingIntent('anomaly');onTabChange('ranking');document.getElementById('market-hub')?.scrollIntoView({block:'start'});}}/>}
+        {tab === "dashboard" && !detailOpen && <TodayDashboard watch={watch} sourceNotice={sourceNotice} marketSnapshot={heatmap} onAnalyze={onAnalyze} onRanking={()=>{setRankingIntent('anomaly');onTabChange('ranking');scrollToMarketSearch();}}/>}
         {tab === "today" && !heatmap && (
           <div className="hub-empty">
             <Activity className="spin" />
@@ -345,8 +324,8 @@ export function MarketHub({
         )}{" "}
         {tab === "waterfall" && <NasFundFlowMap onPick={onAnalyze}/>}
         {tab === "ranking" && (
-          <Suspense fallback={<p className="hub-empty" role="status">正在載入籌碼排行榜…</p>}>
-           <InstitutionalScreener key={rankingIntent} initialView={rankingIntent} onPick={onAnalyze} watch={watch} onToggleWatch={toggleWatch}/>
+          <Suspense fallback={<RankingSkeleton/>}>
+           {!analytics.stocks.length&&!analytics.error&&(analytics.loading||!analytics.snapshot)?<RankingSkeleton/>:<InstitutionalScreener key={rankingIntent} initialView={rankingIntent} onPick={onAnalyze} watch={watch} onToggleWatch={toggleWatch}/>}
           </Suspense>
 
         )}{" "}
@@ -368,7 +347,7 @@ export function MarketHub({
             </div>
             <div className="watch-list">
               {watch.length ? (
-                watch.map((id)=>{const quotes=analytics.snapshot?.quotes,quote=Array.isArray(quotes)?quotes.find(q=>q?.symbol===id):undefined;return <button key={id} onClick={()=>onAnalyze(id)}><span><b>{chineseStockName(id,quote?.name)}</b> <small>{id}</small></span><span>{quote?`${formatPrice(quote.close,id)} · ${typeof quote.pct!=='number'||!Number.isFinite(quote.pct)?'漲跌待更新':(quote.pct>0?'+':'')+quote.pct.toFixed(2)+'%'}`:'立即分析 →'} <PriceLimitBadge quote={{symbol:id,close:quote?.close,changePercent:quote?.pct}}/></span></button>;})
+                watch.map((id)=>{const quotes=analytics.snapshot?.quotes,quote=Array.isArray(quotes)?quotes.find(q=>q?.symbol===id):undefined;return <button key={id} onClick={()=>onAnalyze(id)}><span><b>{chineseStockName(id,quote?.name)}</b> <small>{id}</small><HoldingHealth lookup={health} id={id} compact/></span><span>{quote?`${formatPrice(quote.close,id)} · ${typeof quote.pct!=='number'||!Number.isFinite(quote.pct)?'漲跌待更新':(quote.pct>0?'+':'')+quote.pct.toFixed(2)+'%'}`:'立即分析 →'} <PriceLimitBadge quote={{symbol:id,close:quote?.close,changePercent:quote?.pct}}/></span></button>;})
               ) : (
                 <p>尚未加入自選股。</p>
               )}
@@ -382,6 +361,7 @@ export function MarketHub({
               ? `${flow.source}；共解析 ${flow.count} 檔一般個股，已排除 ETF／ETN。未取得資料不填 0；當日未發布時保留最近有效交易日。`
               : "資料以來源最新完整交易日為準。"}
         </p></details>
+        {tab === "today" && !detailOpen && <YouTubeAnalysisEntry/>}
           </>}/>
         </AppErrorBoundary>
       </section>

@@ -25,7 +25,7 @@ export function StockRuleDiagnosis({symbol,result,held,onHeldChange}:{
     <button type="button" aria-pressed={held} onClick={()=>onHeldChange(true)}>已持有</button>
    </div>
   </header>
-  {!result?<p className="stock-rule-note">取得已收盤日 K 後顯示技術規則結果。</p>:<>
+  {!result?<div className="stock-rule-placeholder"><p className="stock-rule-note">取得已收盤日 K 後顯示技術規則結果。</p><i aria-hidden="true"/><i aria-hidden="true"/><i aria-hidden="true"/></div>:<>
    <div className="stock-rule-verdict">
     {action?<b className="technical-pill" data-tone={tone}>{action}</b>:<span>已取得 {result.bars} 根日 K</span>}
     {score!==null&&<span>決策分數 <strong>{score} 分</strong></span>}

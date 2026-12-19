@@ -158,7 +158,7 @@ export function parseNasFinancialShard(doc:any,market:FinancialMarket,prefix:str
   const [symbol,name,financial,history,revenue,company,cash]=row;
   if(!/^[1-9]\d{3}$/.test(symbol)||!symbol.startsWith(prefix)||!Array.isArray(financial)||!Array.isArray(revenue)||!Array.isArray(history)||
    revenue.length>60||history.length>12)continue;
-  const revenueHistory:PublishedRevenue[]=revenue.flatMap((v:unknown)=>{
+  const revenueHistory:PublishedRevenue[]=revenue.flatMap<PublishedRevenue>((v:unknown)=>{
    if(!Array.isArray(v))return [];
    const [month,amount,mom,yoy,cumulative,cumYoy]=v;
    if(typeof month!=='string'||!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)||number(amount)===null||amount<0)return [];

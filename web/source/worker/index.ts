@@ -1,3 +1,6 @@
+import {modeResponse} from '../lib/mode-response';
+import {readSnapshot} from './public-snapshot';
+import {isPublicAsset,secureResponse} from './response-policy';
 import {isNewsScreen,publishedNewsResponse} from '../lib/nas-institutional-reader';
 import {getGooayeMentions} from '../lib/gooaye-mentions';
 import {smartScreenRead} from '../lib/smart-screen-source';
@@ -29,12 +32,28 @@ const worker={
     const url=new URL(request.url);
     // Every read still requires the exact Source identity and explicit readonly mode.
     // Mutation routes are never mounted in this Pages Worker, regardless of env flags.
-    if(!['GET','HEAD'].includes(request.method))return jsonUtf8({errorCode:'SOURCE_METHOD_NOT_ALLOWED',writesEnabled:false},{status:405,headers:{Allow:'GET, HEAD','Cache-Control':'no-store'}});
+    if(!['GET','HEAD'].includes(request.method))return secureResponse(request,jsonUtf8({errorCode:'SOURCE_METHOD_NOT_ALLOWED',writesEnabled:false},{status:405,headers:{Allow:'GET, HEAD','Cache-Control':'no-store'}}));
     const readiness=sourceRuntimeReadiness(hosting.project_id,typeof bindings.ASSETS?.fetch==='function');
-    if(url.pathname==='/api/runtime-status'){const payload={contract:SOURCE_PAGES_CONTRACT,revision:SOURCE_PAGES_REVISION,...readiness};return new Response(request.method==='HEAD'?null:JSON.stringify(payload),{status:readiness.ready?200:503,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Stock-Lens-Revision':SOURCE_PAGES_REVISION}});}
-    if(!readiness.ready)return denied();
+    if(url.pathname==='/api/runtime-status'){const payload={contract:SOURCE_PAGES_CONTRACT,revision:SOURCE_PAGES_REVISION,...readiness};return secureResponse(request,new Response(request.method==='HEAD'?null:JSON.stringify(payload),{status:readiness.ready?200:503,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Stock-Lens-Revision':SOURCE_PAGES_REVISION}}));}
+    if(!readiness.ready)return secureResponse(request,denied());
+    try {
+      return await readSnapshot(request,url,ctx,()=>dispatch(request,url,bindings,ctx));
+    } catch {
+      // Keep unexpected upstream failures inside the response policy.
+      const failure = jsonUtf8({errorCode:'SOURCE_READ_UNAVAILABLE'},{status:503});
+      return secureResponse(request,request.method==='HEAD'?new Response(null,failure):failure);
+    }
+   });
+  },
+};
+async function dispatch(request:Request,url:URL,bindings:any,ctx:any):Promise<Response>{
     if(url.pathname===MARKET_READER_PATH)return withNasReadContext(request,()=>marketReaderResponse(request));
-    if(url.pathname==='/api/mode'&&['GET','HEAD'].includes(request.method))return jsonUtf8({mode:'unlocked'},{headers:{'Cache-Control':'private, no-store'}});
+    if(url.pathname==='/api/mode'&&['GET','HEAD'].includes(request.method))return modeResponse('unlocked');
+    if(url.pathname==='/api/youtube-analysis'){
+      if(request.method!=='GET')return jsonUtf8({errorCode:'SOURCE_METHOD_NOT_ALLOWED'},{status:405,headers:{Allow:'GET','Cache-Control':'private, no-store'}});
+      if(url.search)return jsonUtf8({errorCode:'MARKET_READER_REQUEST_INVALID'},{status:400,headers:{'Cache-Control':'private, no-store'}});
+      return publishedNewsResponse('youtube-analysis');
+    }
     if(url.pathname==='/api/today-market-summary'){
       const date=url.searchParams.get('date')||latestCompletedDate();
       if(request.method!=='GET')return jsonUtf8({errorCode:'MARKET_METHOD_REJECTED'},{status:405});
@@ -52,21 +71,19 @@ const worker={
       try{if(url.searchParams.has('screen')){const opts=analyticsReaderOptions('dashboard',url.searchParams);if(isNewsScreen(opts.screen))return publishedNewsResponse(opts.screen);return jsonUtf8(await smartScreenRead(opts.screen,opts.dates,opts.months,opts.window==='5'?5:opts.window==='60'?60:21,opts.refresh==='1',opts.cursor,opts.generation,opts.financialMarket),{headers:{'Cache-Control':'private, no-store'}});}if(url.searchParams.get('roots')==='1')return jsonUtf8(await dashboardRoots(),{headers:{'Cache-Control':'private, no-store'}});if(url.searchParams.get('meta')==='1')return jsonUtf8(await dashboardGeneration(),{headers:{'Cache-Control':'private, no-store'}});const batch=await dashboardBatch(Number(url.searchParams.get('cursor')||0),url.searchParams.get('generation')||'',url.searchParams.get('refresh')==='1',url.searchParams.get('lean')==='1');return jsonUtf8(url.pathname==='/api/institutional-anomaly'?{...batch,tradeDate:batch.analytics?.tradeDate,records:batch.analytics?.records||[],source:'NAS R2 server analytics'}:batch,{headers:{'Cache-Control':'private, no-store'}});}catch(e){const code=e instanceof Error&&/^[A-Z][A-Z0-9_]+$/.test(e.message)?e.message:'DASHBOARD_UNAVAILABLE';return jsonUtf8({errorCode:code},{status:code==='DASHBOARD_GENERATION_CHANGED'?409:503,headers:{'Cache-Control':'private, no-store'}});}
     }
     if(productMarketResource(url))return withNasReadContext(request,()=>productMarketResponse(request));
-    // Only the existing homepage is dispatched into the application router.
+    // Only public product pages are dispatched into the application router.
     // No server action, member/admin page, internal route or legacy API can pass.
     if(['GET','HEAD'].includes(request.method)){
-      if(url.pathname==='/'){
+      if(url.pathname==='/'||url.pathname==='/youtube-analysis'||url.pathname==='/youtube-analysis/'){
         const response=await handler.fetch(request,{ASSETS:bindings.ASSETS},ctx);
         const headers=new Headers(response.headers);headers.set('Cache-Control','private, no-store');
         return new Response(request.method==='HEAD'?null:response.body,{status:response.status,headers});
       }
-      if(/^\/assets\/[A-Za-z0-9_-]+\.(?:js|css|woff2?)$/.test(url.pathname)||['/favicon.svg','/manifest.webmanifest','/sw.js','/icons/icon-192.png','/icons/icon-512.png','/icons/apple-touch-icon.png'].includes(url.pathname))return bindings.ASSETS.fetch(request);
+      if(isPublicAsset(url.pathname))return bindings.ASSETS.fetch(request);
     }
     // Historical diagnostics, membership/admin and every updater stay closed,
     // including callers possessing the broad platform transport credential.
     return denied();
-   });
-  },
-};
+}
 // No queue, Workflow, Durable Object, retry or application event exports.
 export default worker;

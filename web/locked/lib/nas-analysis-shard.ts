@@ -20,7 +20,7 @@ export function parseNasAnalysisShard(input:unknown,market:MarketName,prefix:str
     foreign===null||trust===null||dealer===null||total===null||![foreign,trust,dealer,total].every(Number.isSafeInteger)||foreign+trust+dealer!==total){
     issues.push({symbol,errorCode:'NAS_ANALYSIS_DAILY_ROW_INVALID'});continue;
    }
-   const day={date,foreign,trust,dealer,total},old=days.get(date);if(old&&['foreign','trust','dealer','total'].some(k=>old[k as keyof StockFlowDay]!==day[k as keyof StockFlowDay])){days.delete(date);conflicts.add(date);issues.push({symbol,errorCode:'NAS_ANALYSIS_DATE_CONFLICT'});}else if(!conflicts.has(date))days.set(date,day);
+   const day:StockFlowDay={date,foreign,trust,dealer,total},old=days.get(date);if(old&&['foreign','trust','dealer','total'].some(k=>old[k as keyof StockFlowDay]!==day[k as keyof StockFlowDay])){days.delete(date);conflicts.add(date);issues.push({symbol,errorCode:'NAS_ANALYSIS_DATE_CONFLICT'});}else if(!conflicts.has(date))days.set(date,day);
   }
   if(!days.size){issues.push({symbol,errorCode:'NAS_ANALYSIS_NO_VALID_DAYS'});continue;}
   const q=object(stock.quote),quote={close:(number(q.close)??0)>0?number(q.close):null,shares:Number.isSafeInteger(number(q.shares??q.volume))&&(number(q.shares??q.volume)??-1)>=0?number(q.shares??q.volume):null,pct:number(q.changePercent),date:String(q.date||q.tradeDate||'')};

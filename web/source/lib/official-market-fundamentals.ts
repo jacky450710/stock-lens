@@ -1,3 +1,4 @@
+import {loadTpexValuations,tpexValuationUrl} from './tpex-valuation';
 import snapshot from './data/official-fundamentals-snapshot.json';
 import {officialCompanyBusiness} from './official-company-business';
 import {officialPublicRead,officialFundamentalsRead} from './official-public-read';
@@ -7,7 +8,7 @@ import {latestCompletedDate} from './data-integrity';
 import {rememberMarketGood,lastMarketGood} from './market-last-good';
 import {percentile,PEER_PE_CONFIG} from './peer-pe';
 type Row=Record<string,unknown>;type Market='上市'|'上櫃';
-export const fundamentalEndpoints={上市:{profile:'https://openapi.twse.com.tw/v1/opendata/t187ap03_L',valuation:'https://openapi.twse.com.tw/v1/exchangeReport/BWIBBU_ALL',csv:'https://mopsfin.twse.com.tw/opendata/t187ap03_L.csv'},上櫃:{profile:'https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap03_O',valuation:'https://www.tpex.org.tw/openapi/v1/tpex_mainboard_peratio_analysis',csv:'https://mopsfin.twse.com.tw/opendata/t187ap03_O.csv'}} as const;
+export const fundamentalEndpoints={上市:{profile:'https://openapi.twse.com.tw/v1/opendata/t187ap03_L',valuation:'https://openapi.twse.com.tw/v1/exchangeReport/BWIBBU_ALL',csv:'https://mopsfin.twse.com.tw/opendata/t187ap03_L.csv'},上櫃:{profile:'https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap03_O',valuation:tpexValuationUrl,csv:'https://mopsfin.twse.com.tw/opendata/t187ap03_O.csv'}} as const;
 export function parseOfficialCsv(text:string):Row[]{const rows:string[][]=[];let row:string[]=[],cell='',quoted=false;for(let i=0;i<text.length;i++){const c=text[i];if(c==='"'){if(quoted&&text[i+1]==='"'){cell+='"';i++;}else quoted=!quoted;}else if(!quoted&&(c===','||c==='\n')){row.push(cell);cell='';if(c==='\n'){rows.push(row);row=[];}}else if(c!=='\r')cell+=c;}if(cell||row.length){row.push(cell);rows.push(row);}if(quoted)throw Error('OFFICIAL_CSV_UNCLOSED_QUOTE');const header=rows.shift()?.map(s=>s.replace(/^\uFEFF/,'').trim());if(!header?.includes('公司代號'))throw Error('OFFICIAL_PROFILE_CSV_SCHEMA');return rows.filter(r=>r.length===header.length).map(r=>Object.fromEntries(header.map((h,i)=>[h,r[i]])));}
 export function normalizeOfficialProfiles(raw:unknown,market:Market,source:string){if(!Array.isArray(raw))throw Error('OFFICIAL_PROFILE_TABLE_SCHEMA');const seen=new Set<string>(),out=[];for(const value of raw){if(!value||typeof value!=='object')continue;const r=value as Row,symbol=String(r['公司代號']??r.SecuritiesCompanyCode??r.Code??r.symbol??'').trim();if(!/^[1-9]\d{3}$/.test(symbol))continue;if(seen.has(symbol))throw Error('OFFICIAL_PROFILE_DUPLICATE');seen.add(symbol);const code=String(r['產業別']??r.SecuritiesIndustryCode??r.IndustryCode??r.officialSectorCode??'').trim().padStart(2,'0'),profile=normalizedCompanyProfile(r,symbol,market,source);if(!profile.name)continue;out.push({symbol:profile.symbol,market:profile.market,name:profile.name,shortName:String(r['公司簡稱']||r.CompanyAbbreviation||profile.name),mainBusiness:profile.mainBusiness,business:profile.business,description:profile.description,source:profile.source,dataDate:profile.dataDate,paidInCapital:Number(String(r['實收資本額']??r['Paidin.Capital.NTDollars']??'').replaceAll(',',''))||null,issueShares:Number(String(r['已發行普通股數或TDR原股發行股數']??r.IssueShares??'').replaceAll(',',''))||null,industry:OFFICIAL_INDUSTRIES[code]||String(r.industry||''),officialSectorCode:code,IndustryCode:code,sourceUrl:source,validation:{valid:true}});}if(!out.length)throw Error('OFFICIAL_PROFILE_TABLE_EMPTY');return out;}
 export function normalizeOfficialValuations(raw:unknown,market:Market,source:string){let rows:Row[],date:string|null=null;if(Array.isArray(raw))rows=raw;else{const r=raw as {stat?:string;date?:string;fields?:string[];data?:unknown[][]};date=disclosureDate(r?.date);if(r?.stat!=='OK'||!date||!r.fields||!Array.isArray(r.data))throw Error('OFFICIAL_VALUATION_TABLE_SCHEMA');rows=r.data.map(v=>({...Object.fromEntries(r.fields!.map((f,i)=>[f,v[i]])),Date:date}));}const out=[],seen=new Set<string>();for(const r of rows){const symbol=String(r['證券代號']??r.SecuritiesCompanyCode??r.Code??'').trim();if(!/^[1-9]\d{3}$/.test(symbol))continue;const metrics=officialValuationMetrics(r,source);if(!metrics)continue;if(seen.has(symbol))throw Error('OFFICIAL_VALUATION_DUPLICATE');seen.add(symbol);out.push({symbol,market,metrics,source,reportYearQuarter:r['財報年/季']??null,dataDate:metrics.pe.dataDate||metrics.pb.dataDate||metrics.yield.dataDate});}if(!out.length)throw Error('OFFICIAL_VALUATION_TABLE_EMPTY');return out;}
@@ -21,9 +22,13 @@ export function retainedOfficialValuation(symbol:string,market:Market){
 export function officialValuationTable(market:Market){
  const e=fundamentalEndpoints[market],key='fund-table:valuation:'+(market==='上市'?'TWSE':'TPEx');
  return publicTable(key,async()=>{
+  if(market==='上櫃'){
+   const {rows,source}=await loadTpexValuations();
+   return normalizeOfficialValuations(rows,market,source);
+  }
   try{return normalizeOfficialValuations(await officialFundamentalsRead(e.valuation),market,e.valuation);}
   catch(error){
-   if(market==='上櫃'||/HTTP_429$/.test((error as Error).message))throw error;
+   if(/HTTP_429$/.test((error as Error).message))throw error;
    const source='https://www.twse.com.tw/rwd/zh/afterTrading/BWIBBU_d?selectType=ALL&response=json';
    return normalizeOfficialValuations(await officialPublicRead(source),market,source);
   }

@@ -30,7 +30,7 @@ import {officialGapBasis} from './official-gap-basis';
 import {officialRevenuePage} from './official-revenue-page';
 import {tpexOfficialHistory} from './tpex-quote-history';
 import {tpexHeatmapQuote,referenceTpexQuote,tpexMonthlyQuote} from './tpex-shared-quote';
-import {officialInstitutionalPage,freshTwseInstitutionalRow,invalidateOfficialInstitutionalDay} from './official-institutional-page';
+import {officialInstitutionalPage,freshTwseInstitutionalRow} from './official-institutional-page';
 import {isListedEtfPriceSymbol,listedEtfClosingQuote,listedEtfRecentHistory} from './official-price-history';
 import {institutionalPeriods} from './institutional-periods';
 import {etfPriceObservation} from './etf-price-observation';
@@ -61,7 +61,6 @@ import {readEtf} from './etf-holdings';
 import {assertDataset} from './dataset-validation';
 import {RemoteMarketError} from './remote-market-reader';
 import {publishedIntraday} from './published-intraday-reader';
-// @ts-expect-error Hosting supplies Workers bindings; baseline has no module declaration.
 import {env as readerEnv} from 'cloudflare:workers';
 import {assertReaderHistory} from './reader-history-validation';
 async function publishedStockSnapshot(symbol:string){
@@ -105,16 +104,16 @@ async function safePublishedStock(symbol:string){try{const saved=await published
 // dealer, total verified), never the raw T86 columns (Q4=A).
 async function reconciledNasInstitutional(symbol:string,market:'上市'|'上櫃'){
  const nas=await nasInstitutional(symbol,market).catch(()=>null);
- if(market==='上櫃'||nas?.marginEstimate)return nas;
+ if(market==='上櫃')return nas;
  if(nas?.days.length){
   const anchor=nas.days.at(-1)!.date;
   const fresh=await freshTwseInstitutionalRow(symbol,anchor).catch(()=>null);
   if(!fresh||fresh.date!==anchor)return nas;
   const current=nas.days.find(d=>d.date===anchor);
-  if(!current||['foreign','trust','dealer','total'].every(k=>fresh[k]===current[k]))return nas;
+  if(!current||(['foreign','trust','dealer','total'] as const).every(k=>fresh[k]===current[k]))return nas;
   const days=nas.days.map(d=>d.date===anchor?{...fresh,id:symbol,market}:d);
   const latest=nas.asOf||anchor;
-  await invalidateOfficialInstitutionalDay(market,anchor).catch(()=>null);
+
   return {...nas,days,windows:institutionalPeriods(days,nas.calendarDates,latest,nas.calendarVerified===true),source:'TWSE T86 / NAS R2',officialReconciledDate:fresh.date};
  }
  const fresh=await freshTwseInstitutionalRow(symbol,latestCompletedDate()).catch(()=>null);

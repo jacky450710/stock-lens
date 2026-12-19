@@ -1,5 +1,4 @@
 import {requestFugleCandles} from './fugle-60m';
-// @ts-expect-error Hosting supplies Workers runtime bindings.
 import {env} from 'cloudflare:workers';
 import catalog from './data/stocks.json';
 import {fugleOtcRequest,normalizeFugleOtcSnapshot,fugleOtcDisplayAllowed,fugleOtcProbeSummary} from './fugle-otc';

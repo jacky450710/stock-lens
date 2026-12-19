@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';import {createRequire} from 'node:module';import {resolve} from 'node:path';import {pagesRuntimeConfig,SOURCE_ID,LOCKED_ID} from './runtime-config.mjs';
 const root=process.cwd(),require=createRequire(resolve(root,'package.json')),{build}=require('esbuild');let passed=0;const test=async(name,fn)=>{await fn();passed++;console.log('PASS '+name);};
-const result=await build({absWorkingDir:root,stdin:{contents:`export {default as worker} from './worker/index.ts';export {env,readerDatabase} from './lib/source-reader-runtime.ts';export {withSourceRuntime} from './lib/source-runtime-context.ts';export {SOURCE_READER_SQL} from './lib/source-reader-sql';`,resolveDir:root,loader:'ts'},bundle:true,platform:'node',format:'esm',write:false,plugins:[{name:'actual-readonly-proxy-empty-module-env',setup(b){b.onResolve({filter:/^cloudflare:workers$/},a=>a.importer.endsWith('/source-reader-runtime.ts')||a.importer.endsWith('/source-update-host.ts')?{path:'raw',namespace:'test'}:{path:resolve(root,'lib/source-reader-runtime.ts')});b.onResolve({filter:/^vinext\/server\/app-router-entry$/},()=>({path:'router',namespace:'test'}));b.onLoad({filter:/.*/,namespace:'test'},a=>({contents:a.path==='raw'?`export const env={};`:`export default {async fetch(){globalThis.__routerCalls=(globalThis.__routerCalls||0)+1;return new Response('<html><title>Stock Lens</title><main>React app router fixture</main></html>',{headers:{'Content-Type':'text/html'}})}}`,loader:'js'}));}}]});
+const result=await build({absWorkingDir:root,stdin:{contents:`export {readSnapshot} from './worker/public-snapshot';export {default as worker} from './worker/index.ts';export {env,readerDatabase} from './lib/source-reader-runtime.ts';export {withSourceRuntime} from './lib/source-runtime-context.ts';export {SOURCE_READER_SQL} from './lib/source-reader-sql';`,resolveDir:root,loader:'ts'},bundle:true,platform:'node',format:'esm',write:false,plugins:[{name:'actual-readonly-proxy-empty-module-env',setup(b){b.onResolve({filter:/^cloudflare:workers$/},a=>a.importer.endsWith('/source-reader-runtime.ts')||a.importer.endsWith('/source-update-host.ts')?{path:'raw',namespace:'test'}:{path:resolve(root,'lib/source-reader-runtime.ts')});b.onResolve({filter:/^vinext\/server\/app-router-entry$/},()=>({path:'router',namespace:'test'}));b.onLoad({filter:/.*/,namespace:'test'},a=>({contents:a.path==='raw'?`export const env={};`:`export default {async fetch(){globalThis.__routerCalls=(globalThis.__routerCalls||0)+1;return new Response('<html><title>Stock Lens</title><main>React app router fixture</main></html>',{headers:{'Content-Type':'text/html'}})}}`,loader:'js'}));}}]});
 const m=await import('data:text/javascript;base64,'+Buffer.from(result.outputFiles[0].text).toString('base64')),vars=pagesRuntimeConfig(SOURCE_ID,'stock-lens-unlocked-jacky').vars,assets={fetch:async()=>new Response('asset')},bindings={...vars,ASSETS:assets},ctx={waitUntil(){throw Error('NO_BACKGROUND_WRITES');}},handle=(path,env=bindings,method='GET',headers={})=>m.worker.fetch(new Request('https://stock-lens-unlocked-jacky.pages.dev'+path,{method,headers}),env,ctx);
 await test('fetch bindings admit Source with empty module env',async()=>{const r=await handle('/');assert.equal(r.status,200);assert.match(await r.text(),/React app router fixture/);assert.equal(globalThis.__routerCalls,1);});
 await test('missing/wrong config still denies; request headers cannot grant access',async()=>{for(const env of [{ASSETS:assets},{...bindings,STOCK_LENS_MODE:'locked'},{...bindings,DATA_JOB_OWNER_PRIVATE:'0'}]){const r=await handle('/',env,'GET',{'X-STOCK-LENS-MODE':'unlocked','X-Owner':'1'});assert.equal(r.status,503);assert.equal((await r.json()).errorCode,'SOURCE_READONLY_DIAGNOSTIC_MODE');}});
@@ -13,6 +13,91 @@ await test('actual dashboard Reader sees scoped R2 credentials, no D1',async()=>
 await test('all mutation and bootstrap routes stay closed even with updater enabled',async()=>{const n=external,route=globalThis.__routerCalls;for(const p of ['/api/data-refresh','/api/admin','/api/jobs','/api/source-update','/'])assert.equal((await handle(p,{...bindings,SOURCE_UPDATER_ENABLED:'1'},'POST')).status,405);for(const p of ['/api/source-update','/api/data-refresh','/api/source-http-diagnostics/bootstrap'])assert.equal((await handle(p,{...bindings,SOURCE_UPDATER_ENABLED:'1'})).status,503);await m.worker.scheduled();assert.equal(external,n);assert.equal(globalThis.__routerCalls,route);});
 await test('unsigned signed-Reader call remains denied without R2 activity',async()=>{const n=external,r=await handle('/api/locked-v2-market-reader?resource=dashboard',{...bindings,MARKET_READER_V2_SECRET:'H'.repeat(40)});assert([401,403,503].includes(r.status));assert.equal(external,n);});
 await test('D1 wrapper retains SELECT allowlist and refuses writers',()=>{const db=m.readerDatabase({prepare(){return {first:async()=>1,all:async()=>[],bind(){return this;}};}});assert.throws(()=>db.prepare('DELETE FROM members'),/DENIED/);assert.throws(()=>db.prepare([...m.SOURCE_READER_SQL][0]).run(),/DENIED/);assert.throws(()=>db.exec('DROP TABLE members'),/DENIED/);});
+const privatePolicy='private, no-store',publicPolicy='public, s-maxage=60, stale-while-revalidate=300';
+function assertPolicy(response,policy){
+ const h=response.headers;
+ if(policy)assert.equal(h.get('Cache-Control'),policy);
+ assert.equal(h.get('Strict-Transport-Security'),'max-age=31536000; includeSubDomains');
+ assert.equal(h.get('X-Frame-Options'),'DENY');
+ assert.equal(h.get('X-Content-Type-Options'),'nosniff');
+ assert.equal(h.get('Referrer-Policy'),'strict-origin-when-cross-origin');
+ assert.equal(h.get('Permissions-Policy'),'camera=(), microphone=(), geolocation=()');
+ assert.match(h.get('Content-Security-Policy-Report-Only'),/frame-ancestors 'none'/);
+ for(const directive of ["script-src 'self' 'unsafe-inline'","style-src 'self' 'unsafe-inline'","connect-src 'self'"]){
+  assert(h.get('Content-Security-Policy-Report-Only').split('; ').includes(directive));
+ }
+ assert.equal(h.has('Content-Security-Policy'),false);
+}
+await test('Source exposes only the public mode',async()=>{
+ const r=await handle('/api/mode');
+ assertPolicy(r,privatePolicy);
+ assert.deepEqual(await r.json(),{mode:'unlocked'});
+});
+await test('Source page, asset and refusal responses receive security headers; no mutation can be cached',async()=>{
+ for(const path of ['/','/youtube-analysis','/api/mode','/api/runtime-status','/api/source-update','/api/diagnostics','/api/locked-v2-market-reader','/api/today-market-summary?date=invalid']){
+  assertPolicy(await handle(path),privatePolicy);
+ }
+ assertPolicy(await handle('/assets/app-test.js'));
+ for(const path of ['/api/stock','/api/source-update','/api/today-dashboard','/api/search']){
+  const r=await handle(path,bindings,'POST');
+  assert.equal(r.status,405);assertPolicy(r,privatePolicy);
+ }
+});
+await test('unexpected Source asset failures retain security headers and stay private',async()=>{
+ const env={...bindings,ASSETS:{async fetch(){throw Error('fixture upstream failure');}}};
+ const response=await handle('/assets/app-test.js',env);
+ assert.equal(response.status,503);
+ assertPolicy(response,privatePolicy);
+ assert.deepEqual(await response.json(),{errorCode:'SOURCE_READ_UNAVAILABLE'});
+ const head=await handle('/assets/app-test.js',env,'HEAD');
+ assert.equal(head.status,503);
+ assertPolicy(head,privatePolicy);
+ assert.equal(await head.text(),'');
+});
+await test('Source Edge Cache keys retain queries and cannot bypass admission, credential checks or refresh',async()=>{
+ const saved=globalThis.caches,entries=new Map(),writes=[];
+ let matches=0;
+ globalThis.caches={default:{
+  match:async key=>{matches++;return entries.get(key)?.clone();},
+  put:async(key,r)=>{entries.set(key,r);},
+ }};
+ const env={...bindings,R2_ACCESS_KEY_ID:'fixture-access',R2_SECRET_ACCESS_KEY:'fixture-not-real-secret'};
+ const path='/api/today-dashboard?meta=1';
+ const read=(path,env,headers)=>m.worker.fetch(new Request('https://stock-lens-unlocked-jacky.pages.dev'+path,{headers}),env,{waitUntil(p){writes.push(p);}});
+ try{
+  const first=await read(path,env);
+  assertPolicy(first,publicPolicy);await Promise.all(writes);
+  assert.equal(entries.size,1);
+  const hit=await read(path,env);
+  assertPolicy(hit,publicPolicy);assert.deepEqual(await hit.json(),await first.json());
+  assert.equal(matches,2);assert.equal(writes.length,1);
+  const denied=await read(path,{ASSETS:assets});
+  assert.equal(denied.status,503);assertPolicy(denied,privatePolicy);
+  for(const headers of [{cookie:'member=fixture'},{Authorization:'fixture'},{'X-Market-Reader-Client':'fixture'}]){
+   assertPolicy(await read(path,env,headers),privatePolicy);
+  }
+  assertPolicy(await read(path+'&refresh=1',env),privatePolicy);
+  assert.equal(matches,2);
+  assertPolicy(await read('/api/today-dashboard?screen=bad',env),privatePolicy);
+  assert.equal(matches,3);assert.equal(entries.size,1);
+  const snapshot=(path,init={})=>{
+   const url=new URL(path,'https://stock-lens-unlocked-jacky.pages.dev');
+   return m.readSnapshot(new Request(url),url,{waitUntil(p){writes.push(p);}},async()=>Response.json({path},init));
+  };
+  for(const route of ['today-market-summary','market-flow','market-heatmap','youtube-analysis','search?q=23','stock?id=2330','stock?id=2308','stock-news','institutional','intraday']){
+   const url='/api/'+route,r=await snapshot(url,{headers:{'CDN-Cache-Control':'no-store'}});
+   assertPolicy(r,publicPolicy);assert.equal(r.headers.has('CDN-Cache-Control'),false);
+   assert.equal((await r.json()).path,url);
+  }
+  assertPolicy(await snapshot('/api/search'),publicPolicy.replace('age=60','age=300'));
+  const count=writes.length;
+  for(const init of [{status:503},{headers:{'Set-Cookie':'fixture=1'}},{headers:{Vary:'Cookie'}}]){
+   assertPolicy(await snapshot('/api/quote',init),privatePolicy);
+  }
+  assert.equal(writes.length,count);
+  await Promise.all(writes);
+ }finally{globalThis.caches=saved;}
+});
 }finally{globalThis.fetch=original;}
 await test('Pages ships non-secret admission config; Locked is never unlocked',()=>{const c=pagesRuntimeConfig(SOURCE_ID,'stock-lens-unlocked-jacky');assert.equal(c.vars.STOCK_LENS_MODE,'unlocked');assert.equal(c.vars.SOURCE_UPDATER_ENABLED,'0');assert(!JSON.stringify(c).includes('R2_SECRET'));const locked=pagesRuntimeConfig(LOCKED_ID,'stock-lens-locked-jacky').vars;assert.equal(locked.STOCK_LENS_MODE,'locked');assert.equal(locked.LOCKED_V2_SITE_ID,LOCKED_ID);assert.equal(locked.LOCKED_V2_GATEWAY_SECRET,undefined);assert.equal(locked.LOCKED_V2_READER_SECRET,undefined);assert.throws(()=>pagesRuntimeConfig('wrong','stock-lens-unlocked-jacky'),/IDENTITY/);});
 console.log(JSON.stringify({tests:passed,failed:0,mode:'actual Source Worker/Reader, isolated runtime/router/R2 fixtures'}));

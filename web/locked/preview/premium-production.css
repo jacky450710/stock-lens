@@ -52,3 +52,7 @@ html[data-premium-preview] body{background:var(--mm-midnight);color:var(--mm-tex
 
 .premium-production .premium-step-evidence[data-aspect="industry"] .midnight-evidence-metrics>div{min-width:0}
 .premium-production .premium-step-evidence[data-aspect="industry"] .midnight-evidence-metrics b{display:block;white-space:normal;overflow-wrap:anywhere;font-size:16px;line-height:1.55}
+
+.premium-hero-actions .decision-score-badge{box-sizing:border-box;width:54px;flex:none;font-variant-numeric:tabular-nums}
+.ranking-skeleton{display:grid;gap:10px;padding:16px;color:var(--mm-secondary);font-size:14px}
+.ranking-skeleton i,.stock-rule-placeholder i{display:block;height:44px;border-radius:10px;background:linear-gradient(90deg,var(--mm-raised) 40%,transparent 40% 55%,var(--mm-raised) 55% 75%,transparent 75% 80%,var(--mm-raised) 80%)}

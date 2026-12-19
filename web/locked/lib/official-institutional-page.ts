@@ -42,25 +42,47 @@ async function discardIncompleteDay(market:string,date:string){
 export async function invalidateOfficialInstitutionalDay(market:string,date:string){
  await discardIncompleteDay(market,date);
 }
-export function normalizeTwseInstitutionalCorrection(raw:any,symbol:string,date:string,sourceUrl:string){
- const day=normalizeTwseDay(date,raw),row=day.rows.find(r=>r.id===symbol),code=raw.fields.indexOf('證券代號');
- const matches=raw.data.filter((item:any)=>String(item[code]).trim()===symbol);
- const source=matches.length===1?matches[0]:null;
- if(!row||!source)return null;
+export function normalizeTwseCorrections(raw:any,date:string,sourceUrl:string){
+ const day=normalizeTwseDay(date,raw),code=raw.fields.indexOf('證券代號');
+ const byId=new Map<string,unknown[]|null>();
+ for(const item of raw.data){
+  const symbol=String(item[code]).trim();
+  byId.set(symbol,byId.has(symbol)?null:item);
+ }
+ const rows=new Map<string,ReturnType<typeof normalizeTwseDay>['rows'][number]&{
+  symbol:string;sourceUrl:string;fetchedAt:string;unit:string;institutionalBasis:string;foreignDealer:number;foreignExDealer:number
+ }>();
+ for(const row of day.rows){
+ const symbol=row.id,source=byId.get(symbol);
+ if(!source)continue;
  const net=numberOrNull(source[raw.fields.indexOf('外資自營商買賣超股數')]);
  const buy=numberOrNull(source[raw.fields.indexOf('外資自營商買進股數')]),sell=numberOrNull(source[raw.fields.indexOf('外資自營商賣出股數')]);
- if(net===null||!Number.isSafeInteger(net)||row.foreign+net+row.trust+row.dealer!==row.total)return null;
+ if(net===null||!Number.isSafeInteger(net)||row.foreign+net+row.trust+row.dealer!==row.total)continue;
  const foreignBuy=Number.isSafeInteger(row.foreignBuy)&&Number.isSafeInteger(buy)?row.foreignBuy!+buy!:undefined;
  const foreignSell=Number.isSafeInteger(row.foreignSell)&&Number.isSafeInteger(sell)?row.foreignSell!+sell!:undefined;
  const basis='TWSE-foreign-includes-foreign-dealer',result={...row,symbol,foreignExDealer:row.foreign,foreignDealer:net,
   foreign:row.foreign+net,foreignBuy,foreignSell,basis,institutionalBasis:basis,sourceUrl,fetchedAt:day.fetchedAt,unit:'shares'};
- assertInstitutionalShares(result);
- return result;
+ try{assertInstitutionalShares(result);rows.set(symbol,result);}catch{continue;}
+}
+
+ return rows;
+}
+export function normalizeTwseInstitutionalCorrection(raw:any,symbol:string,date:string,sourceUrl:string){
+ return normalizeTwseCorrections(raw,date,sourceUrl).get(symbol)??null;
+}
+const normalized=new WeakMap<object,ReturnType<typeof normalizeTwseCorrections>>();
+export async function freshTwseCorrections(date:string){
+ if(!validDate(date)||date>latestCompletedDate())throw Error('INVALID_T86_DATE');
+ const url=`https://www.twse.com.tw/rwd/zh/fund/T86?date=${date.replaceAll('-','')}&selectType=ALLBUT0999&response=json`;
+ const raw=await officialPublicRead(url,'json',5500);
+ if(raw?.date!==date.replaceAll('-',''))throw Error('INVALID_T86_DATE');
+ const rows=normalized.get(raw)??normalizeTwseCorrections(raw,date,url);
+ normalized.set(raw,rows);
+ return rows;
 }
 export async function freshTwseInstitutionalRow(symbol:string,date:string){
  if(!/^[1-9]\d{3}$/.test(symbol)||!validDate(date)||date>latestCompletedDate())return null;
- const url=`https://www.twse.com.tw/rwd/zh/fund/T86?date=${date.replaceAll('-','')}&selectType=ALLBUT0999&response=json`;
- return normalizeTwseInstitutionalCorrection(await officialPublicRead(url,'json',5500),symbol,date,url);
+ return (await freshTwseCorrections(date)).get(symbol)??null;
 }
 export async function officialInstitutionalPage(symbol:string,market:string,through:string,before?:string,requestedDates?:string[],nas?:{calendarDates:string[];calendarVerified:boolean;days:any[];asOf:string} | null){
  if(!/^\d{4}$/.test(symbol)||!['上市','上櫃'].includes(market))throw Error('INSTITUTIONAL_HISTORY_IDENTITY_INVALID');const calendar=nas?.calendarVerified&&nas.asOf===through&&nas.calendarDates.length&&nas.calendarDates.at(-1)===through?

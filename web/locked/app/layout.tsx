@@ -11,9 +11,9 @@ import "../preview/resonance.css";
 import "../preview/premium-theme.css";
 import "./mobile-readability.css";
 import {PremiumThemeProvider} from '../preview/premium-theme';
-import {premiumThemeBootstrap} from '../preview/premium-theme-policy';
+import {premiumChrome,premiumThemeBootstrap} from '../preview/premium-theme-policy';
 
-export const viewport: Viewport = {width: 'device-width', initialScale: 1, viewportFit: 'cover', themeColor: '#0B1729'};
+export const viewport: Viewport = {width: 'device-width', initialScale: 1, viewportFit: 'cover', themeColor: premiumChrome.dark};
 
 export const metadata: Metadata = {
   title: "Stock Lens Premium — Midnight Mint",
@@ -37,7 +37,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="zh-Hant" data-premium-preview="" data-theme="dark" suppressHydrationWarning>
-      <head><link rel="manifest" href="/manifest.webmanifest" crossOrigin="use-credentials" /><script dangerouslySetInnerHTML={{__html:premiumThemeBootstrap}}/></head>
+      <head><link rel="manifest" href="/manifest.webmanifest" crossOrigin="use-credentials" /><script>{premiumThemeBootstrap}</script></head>
       <body className="antialiased"><PremiumThemeProvider>{children}</PremiumThemeProvider></body>
     </html>
   );

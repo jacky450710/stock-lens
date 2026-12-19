@@ -1,4 +1,3 @@
-// @ts-expect-error Hosting supplies Workers runtime bindings.
 import {env as institutionalEnv} from 'cloudflare:workers';
 import {readRemoteInstitutional} from './remote-institutional-reader';
 import {readInstitutionalHistory,mergeInstitutionalDays} from './institutional-history-store';

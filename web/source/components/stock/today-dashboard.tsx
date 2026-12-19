@@ -13,7 +13,7 @@ import {marketBreadth,foreignHistory,rankedSectors,distinctSectorLeaders,unusual
 import './today-dashboard.css';
 import {dashboardBaseline,dashboardNotes,dashboardPriceDates} from '@/lib/today-settlement';
 import {retainedDashboard,retainDashboard} from '@/lib/today-retained-cache';
-import {coreMarketReady,useNasAnalytics,refreshNasAnalytics} from '@/lib/nas-analytics-client';
+import {useShardProgress,coreMarketReady,useNasAnalytics,refreshNasAnalytics} from '@/lib/nas-analytics-client';
 import {marketSentiment,type ForeignReading,type IndexReading,type TodayMarketSummary} from '@/lib/today-market-summary';
 import {homeAnomalyFlows} from '@/lib/nas-analytics';
 import {dashboardMarketSeed} from '@/lib/today-market-seed';
@@ -35,14 +35,57 @@ export function TodayMarketNumbers({index,foreign,quoteDate,loadingIndex=false}:
   <strong className="td-headline">{finite(index.close)?indexNumber.format(index.close):loadingIndex?'指數讀取中':'指數資料待更新'}</strong>
   <small>大盤{index.date?` · ${index.date.slice(5).replace('-','/')}`:''}</small>
   {change&&<div className={`td-index-change ${direction(index.change??index.pct)}`}>{change}</div>}
-  <p className="td-foreign-value">外資（上市官方）{foreign&&quoteDate&&foreign.date!==quoteDate&&` · ${foreign.date.slice(5).replace('-','/')}`} <b className={direction(foreign?.amount??null)}>{foreign?money(foreign.amount):'—'}</b></p>
+  <p className="td-foreign-value">{!foreign?'外資（上市官方）':foreign.scope==='外資（含外資自營商）'?foreign.scope:'外資（不含外資自營商）'}{foreign&&quoteDate&&foreign.date!==quoteDate&&` · ${foreign.date.slice(5).replace('-','/')}`} <b className={direction(foreign?.amount??null)}>{foreign?money(foreign.amount):'—'}</b></p>
  </>;
+}
+export function TodaySentiment({breadth,fear}:{breadth:ReturnType<typeof marketBreadth>;fear:number|null}){
+ const {up,down,known}=breadth;
+ const falling=down>up;
+ const mood=fear===null?'讀取中':fear<35?'樂觀':fear>=75?'恐慌':fear>65?'偏恐慌':'觀望';
+ const tone=fear===null?'pending':fear<35?'optimistic':fear>65?'fearful':'neutral';
+ return <div className="td-market-secondary">
+  <div className="td-sentiment" data-tone={tone}>
+   <div><b>今日情緒</b><strong>{fear} <span>{mood}</span></strong></div>
+   <div className="td-sentiment-track">{fear!==null&&<i style={{left:fear+'%'}}/>}</div>
+   <div className="td-timeline-labels"><span>樂觀</span><span>恐慌</span></div>
+   <small className="reading-key">下跌家數越多、指數跌幅越大，恐慌分數越高。</small>
+  </div>
+  <p className="td-breadth">{!known?'漲跌家數讀取中':<>
+   {up===down?(up?'漲跌家數相同':'全數平盤'):<>約 <b>{((falling?down:up)/known*10).toFixed(1)} 成</b>{falling?'下跌':'上漲'}</>}
+   <br/><span>上漲 {up.toLocaleString()} · 下跌 {down.toLocaleString()} 家</span>
+  </>}</p>
+ </div>;
+}
+
+export function dashboardSyncState(coreReady:boolean,loading:boolean,loadingIndex:boolean){
+ const synced=coreReady&&!loadingIndex;
+ return {synced,syncing:!synced&&(loading||loadingIndex)};
+}
+
+function DashboardSync({syncing,synced,reload,lastSynced,total,loaded:published}:{
+ syncing:boolean;synced:boolean;reload:()=>void;lastSynced:Date|null;total:number;loaded:number;
+}){
+ const count=useShardProgress();
+ const loaded=syncing&&total?Math.max(published,Math.min(count,total)):published;
+ const syncLabel=syncing?(total?`同步中 · ${loaded}/${total} 分片`:'正在同步今日資料'):synced?'今日資料已同步':'部分資料待更新';
+ const progress=total>0?Math.floor(100*Math.min(loaded,total)/total):null;
+ const progressText=syncing?(progress===null?'讀取中':progress+'%'):synced?'已同步':'待同步';
+ const syncTime=lastSynced?.toLocaleTimeString('zh-TW',{timeZone:'Asia/Taipei',hour12:false});
+ const syncHint=[syncLabel,syncTime&&`上次同步 ${syncTime}（台北）`,!syncing&&'點擊重新整理'].filter(Boolean).join(' · ');
+ return <span className="td-sync-control">
+      <button type="button" className="td-sync-pill" data-state={syncing?'busy':synced?'done':'partial'}
+       aria-disabled={syncing} onClick={()=>{if(!syncing)reload();}} aria-label={[syncHint,syncing&&progressText].filter(Boolean).join(' · ')}>
+       <span className="td-sync-mark" aria-hidden="true">{syncing?<><i/><i/><i/></>:<i/>}</span>
+       {progressText}
+      </button>
+      <span className="td-sync-tip" aria-hidden="true">{syncHint}</span>
+     </span>;
 }
 export function TodayDashboard({onAnalyze,onRanking,marketSnapshot,sourceNotice,watch}:{watch:string[];sourceNotice?:ReactNode;onAnalyze:(symbol:string)=>void;onRanking:()=>void;marketSnapshot?:unknown}){
  const [cached,setCached]=useState<{snapshot:TodaySnapshot;stocks:TodayStock[]}|null>(null);
  const analytics=useNasAnalytics(),{snapshot,stocks,loading,loaded,total,error:failure}=analytics;
  const [period,setPeriod]=useState<1|5>(1),[replay,setReplay]=useState(false),[sector,setSector]=useState(''),[drawer,setDrawer]=useState('');
- useEffect(()=>{let active=true;void retainedDashboard(localStorage).then(saved=>{if(active&&saved)setCached(saved);}).catch(()=>{});return()=>{active=false;};},[]);
+ useEffect(()=>{let active=true;void retainedDashboard().then(saved=>{if(active&&saved)setCached(saved);}).catch(()=>{});return()=>{active=false;};},[]);
 
  const [marketSummary,setMarketSummary]=useState<TodayMarketSummary|null>(null),[summaryRefresh,setSummaryRefresh]=useState(0);
  const [summaryChecked,setSummaryChecked]=useState('');
@@ -66,7 +109,7 @@ export function TodayDashboard({onAnalyze,onRanking,marketSnapshot,sourceNotice,
   }),controller.signal).catch(()=>{}).finally(()=>{if(!controller.signal.aborted)setMarketChecked(true);});
   return ()=>controller.abort();
  },[summaryRefresh]);
- const useRetained=!!cached&&!(snapshot?.serverCalculated&&stocks.length>0)&&(loading||!!failure)&&!stocks.length;
+ const useRetained=!!cached&&(loading||!!failure)&&(!stocks.length||loaded<total);
  // A failed institutional read can retain its own generation without replacing newer quotes.
  const source=useMemo(()=>[r2Market?.snapshot,snapshot,marketSeed,cached?.snapshot]
   .filter((value):value is TodaySnapshot=>Array.isArray(value?.quotes)&&!!value.quotes.length)
@@ -86,10 +129,10 @@ export function TodayDashboard({onAnalyze,onRanking,marketSnapshot,sourceNotice,
  const officialForeign=homeOfficialForeign(chips,marketSummary?.foreign);
  const breadth=useMemo(()=>marketBreadth(source.quotes.filter(q=>q.date===marketDate)),[source,marketDate]),history=useMemo(()=>enriched?foreignHistory(enriched,facts):[],[enriched,facts]),sectors=useMemo(()=>enriched?rankedSectors(enriched,facts,period):[],[enriched,facts,period]),abnormal=useMemo(()=>{const records=(Array.isArray(analytics.anomalies?.records)?analytics.anomalies.records:[]).filter(r=>r?.institution==='total');if(records.length&&enriched.generationId===analytics.anomalies?.generationId)return records.flatMap(r=>{const q=enriched.quotes.find(q=>q.symbol===r.symbol&&q.market===r.market);return q&&r.amount!==null?[{...q,amount:r.amount,netShares:r.netBuySell}]:[];}).sort((a,b)=>b.amount-a.amount);return enriched?unusualStocks(enriched,facts):[];},[enriched,facts,analytics.anomalies,source]),notes=useMemo(()=>enriched?dashboardNotes(enriched):[],[enriched]),buyers=distinctSectorLeaders([...sectors].filter(s=>s.amount!==null&&s.amount>0).sort((a,b)=>b.amount!-a.amount!)),sellers=distinctSectorLeaders([...sectors].filter(s=>s.amount!==null&&s.amount<0).sort((a,b)=>a.amount!-b.amount!)),latestForeign=history.at(-1),fear=marketSentiment(breadth.up,breadth.down,listed.pct),maxForeign=Math.max(1,...history.map(h=>Math.abs(h.amount||0)));
  const homeBuy=useMemo(()=>enriched?homeAnomalyFlows(enriched,analytics.anomalies?.generationId===enriched.generationId?analytics.anomalies.records:[],'buy'):[],[enriched,analytics.anomalies]),homeSell=useMemo(()=>enriched?homeAnomalyFlows(enriched,analytics.anomalies?.generationId===enriched.generationId?analytics.anomalies.records:[],'sell'):[],[enriched,analytics.anomalies]);
- useEffect(()=>{if(loading||failure||loaded!==total||!snapshot||!baseline?.covered||snapshot.settlementVerified!==true)return;const members=new Set(aggregateDashboardSectors(snapshot,stocks).flatMap(s=>s.members.map(m=>m.symbol)));void retainDashboard(localStorage,snapshot,stocks,members).catch(()=>{});},[loading,failure,loaded,total,snapshot,stocks,baseline]);
+ useEffect(()=>{if(loading||failure||loaded!==total||!snapshot||!baseline?.covered||snapshot.settlementVerified!==true)return;const members=new Set(aggregateDashboardSectors(snapshot,stocks).flatMap(s=>s.members.map(m=>m.symbol)));void retainDashboard(snapshot,stocks,members).catch(()=>{});},[loading,failure,loaded,total,snapshot,stocks,baseline]);
 
 
- const needsMarketSummary=listed.date!==indexDate||listed.close===null||listed.pct===null||officialForeign?.date!==indexDate;
+ const needsMarketSummary=listed.date!==indexDate||listed.close===null||listed.pct===null||officialForeign?.date!==indexDate||officialForeign?.scope!=='外資（含外資自營商）';
  const summaryKey=`${indexDate}:${summaryRefresh}`;
  const validIndexDate=/^\d{4}-\d{2}-\d{2}$/.test(indexDate);
  useEffect(()=>{
@@ -112,44 +155,32 @@ export function TodayDashboard({onAnalyze,onRanking,marketSnapshot,sourceNotice,
  useEffect(()=>{const controller=new AbortController();void withRequestTimeout(12000,signal=>fetch('/api/today-dashboard?screen=premarket'+(summaryRefresh?'&refresh=1':''),{cache:'no-store',signal}).then(async response=>{if(response.ok){const value=await response.json();if(!controller.signal.aborted&&value?.report)updatePremarket(value.report);}}),controller.signal).catch(()=>{});return()=>controller.abort();},[summaryRefresh,updatePremarket]);
  function reload(){setMarketChecked(false);setSummaryRefresh(n=>n+1);void refreshNasAnalytics(Boolean(!synced&&(failure||loaded<total)));}
  const coreSynced=coreMarketReady(analytics,r2Market?.snapshot);
- const synced=coreSynced&&marketChecked&&chipChecked;
- const syncing=!synced&&(loading||!marketChecked||!chipChecked);
- const syncLabel=syncing?(total?`同步中 · ${loaded}/${total} 分片`:'正在同步今日資料'):synced?'今日資料已同步':'部分資料待更新';
+ const loadingIndex=!finite(listed.close)&&(!marketChecked||!chipChecked||!tapeChecked||validIndexDate&&needsMarketSummary&&summaryChecked!==summaryKey);
+ const {synced,syncing}=dashboardSyncState(coreSynced&&marketChecked&&chipChecked,loading||!marketChecked||!chipChecked,loadingIndex);
  const [lastSynced,setLastSynced]=useState<Date|null>(null);
  useEffect(()=>{if(synced)setLastSynced(new Date());},[synced,snapshot?.generationId]);
- const progress=total>0?Math.floor(100*Math.min(loaded,total)/total):null;
- const progressText=syncing?(progress===null?'讀取中':progress+'%'):synced?'已同步':'待同步';
- const syncTime=lastSynced?.toLocaleTimeString('zh-TW',{timeZone:'Asia/Taipei',hour12:false});
- const syncHint=[syncLabel,syncTime&&`上次同步 ${syncTime}（台北）`,!syncing&&'點擊重新整理'].filter(Boolean).join(' · ');
  function openSector(name:string){setDrawer(name);}
  function sectorSearch(query:string){const q=query.trim().toLowerCase();if(!q)return false;const match=enriched?.sectors.find(s=>s.name.toLowerCase().includes(q));if(!match)return false;openSector(match.name);return true;}
  return <div className="today-dashboard">
   {!coreSynced&&sourceNotice}
   <div className="td-heading"><div className="td-date-line">{marketDate&&<span>{enriched.date===marketDate?'資料日':'行情日'} <b>{marketDate}</b></span>}{enriched.date&&enriched.date!==marketDate&&<span>法人日 <b>{enriched.date}</b></span>}</div></div>
-  <StockSearch compact busy={false} onSearch={onAnalyze} onSectorSearch={sectorSearch} placeholder="個股、ETF 代號 / 板塊名稱"/>
+  <StockSearch compact quotes={source.quotes} busy={false} onSearch={onAnalyze} onSectorSearch={sectorSearch} placeholder="個股、ETF 代號 / 板塊名稱"/>
   <div className="td-progress" role="status">{source.generatedAt?`${source===marketSeed?'行情':'R2'} 更新 ${new Date(source.generatedAt).toLocaleString('zh-TW',{timeZone:'Asia/Taipei',hour12:false})}`:marketDate?'行情資料日 '+marketDate:loading?'正在讀取行情':'尚未取得行情'}</div>
   <>
    <section className="td-card td-market-card">
-    <div className="td-card-heading"><h2>今日市場 <small>{marketDate.slice(5).replace('-','/')}</small></h2><span className="td-sync-control">
-      <button type="button" className="td-sync-pill" data-state={syncing?'busy':synced?'done':'partial'}
-       aria-disabled={syncing} onClick={()=>{if(!syncing)reload();}} aria-label={[syncHint,syncing&&progressText].filter(Boolean).join(' · ')}>
-       <span className="td-sync-mark" aria-hidden="true">{syncing?<><i/><i/><i/></>:<i/>}</span>
-       {progressText}
-      </button>
-      <span className="td-sync-tip" aria-hidden="true">{syncHint}</span>
-     </span></div>
+    <div className="td-card-heading"><h2>今日市場 <small>{marketDate.slice(5).replace('-','/')}</small></h2><DashboardSync syncing={syncing} synced={synced} reload={reload} lastSynced={lastSynced} total={loadingIndex?0:total} loaded={loaded}/></div>
     <div className="td-market-layout">
      <div className="td-market-primary">
       <TodayMarketNumbers index={listed} foreign={officialForeign} quoteDate={indexDate}
-       loadingIndex={!marketChecked||!chipChecked||!tapeChecked||validIndexDate&&needsMarketSummary&&summaryChecked!==summaryKey}/>
+       loadingIndex={loadingIndex}/>
       <svg className="td-foreign-spark" viewBox="0 0 200 56" role="img" aria-label="近十日外資淨額估算"><line x1="0" x2="200" y1="28" y2="28" stroke="currentColor" opacity=".15"/>{history.map((h,i)=>h.amount===null?<text key={h.date} x={i*20+4} y="32" fill="currentColor" fontSize="8">—</text>:<rect key={h.date} x={i*20+3} y={h.amount>=0?28-Math.abs(h.amount)/maxForeign*24:28} width="12" height={Math.max(1,Math.abs(h.amount)/maxForeign*24)} rx="1" fill={h.amount>=0?'#eb754c':'#248c74'}/>)}</svg><div className="td-timeline-labels"><span>近 10 日</span><span>今日</span></div>
      </div>
-     <div className="td-market-secondary"><div className="td-sentiment"><div><b>今日情緒</b><strong>{fear===null?'續讀中':fear} <span>{fear===null?'依來源更新':fear<35?'樂觀':fear>=75?'恐慌':fear>65?'偏恐慌':'觀望'}</span></strong></div><div className="td-sentiment-track">{fear!==null&&<i style={{left:`${fear}%`}}/>}</div><div className="td-timeline-labels"><span>樂觀</span><span>恐慌</span></div></div><p className="td-breadth">約 <b>{breadth.known?(breadth.up/breadth.known*10).toFixed(1):'計算中'} 成</b>股票上漲<br/><span>上漲 {breadth.up.toLocaleString()} · 下跌 {breadth.down.toLocaleString()} 家</span></p></div>
+     <TodaySentiment breadth={breadth} fear={fear}/>
     </div>
-    <PremarketBrief report={premarket} onChange={updatePremarket}/>
-    <IndexMarket snapshot={source} listed={listed} chips={chips} refresh={summaryRefresh}/>
+    <PremarketBrief report={premarket} onChange={updatePremarket} chips={chips} foreign={officialForeign}/>
+    <IndexMarket foreign={officialForeign} snapshot={source} listed={listed} chips={chips} refresh={summaryRefresh}/>
     <div className="td-notes"><h3>盤後重點 <small>數據摘要</small></h3>{notes.length?notes.slice(0,3).map((note,i)=><p key={i}><span>{note.tag}</span><b>{note.text.split(/([+−-]\d[\d,]*(?:\.\d+)?億)/g).map((part,j)=><span key={j} className={/^[+]/.test(part)?'td-up':/^[−-]\d/.test(part)?'td-down':undefined}>{part}</span>)}</b></p>):<p className="td-note">已保留最近盤後紀錄；板塊摘要將隨來源完成核對後更新。</p>}</div>
-    <details className="td-method"><summary>資料覆蓋與計算口徑</summary><p>行情日期 {source?dashboardPriceDates(source):''}；法人基準 {enriched?.date}。{baseline?.complete?'個股覆蓋完整。':'部分個股仍待補齊，不將缺漏填零。'}大盤為 {listed.source||'TAIEX 來源讀取中'}。情緒＝70% 下跌家數佔比＋30% 大盤漲跌動能（−2.5% 對應動能恐慌 100）；指數不可用時僅計漲跌家數。{officialForeign?`外資採 ${officialForeign.source} ${officialForeign.scope}。`:''}近 10 日長條圖為上市＋上櫃個股淨股數 × 最新收盤價估算。當日外資涵蓋 {latestForeign?.count||0} / {source!.masterCount} 檔。缺日不填零。</p><p>{(['TWSE','TPEx'] as const).map(m=>`${m==='TWSE'?'上市':'上櫃'} ${[...new Set(source!.quotes.filter(q=>q.market===m).map(q=>q.date))].join('、')}`).join(' ｜ ')}</p></details>
+    <details className="td-method"><summary>資料覆蓋與計算口徑</summary><p>行情日期 {source?dashboardPriceDates(source):''}；法人基準 {enriched?.date}。{baseline?.complete?'個股覆蓋完整。':'部分個股仍待補齊，不將缺漏填零。'}大盤為 {listed.source||'TAIEX 來源讀取中'}。情緒＝70% 下跌家數佔比＋30% 大盤漲跌動能（−2.5% 對應動能恐慌 100）；指數不可用時僅計漲跌家數。{officialForeign?`外資採 ${officialForeign.source} ${officialForeign.scope}。`:''}近 10 日長條圖為上市＋上櫃個股淨股數 × 最新收盤價估算。當日外資涵蓋 {latestForeign&&snapshot?.masterCount?<>{latestForeign.count} / {snapshot.masterCount} 檔（全市場普通股）</>:'讀取中…'}。缺日不填零。</p><p>{(['TWSE','TPEx'] as const).map(m=>`${m==='TWSE'?'上市':'上櫃'} ${[...new Set(source!.quotes.filter(q=>q.market===m).map(q=>q.date))].join('、')}`).join(' ｜ ')}</p></details>
    </section>
    <DailyNewsBriefing watch={watch} onPick={onAnalyze}/>
    <section className="td-card td-flows-card"><div className="td-card-heading"><h2>錢流去哪</h2><div className="td-segments">{([1,5] as const).map(n=><button key={n} aria-pressed={period===n} onClick={()=>setPeriod(n)}>{n===1?'今日':'近 5 日'}</button>)}</div></div>

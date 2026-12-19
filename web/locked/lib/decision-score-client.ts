@@ -4,7 +4,7 @@ import {useEffect,useState} from 'react';
 import type {Bar} from './analysis';
 import type {MarketName} from './today-dashboard-model';
 import {cachedCanonicalBars} from './canonical-screen-history';
-import {dailyHistoryDisk} from './nas-analytics-disk';
+import {dailyHistoryDisk,readScoreBatch,screenDisk} from './nas-analytics-disk';
 import {readApiJson} from './client-api-error';
 import {withRequestTimeout} from './request-timeout';
 import {backgroundController,useDetailPriority} from './stock-detail-priority';
@@ -21,14 +21,12 @@ export type DecisionSession={generation:string;tradeDate:string};
 type DailyDisk={generationId:string|null;readAt:number;history:{symbol:string;raw:Bar[]}};
 const scores=new Map<string,{value:DecisionAssessment|null;generation:string}>();
 const cacheLimit=4800;
-const storagePrefix='stock-lens:decision:v1:';
-let newestStoredDay='';
 const requestSpacing=900;
 let queue=Promise.resolve(),nextRequestAt=0;
 
 const scoreKey=(target:ScoreTarget,session:DecisionSession)=>
  JSON.stringify([session.tradeDate||session.generation,target.market,target.symbol,expectedDate(target,session)]);
-const storageKey=(target:ScoreTarget,day:string)=>storagePrefix+day+':'+target.market+':'+target.symbol;
+const storageKey=(target:ScoreTarget)=>target.market+':'+target.symbol;
 const expectedDate=(target:ScoreTarget,session:DecisionSession)=>target.quoteDate||session.tradeDate;
 const validLevel=(level:Level|null)=>
  level===null||typeof level?.price==='number'&&Number.isFinite(level.price)&&level.price>0&&typeof level.label==='string';
@@ -45,39 +43,28 @@ function remember(target:ScoreTarget,session:DecisionSession,value:DecisionAsses
  if(scores.size>cacheLimit)scores.delete(scores.keys().next().value!);
 }
 
-export function restoreDecisionScores(targets:ScoreTarget[],session:DecisionSession){
- const day=session.tradeDate;
- if(!validDate(day)||day<newestStoredDay)return false;
+export async function restoreDecisionScores(targets:ScoreTarget[],session:DecisionSession){
+ if(!validDate(session.tradeDate))return false;
+ const missing=targets.filter(t=>readDecisionScore(t,session)===undefined);
+ const saved=await readScoreBatch<{day:string;assessment:DecisionAssessment}>(missing.map(storageKey));
  let restored=false;
- try{
-  if(day>newestStoredDay){
-   for(let index=localStorage.length-1;index>=0;index--){
-    const key=localStorage.key(index);
-    if(key?.startsWith(storagePrefix)&&key.slice(storagePrefix.length,storagePrefix.length+10)<day)localStorage.removeItem(key);
-   }
-   newestStoredDay=day;
-  }
-  for(const target of targets){
-   if(readDecisionScore(target,session)!==undefined)continue;
-   const raw=localStorage.getItem(storageKey(target,day));
-   if(!raw)continue;
-   let value:DecisionAssessment;
-   try{value=JSON.parse(raw);}catch{continue;}
-   if(value?.date!==expectedDate(target,session)||!Number.isInteger(value.value)||value.value<0||value.value>100||
-    !['偏多關注','觀望','保守看待'].includes(value.verdict||'')||
-    !validLevel(value.support)||!validLevel(value.resistance)||!validLevel(value.target))continue;
-   remember(target,session,value);
-   restored=true;
-  }
- }catch{/* In-memory results remain available when storage is disabled or full. */}
+ for(const target of missing){
+  const entry=saved.get(storageKey(target));
+  if(entry?.day!==session.tradeDate||readDecisionScore(target,session)!==undefined)continue;
+  const value=entry.assessment;
+  if(value?.date!==expectedDate(target,session)||!Number.isInteger(value.value)||value.value<0||value.value>100||
+   !['偏多關注','觀望','保守看待'].includes(value.verdict||'')||
+   !validLevel(value.support)||!validLevel(value.resistance)||!validLevel(value.target))continue;
+  remember(target,session,value);
+  restored=true;
+ }
  return restored;
 }
 
 function saveAssessment(target:ScoreTarget,session:DecisionSession,value:DecisionAssessment|null){
  remember(target,session,value);
- if(!value||!validDate(session.tradeDate)||session.tradeDate<newestStoredDay||
-  value.date!==expectedDate(target,session))return;
- try{localStorage.setItem(storageKey(target,session.tradeDate),JSON.stringify(value));}catch{}
+ if(!value||!validDate(session.tradeDate)||value.date!==expectedDate(target,session))return;
+ void screenDisk({day:session.tradeDate,assessment:value},`decision:${storageKey(target)}`);
 }
 
 function compute(bars:Bar[],target:ScoreTarget,session:DecisionSession):DecisionAssessment|null{
@@ -103,7 +90,7 @@ function waitForRequest(signal:AbortSignal){
 }
 
 async function getScore(target:ScoreTarget,session:DecisionSession,signal:AbortSignal){
- if(signal.aborted||readDecisionScore(target,session)!==undefined||restoreDecisionScores([target],session))return;
+ if(signal.aborted||readDecisionScore(target,session)!==undefined)return;
  try{
   const disk=await dailyHistoryDisk<DailyDisk>(target.market,target.symbol);
   if(signal.aborted)return;
@@ -152,11 +139,11 @@ export function useDecisionScores(targets:ScoreTarget[],generation:string,tradeD
   const batch:ScoreTarget[]=JSON.parse(list);
   if(!generation||!batch.length)return;
   const session={generation,tradeDate};
-  if(restoreDecisionScores(batch,session))render(version=>version+1);
   if(priority)return;
   const controller=backgroundController();
   void (async()=>{
    try{
+    if(await restoreDecisionScores(batch,session)&&!controller.signal.aborted)render(version=>version+1);
     for(const target of batch){
      if(controller.signal.aborted)return;
      if(readDecisionScore(target,session)!==undefined)continue;

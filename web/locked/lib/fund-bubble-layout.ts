@@ -3,48 +3,168 @@ type Bubble={name:string;quadrant:string;netAmount:number;x:number;y:number;size
 type Positioned={name:string;quadrant:string;px:number;py:number;diameter:number};
 export const BUBBLE_GAP=9;
 const clamp=(n:number,lo:number,hi:number)=>Math.min(hi,Math.max(lo,n));
+export function bubbleAmount(netAmount: number, partial: boolean) {
+  const absolute = Math.abs(netAmount);
+  // Avoid turning a small net flow into a signed zero.
+  const value = absolute > 0 && absolute < .05
+    ? (absolute * 10000).toLocaleString('zh-TW', {maximumFractionDigits: 4, useGrouping: false}) + '萬'
+    : absolute.toFixed(1) + '億';
+  return (partial ? '≈' : '') + (netAmount < 0 ? '−' : '+') + value;
+}
+
+/** A 100-unit circle keeps the same text and badge clearances at every replay scale.
+ * Each row is capped at the chord along its outer edge, including glyph descenders. */
+export function bubbleText(label: string, amount: string) {
+  const names = label.split('\n');
+  const stacked = names.length > 1;
+  function row(text: string, y: number, size: number, limit: number) {
+    const units = Array.from(text).reduce((sum, c) => {
+      const em = /[0-9]/.test(c) ? .62 : c === '.' ? .3 : /[A-Za-z+−≈]/.test(c) ? .74 : 1;
+      return sum + em;
+    }, 0);
+    return {text, y, size, width: Math.min(limit, units * size)};
+  }
+  return [
+    ...names.map((text, i) => stacked ? row(text, 40 + i * 19, 19, i === 0 ? 70 : 80) : row(text, 49, 22, 80)),
+    stacked ? row(amount, 77, 17, 68) : row(amount, 71, 19, 76),
+  ];
+}
+
 export function bubbleP90(values:number[]){const sorted=values.filter(Number.isFinite).map(Math.abs).sort((a,b)=>a-b);return Math.max(.01,sorted[Math.max(0,Math.ceil(sorted.length*.9)-1)]||.01);}
-export const signedBubbleScale=(value:number,domain:number)=>Number.isFinite(value)?Math.sign(value)*Math.sqrt(Math.min(1,Math.abs(value)/Math.max(.01,domain))):0;
-export function selectQuadrantBubbles<T extends Bubble>(rows:T[],focus=true){return QUADRANTS.flatMap(q=>rows.filter(r=>r.quadrant===q.id&&Number.isFinite(r.netAmount)&&Number.isFinite(r.y)).sort((a,b)=>Math.abs(b.netAmount)-Math.abs(a.netAmount)||a.name.localeCompare(b.name)).slice(0,focus?4:Infinity));}
+/** One set of symmetric scales for all sectors, including the entire replay window. */
+export function flowScale(peak:number, typical:number){
+ const max=Math.max(.01,peak);
+ const unit=Math.max(.001,Math.min(max,typical)/12);
+ const extent=Math.log1p(max/unit);
+ const project=(v:number)=>Math.sign(v)*Math.log1p(Math.abs(v)/unit)/extent;
+ const ticks=[-1,-.5,0,.5,1].map(fraction=>({
+  fraction,value:Math.sign(fraction)*unit*Math.expm1(Math.abs(fraction)*extent),
+ }));
+ return {project,ticks};
+}
+
+export function distinctBaskets<T extends {name:string}>(rows:T[],members:(row:T)=>string[]){
+ const seen=new Set<string>();
+ return rows.filter(row=>{
+  const ids=members(row);
+  const key=ids.length?Array.from(new Set(ids)).sort().join(','):'name:'+row.name;
+  if(seen.has(key))return false;
+  seen.add(key);
+  return true;
+ });
+}
+export function selectQuadrantBubbles<T extends Bubble>(rows:T[],focus=true){
+ return QUADRANTS.flatMap(q=>rows.filter(r=>r.quadrant===q.id&&Number.isFinite(r.netAmount)&&Number.isFinite(r.y))
+  .sort((a,b)=>Math.abs(b.netAmount)-Math.abs(a.netAmount)||a.name.localeCompare(b.name)).slice(0,focus?4:Infinity));
+}
 const left=(q:string)=>q==='流出放緩'||q==='加速流出',top=(q:string)=>q==='流出放緩'||q==='加速流入';
-function bounds(n:Positioned,width:number,height:number){const r=n.diameter/2;return {x0:(left(n.quadrant)?12:width/2+6)+r,x1:(left(n.quadrant)?width/2-6:width-12)-r,y0:(top(n.quadrant)?36:height/2+8)+r,y1:(top(n.quadrant)?height/2-8:height-36)-r};}
-export function bubbleSpacingPass(nodes:Positioned[],gap=8){return nodes.every((a,i)=>nodes.slice(i+1).every(b=>Math.hypot(a.px-b.px,a.py-b.py)+1e-6>=a.diameter/2+b.diameter/2+gap));}
-/** Stable pair order and name-derived direction: no random jitter. Always at least60 sweeps. */
-function relax<T extends Positioned>(nodes:T[],width:number,height:number){
- const ordered=[...nodes].sort((a,b)=>a.name<b.name?-1:a.name>b.name?1:0);
- const constrain=(n:T)=>{const b=bounds(n,width,height);n.px=clamp(n.px,b.x0,b.x1);n.py=clamp(n.py,b.y0,b.y1);};
- for(let round=0;round<60;round++){for(let i=0;i<ordered.length;i++)for(let j=i+1;j<ordered.length;j++){const a=ordered[i],b=ordered[j];if(a.quadrant!==b.quadrant)continue;let dx=b.px-a.px,dy=b.py-a.py,dist=Math.hypot(dx,dy),required=(a.diameter+b.diameter)/2+BUBBLE_GAP;if(dist>=required)continue;if(dist<1e-7){let hash=0;for(const c of a.name+'|'+b.name)hash=(hash*31+c.charCodeAt(0))>>>0;const angle=(hash%360)*Math.PI/180;dx=Math.cos(angle);dy=Math.sin(angle);dist=1;}const move=(required-Math.hypot(b.px-a.px,b.py-a.py)+.01)/2;a.px-=dx/dist*move;a.py-=dy/dist*move;b.px+=dx/dist*move;b.py+=dy/dist*move;constrain(a);constrain(b);}for(const n of ordered)constrain(n);}
- return nodes;
+const labelInset=44;
+export function bubbleSpacingPass(nodes:Positioned[],gap=8){
+ return nodes.every((a,i)=>nodes.slice(i+1).every(b=>Math.hypot(a.px-b.px,a.py-b.py)+1e-6>=(a.diameter+b.diameter)/2+gap));
 }
-/** Fixed compact canvas. All selected nodes fit without increasing height.
- * Four per quadrant; deterministic corner packing is a feasible fallback to collision relaxation. */
-export function placeQuadrantBubbles<T extends Bubble>(rows:T[],focus=true,width=800,page=0,domains?:{amount:number;momentum:number},cohort?:readonly string[]){
- width=Number.isFinite(width)?Math.max(180,width):320;const height=width<=340?380:width<=760?400:420;
- const all=rows.filter(r=>r&&QUADRANTS.some(q=>q.id===r.quadrant)&&Number.isFinite(r.netAmount)&&Number.isFinite(r.y)),pages=Math.max(1,...QUADRANTS.map(q=>Math.ceil(all.filter(r=>r.quadrant===q.id).length/4))),currentPage=focus?0:Math.min(Math.max(0,page),pages-1);
- const pool=cohort?all.filter(r=>cohort.includes(r.name)):all;
- const names=QUADRANTS.flatMap(q=>pool.filter(r=>r.quadrant===q.id).sort((a,b)=>Math.abs(b.netAmount)-Math.abs(a.netAmount)||a.name.localeCompare(b.name)).slice(cohort?0:currentPage*4,cohort?4:currentPage*4+4).map(r=>r.name)),chosen=all.filter(r=>names.includes(r.name));
- const amount=Number.isFinite(domains?.amount)?Math.max(.01,domains!.amount):bubbleP90(chosen.map(r=>r.netAmount)),momentum=Number.isFinite(domains?.momentum)?Math.max(.01,domains!.momentum):bubbleP90(chosen.map(r=>Number.isFinite(r.acceleration)?r.acceleration!:50-r.y));
- const maxDiameter=Math.max(24,Math.min(68,(width/2-18-BUBBLE_GAP)/2,(height/2-44-BUBBLE_GAP)/2)),minDiameter=Math.min(40,maxDiameter-8);
- const nodes=chosen.map(r=>({...r,diameter:minDiameter+(maxDiameter-minDiameter)*Math.sqrt(Math.min(1,Math.abs(r.netAmount)/amount)),px:0,py:0}));
- const project=()=>{for(const n of nodes){const b=bounds(n,width,height),sx=Math.abs(signedBubbleScale(n.netAmount,amount)),sy=Math.abs(signedBubbleScale(Number.isFinite(n.acceleration)?n.acceleration!:50-n.y,momentum));n.px=left(n.quadrant)?b.x1-sx*(b.x1-b.x0):b.x0+sx*(b.x1-b.x0);n.py=top(n.quadrant)?b.y1-sy*(b.y1-b.y0):b.y0+sy*(b.y1-b.y0);}};
- project();relax(nodes,width,height);
- if(!bubbleSpacingPass(nodes,BUBBLE_GAP))for(const q of QUADRANTS){
-  const group=nodes.filter(n=>n.quadrant===q.id).sort((a,b)=>a.name.localeCompare(b.name));if(!group.length)continue;
-  const diameter=Math.max(...group.map(n=>n.diameter)),r=diameter/2,box=bounds({...group[0],diameter},width,height),slots=[{px:box.x0,py:box.y0},{px:box.x1,py:box.y0},{px:box.x0,py:box.y1},{px:box.x1,py:box.y1}];
-  let best:number[]=[],cost=Infinity;
-  const assign=(chosen:number[],remaining:number[])=>{if(chosen.length===group.length){const next=chosen.reduce((sum,slot,i)=>sum+(group[i].px-slots[slot].px)**2+(group[i].py-slots[slot].py)**2,0);if(next<cost){cost=next;best=chosen;}return;}for(const slot of remaining)assign([...chosen,slot],remaining.filter(s=>s!==slot));};assign([],[0,1,2,3]);for(let i=0;i<group.length;i++){group[i].px=slots[best[i]].px;group[i].py=slots[best[i]].py;}
+
+function constrain(n:Positioned,width:number,height:number,crossing:boolean){
+ const r=n.diameter/2;
+ n.px=clamp(n.px,(crossing||left(n.quadrant)?12:width/2+6)+r,(crossing||!left(n.quadrant)?width-12:width/2-6)-r);
+ n.py=clamp(n.py,(crossing||top(n.quadrant)?labelInset:height/2+8)+r,(crossing||!top(n.quadrant)?height-labelInset:height/2-8)-r);
+}
+
+// Project only colliding pairs apart. While interpolating, do not snap to the
+// destination quadrant on the first frame of a sign change.
+function repel(nodes:Positioned[],width:number,height:number,crossing=false){
+ for(const n of nodes)constrain(n,width,height,crossing);
+ for(let pass=0;pass<(crossing?16:48);pass++){
+  let moved=false;
+  for(let i=0;i<nodes.length;i++)for(let j=i+1;j<nodes.length;j++){
+   const a=nodes[i],b=nodes[j];
+   const dx=b.px-a.px,dy=b.py-a.py,dist=Math.hypot(dx,dy);
+   const overlap=(a.diameter+b.diameter)/2+BUBBLE_GAP-dist;
+   if(overlap<.01)continue;
+   const angle=(i*5+j)*2.39996;
+   const sx=(dist?dx/dist:Math.cos(angle))*overlap*.55;
+   const sy=(dist?dy/dist:Math.sin(angle))*overlap*.55;
+   a.px-=sx;a.py-=sy;b.px+=sx;b.py+=sy;
+   constrain(a,width,height,crossing);constrain(b,width,height,crossing);
+   moved=true;
+  }
+  if(!moved)return;
  }
- return {nodes:nodes.map(n=>({...n,x:n.px/width*100,y:n.py/height*100})),height,width,pages,currentPage};
 }
-/** Resolve moving-frame crossings without changing the settled quadrant layout.
- * If a dense crossing is infeasible, keep a known safe frame instead of overlapping labels. */
+
+function settle(group:Positioned[],width:number,height:number){
+ if(!group.length)return;
+ const seeds=group.map(n=>({...n}));
+ repel(group,width,height);
+ if(bubbleSpacingPass(group))return;
+ // Break collinear jams by fanning out about the observations' centroid.
+ // Try rotated starts, keeping the valid layout closest to the original data.
+ const center=(key:'px'|'py')=>seeds.reduce((sum,p)=>sum+p[key],0)/seeds.length;
+ const cx=center('px'),cy=center('py');
+ const radius=Math.max(...group.map(n=>n.diameter))+BUBBLE_GAP;
+ let best=Infinity;
+ for(let k=0;k<12;k++){
+  const trial=seeds.map((n,i)=>{
+   const angle=2*Math.PI*i/seeds.length+k*2.39996;
+   return {...n,px:cx+(n.px-cx)*.35+radius*Math.cos(angle),py:cy+(n.py-cy)*.35+radius*Math.sin(angle)};
+  });
+  repel(trial,width,height);
+  if(!bubbleSpacingPass(trial))continue;
+  const cost=trial.reduce((sum,p,i)=>sum+(p.px-seeds[i].px)**2+(p.py-seeds[i].py)**2,0);
+  if(cost<best){
+   best=cost;
+   trial.forEach((p,i)=>{group[i].px=p.px;group[i].py=p.py;});
+  }
+ }
+}
+
+type Domains={amount:number;momentum:number;peak?:number;changePeak?:number};
+export function placeQuadrantBubbles<T extends Bubble>(rows:T[],focus=true,width=800,page=0,domains?:Domains,cohort?:readonly string[],pin?:string){
+ width=Number.isFinite(width)?Math.max(180,width):320;
+ const height=width<=340?380:width<=760?400:420;
+ const all=Array.from(new Map(rows.filter(Boolean).map(n=>[n.name,n])).values());
+ const pool=selectQuadrantBubbles(cohort?all.filter(n=>cohort.includes(n.name)):all,false);
+ const groups=QUADRANTS.map(q=>pool.filter(n=>n.quadrant===q.id));
+ const pages=Math.max(1,...groups.map(g=>Math.ceil(g.length/4)));
+ const currentPage=focus||cohort?0:clamp(page,0,pages-1);
+ const shown=groups.map(group=>{
+  const subset=group.slice(currentPage*4,currentPage*4+4);
+  const pinned=group.find(n=>n.name===pin);
+  if(pinned&&!subset.includes(pinned))subset.splice(3,1,pinned);
+  return subset;
+ });
+ const chosen=new Set(shown.flat());
+ const change=(n:T)=>Number.isFinite(n.acceleration)?n.acceleration!:50-n.y;
+ const peak=Math.max(.01,domains?.peak||0,...pool.map(n=>Math.abs(n.netAmount)));
+ const changePeak=Math.max(.01,domains?.changePeak||0,...pool.map(n=>Math.abs(change(n))));
+ const xScale=flowScale(peak,domains?.amount??bubbleP90(pool.map(n=>n.netAmount)));
+ const yScale=flowScale(changePeak,domains?.momentum??bubbleP90(pool.map(change)));
+ const capacity=Math.max(1,...shown.map(group=>group.length));
+ const w=width/2-18,h=height/2-labelInset-8;
+ const pair=(length:number)=>(length-BUBBLE_GAP)/2;
+ const fit=capacity>2?Math.min(68,pair(w),pair(h)):
+  capacity===2?Math.max(Math.min(pair(w),h),Math.min(w,pair(h))):Math.min(w,h);
+ const maxDiameter=Math.min(84,.24*Math.min(width,height),fit);
+ const minDiameter=Math.min(50,maxDiameter*.9);
+ const x=(v:number)=>width/2+v*(width/2-12);
+ const y=(v:number)=>height/2-v*(height/2-labelInset);
+ const nodes=all.filter(n=>chosen.has(n)).map(n=>{
+  const anchorX=x(xScale.project(n.netAmount)),anchorY=y(yScale.project(change(n)));
+  const diameter=minDiameter+(maxDiameter-minDiameter)*Math.sqrt(Math.abs(n.netAmount)/peak);
+  return {...n,anchorX,anchorY,px:anchorX,py:anchorY,diameter};
+ });
+ for(const q of QUADRANTS)settle(nodes.filter(n=>n.quadrant===q.id).sort((a,b)=>a.name.localeCompare(b.name)),width,height);
+ return {nodes:nodes.map(n=>({...n,x:n.anchorX/width*100,y:n.anchorY/height*100})),height,width,pages,currentPage,
+  xTicks:xScale.ticks.map(t=>({...t,position:x(t.fraction)})),yTicks:yScale.ticks.map(t=>({...t,position:y(t.fraction)}))};
+}
+
 export function separateAnimatedBubbles<T extends Positioned>(points:T[],previous:T[],targets:T[],width:number,height:number):T[]{
- const valid=(items:T[])=>items.every(n=>Number.isFinite(n.px)&&Number.isFinite(n.py)&&Number.isFinite(n.diameter)&&n.diameter>0&&n.px-n.diameter/2>=8&&n.px+n.diameter/2<=width-8&&n.py-n.diameter/2>=8&&n.py+n.diameter/2<=height-8)&&bubbleSpacingPass(items,8);
- if(valid(points))return points;
+ if(points.every((p,i)=>p.px===targets[i]?.px&&p.py===targets[i]?.py))return targets;
  const next=points.map(n=>({...n}));
- for(let round=0;round<60;round++)for(let i=0;i<next.length;i++){
-  const a=next[i];for(let j=i+1;j<next.length;j++){const b=next[j];let dx=b.px-a.px,dy=b.py-a.py,d=Math.hypot(dx,dy);const need=(a.diameter+b.diameter)/2+BUBBLE_GAP;if(d>=need)continue;if(d<1e-7){dx=(i+j)%2?1:0;dy=dx?0:1;d=1;}const shift=(need-Math.hypot(b.px-a.px,b.py-a.py)+.01)/2;a.px-=dx/d*shift;a.py-=dy/d*shift;b.px+=dx/d*shift;b.py+=dy/d*shift;}
-  a.px=clamp(a.px,12+a.diameter/2,width-12-a.diameter/2);a.py=clamp(a.py,12+a.diameter/2,height-12-a.diameter/2);
- }
- if(valid(next))return next;if(valid(previous))return previous;return targets;
+ repel(next,width,height,previous.length>0);
+ if(bubbleSpacingPass(next))return next;
+ // During a dense crossing reduce only the in-flight radii, never the data positions.
+ const scale=next.reduce((min,a,i)=>next.slice(i+1).reduce((s,b)=>Math.min(s,
+  (Math.hypot(a.px-b.px,a.py-b.py)-8)*2/(a.diameter+b.diameter)),min),1);
+ if(scale<.65)return targets;
+ return next.map(n=>({...n,diameter:n.diameter*scale}));
 }

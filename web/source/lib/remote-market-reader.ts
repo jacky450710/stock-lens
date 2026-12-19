@@ -1,6 +1,5 @@
 // Server-only consumer of the deployed market-data-service Reader v1 contract.
 // No Admin/Writer key, membership, storage binding or background work here.
-// @ts-expect-error Hosting supplies Workers bindings; baseline has no generated module declarations.
 import {env} from 'cloudflare:workers';
 import {latestCompletedDate,priceIntegrity,validDate} from './data-integrity';
 

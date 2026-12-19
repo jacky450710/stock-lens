@@ -1,11 +1,13 @@
 'use client';
-import {memo,useCallback,useId,useMemo,useRef,useState} from 'react';
+import {memo,useEffect,useCallback,useId,useMemo,useRef,useState} from 'react';
 import {ChevronDown} from 'lucide-react';
 import {useMarketSession} from '@/lib/market-session';
 import type {DecisionAssessment,ScoreTarget} from '@/lib/decision-score-client';
 import {minuteFilterStatus,minutePeriods,scoreWithinRanges,useStrategyScan,type MinuteFrame,type MinutePeriod,type ScoreRange} from '@/lib/strategy-minute-screen';
+import {missingScoreNotice,scanMessage,suggestRelaxation} from '@/lib/screen-feedback';
 import {smartConditions,type Condition, type smartStockFacts} from '@/lib/smart-stock-screen';
 import type {TodaySnapshot} from '@/lib/today-dashboard-model';
+import {normalize} from '@/lib/catalog';
 import {chineseStockName} from '@/lib/stock-display';
 import {formatPrice} from '@/lib/price-format';
 import {stockIdentity} from '@/lib/stock-universe';
@@ -53,10 +55,10 @@ function compareScores(a:number|undefined,b:number|undefined,order:StrategyOrder
 export function selectStrategyRows(facts:Fact[],market:string,strategies:StrategyFilter[],query='',activeOverlays:Overlay[]=[]){
  const requiredStrategies=strategies.map(rulesFor);
  const required=overlays.filter(([key])=>activeOverlays.includes(key)).flatMap(([, ,conditions])=>conditions);
- const search=(query||'').trim().toLowerCase();
+ const search=normalize(query||'');
  return (Array.isArray(facts)?facts:[]).filter(row=>row?.truth&&typeof row.symbol==='string'&&(market==='all'||row.market===market)&&requiredStrategies.every(group=>group.some(key=>row.truth[key]===true))&&
   required.every(key=>row.truth[key]===true)&&
-  (!search||`${row.symbol} ${chineseStockName(row.symbol,row.name)}`.toLowerCase().includes(search)))
+  (!search||normalize(row.symbol+chineseStockName(row.symbol,row.name)).includes(search)))
   .sort((a,b)=>signatureConditions.filter(key=>b.truth[key]).length-signatureConditions.filter(key=>a.truth[key]).length||a.symbol.localeCompare(b.symbol));
 }
 /** Presentation uses only the existing screener facts. No per-symbol reads or alternate strategy formulas. */
@@ -144,7 +146,18 @@ const StrategyResult=memo(function StrategyResult({row,rank,assessment,quoteDate
   </div>}</div>
  </li>;
 });
-export function StrategySelection({facts,snapshot,watch,onToggleWatch,onPick,query=''}:{facts:Fact[];snapshot:TodaySnapshot|null;watch:string[];onToggleWatch?:(symbol:string)=>void;onPick:(symbol:string)=>void;query?:string}){
+export function StrategySelection({loading=false,facts,snapshot,watch,onToggleWatch,onPick,benchmarkStatus}:{loading?:boolean;facts:Fact[];snapshot:TodaySnapshot|null;watch:string[];onToggleWatch?:(symbol:string)=>void;onPick:(symbol:string)=>void;benchmarkStatus?:string}){
+ const [query,setQuery]=useState('');
+ const [composing,setComposing]=useState(false);
+ const listFilter=useRef<HTMLInputElement>(null);
+ useEffect(()=>{
+  if(!query.trim()||composing)return;
+  const timer=setTimeout(()=>{
+   // Anchor the input just above the results, keeping it reachable above the keyboard.
+   listFilter.current?.scrollIntoView({block:'start',behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
+  },300);
+  return ()=>clearTimeout(timer);
+ },[query,composing]);
  const [market,setMarket,marketReady]=useMarketSession('strategy-market','all');
  const [savedStrategies,setStrategies,strategyReady]=useMarketSession<StrategyFilter[]>('strategy-filters',[]);
  const [paused,setPaused]=useState(false);
@@ -188,9 +201,19 @@ export function StrategySelection({facts,snapshot,watch,onToggleWatch,onPick,que
  const incomplete=evaluated.filter(row=>row.status==='insufficient');
  const unavailable=evaluated.filter(row=>row.status==='unavailable');
  const missingScores=evaluated.filter(row=>row.assessment===null).length;
- const displayed=evaluated.filter(row=>row.status==='match')
+ const matching=evaluated.filter(row=>row.status==='match')
   .sort((a,b)=>compareScores(a.assessment?.value,b.assessment?.value,order));
  const pending=scanned<candidates.length;
+ // A new score must not move the row currently being read. Release the
+ // full sorted set at completion, or when the user explicitly pauses.
+ const viewKey=JSON.stringify([market,strategies,bands,order,activeOverlays,frame,periods,query]);
+ const committed=useRef<{key:string;rows:typeof matching}|null>(null);
+ const updating=(pending||loading)&&!suspended;
+ const retained=updating&&committed.current?.key===viewKey&&committed.current.rows.length?committed.current.rows:null;
+ const displayed=retained??matching;
+ useEffect(()=>{
+  if(!updating||(!retained&&matching.length>=10))committed.current={key:viewKey,rows:matching};
+ },[updating,retained,matching,viewKey]);
  const resultSymbols=useRef<string[]>([]);
  resultSymbols.current=displayed.map(({row})=>row.symbol);
  const conditions=overlays.filter(([key])=>activeOverlays.includes(key)).map(([,name])=>name).join('、');
@@ -204,7 +227,36 @@ export function StrategySelection({facts,snapshot,watch,onToggleWatch,onPick,que
   return map;
  },[snapshot?.sectors]);
  const open=useCallback((symbol:string)=>openTechnicalStock(symbol,resultSymbols.current,'戰法選股',onPick),[onPick]);
- const phase=!generation?'等待行情資料':!pending?'掃描完成':suspended?'背景掃描已暫停':'背景掃描中';
+ const waiting=loading||!generation||!marketReady||!strategyReady||!bandsReady||!overlaysReady||!frameReady||!periodsReady;
+ const scoreNotice=missingScoreNotice(waiting,pending,missingScores);
+ const rules=[
+  ...strategies.map(key=>({name:strategyOptions.find(([id])=>id===key)![1],
+   test:(r:Fact)=>rulesFor(key).some(c=>r.truth[c])?true:rulesFor(key).every(c=>r.truth[c]===false)?false:undefined,
+   remove:()=>setStrategies(toggle(strategies,key))})),
+  ...overlays.filter(([key])=>activeOverlays.includes(key)).map(([key,name,keys])=>({name,
+   test:(r:Fact)=>keys.some(c=>r.truth[c]===false)?false:keys.every(c=>r.truth[c])?true:undefined,
+   remove:()=>setOverlays(toggle(activeOverlays,key))}))
+ ];
+ const scope=useMemo(()=>selectStrategyRows(facts,market,[],query),[facts,market,query]);
+ const missing=scope.filter(r=>rules.some(rule=>rule.test(r)===undefined)&&!rules.some(rule=>rule.test(r)===false)).length;
+ // Relaxing upstream filters must not start additional score or minute scans.
+ const downstream=[
+  ...(bands.length?[{name:'評析分數',test:(r:Pick<typeof evaluated[number],'assessment'|'minute'>)=>r.assessment?scoreWithinRanges(r.assessment.value,ranges):undefined,remove:()=>setBands([])}]:[]),
+  ...(minuteActive?periods.map(period=>({name:frame+' 分 K MA'+period,test:(r:Pick<typeof evaluated[number],'assessment'|'minute'>)=>{
+   const status=minuteFilterStatus(r.minute,[period]);return status==='match'?true:status==='below'?false:undefined;
+  },remove:()=>setPeriods(toggle(periods,period))})):[])
+ ];
+ const rescue=(()=>{
+  if(waiting||pending||displayed.length>=3||rules.length+downstream.length<2)return null;
+  if(!downstream.length)return suggestRelaxation(scope,rules,displayed.length);
+  // Include excluded stocks only when cached evidence can verify the remaining filters.
+  const cached=scope.map(row=>{
+   const quote=quotes.get(row.market+':'+row.symbol);
+   const target={symbol:row.symbol,market:row.market,quoteDate:quote?.date||row.metrics?.date,quotePrice:quote?.close};
+   return {row,assessment:readScore(target),minute:minuteActive?readMinute(target):undefined};
+  });
+  return suggestRelaxation(cached,[...downstream,...rules.map(rule=>({...rule,test:(item:typeof cached[number])=>rule.test(item.row)}))],displayed.length);
+ })();
  return <section className="strategy-selection" aria-label="戰法選股">
   <header className="strategy-heading"><h2>戰法選股</h2></header>
   <div className="strategy-filters">
@@ -233,13 +285,27 @@ export function StrategySelection({facts,snapshot,watch,onToggleWatch,onPick,que
     {minutePeriods.map(period=><button type="button" key={period} aria-pressed={periods.includes(period)} onClick={()=>setPeriods(toggle(periods,period))}>MA{period}</button>)}
    </div></fieldset>}
   </div>
+  <div className="screen-search strategy-list-filter">
+   <label htmlFor="strategy-list-query">篩選本頁清單</label>
+   <input ref={listFilter} id="strategy-list-query" placeholder="代號或名稱" autoComplete="off"
+    value={query} onChange={e=>setQuery(e.target.value)} onCompositionStart={()=>setComposing(true)}
+    onCompositionEnd={()=>setComposing(false)} onKeyDown={e=>{
+     if(e.key==='Enter'&&!e.nativeEvent.isComposing)e.currentTarget.blur();
+    }}/>
+   {query&&<button type="button" aria-label="清除本頁篩選" onClick={()=>{setQuery('');listFilter.current?.focus();}}>×</button>}
+  </div>
   <div className="strategy-progress">
-   <p role="status">{phase} {scanned.toLocaleString()} / {candidates.length.toLocaleString()} · 已符合 {displayed.length.toLocaleString()} 檔</p>
+   {(strategies.includes('relativeStrength')||strategies.includes('short'))&&benchmarkStatus&&<p role="status">{benchmarkStatus}</p>}
+   <p role="status">{!waiting&&!pending&&!displayed.length&&(missing||incomplete.length||unavailable.length||bands.length&&missingScores)
+    ?'部分資料不足，無法確認結果'
+    :scanMessage(waiting,pending,suspended,scanned,candidates.length,matching.length,query)}{retained&&' · 完成後更新排序'}</p>
+   {!waiting&&missing>0&&<small>有 {missing} 檔缺少戰法或籌碼資料</small>}
+   {rescue&&<div className="smart-filter-actions"><span>依已讀資料，「{rescue.name}」{rescue.added?'單獨淘汰最多（'+rescue.added+' 檔）':'排除最多（'+rescue.excluded+' 檔），仍受其他條件限制'}，放寬後可確認 {rescue.total} 檔。</span><button onClick={rescue.remove}>放寬此條件</button></div>}
    {generation&&pending&&<button type="button" className="strategy-pause" aria-pressed={paused}
     onClick={()=>setPaused(value=>!value)}>{paused?'繼續':'暫停'}</button>}
   </div>
-  {(missingScores>0||incomplete.length>0||unavailable.length>0)&&<div className="strategy-minute-status">
-   {missingScores>0&&<p>日 K 評析暫缺 {missingScores} 檔</p>}
+  {(scoreNotice||incomplete.length>0||unavailable.length>0)&&<div className="strategy-minute-status">
+   {scoreNotice&&<p>{scoreNotice}</p>}
    {incomplete.length>0&&<details><summary>分 K 樣本不足 {incomplete.length} 檔</summary><p>{incomplete.map(row=>row.symbol+'（'+(row.minute?.samples??0)+' 根）').join('、')}</p></details>}
    {unavailable.length>0&&<details><summary>分 K 資料未取得 {unavailable.length} 檔</summary><p>{unavailable.map(row=>row.symbol).join('、')}</p></details>}
   </div>}
@@ -250,6 +316,6 @@ export function StrategySelection({facts,snapshot,watch,onToggleWatch,onPick,que
     selected={watch?.includes(row.symbol)===true} conditions={conditions} onOpen={open}
     onToggleWatch={onToggleWatch}/>;
   })}</ol>
-  {generation&&!displayed.length&&<p className="strategy-empty">{pending?'目前尚無符合結果。':'沒有符合目前條件的個股。'}</p>}
+
  </section>;
 }

@@ -8,6 +8,40 @@ const bundle = await build({
  stdin: {contents: `
   import {createElement} from 'react';
   import {renderToStaticMarkup} from 'react-dom/server';
+  import RootLayout from './app/layout';
+  import {premiumThemeBootstrap} from './preview/premium-theme-policy';
+  export {retireBrowserCaches} from './lib/browser-preferences';
+  export {readMarketSession,writeMarketSession} from './lib/market-session';
+  export {session,signIn,signOut} from './lib/supabase-client';
+  export function themeScript(){
+   return {html:renderToStaticMarkup(createElement(RootLayout)),script:premiumThemeBootstrap};
+  }
+  import {ChartStyle} from './components/ui/chart';
+  export function chartStyle(id,config){
+   return renderToStaticMarkup(createElement(ChartStyle,{id,config}));
+  }
+  import {PremarketBrief,PremarketOutlook} from './components/stock/premarket-brief';
+  import {buildPremarketReport} from './lib/premarket-report';
+  import {SmartResultRow} from './components/stock/smart-stock-screener';
+  export {parseTaifexPublication,withDayComparison,selectTaifexNight} from './lib/premarket-live';
+  export function premarket(report,chips,foreign){
+   return {
+    preview:renderToStaticMarkup(createElement(PremarketBrief,{report})),
+    outlook:renderToStaticMarkup(createElement(PremarketOutlook,{view:buildPremarketReport(report),chips,foreign})),
+   };
+  }
+  export function resultRow(stock,conditions){
+   return renderToStaticMarkup(createElement(SmartResultRow,{stock,conditions}));
+  }
+  import {TodaySentiment} from './components/stock/today-dashboard';
+  import {marketBreadth} from './lib/today-dashboard-model';
+  export {dashboardSyncState} from './components/stock/today-dashboard';
+  export {searchCatalog} from './components/stock/stock-search';
+  export {matches,resolve} from './lib/catalog';
+  export function sentiment(changes,fear) {
+   const breadth=marketBreadth(changes.map(pct=>({close:100,shares:100,pct})));
+   return renderToStaticMarkup(createElement(TodaySentiment,{breadth,fear}));
+  }
   import {TodayMarketNumbers} from './components/stock/today-dashboard';
   import {IndexMarket,homeOfficialForeign,listedIndexQuote} from './components/stock/index-market';
   export {dashboardMemo} from './lib/screen-market-source';
@@ -22,7 +56,7 @@ const bundle = await build({
   }
  `, resolveDir: process.cwd(), loader: 'js'},
  bundle: true, write: false, platform: 'node', format: 'cjs', jsx: 'automatic',
- external: ['react','react/*','react-dom','react-dom/*'], loader: {'.css':'empty'},
+ external: ['recharts','react','react/*','react-dom','react-dom/*'], loader: {'.css':'empty'},
  plugins: [{name:'fixture-runtime',setup(plugin) {
   plugin.onResolve({filter:/^cloudflare:workers$/}, () => ({path:'cloudflare:workers',namespace:'fixture'}));
   plugin.onLoad({filter:/.*/,namespace:'fixture'}, () => ({contents:'export const env={}; export function waitUntil(){throw Error("Unexpected background work");}'}));
@@ -83,4 +117,148 @@ test('a late unforced response cannot replace a refreshing request result', asyn
  older.resolve(1);
  await pending;
  assert.equal(await dashboardMemo('market-chips-race',120,async()=>3,usable),2);
+});
+
+test('today describes the prevailing side, excludes missing changes and keeps the fear meter tone',()=>{
+ const {sentiment}=mod.exports;
+ const down=sentiment([-2,-1,-1,1,0,null,undefined,NaN],80);
+ assert.match(down,/6\.0 成<\/b>下跌/);
+ assert.match(down,/data-tone="fearful".*恐慌/);
+ const up=sentiment([1,1,1,-1],25);
+ assert.match(up,/7\.5 成<\/b>上漲/);
+ assert.match(up,/data-tone="optimistic".*樂觀/);
+ assert.match(sentiment([-1,1],50),/data-tone="neutral".*漲跌家數相同/);
+ assert.match(sentiment([0],null),/全數平盤/);
+ assert.doesNotMatch(sentiment([],null),/成<\/b>|上漲 0/);
+});
+test('pending index cannot advertise completed sync, optional background reads do not block a ready snapshot',()=>{
+ const {dashboardSyncState}=mod.exports;
+ assert.deepEqual(dashboardSyncState(true,false,true),{synced:false,syncing:true});
+ assert.deepEqual(dashboardSyncState(true,true,false),{synced:true,syncing:false});
+ assert.deepEqual(dashboardSyncState(false,false,false),{synced:false,syncing:false});
+});
+test('stock suggestions are immediately available and merge official names without duplicate symbols',()=>{
+ const {searchCatalog,matches,resolve}=mod.exports;
+ const initial=searchCatalog([]);
+ assert.equal(matches(initial,'台積電')[0].id,'2330');
+ assert.equal(resolve(initial,'００５０').id,'0050');
+ const merged=searchCatalog([{id:'2330',name:'台積電',fullName:'台灣積體電路製造股份有限公司',market:'上市'}],
+  [{symbol:'2330',name:'台積電',market:'TWSE'},{symbol:'9999',market:'TPEx',name:'測試&amp;公司'}]);
+ assert.equal(matches(merged,'2330').filter(s=>s.id==='2330').length,1);
+ assert.equal(resolve(merged,'臺灣積體電路製造股份有限公司').id,'2330');
+ assert.equal(matches(merged,'測試&公司')[0].market,'上櫃');
+});
+
+test('compact screen results retain the quote, limit and only matched condition names',()=>{
+ const stock={name:'範例股',symbol:'2330',market:'TWSE',price:1100,pct:10,
+  truth:{threeRatesUp:true,relativeStrength:true,burger:false},
+  date:'2026-12-11',metrics:{availablePriceDays:59,revenueMonth:'2026-11',valuationDate:'2026-12-11'}};
+ const row=mod.exports.resultRow(stock,['threeRatesUp','relativeStrength','burger']);
+ assert.match(row,/範例股.*2330.*漲停.*上市.*三級火箭.*脫離引力.*1,100.*\+10\.00%/s);
+ assert.doesNotMatch(row,/日線歷史|2026-|雙層漢堡/);
+ const missing=mod.exports.resultRow({...stock,market:'TPEx',price:null,pct:NaN},[]);
+ assert.match(missing,/上櫃/);
+ assert.doesNotMatch(missing,/NaN|matrix-buy|matrix-sell|漲停/);
+});
+
+test('six premarket tiles keep the actual overnight date, one cutoff and distinct outlook signals',()=>{
+ const report={generatedAt:'2026-12-12T23:05:11Z',tradeDate:'2026-12-14',
+  night:{date:'2026-12-14',quoteDate:'2026-12-12',quoteTime:'04:59:55',quoteMode:'closed',
+   contractMonth:'209912',close:39829,change:110,changePercent:0.28,awaitingUpdate:false,source:'TAIFEX'},
+  markets:[['^DJI','道瓊',0],['^SOX','費城半導體',4.24],['TSM','台積電 ADR',2.07],['NVDA','輝達',-1.56]]
+   .map(([symbol,name,changePercent])=>({symbol,name,date:'2026-12-11',close:1234.56,changePercent}))};
+ const {preview,outlook}=mod.exports.premarket(report);
+ assert.equal(preview.match(/class="pm-kpi"/g)?.length,6);
+ assert.match(preview,/12\/11.*1,234\.56.*0\.00%/s);
+ assert.match(preview,/台指期夜盤.*12\/12.*39,829.*\+0\.28%/s);
+ assert.equal(preview.match(/07:05:11/g)?.length,1);
+ assert.doesNotMatch(preview,/04:59:55|交易日 2026|最新盤後待更新|NaN|undefined/);
+ assert.match(outlook,/今日訊號：震盪觀察.*費半.*\+4\.24%.*台積電 ADR.*\+2\.07%.*39,829.*\+110 點.*\+0\.28%/s);
+ const tables=[...outlook.matchAll(/<table class="([^"]+)"[^>]*>(.*?)<\/table>/gs)];
+ assert.deepEqual(tables.map(([,name,content])=>[name,content.match(/<th>/g).length,content.match(/<th scope="row"/g).length]),
+  [['pm-markets',4,4],['pm-markets',4,5],['pm-ohlc',6,1],['pm-indicators',3,5]]);
+ assert.match(outlook,/\^SOX.*輝達.*-1\.56%.*來源：Yahoo Finance・收盤 12\/11/s);
+ assert.equal(outlook.match(/<li><strong>.*?（12\/1[12]）/g)?.length,3);
+ assert.doesNotMatch(outlook,/外資台指淨未平倉|undefined|NaN/);
+});
+
+test('TAIFEX Monday session uses Friday day prices and settlement of the same contract only',()=>{
+ const {parseTaifexPublication,withDayComparison,selectTaifexNight}=mod.exports;
+ const now=new Date('2026-12-12T00:00:00Z');
+ const day={Contract:'TX',ContractMonth:'202612',Date:'20261211',TradingSession:'一般',
+  Last:'41,356',SettlementPrice:'41,029',High:'41680',Low:'40034'};
+ const {night,days}=parseTaifexPublication([
+  {...day,ContractMonth:'202701',Last:45000},{...day,Date:'20261214',Last:44000},day,
+  {...day,Date:'20261214',TradingSession:'盤後',Open:'39890',Last:39829,Change:-1200,High:40100,Low:38761}
+ ],now,[]);
+ const merged=selectTaifexNight({...night,open:null,quoteDate:'2026-12-12'},night,null,now,[]);
+ const n=withDayComparison(merged,days,[]);
+ assert.deepEqual([n.open,n.dayDate,n.daySettlement,n.dayClose,n.dayHigh,n.dayLow],[39890,'2026-12-11',41029,41356,41680,40034]);
+ assert.equal(withDayComparison(merged,days.slice(0,2),[]).dayClose,null);
+ assert.equal(withDayComparison(merged,[],[],n).daySettlement,41029);
+ const report={night:{...n,contractMonth:'209912'}};
+ const chips={targetTradeDate:'2026-12-11',values:{trust:1234000000,total:-560000000,foreignTx:-5000}};
+ const {outlook}=mod.exports.premarket(report,chips,{date:'2026-12-11',amount:2345000000});
+ assert.match(outlook,/今日訊號：偏空開低.*前盤結算 41,029.*41,356 → 夜盤 39,829.*-1,527 \/ -3\.69%.*38,761–40,100.*40,034–41,680/s);
+ assert.match(outlook,/外資現貨.*\+23\.45 億.*投信現貨.*\+12\.34 億.*三大法人合計.*-5\.60 億.*-5,000 口/s);
+ const rising={...report.night,daySettlement:null,changePercent:1,change:100,reference:39729};
+ assert.match(mod.exports.premarket({night:rising}).outlook,/今日訊號：偏多開高.*前盤結算 —.*官方參考價 39,729/s);
+ assert.match(mod.exports.premarket({night:{...rising,awaitingUpdate:true}}).outlook,/今日訊號：夜盤待更新/);
+});
+
+test('missing premarket quotes keep the grid and never become neutral returns',()=>{
+ const {preview,outlook}=mod.exports.premarket({markets:[]});
+ assert.equal(preview.match(/class="pm-kpi"/g)?.length,6);
+ assert.match(preview,/待更新/);
+ assert.match(outlook,/台指期夜盤報價尚未取得/);
+ assert.doesNotMatch(preview+outlook,/NaN|undefined|0\.00%/);
+});
+
+test('chart style keeps theme colors as text and rejects markup or invalid CSS tokens',()=>{
+ const {chartStyle}=mod.exports;
+ const valid={series:{theme:{light:'#112233',dark:'var(--mm-text)'}}};
+ const css=chartStyle('chart-1',valid);
+ assert.match(css,/--color-series: #112233/);
+ assert.match(css,/--color-series: var\(--mm-text\)/);
+ assert.equal(chartStyle('chart >',valid),'');
+ assert.equal(chartStyle('chart-1',{'invalid;':{color:'red'},bad:{color:'</style>'}}),'');
+});
+
+test('the static pre-paint script survives JSX serialization intact',()=>{
+ const {html,script}=mod.exports.themeScript();
+ assert.ok(html.includes('<script>'+script+'</script>'));
+});
+
+test('only preferences persist and retired records are removed without reading old secrets',async t=>{
+ const {retireBrowserCaches,signIn,signOut,session,writeMarketSession,readMarketSession}=mod.exports;
+ const original=Object.getOwnPropertyDescriptor(globalThis,'window');
+ const records=new Map([['stock-lens-supabase-session','old-secret'],['stock-lens-watch','["2330"]'],
+  ['stock-lens:view:smart-results','old-result'],['stock-lens-public-cache:test','old-response']]);
+ const reads=[],writes=[];
+ const store={
+  get length(){return records.size;},key:i=>[...records.keys()][i],
+  getItem:k=>{reads.push(k);return records.get(k)??null;},removeItem:k=>records.delete(k),
+  setItem:(k,v)=>{writes.push(k);records.set(k,v);},
+ };
+ globalThis.window={localStorage:store,sessionStorage:store,dispatchEvent:()=>{}};
+ t.mock.method(globalThis,'fetch',async()=>Response.json({access_token:'fixture',refresh_token:'private',user:{id:'example'}}));
+ try{
+  retireBrowserCaches();
+  assert.deepEqual([...records.keys()],['stock-lens-watch']);
+  assert.deepEqual(reads,[]);
+  await signIn('user@synthetic.invalid','fixture-password');
+  assert.equal(session().access_token,'fixture');
+  writeMarketSession('smart-results',[{value:'private'}]);
+  writeMarketSession('ranking-query','private');
+  writeMarketSession('strategy-market','TWSE');
+  writeMarketSession('smart-conditions',['invalid-field']);
+  assert.equal(readMarketSession('ranking-query',''),'private');
+  await signOut();
+  assert.equal(session(),null);
+  assert.deepEqual(writes,['stock-lens:view:strategy-market']);
+  assert.equal(records.get(writes[0]),'"TWSE"');
+ }finally{
+  if(original)Object.defineProperty(globalThis,'window',original);
+  else delete globalThis.window;
+ }
 });

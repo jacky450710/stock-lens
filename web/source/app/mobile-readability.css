@@ -1,14 +1,17 @@
 /* v79/v46 UI-only overrides. Keep provider values, charts and touch handlers unchanged. */
 html[data-premium-preview] {
   --stock-dock-height: 76px;
+  --stock-dock-bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+  --stock-dock-space: calc(var(--stock-dock-height) + var(--stock-dock-bottom) + 44px);
+  overflow-x: hidden;
   --stock-sticky-offset: calc(8px + env(safe-area-inset-top, 0px));
   scroll-padding-top: calc(80px + env(safe-area-inset-top, 0px));
-  scroll-padding-bottom: calc(112px + env(safe-area-inset-bottom, 0px));
+  scroll-padding-bottom: var(--stock-dock-space);
 }
 .premium-main.premium-production {
   min-width: 0;
   padding-top: max(56px, calc(env(safe-area-inset-top, 0px) + 24px));
-  padding-bottom: calc(112px + env(safe-area-inset-bottom, 0px));
+  padding-bottom: var(--stock-dock-space);
 }
 .premium-production > header { height: auto; min-height: 80px; padding-block: 12px; }
 .premium-production .stock-detail-tabs {
@@ -19,11 +22,11 @@ html[data-premium-preview] {
 }
 .premium-production :is(.stock-tab-panel, #stock-tabs-anchor, .premium-quote, .market-heatmap-card) {
   scroll-margin-top: calc(80px + env(safe-area-inset-top, 0px));
-  scroll-margin-bottom: calc(112px + env(safe-area-inset-bottom, 0px));
+  scroll-margin-bottom: var(--stock-dock-space);
 }
 /* ViewportDock portals to body, so do not depend on a main-container ancestor. */
 html[data-premium-preview] .mobile-dock {
-  bottom: max(8px, env(safe-area-inset-bottom, 0px));
+  bottom: var(--stock-dock-bottom);
   height: auto;
   min-height: var(--stock-dock-height);
   padding: 6px 8px;
@@ -70,3 +73,130 @@ html[data-premium-preview] .mobile-dock :is(button, a) { min-height: 64px; }
 .otc-institutional-table th { font-weight: 700; }
 .otc-institutional-table td { font-weight: 600; }
 .otc-institutional-table tbody tr:nth-child(odd) { background: color-mix(in srgb, var(--mm-mint, #52dfba) 5%, transparent); }
+
+/* Clip the page, not sticky tabs or locally scrollable charts and tables. */
+html[data-premium-preview] body { overflow-x: clip; }
+html[data-premium-preview] main.premium-main.premium-production {
+  padding-bottom: var(--stock-dock-space) !important;
+}
+html[data-premium-preview] :is(input, select, textarea) {
+  font-size: max(16px, 1rem) !important;
+  min-width: 0;
+  max-width: 100%;
+}
+.premium-production :is(.market-hub, .stock-tab-panel, .strategy-results, .today-dashboard) {
+  min-width: 0;
+  scroll-padding-bottom: var(--stock-dock-space);
+}
+.premium-production :is(.market-tab-search, .stock-search, .stock-search form) { overflow: visible; }
+html[data-premium-preview] .stock-options {
+  min-width: 0;
+  width: max(280px, var(--anchor-width));
+  max-width: min(var(--available-width), calc(100vw - 24px));
+  max-height: min(42dvh, var(--available-height));
+  overflow: hidden;
+  background: var(--mm-card);
+  color: var(--mm-text);
+  border-radius: 14px;
+}
+.stock-options [data-slot=combobox-list] {
+  max-height: min(40dvh, calc(var(--available-height) - 4px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+html[data-premium-preview] .stock-options .stock-option { min-height: 46px; font-size: 16px; }
+html[data-premium-preview] .stock-options :is(.stock-option small, .search-empty) { color: var(--mm-secondary); }
+html[data-premium-preview] .stock-options .stock-option[data-highlighted] { background: var(--mm-blue-soft); }
+html[data-premium-preview] .premium-production :is(.stock-search, .screen-search) input {
+  background: transparent;
+  color: var(--mm-text);
+}
+html[data-premium-preview] .premium-production > header,
+html[data-premium-preview] .premium-production > .unlocked-banner {
+  background: var(--mm-midnight) !important;
+  color: var(--mm-text) !important;
+}
+html[data-premium-preview] .premium-production > header .brand b,
+html[data-premium-preview] .premium-production :is(.context, .search-hint, .stock-data-tools, .premium-quote-date, .premium-quote-date > span) {
+  color: var(--mm-text);
+}
+html[data-premium-preview] .premium-production > header .brand b span {
+  display: inline; color: var(--mm-mint); font-size: 13px; letter-spacing: .08em;
+}
+.premium-production .stock-data-tools { flex-wrap: wrap; font-variant-numeric: tabular-nums; }
+.premium-production .stock-data-tools > span { flex: 1 1 160px; }
+html[data-premium-preview] .premium-production :is(.premium-quote-date, .stock-data-tools, .search-hint) {
+  font-size: 14px !important; line-height: 1.55;
+}
+@media (max-width: 500px) {
+  .premium-production > header .brand { gap: 8px; }
+  .premium-production > header .brand b {
+    display: grid; grid-template-columns: auto auto; align-items: center; gap: 2px 6px;
+  }
+  .premium-production > header .brand b span { grid-column: 1/-1; grid-row: 2; white-space: nowrap; }
+  .premium-production > header .brand .by-jacky { grid-column: 2; grid-row: 1; }
+  .premium-production .strategy-filters { grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr); }
+  .premium-production .strategy-filters label:last-child { grid-column: 1/-1; }
+}
+
+/* Body copy, supporting labels and aligned figures share the same reading rhythm. */
+html[data-premium-preview] .premium-production {
+  font-size:var(--font-body,16px);
+  line-height:1.5;
+  font-variant-numeric:tabular-nums;
+}
+html[data-premium-preview] .premium-production :is(button,input,select,textarea,table,output,svg text) {
+  font-variant-numeric:tabular-nums;
+}
+html[data-premium-preview] .premium-production :is(p,li,summary,dd,.stock-tab-panel,.sector-detail,.decision-body) {
+  font-size:max(15px,1em);
+  line-height:1.5;
+}
+html[data-premium-preview] .premium-production :is(small,time,figcaption,caption,dt,label,th,.industry-ranking-meta,.star-caption,.screen-nav button,.heatmap-filters button) {
+  font-size:clamp(13px,.875em,16px);
+  line-height:1.5;
+}
+.premium-production .reading-key { display:block; color:var(--mm-secondary); margin:5px 0; text-wrap:pretty }
+html[data-premium-preview] .premium-production .stock-detail-tabs {
+  background:var(--mm-midnight) !important;
+  backdrop-filter:none;
+  opacity:1;
+}
+.premium-production :is(.heatmap-filters,.screen-nav)[data-more-right] {
+  -webkit-mask-image:linear-gradient(to right,#000 calc(100% - 32px),transparent);
+  mask-image:linear-gradient(to right,#000 calc(100% - 32px),transparent);
+}
+.premium-production .heatmap-key {
+  font-size:13px;
+  text-align:center;
+  color:var(--mm-secondary);
+  padding-inline:6px;
+}
+.premium-production .heatmap-key .heatmap-legend {
+  display:grid;
+  grid-template-columns:repeat(7,minmax(0,1fr));
+  gap:3px;
+  margin:6px 0;
+}
+.premium-production .heatmap-key .heatmap-legend span {
+  display:flex;
+  flex-direction:column;
+  font-size:13px;
+  gap:2px;
+  font-variant-numeric:tabular-nums;
+}
+.premium-production .heatmap-key .heatmap-legend i { height:5px; width:100% }
+
+/* Keep the opaque sticky surface intact. Only fade its trailing buttons. */
+.premium-production .stock-detail-tabs[data-more-right]::after {
+  content:"";
+  position:sticky;
+  z-index:2;
+  right:-5px;
+  flex:0 0 32px;
+  margin-left:-36px;
+  pointer-events:none;
+  background:linear-gradient(to right,transparent,var(--mm-midnight));
+}
+html[data-premium-preview] .premium-production .stock-detail-tabs button { font-size:16px; padding-inline:8px }
+html[data-premium-preview] .premium-production :is(.fund-controls .control-group>span,.flow-transport button,.quadrant-summary button,.bubble-density button,.flow-legend,.sector-period-cards span,.flow-meta,.heatmap-title p,.heatmap-key) { font-size:13px; line-height:1.5 }
