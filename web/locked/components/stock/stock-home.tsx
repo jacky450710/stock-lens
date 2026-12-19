@@ -204,7 +204,7 @@ function StockWorkspace({memberNavigation,activeView,setActiveView,chooseMarketT
     try{
      const publishedInstitutional=dataset==='institutional'&&!!activeMarketGeneration;
      const result=await stockQuery(stockRequestKey(detailSymbol,'secondary-'+dataset+':'+(activeMarketGeneration||''),undefined,requestScope),
-      '/api/stock?id='+detailSymbol+'&secondary=1&dataset='+dataset,{cache:'no-store',signal:controller.signal},
+      '/api/stock?id='+detailSymbol+'&secondary=1&dataset='+dataset+(dataset==='institutional'?'&refresh=1':''),{cache:'no-store',signal:controller.signal},
       publishedInstitutional?STOCK_TRADING_DAY_TTL:60_000,value=>value?.id===detailSymbol&&value.secondaryDataset===dataset,
       value=>!publishedInstitutional||!!value.marginEstimate&&value.datasets?.institutional?.value?.generationId===activeMarketGeneration);
      if(!active)return;
@@ -218,13 +218,11 @@ function StockWorkspace({memberNavigation,activeView,setActiveView,chooseMarketT
       const {id,market,secondaryDataset,datasets:added,...fields}=result;
       if(dataset==='institutional'){
        fields.marginAvailability??='unavailable';
-       const marginEstimate=(fields.marginEstimate?.tradeDate||'')>=(old.marginEstimate?.tradeDate||'')?
-        fields.marginEstimate??old.marginEstimate:old.marginEstimate;
        const prior=old.datasets?.institutional?.value,current=added?.institutional?.value;
-       if((old.institutionalDataDate||'')>(fields.institutionalDataDate||'')||
-        prior?.generationId&&(!current?.generationId||(old.institutionalDataDate===fields.institutionalDataDate&&prior.generationId>current.generationId)))
-        return {...old,marginEstimate,marginAvailability:fields.marginAvailability};
-       fields.marginEstimate=marginEstimate;
+       if(!current?.generationId||fields.marginGeneration!==current.generationId||
+          prior?.generationId&&prior.generationId>current.generationId)return old;
+       // Absence in a new publication must also replace the old estimate.
+       fields.marginEstimate=result.marginEstimate;
       }
       if(dataset==='valuation'){
        const valuation={...old.valuation,...fields.valuation};

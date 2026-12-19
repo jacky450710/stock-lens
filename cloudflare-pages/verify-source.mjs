@@ -13,6 +13,7 @@ try{
  // Read the same three public GETs as the stock page. Optional upstream
  // coverage is reported separately from the deployment checks, without bodies.
  const stock3037={};
+ let institutionalDetail;
  for(const [name,query] of Object.entries({history:'history=1&adjusted=1',institutional:'secondary=1&dataset=institutional',etf:'secondary=1&dataset=etf'})){
   try{
    const r=await read('/api/stock?id=3037&'+query);
@@ -21,17 +22,42 @@ try{
    if(r.status!==200||(data.id??data.symbol)!=='3037')continue;
    if(name==='history')Object.assign(item,{raw:data.raw?.length,through:data.latestDataDate,adjusted:data.adjusted?.length??0,
     adjustedThrough:data.adjustedLatestDataDate,reason:data.adjustmentReason,statusText:data.adjustmentStatus});
-   if(name==='institutional')Object.assign(item,{date:data.institutionalDataDate,availability:data.marginAvailability,
+   if(name==='institutional'){
+    institutionalDetail=data;
+    Object.assign(item,{release:data.institutionalGeneration,date:data.institutionalDataDate,availability:data.marginAvailability,
     marginRelease:data.marginGeneration,marginThrough:data.marginTargetDate,
     marginDate:margin?.tradeDate,history:margin?.history?.length,balance:margin?.marginBalance,cost:margin?.estMarginCost,
     rate:margin?.estMaintenance,readError:data.providerStatus?.institutional?.r2?.errorCode});
+   }
    if(name==='etf')Object.assign(item,{basis:data.etfHoldingCoverage?.comparisonStatus,pairs:data.etfHoldingCoverage?.validatedPairs,eligible:data.etfHoldingCoverage?.eligiblePairs,
     matches:data.etfHoldingCoverage?.matchingFunds,comparison:data.etfDecisionFlow?.funds?.length??0,
     holdings:data.etfHoldings?.length,issuerDate:data.etfHoldingCoverage?.date});
   }catch{stock3037[name]={available:false};}
  }
+ // Compare the real public summary and history page with the membership-independent
+ // stock detail shape. Log only release evidence and counts, never full responses.
+ const index=report.checks.find(entry=>entry.name==='R2 institutional index');
+ const summary=await read('/api/institutional?symbol=3037');
+ const page=await read('/api/institutional?symbol=3037&before=&refresh=1');
+ const stock=JSON.parse(summary.text),paged=JSON.parse(page.text);
+ const history=stock.history,rows=history?.days,last=rows?.at(-1),detail=institutionalDetail;
+ const generation=index.generationId;
+ const sameRelease=[stock.generationId,history?.generationId,stock.marginGeneration,paged.history?.generationId,
+  paged.marginGeneration,detail?.marginGeneration,detail?.datasets?.institutional?.value?.generationId].every(id=>id===generation);
+ const sameRows=!!last&&[detail?.institutionalHistory,paged.history?.retainedDays].every(list=>
+  list?.length===rows.length&&rows.every((row,i)=>['date','foreign','trust','dealer','total'].every(k=>row[k]===list[i]?.[k])));
+ const sameTotals=!!last&&['foreignNet','trustNet','dealerNet','institutionalTotal'].every((field,i)=>
+  stock.data?.[field]===last[['foreign','trust','dealer','total'][i]]/1000);
+ const sameMargin=[detail,paged].every(item=>item?.marginAvailability===stock.marginAvailability&&
+  JSON.stringify(item?.marginEstimate)===JSON.stringify(stock.marginEstimate));
+ stock3037.publication={status:summary.status,page:page.status,release:stock.generationId,date:stock.data?.date,
+  basis:history?.verificationBasis,rows:rows?.length,proofDays:history?.proofDays,pendingDays:history?.pendingDays,
+  reads:stock.r2?.attempts?.length,sameRelease,sameRows,sameTotals,sameMargin,error:stock.errorCode||stock.error};
  report.stock3037=stock3037;
  console.log(JSON.stringify({stock3037}));
+ if(!sameRelease||!sameRows||!sameTotals||!sameMargin||last.date!==index.tradeDate||
+    stock.data?.date!==last.date||detail?.institutionalDataDate!==last.date)
+  throw Error('STOCK_3037_PUBLICATION_MISMATCH');
  // This optional publication can lag the daily feed. Log only episode metadata
  // and visible counts, never quote text. Stances and counts change over time.
  try {

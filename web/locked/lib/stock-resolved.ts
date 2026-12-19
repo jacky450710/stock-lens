@@ -127,7 +127,7 @@ export function resolveStockData(input:any,overrides:{history?:any;news?:any;quo
   total:numberOrNull(r.total??r.totalInstitutional)})).sort((a,b)=>String(a.date).localeCompare(String(b.date))));
  const days=(ds.institutional?.value?.generationId?normalized[0]:
   normalized.sort((a,b)=>String(b.at(-1)?.date||'').localeCompare(String(a.at(-1)?.date||''))||b.length-a.length)[0])||[];
- const savedFlow=data.flowAnalysis||ds.institutional?.value?.flowAnalysis;
+ const savedFlow=ds.institutional?.value?.generationId?null:data.flowAnalysis||ds.institutional?.value?.flowAnalysis;
  const flow=savedFlow&&typeof savedFlow==='object'?{
   ...savedFlow,
   displayDate:typeof savedFlow.displayDate==='string'?savedFlow.displayDate:null,

@@ -1,7 +1,7 @@
 import {isEtfSymbol} from './catalog';
 import {validDate,latestCompletedDate,priceIntegrity} from './data-integrity';
 import {nasStockQuote} from './live-market';
-import {createNasObjectReader,nasR2Configured,nasHash,publishedMarginEstimate,type NasIndex,type NasShard} from './nas-institutional-reader';
+import {createNasObjectReader,nasR2Configured,nasHash} from './nas-institutional-reader';
 import {marketReaderEnvironment} from './site-mode';
 import {registerStockIdentity,stockIdentity} from './stock-universe';
 
@@ -183,35 +183,4 @@ export async function readNasQuarterClosingPrices(symbol:string,market:Market,th
   }catch{}
  }));
  return [...closes].map(([month,row])=>({month,close:row.close}));
-}
-
-/** A rejected institutional period must not force financing onto a legacy
- * release. Only read the separate margin series from the verified daily release.
- * This projection never supplies or approves institutional flows. */
-export function stockMarginProjection(index:NasIndex,shard:NasShard,symbol:string,market:Market){
- const prefix=symbol.slice(0,2),calendar=index?.expectedDatesByMarket?.[market];
- if(!/^[1-9]\d{3}$/.test(symbol)||index?.documentType!=='institutional-index'||index.unit!=='shares'||
-    !validDate(index.targetTradeDate)||index.targetTradeDate>latestCompletedDate()||
-    !index.generationId||shard?.generationId!==index.generationId||shard.targetTradeDate!==index.targetTradeDate||
-    shard.market!==market||shard.prefix!==prefix||shard.unit!=='shares'||!Array.isArray(shard.stocks)||
-    shard.count!==shard.stocks.length||!Array.isArray(calendar)||!calendar.length||calendar.length>60||
-    calendar.some((d,i)=>!validDate(d)||d>index.targetTradeDate||i>0&&d<=calendar[i-1]))return null;
- const rows=shard.stocks.filter(row=>row?.symbol===symbol&&row.market===market);
- if(rows.length!==1)return null;
- const value=rows[0].marginEstimate,marginEstimate=publishedMarginEstimate(value,market,calendar);
- return {marginEstimate,marginAvailability:marginEstimate?'published':value==null?'missing':'invalid',
-  marginGeneration:index.generationId,marginTargetDate:calendar.at(-1)!};
-}
-
-export async function readNasMarginPublication(symbol:string,market:Market,refresh=false){
- if(!/^[1-9]\d{3}$/.test(symbol))return null;
- const release=await dailyRelease(refresh);if(!release)return null;
- const prefix=symbol.slice(0,2),name='institutional/'+market+'/'+prefix+'.json';
- const file=release.files[name],index:NasIndex=await readDocument(release,'institutional_latest.json');
- if(!file||!Array.isArray(index?.shards))return null;
- const entries=index.shards.filter(row=>row.market===market&&row.prefix===prefix);
- if(entries.length!==1||entries[0].sha256!==file.sha256||entries[0].bytes!==file.bytes||
-   entries[0].path!==file.path)return null;
- const shard=await readDocument(release,name);
- return stockMarginProjection(index,shard,symbol,market);
 }

@@ -10,7 +10,7 @@ const bundle = await build({
   import {renderToStaticMarkup} from 'react-dom/server';
   import {StockMarginEstimateCard} from './components/stock/stock-margin-estimate';
   import {StockEtfEvidence} from './components/stock/stock-research-panels';
-  export {stockMarginProjection} from './lib/nas-daily-prices';
+  export {stockMarginProjection} from './lib/nas-institutional-reader';
   export {publishedMarginEstimate} from './lib/nas-institutional-reader';
   export {yahooAdjustedHistory,alignYahooFactors} from './lib/yahoo-adjusted-history';
   export {stockDisplayView} from './lib/stock-chart-state';

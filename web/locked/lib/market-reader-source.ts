@@ -1,6 +1,6 @@
 import {readStockGrowthValuation} from './stock-growth-valuation-source';
 import {isEtfSymbol} from './catalog';
-import {readNasDailyPublication,readNasMarginPublication,registerNasEtfs} from './nas-daily-prices';
+import {readNasDailyPublication,registerNasEtfs} from './nas-daily-prices';
 import {readNasFinancialStock} from './nas-financial-reports';
 import {stockFinancialReport} from './official-financial-reports';
 import {retainedOfficialValuation} from './official-market-fundamentals';
@@ -31,9 +31,8 @@ import {officialGapBasis} from './official-gap-basis';
 import {officialRevenuePage} from './official-revenue-page';
 import {tpexOfficialHistory} from './tpex-quote-history';
 import {tpexHeatmapQuote,referenceTpexQuote,tpexMonthlyQuote} from './tpex-shared-quote';
-import {officialInstitutionalPage,freshTwseInstitutionalRow} from './official-institutional-page';
+import {officialInstitutionalPage} from './official-institutional-page';
 import {isListedEtfPriceSymbol,listedEtfClosingQuote,listedEtfRecentHistory} from './official-price-history';
-import {institutionalPeriods} from './institutional-periods';
 import {etfPriceObservation} from './etf-price-observation';
 import {officialEtfRead} from './official-etf-read';
 import {enrichOfficialAnalysis,onlineInstitutionalHistory,officialAnalysisStatus,pagesStockValuation} from './official-analysis-datasets';
@@ -53,7 +52,7 @@ import {detailSnapshot} from './v2-data';
 import {stockDataDiagnostics} from './stock-data-diagnostics';
 import {decisionEngine} from './decision-engine';
 import {decisionOverview} from './decision-scoring';
-import {latestCompletedDate} from './data-integrity';
+import {latestCompletedDate,validDate} from './data-integrity';
 import {pagesStockNews,readStockNews} from './stock-news-cache';
 import {readPeerPe} from './peer-pe-store';
 import {readAnomalySummary} from './institutional-anomaly-snapshot';
@@ -99,30 +98,37 @@ async function stockQuoteRead(symbol:string,fresh=false){
 }
 async function safeStockQuoteRead(symbol:string,fresh=false){try{return await stockQuoteRead(symbol,fresh);}catch(e){if(catalog.stocks.find(s=>s.id===symbol)?.market!=='上櫃')return {quote:null,online:{errorCode:'TWSE_SOURCE_UNAVAILABLE',httpStatus:null,networkSucceeded:false,mode:'unavailable'},attempts:[]};const failure=tpexReadFailure(e,'quote:TPEx');return {quote:null,online:{errorCode:failure.errorCode,httpStatus:failure.httpStatus,networkSucceeded:false,mode:'unavailable'},attempts:(e as any).attempts||[]};}}
 async function safePublishedStock(symbol:string){try{const saved=await publishedStockSnapshot(symbol);if(saved&&catalog.stocks.find(s=>s.id===symbol)?.market==='上櫃'){if(saved.data?.id!==symbol||saved.data?.market!=='上櫃')throw Error('TPEX_RETAINED_STOCK_IDENTITY_INVALID');trustedAnalysisHistory(saved.data.bars,symbol,'上櫃');}return saved;}catch(e){console.warn(JSON.stringify({event:'stock_retained_cache_unavailable',symbol,...tpexReadFailure(e,'read-only-cache'),persisted:false}));return null;}}
-// A verified dated T86 correction may supersede the same day's retained NAS
-// row; the NAS calendar and all other dates are preserved. No backfill or D1 write.
-// Comparison uses the normalized official row (foreign includes the foreign
-// dealer, total verified), never the raw T86 columns (Q4=A).
-async function reconciledNasInstitutional(symbol:string,market:'上市'|'上櫃'){
- const nas=await nasInstitutional(symbol,market).catch(()=>null);
- if(market==='上櫃')return nas;
- if(nas?.days.length){
-  const anchor=nas.days.at(-1)!.date;
-  const fresh=await freshTwseInstitutionalRow(symbol,anchor).catch(()=>null);
-  if(!fresh||fresh.date!==anchor)return nas;
-  const current=nas.days.find(d=>d.date===anchor);
-  if(!current||(['foreign','trust','dealer','total'] as const).every(k=>fresh[k]===current[k]))return nas;
-  const days=nas.days.map(d=>d.date===anchor?{...fresh,id:symbol,market}:d);
-  const latest=nas.asOf||anchor;
-
-  return {...nas,days,windows:institutionalPeriods(days,nas.calendarDates,latest,nas.calendarVerified===true),source:'TWSE T86 / NAS R2',officialReconciledDate:fresh.date};
+// Both API shapes share one publication. T86 corrections are already part
+// of the NAS audit. Do not re-fetch a live day or splice retained D1 rows.
+async function currentInstitutional(symbol:string,market:'上市'|'上櫃'){
+ const value=await nasInstitutional(symbol,market);
+ if(!value)throw new MarketReaderError('STOCK_INSTITUTIONAL_NOT_PUBLISHED',503);
+ return value;
+}
+async function institutionalResource(symbol:string,market:'上市'|'上櫃',options:URLSearchParams){
+ const before=options.get('before'),dates=options.get('dates')?.split(',');
+ const invalid=()=>new MarketReaderError('MARKET_READER_REQUEST_INVALID',400);
+ if(before&&!validDate(before)||dates&&(before!==null||dates.length>4||new Set(dates).size!==dates.length||
+    dates.some(d=>!validDate(d))))throw invalid();
+ const value=await currentInstitutional(symbol,market);
+ const {asOf,days,calendarDates:calendar,generationId,marginEstimate,marginGeneration,marginTargetDate,marginAvailability}=value;
+ const status=value.complete?'ok':'partial';
+ const common={symbol,market:market==='上市'?'TWSE':'TPEx',generationId,marginEstimate,marginGeneration,marginTargetDate,marginAvailability,status};
+ if(before!==null||dates){
+  if(before&&(before<calendar[0]||before>asOf)||dates?.some(d=>!calendar.includes(d)))throw invalid();
+  const pageDates=(dates||calendar.filter(d=>!before||d<=before).slice(-4)).sort().reverse();
+  const nextBefore=calendar[calendar.indexOf(pageDates.at(-1)!)-1]??null;
+  const coverage=value.windows.map(({period,expectedDates,dates,missingDates,complete})=>
+   ({period,expectedDates,actualDates:dates,missingDates,complete}));
+  const history={symbol,market,through:asOf,generationId,coverage,days:days.filter(d=>pageDates.includes(d.date)),
+   retainedDays:days,calendarDates:calendar,calendarVerified:true,calendarBasis:value.calendarBasis,
+   calendarSources:[value.source],pageDates,nextBefore,errors:[],sourceChecks:[],unit:'shares',persisted:false,publicationComplete:true};
+  return {data:{...common,history},effectiveDate:asOf,snapshotUpdatedAt:null};
  }
- const fresh=await freshTwseInstitutionalRow(symbol,latestCompletedDate()).catch(()=>null);
- if(!fresh)return nas;
- const days=[fresh],date=fresh.date;
- return {...nas,symbol,market,calendarDates:[date],days,missingDates:[],calendarVerified:false,
-  windows:institutionalPeriods(days,[date],date,false),complete:false,source:'TWSE T86',unit:'shares',
-  requestedThrough:date,asOf:date,historicalFallback:false,persisted:false,officialReconciledDate:fresh.date};
+ const day=days.find(row=>row.date===asOf);
+ const data=day?{date:day.date,foreignNet:day.foreign/1000,trustNet:day.trust/1000,dealerNet:day.dealer/1000,
+  institutionalTotal:day.total/1000,source:value.source,status}:null;
+ return {data:{...common,data,history:value,r2:value.r2Diagnostic},effectiveDate:asOf,snapshotUpdatedAt:null};
 }
 async function pagesStockSecondary(symbol:string,market:'上市'|'上櫃',requested:string,refresh=false){
  if(!stockSecondaryDatasets.some(key=>key===requested))throw new MarketReaderError('MARKET_READER_REQUEST_INVALID',400);
@@ -137,20 +143,12 @@ async function pagesStockSecondary(symbol:string,market:'上市'|'上櫃',reques
   const profile=await officialCompanyProfile(symbol,market);
   fields={company:profile,industry:profile.industry,datasets:{companyProfile:dataset(profile,profile.source,profile.dataDate)}};
  }else if(requested==='institutional'){
-  const value=await reconciledNasInstitutional(symbol,market);
-  const backup=!value?.marginEstimate||value.marginEstimate.tradeDate<date?
-   await readNasMarginPublication(symbol,market==='上市'?'TWSE':'TPEx',refresh).catch(()=>null):null;
-  const last=value?.days.at(-1)?.date;
-  const preferBackup=backup&&backup.marginTargetDate>=(value?.marginEstimate?.tradeDate||'')&&
-   (!value?.marginEstimate||!!backup.marginEstimate&&backup.marginEstimate.tradeDate>=value.marginEstimate.tradeDate);
-  if(!last&&!value?.marginEstimate&&!backup)throw new MarketReaderError('STOCK_INSTITUTIONAL_NOT_PUBLISHED');
-  fields=preferBackup?{...backup}:{marginEstimate:value?.marginEstimate,marginAvailability:value?.marginAvailability??'unavailable'};
-  if(last&&value){
-   const {marginEstimate,marginAvailability,...institutional}=value;
-   Object.assign(fields,{institutionalHistory:institutional.days,institutionalDataDate:last,
-    institutionalCalendar:institutional.calendarDates,officialInstitutionalReconciledDate:'officialReconciledDate' in institutional?institutional.officialReconciledDate:null,
-    datasets:{institutional:dataset(institutional,institutional.source,last)}});
-  }
+  const {marginEstimate,marginAvailability,marginGeneration,marginTargetDate,...institutional}=await currentInstitutional(symbol,market);
+  const last=institutional.days.at(-1)?.date??null;
+  fields={marginEstimate,marginAvailability,marginGeneration,marginTargetDate,
+   institutionalHistory:institutional.days,institutionalDataDate:last,institutionalCalendar:institutional.calendarDates,
+   institutionalGeneration:institutional.generationId,officialInstitutionalReconciledDate:null,
+   datasets:{institutional:dataset(institutional,institutional.source,last)}};
  }else if(requested==='growth-valuation'){
   fields={growthValuation:await readStockGrowthValuation(symbol,market,date,refresh)};
  }else if(requested==='financials'){
@@ -329,7 +327,11 @@ export async function publishedMarketResource(resource:MarketResource,symbol:str
   return {data,effectiveDate:data.dataDate,snapshotUpdatedAt:Date.parse(data.fetchedAt)};
  }
  const fresh=options.get('refresh')==='1';let quoteAttempt:any=null;
- if(resource==='institutional'&&!options.has('before')&&!options.has('dates')){const stock=catalog.stocks.find(s=>s.id===symbol)!,nas=await reconciledNasInstitutional(symbol,stock.market==='上櫃'?'上櫃':'上市');if(nas?.days.length){const day=nas.days.at(-1)!,lots=(n:number)=>n/1000;return {data:{symbol,market:stock.market==='上櫃'?'TPEx':'TWSE',data:{date:day.date,foreignNet:lots(day.foreign),trustNet:lots(day.trust),dealerNet:lots(day.dealer),institutionalTotal:lots(day.total),source:nas.source,status:nas.complete?'ok':'partial'},history:nas,status:nas.complete?'ok':'partial',r2:nas.r2Diagnostic},effectiveDate:nas.asOf,snapshotUpdatedAt:null};}}
+ if(resource==='institutional'&&/^[1-9]\d{3}$/.test(symbol)){
+  const market=catalog.stocks.find(s=>s.id===symbol)?.market;
+  if(market!=='上市'&&market!=='上櫃')throw new MarketReaderError('MARKET_READER_SYMBOL_INVALID',400);
+  return institutionalResource(symbol,market,options);
+ }
  if(personalFinmindAllowed()&&catalog.stocks.find(s=>s.id===symbol)?.market==='上櫃'&&['stock','secondary','summary','quote','history','institutional'].includes(resource))return personalOtcResource(resource,symbol,options).catch((e:unknown)=>{const code=e instanceof Error&&/^[A-Z0-9_]+$/.test(e.message)?e.message:'OTC_DATA_UNAVAILABLE',error=new MarketReaderError(code,503),failures=(e as {failures?:{source:string;code:string}[]})?.failures;error.datasetFailures=failures?.map(f=>({dataset:'rawPrice:'+f.source,errorCode:f.code,httpStatus:Number(f.code.match(/HTTP_(\d{3})/)?.[1])||null}));throw error;});
  const key=resource==='heatmap'?`market-heatmap:${CLASSIFICATION_VERSION}:${MARKET_RECORD_VERSION}:freshness-v2`
  :resource.startsWith('flow-')?`market-flow:${resource==='flow-summary'?'summary':'history'}:${CLASSIFICATION_VERSION}:${MARKET_RECORD_VERSION}:freshness-v2:anomaly-v1:leaders-v2`
@@ -373,7 +375,7 @@ export async function publishedMarketResource(resource:MarketResource,symbol:str
  if(resource==='peer-pe'){const data=await readPeerPe(symbol);return {data,effectiveDate:data.dataDate,snapshotUpdatedAt:null};}
  if(resource==='anomalies'){const {rows,...data}=await readAnomalySummary();return {data,effectiveDate:data.tradeDate,snapshotUpdatedAt:null};}
  if(resource==='institutional'){
-  if(options.has('before')||options.has('dates')){if(options.has('before')&&options.has('dates'))throw new MarketReaderError('MARKET_READER_REQUEST_INVALID',400);const stock=catalog.stocks.find(s=>s.id===symbol)!,nas=await nasInstitutional(symbol,stock.market).catch(()=>null);const page=await officialInstitutionalPage(symbol,stock.market,latestCompletedDate(),options.get('before')||undefined,options.has('dates')?options.get('dates')!.split(','):undefined,nas);return {data:{symbol,market:stock.market==='上市'?'TWSE':'TPEx',history:page,status:page.errors.length?'partial':'ok'},effectiveDate:page.through,snapshotUpdatedAt:null};}
+  if(options.has('before')||options.has('dates')){if(options.has('before')&&options.has('dates'))throw new MarketReaderError('MARKET_READER_REQUEST_INVALID',400);const stock=catalog.stocks.find(s=>s.id===symbol)!;const page=await officialInstitutionalPage(symbol,stock.market,latestCompletedDate(),options.get('before')||undefined,options.has('dates')?options.get('dates')!.split(','):undefined);return {data:{symbol,market:stock.market==='上市'?'TWSE':'TPEx',history:page,status:page.errors.length?'partial':'ok'},effectiveDate:page.through,snapshotUpdatedAt:null};}
   const market=catalog.stocks.find(s=>s.id===symbol)?.market==='上櫃'?'TPEx':'TWSE',live=await officialOnline('institutional',market,fresh),row=live.publication?.rows.find((r:any)=>r.id===symbol);
   const stored=market==='TWSE'?await nativeInstitutionalStock(symbol):null;if(stored&&(!row||stored.publication.tradeDate>=row.date)){const r=stored.row,history=await readInstitutionalStock(symbol);return {data:{symbol,market,data:{date:r.date,foreignNet:r.foreign/1000,trustNet:r.trust/1000,dealerNet:r.dealer/1000,institutionalTotal:r.total/1000,source:r.source,status:'ok'},history,publication:stored.publication,status:'ok',onlineSource:{...live.online,mode:'verified-published',persisted:true}},effectiveDate:r.date,snapshotUpdatedAt:stored.publication.publishedAt};}
   if(row){const history=await onlineInstitutionalHistory(symbol,market==='TWSE'?'上市':'上櫃',row.date);const data={date:row.date,foreignNet:row.foreign/1000,trustNet:row.trust/1000,dealerNet:row.dealer/1000,institutionalTotal:row.total/1000,source:row.source,status:'ok'};return {data:{symbol,market,data,history,status:'ok',onlineSource:live.online},effectiveDate:row.date,snapshotUpdatedAt:live.publication!.fetchedAt};}

@@ -18,6 +18,13 @@ export function sharedStockInstitutional(input:any,symbol:string,snapshot:TodayS
     ...(input.resolvedDatasets?{resolvedDatasets:{...input.resolvedDatasets,rawPrice:resolvedQuoteData}}:{})};
   }
  }
+ // Replace both datasets as one unit when the dashboard advances during a detail read.
+ const generation=input?.institutionalGeneration;
+ if(input?.id===symbol&&generation&&snapshot?.generationId){
+  if(generation>=snapshot.generationId)return input;
+  input={...input,marginEstimate:undefined,marginGeneration:undefined,marginTargetDate:undefined,
+   marginAvailability:'unavailable',institutionalGeneration:undefined};
+ }
  const stock=stocks.find(s=>s.symbol===symbol&&s.market===market&&(!s.sourceGeneration||s.sourceGeneration===snapshot?.generationId));if(!stock?.days.length)return input;
  const base=input?.id===symbol?input:{id:symbol,name:quote?.name||stock.name||symbol,market:market==='TPEx'?'上櫃':'上市',bars:[]},source='NAS R2 共用分片快取',days=[...new Map(stock.days.filter(d=>/^\d{4}-\d{2}-\d{2}$/.test(d.date)&&[d.foreign,d.trust,d.dealer,d.total].every(Number.isFinite)).map(d=>[d.date,{...d,id:symbol,market:chineseMarket,source,unit:'shares'}])).values()].sort((a,b)=>a.date.localeCompare(b.date));if(!days.length)return input;
  const date=days.at(-1)!.date,marketCalendar=snapshot?.calendarByMarket?.[stock.market];

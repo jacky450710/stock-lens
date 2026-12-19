@@ -2,18 +2,17 @@ import {waitUntil} from 'cloudflare:workers';
 import {recordNasRead,type NasReadAttempt} from './nas-read-context';
 import {marketReaderEnvironment} from './site-mode';
 import {validDate,latestCompletedDate} from './data-integrity';
-import {institutionalPeriods} from './institutional-periods';
+import {institutionalPeriods,INSTITUTIONAL_WINDOWS} from './institutional-periods';
 
 type Group='foreign'|'trust'|'dealer'|'total';
 type NasDay=Record<Group,number>&{symbol:string;date:string;unit:string;basis?:string};
-type NasPeriod=Record<Group,number|null>&{period:number;availableDays:number;complete:boolean};
+type NasPeriod=Record<Group,number|null>&{expectedDates?:string[];actualDates?:string[];unit?:string;period:number;availableDays:number;complete:boolean};
 type FileInfo={path:string;sha256:string;bytes:number};
 export type NasIndex={documentType:string;generationId:string;targetTradeDate:string;generatedAt:string;unit:string;count?:number;expectedDatesByMarket:Record<string,string[]>;reportProofs:Record<string,Record<string,{source:string;rawVerified:boolean;rawHash:string}>>;calendarUnresolvedClosures?:{market:string;date:string}[];shards:(FileInfo&{market:string;prefix:string})[]};
 export type StockMarginEstimate={tradeDate:string;loanRatio:number;marginBalance:number;estMarginCost:number|null;
  estMaintenance:number|null;history:[date:string,cost:number|null,maintenance:number|null][]};
 export type NasShard={documentType:string;generationId:string;targetTradeDate:string;unit:string;market:string;prefix:string;count:number;stocks:{symbol:string;market:string;daily:NasDay[];periods:NasPeriod[];calendarEvidencePendingDates?:string[];marginEstimate?:StockMarginEstimate}[]};
-type Descriptor={generationId:string;targetTradeDate:string;path:string;sha256:string};
-type Manifest={generationId:string;targetTradeDate:string;quality:{dailyMarketPublishable:boolean};files:Record<string,FileInfo>};
+type InstitutionalAudit={version:number;status:string;generationId:string;stocks:number;windows:number};
 export class NasReaderError extends Error {
  constructor(public code:string,public path:string,public httpStatus:number|null=null,public attempts:NasReadAttempt[]=[]){super(code);this.name='NasReaderError';}
 }
@@ -205,22 +204,70 @@ export function publishedMarginEstimate(value:StockMarginEstimate|undefined,mark
   value.marginBalance===0&&cost!==null)return undefined;
  return value;
 }
-/** Validate the selected stock against daily shares AND the NAS computed periods. */
-export function normalizeNasInstitutional(index:NasIndex,shard:NasShard,symbol:string,market:string,generation:string){
- const m=market==='上市'?'TWSE':market==='上櫃'?'TPEx':fail(),target=index.targetTradeDate,latest=index.expectedDatesByMarket?.[m]?.at(-1)||'';
- if(!/^\d{4}$/.test(symbol)||index.documentType!=='institutional-index'||shard.documentType!=='institutional-shard'||index.generationId!==generation||shard.generationId!==generation||shard.targetTradeDate!==target||!validDate(target)||!validDate(latest)||latest>target||target>latestCompletedDate()||shard.market!==m||shard.prefix!==symbol.slice(0,2)||index.unit!=='shares'||shard.unit!=='shares'||!Array.isArray(shard.stocks)||shard.count!==shard.stocks.length)fail();
- const rows=shard.stocks.filter((r)=>r.symbol===symbol&&r.market===m);if(rows.length!==1)fail();const stock=rows[0],calendar=index.expectedDatesByMarket?.[m];
- if(!Array.isArray(calendar)||calendar.length>60||!calendar.length||calendar.some((d:string,i:number)=>!validDate(d)||d>latest||(i&&d<=calendar[i-1]))||calendar.at(-1)!==latest||!Array.isArray(stock.daily)||stock.daily.length>60)fail();
- const seen=new Set<string>(),source='NAS R2 / '+m+' official institutional';
- const days=stock.daily.map((r)=>{if(r.symbol!==symbol||!calendar.includes(r.date)||seen.has(r.date)||r.unit!=='shares'||!groups.every(k=>Number.isSafeInteger(r[k]))||r.foreign+r.trust+r.dealer!==r.total)fail();seen.add(r.date);const proof=index.reportProofs?.[m]?.[r.date];if(!proof?.rawVerified||!proof.source||!(/^[a-f0-9]{64}$/.test(proof.rawHash)))fail();return {...r,id:symbol,market,source,fetchedAt:index.generatedAt,institutionalBasis:r.basis||m+'-NAS-shares'};}).sort((a,b)=>a.date.localeCompare(b.date));
- const pendingDates=[...(index.calendarUnresolvedClosures||[]).filter(r=>r.market===m).map(r=>r.date),...(stock.calendarEvidencePendingDates||[])];if(days.some(r=>pendingDates.includes(r.date)))fail();const calendarVerified=true;
- const windows=institutionalPeriods(days,calendar,latest,calendarVerified);
- if(!Array.isArray(stock.periods))fail();for(const n of [3,5,10,20,30,60]){const p=stock.periods.filter((p)=>p.period===n);if(p.length!==1)fail();const sum=days.filter((r)=>calendar.slice(-n).includes(r.date));if(p[0].availableDays!==sum.length||p[0].complete&&(!calendarVerified||sum.length!==n||calendar.length<n))fail();for(const k of groups)if(p[0][k]!==null&&p[0][k]!==sum.reduce((a:number,r)=>a+r[k],0))fail();}
- const marginEstimate=publishedMarginEstimate(stock.marginEstimate,m,calendar);
- const marginAvailability=marginEstimate?'published':stock.marginEstimate==null?'missing':'invalid';
- const missingDates=calendar.filter((d:string)=>!seen.has(d));return {symbol,market,days,marginEstimate,marginAvailability,calendarDates:calendar as string[],calendarVerified,calendarBasis:'NAS official market calendar',windows,missingDates,complete:calendarVerified&&calendar.length===60&&!missingDates.length,source,sourceError:null,requestedThrough:latest,asOf:latest,historicalFallback:latest<latestCompletedDate(),unit:'shares',persisted:false,generationId:generation};
+export function stockMarginProjection(index:NasIndex,shard:NasShard,symbol:string,market:"TWSE"|"TPEx"){
+ const prefix=symbol.slice(0,2),calendar=index?.expectedDatesByMarket?.[market];
+ if(!/^[1-9]\d{3}$/.test(symbol)||index?.documentType!=='institutional-index'||index.unit!=='shares'||
+    !validDate(index.targetTradeDate)||index.targetTradeDate>latestCompletedDate()||
+    !index.generationId||shard?.generationId!==index.generationId||shard.targetTradeDate!==index.targetTradeDate||
+    shard.market!==market||shard.prefix!==prefix||shard.unit!=='shares'||!Array.isArray(shard.stocks)||
+    shard.count!==shard.stocks.length||!Array.isArray(calendar)||!calendar.length||calendar.length>60||
+    calendar.some((d,i)=>!validDate(d)||d>index.targetTradeDate||i>0&&d<=calendar[i-1]))return null;
+ const rows=shard.stocks.filter(row=>row?.symbol===symbol&&row.market===market);
+ if(rows.length!==1)return null;
+ const value=rows[0].marginEstimate,marginEstimate=publishedMarginEstimate(value,market,calendar);
+ return {marginEstimate,marginAvailability:marginEstimate?'published':value==null?'missing':'invalid',
+  marginGeneration:index.generationId,marginTargetDate:calendar.at(-1)!};
 }
-type NasCommit={generationId:string;targetTradeDate:string;files:Record<string,FileInfo>};
+
+// Current NAS publications verify the ledger (including dated T86 corrections)
+// and all seven windows at export. Older committed releases require raw proofs.
+export function normalizeNasInstitutional(index:NasIndex,shard:NasShard,symbol:string,market:string,generation:string,audit?:InstitutionalAudit){
+ const m=market==='上市'?'TWSE':market==='上櫃'?'TPEx':fail();
+ const margin=stockMarginProjection(index,shard,symbol,m);
+ if(!margin||index.generationId!==generation)throw Error('R2_STOCK_IDENTITY_INVALID');
+ const calendar=index.expectedDatesByMarket[m],latest=calendar.at(-1)!;
+ const stock=shard.stocks.find(r=>r.symbol===symbol&&r.market===m)!;
+ if(audit!==undefined&&(!audit||audit.version!==1||audit.status!=='PASS'||audit.generationId!==generation||
+    !Number.isSafeInteger(audit.stocks)||audit.stocks<1||audit.stocks!==index.count||
+    audit.windows!==audit.stocks*INSTITUTIONAL_WINDOWS.length))throw Error('R2_INSTITUTIONAL_AUDIT_INVALID');
+ if(!audit&&shard.documentType!=='institutional-shard'||!Array.isArray(stock.daily)||stock.daily.length>calendar.length||
+    !Array.isArray(stock.periods))fail();
+ const seen=new Set<string>(),source='NAS R2 / '+m+' official institutional';
+ const pending=new Set([...(index.calendarUnresolvedClosures||[]).filter(r=>r.market===m).map(r=>r.date),
+  ...(stock.calendarEvidencePendingDates||[])]);
+ let proofDays=0,pendingDays=0;
+ const days=stock.daily.map(r=>{
+  if(r.symbol!==symbol||!calendar.includes(r.date)||seen.has(r.date)||r.unit!=='shares'||
+     !groups.every(k=>Number.isSafeInteger(r[k]))||r.foreign+r.trust+r.dealer!==r.total)fail();
+  seen.add(r.date);
+  const proof=index.reportProofs?.[m]?.[r.date];
+  if(proof?.rawVerified&&proof.source&&/^[a-f0-9]{64}$/.test(proof.rawHash))proofDays++;
+  if(pending.has(r.date))pendingDays++;
+  return {...r,id:symbol,market,source,fetchedAt:index.generatedAt,institutionalBasis:r.basis||m+'-NAS-shares'};
+ }).sort((a,b)=>a.date.localeCompare(b.date));
+ if(!audit&&(proofDays!==days.length||pendingDays))fail();
+ const calendarVerified=true,windows=institutionalPeriods(days,calendar,latest,calendarVerified);
+ if(audit&&stock.periods.length!==windows.length)fail();
+ for(const window of windows){
+  if(!audit&&window.period===1)continue;
+  const matches=stock.periods.filter(p=>p.period===window.period),p=matches[0];
+  if(matches.length!==1||p.availableDays!==window.availableDays)fail();
+  if(audit){
+   if(p.unit!=='shares'||JSON.stringify(p.expectedDates)!==JSON.stringify(window.expectedDates)||
+      JSON.stringify(p.actualDates)!==JSON.stringify(window.dates))fail();
+  }else if(p.complete&&window.availableDays!==window.period)fail();
+  for(const k of groups){
+   const total=window.availableDays?window.dailyRows.reduce((sum:number,row:NasDay)=>sum+row[k],0):null;
+   if((audit||p[k]!==null)&&p[k]!==total)throw Error('R2_INSTITUTIONAL_TOTAL_MISMATCH');
+  }
+ }
+ const missingDates=calendar.filter(d=>!seen.has(d));
+ return {symbol,market,days,...margin,calendarDates:calendar,calendarVerified,calendarBasis:'NAS official market calendar',
+  windows,missingDates,complete:windows.every(w=>w.complete),source,sourceError:null,requestedThrough:latest,asOf:latest,
+  historicalFallback:latest<latestCompletedDate(),unit:'shares',persisted:false,generationId:generation,
+  verificationBasis:audit?'ledger-audit':'report-proofs',proofDays,pendingDays};
+}
+type NasCommit={institutionalAudit?:InstitutionalAudit;generationId:string;targetTradeDate:string;files:Record<string,FileInfo>};
 type NasRead=(path:string)=>Promise<Uint8Array>;
 const parseNasJson=<T>(bytes:Uint8Array)=>JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes)) as T;
 export async function readNasCommit(read:NasRead):Promise<NasCommit|null>{
@@ -255,55 +302,25 @@ export async function readNasInstitutionalWith(read:(path:string)=>Promise<Uint8
  const prefix=symbol.slice(0,2),attempts:NasReadAttempt[]=[];
  const diagnostic=(error:unknown,path:string)=>error instanceof NasReaderError?error:new NasReaderError(error instanceof Error&&/^(?:AbortError|TimeoutError)$/.test(error.name)?'R2_TIMEOUT':error instanceof Error&&/^[A-Z][A-Z0-9_]+$/.test(error.message)?error.message:'R2_NETWORK_OR_PARSE_ERROR',path,(error as {httpStatus?:number})?.httpStatus??null);
  const readBytes=async(path:string)=>{if(!safePath(path))throw new NasReaderError('R2_PATH_INVALID','');try{const value=await read(path);attempts.push({path,errorCode:null,httpStatus:200});return value;}catch(error){const failure=diagnostic(error,path);attempts.push({path,errorCode:failure.code,httpStatus:failure.httpStatus});throw failure;}};
- const checked=async<T>(path:string,hash?:string,bytes?:number)=>{
-  const body=await readBytes(path);
-  if(hash!==undefined&&(!/^[a-f0-9]{64}$/.test(hash)||await nasHash(body)!==hash)||bytes!==undefined&&body.length!==bytes)throw new NasReaderError('R2_HASH_MISMATCH',path,200);
-  try{return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(body)) as T;}catch{throw new NasReaderError('R2_JSON_INVALID',path,200);}
- };
- const entryFor=(index:NasIndex,indexPath='institutional_latest.json')=>{const entries=index.shards?.filter(r=>r.market===m&&r.prefix===prefix);if(!entries||entries.length!==1)throw new NasReaderError('R2_SHARD_MAPPING_MISSING',indexPath,200);const entry=entries[0];if(!/^[a-f0-9]{64}$/.test(entry.sha256)||!Number.isSafeInteger(entry.bytes)||entry.bytes<1||!safePath(entry.path))throw new NasReaderError('R2_SHARD_MAPPING_INVALID',indexPath,200);return entry;};
- const verifyShard=(index:NasIndex,entry:FileInfo,generation:string)=>{const suffix=`institutional/${m}/${prefix}.json`;if(![suffix,`generations/${generation}/${suffix}`,`nas-v036/generations/${generation}/${suffix}`].includes(entry.path))throw new NasReaderError('R2_SHARD_IDENTITY_PATH_MISMATCH',entry.path,200);};
- const finish=(index:NasIndex,shard:NasShard,generation:string,path:string)=>{try{return {...normalizeNasInstitutional(index,shard,symbol,market,generation),r2Diagnostic:{symbol,market:m,path,errorCode:null,httpStatus:200,attempts:[...attempts],generationId:generation}};}catch(error){throw diagnostic(error,path);}};
- const readRoot=async()=>{
-  const committed=await readNasCommit(readBytes);
-  if(committed){
-   const index=await readNasCommitFile<NasIndex>(readBytes,committed,'institutional_latest.json');
-   const entry=entryFor(index),name=`institutional/${m}/${prefix}.json`,info=committed.files[name];
-   if(!info||info.path!==entry.path||info.sha256!==entry.sha256||info.bytes!==entry.bytes)
-    throw new NasReaderError('R2_SHARD_MANIFEST_MISMATCH',name);
-   return finish(index,await readNasCommitFile<NasShard>(readBytes,committed,name),committed.generationId,info.path);
-  }
-  const index=await checked<NasIndex>('institutional_latest.json'),gen=index.generationId;
-  if(!/^[A-Za-z0-9_-]{1,64}$/.test(gen))throw new NasReaderError('R2_GENERATION_INVALID','institutional_latest.json',200);
-  const entry=entryFor(index);verifyShard(index,entry,gen);
-  // Prefer the NAS root shard; every alias must match this index's SHA and generation.
-  const alias=`institutional/${m}/${prefix}.json`,relative=`generations/${gen}/${alias}`;
-  const aliases=[...new Set([entry.path,relative,'nas-v036/'+relative,alias])];let failure:NasReaderError|undefined;
-  for(const path of aliases)try{return finish(index,await checked<NasShard>(path,entry.sha256,entry.bytes),gen,path);}catch(error){const e=diagnostic(error,path);if(e.httpStatus===403||e.httpStatus===429)throw e;if(!failure||failure.httpStatus===404&&e.httpStatus!==404)failure=e;}
-  throw failure||new NasReaderError('R2_NOT_FOUND',entry.path,404);
- };
- let last:NasReaderError|undefined,rootFailure:NasReaderError|undefined;
+ // latest.json commits one immutable release. Never walk the retired
+ // nas-v036 catalog or mutable aliases after a missing or rejected object.
+ let path='latest.json';
  try{
-  try{return await readRoot();}catch(error){rootFailure=diagnostic(error,'institutional_latest.json');if(rootFailure.httpStatus===403||rootFailure.httpStatus===429)throw rootFailure;}
-  let catalog:{schemaVersion:string;namespace:string;releases:Descriptor[]};
-  try{catalog=await checked('nas-v036/latest.json');}catch(error){const e=diagnostic(error,'nas-v036/latest.json');if(e.httpStatus!==404)throw e;throw rootFailure||e;}
-  if(catalog){
-   if(catalog.schemaVersion!=='nas-cloud-sync-v1'||catalog.namespace!=='nas-v036'||!Array.isArray(catalog.releases)||!catalog.releases.length)throw new NasReaderError('R2_CATALOG_INVALID','nas-v036/latest.json',200);
-   for(const release of catalog.releases.slice(0,3))try{
-    const gen=release.generationId;if(!/^[A-Za-z0-9_-]{1,64}$/.test(gen)||release.path!==`nas-v036/manifests/${gen}.json`)throw new NasReaderError('R2_MANIFEST_PATH_INVALID','nas-v036/latest.json',200);
-    const manifest=await checked<Manifest>(release.path,release.sha256);
-    if(manifest.generationId!==gen||manifest.targetTradeDate!==release.targetTradeDate||manifest.quality?.dailyMarketPublishable!==true)throw new NasReaderError('R2_MANIFEST_INVALID',release.path,200);
-    const idx=manifest.files?.['institutional_latest.json'];if(!idx||!Number.isSafeInteger(idx.bytes)||idx.bytes<1||![`generations/${gen}/institutional_latest.json`,`nas-v036/generations/${gen}/institutional_latest.json`].includes(idx.path))throw new NasReaderError('R2_INDEX_MAPPING_INVALID',release.path,200);
-    const indexPath=idx.path.startsWith('nas-v036/')?idx.path:'nas-v036/'+idx.path,index=await checked<NasIndex>(indexPath,idx.sha256,idx.bytes),entry=entryFor(index,indexPath);verifyShard(index,entry,gen);
-    const info=Object.values(manifest.files).find(info=>info.path===entry.path||info.path.replace(/^nas-v036\//,'')===entry.path.replace(/^nas-v036\//,''));
-    if(!info||info.sha256!==entry.sha256||info.bytes!==entry.bytes)throw new NasReaderError('R2_SHARD_MANIFEST_MISMATCH',indexPath,200);
-    const shardPath=entry.path.startsWith('nas-v036/')?entry.path:'nas-v036/'+entry.path;
-    return finish(index,await checked<NasShard>(shardPath,entry.sha256,entry.bytes),gen,shardPath);
-   }catch(error){last=diagnostic(error,release.path);if(last.httpStatus===403||last.httpStatus===429)throw last;}
-   // Independent versioned manifests remain hash-verified fallback when root exports are incomplete.
-   throw last||new NasReaderError('R2_NO_VERIFIED_RELEASE','nas-v036/latest.json');
-  }
-  throw rootFailure||new NasReaderError('R2_NO_VERIFIED_RELEASE','institutional_latest.json');
- }catch(error){const failure=diagnostic(error,'');failure.attempts=attempts.slice(-20);throw failure;}
+  const release=await readNasCommit(readBytes);
+  if(!release)throw new NasReaderError('R2_NOT_FOUND',path,404);
+  const {generationId,files}=release;
+  path='institutional_latest.json';
+  const index=await readNasCommitFile<NasIndex>(readBytes,release,path);
+  const entries=index.shards?.filter(r=>r.market===m&&r.prefix===prefix);
+  if(entries?.length!==1)throw new NasReaderError('R2_SHARD_MAPPING_MISSING',path);
+  const entry=entries[0],name=`institutional/${m}/${prefix}.json`,info=files[name];
+  if(!info||info.path!==entry.path||info.sha256!==entry.sha256||info.bytes!==entry.bytes)
+   throw new NasReaderError('R2_SHARD_MANIFEST_MISMATCH',name);
+  path=info.path;
+  const shard=await readNasCommitFile<NasShard>(readBytes,release,name);
+  const value=normalizeNasInstitutional(index,shard,symbol,market,generationId,release.institutionalAudit);
+  return {...value,r2Diagnostic:{symbol,market:m,path,errorCode:null,httpStatus:200,attempts,generationId}};
+ }catch(error){const failure=diagnostic(error,path);failure.attempts=attempts;throw failure;}
 }
 export async function nasInstitutional(symbol:string,market:string){
  const e=marketReaderEnvironment();if(!nasR2Configured(e)){recordNasRead({symbol,market:market==='上櫃'?'TPEx':'TWSE',path:'',errorCode:'R2_CREDENTIALS_MISSING',httpStatus:null,attempts:[]});return null;}
