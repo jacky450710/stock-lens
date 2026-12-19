@@ -1,0 +1,48 @@
+.gooaye-badge {
+  margin-block: 8px 12px;
+  color: var(--mm-text);
+  font-size: .875rem;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.gooaye-badge > summary {
+  width: fit-content;
+  max-width: 100%;
+  padding: 4px 0;
+  cursor: pointer;
+}
+
+.gooaye-stance {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  color: var(--gooaye-tone);
+  background: color-mix(in srgb, var(--gooaye-tone) 13%, var(--mm-card));
+  font-weight: 650;
+}
+
+.gooaye-stance.bullish { --gooaye-tone: var(--mm-mint); }
+.gooaye-stance.bearish { --gooaye-tone: var(--mm-coral); }
+.gooaye-stance.neutral { --gooaye-tone: var(--mm-secondary); }
+
+.gooaye-count {
+  margin-inline-start: 8px;
+  color: var(--mm-secondary);
+}
+
+.gooaye-history { margin-top: 4px; }
+.gooaye-history li p { margin: 6px 0 0; }
+.gooaye-history blockquote {
+  margin: 6px 0 0;
+  padding-inline-start: 8px;
+  border-inline-start: 2px solid var(--border);
+  color: var(--mm-secondary);
+}
+
+.gooaye-notice {
+  margin: 0;
+  padding: 10px 14px;
+  border-top: 1px solid var(--border);
+  color: var(--mm-secondary);
+}

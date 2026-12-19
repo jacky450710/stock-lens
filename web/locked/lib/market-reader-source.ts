@@ -8,6 +8,7 @@ import {officialCompanyProfile} from './official-market-fundamentals';
 import {readStockEtfEvidence} from './decision-etf';
 import {smartScreenRead} from './smart-screen-source';
 import {analyticsReaderOptions} from './dashboard-reader-options';
+import {getGooayeMentions} from './gooaye-mentions';
 import {dashboardBatch,dashboardGeneration,dashboardRoots} from './nas-dashboard-source';
 import {readCachedTodayMarketSummary} from './screen-market-source';
 import {readNasMarketSnapshot,readNasStockPublication} from './nas-market-snapshot';
@@ -295,6 +296,11 @@ export async function pagesStockResource(resource:MarketResource,symbol:string,o
  return {data,effectiveDate:quote.tradeDate,snapshotUpdatedAt:Date.parse(quote.fetchedAt||'')||updatedAt};
 }
 export async function publishedMarketResource(resource:MarketResource,symbol:string,options:URLSearchParams=new URLSearchParams()){
+ if(resource==='dashboard'&&options.get('screen')==='gooaye'){
+  const {gooayeSymbol}=analyticsReaderOptions(resource,options);
+  const data=await getGooayeMentions(gooayeSymbol);
+  return {data,effectiveDate:null,snapshotUpdatedAt:null};
+ }
  if(resource==='dashboard'){const parsed=analyticsReaderOptions(resource,options);if(isNewsScreen(parsed.screen)){
   const response=await publishedNewsResponse(parsed.screen);
   if(!response.ok)throw new MarketReaderError('NEWS_NOT_AVAILABLE',response.status);
@@ -470,7 +476,8 @@ export async function marketReaderResponse(request:Request){try{
  const client=request.headers.get('X-Market-Reader-Client'),time=request.headers.get('X-Market-Reader-Time')||'',nonce=request.headers.get('X-Market-Reader-Nonce')||'';
  const signature=request.headers.get('X-Market-Reader-Signature')||'';
  if(client!==MARKET_READER_CLIENT_ID||!/^\d{13}$/.test(time)||Math.abs(Date.now()-Number(time))>30000||!/^[-a-zA-Z0-9]{16,80}$/.test(nonce)||!macEqual(signature,await readerMac(secret,readerRequestText(time,nonce,url.pathname+url.search))))throw new MarketReaderError('MARKET_READER_UNAUTHORIZED',403);
- if(url.pathname!==MARKET_READER_PATH||[...url.searchParams.keys()].some(k=>!['resource','symbol','kind','etf','period','contract','refresh','before','dates','anchor','months','timeframe','cursor','generation','date','meta','screen','symbols','window','roots','lean'].includes(k)))throw new MarketReaderError('MARKET_READER_REQUEST_INVALID',400);
+ if(url.pathname!==MARKET_READER_PATH||[...url.searchParams.keys()].some(k=>!['resource','symbol','kind','etf','period','contract','refresh','before','dates','anchor','months','timeframe','cursor','generation','date','meta','screen','symbols','window','roots','lean','gooayeSymbol'].includes(k)))throw new MarketReaderError('MARKET_READER_REQUEST_INVALID',400);
+ if(url.searchParams.has('gooayeSymbol')&&(url.searchParams.get('resource')!=='dashboard'||url.searchParams.get('screen')!=='gooaye'))throw new MarketReaderError('MARKET_READER_REQUEST_INVALID',400);
  const resource=url.searchParams.get('resource'),symbol=url.searchParams.get('symbol')||'';
  if(/^[1-9]\d{3}$/.test(symbol)&&!catalog.stocks.some(s=>s.id===symbol))await ensurePersonalStockIdentity(symbol);
  if(!resourceValid(resource)||(symbolResource(resource)||resource==='etf'&&symbol)&&!catalog.stocks.some(s=>s.id===symbol)||!symbolResource(resource)&&resource!=='etf'&&symbol)throw new MarketReaderError('MARKET_READER_REQUEST_INVALID',400);

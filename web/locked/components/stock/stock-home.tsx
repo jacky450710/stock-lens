@@ -37,6 +37,7 @@ import {F1Cdp,SevenSteps} from '@/components/stock/stock-research-panels';
 import {DecisionOverview} from '@/components/stock/decision-overview';
 import {StockEarningsCall,StockNewsVerification} from './news-briefing';
 import {StockNewsPanel} from '@/components/stock/stock-news-panel';
+import {GooayeBadge} from '@/components/stock/gooaye-badge';
 import {ValuationRevenue} from '@/components/stock/revenue-trends';
 import {cachedStock,rememberStock,stockQuery,stockRequestKey} from '@/lib/stock-client-cache';
 import {intradayTechnical,assertIntradayPublication,chartTimeLabel} from '@/lib/intraday-candles';
@@ -526,6 +527,7 @@ function StockWorkspace({memberNavigation}:{memberNavigation:boolean}){const [in
  {error&&!hasVisibleQuote&&<div className="error" role="alert"><Info size={20}/><div><b>目前無法完成分析</b><p>{error}</p></div><button onClick={()=>load(selectedId,true)}>強制重新取得</button></div>}
  {busy&&!hasVisibleQuote&&<div className="loading" role="status"><RefreshCw className="spin"/><b>正在載入行情…</b><p>最近有效籌碼與報價先顯示，其他資料背景載入。</p></div>}
  {<><PremiumHero data={resolved} financialReport={financialReport} cashFlow={cashFlow} id={selectedId} decisionScore={stockDecisionScore(ruleResult,held)} decisionScoreDate={ruleResult?.date} onWatch={()=>window.dispatchEvent(new CustomEvent('stock-lens-watch-toggle',{detail:{id:selectedId}}))}/>
+ <GooayeBadge key={selectedId} symbol={selectedId}/>
  <StockRuleDiagnosis key={selectedId} symbol={selectedId} result={ruleResult} held={held} onHeldChange={setHeld}/>
  <div id="stock-tabs-anchor"/><StockDetailTabs value={detailTab} onChange={switchDetailTab}/>
  <div className="stock-tab-panel" role="tabpanel" id="stock-panel-overview" aria-labelledby="stock-tab-overview" hidden={detailTab!=="overview"}>{(visitedTabs.has('overview')||detailTab==='overview')&&<><PremiumSevenSteps data={resolved} assessment={assessment} comparison={peerPe} onDecision={openDecisionSection}/>

@@ -3,6 +3,12 @@ import {isIndexScreen} from './index-tape';
 import {validDate,latestCompletedDate} from './data-integrity';
 /** Closed option schema shared by the two signed Reader ends; no arbitrary URL/key/SQL. */
 export function analyticsReaderOptions(resource:string,params:URLSearchParams):Record<string,string>{
+ if(resource==='dashboard'&&params.get('screen')==='gooaye'){
+  const symbol=params.get('gooayeSymbol')||'',keys=[...params.keys()];
+  if(!/^[0-9]{4}$/.test(symbol)||keys.some(key=>!['screen','gooayeSymbol','resource'].includes(key))||
+     new Set(keys).size!==keys.length||(params.has('resource')&&params.get('resource')!==resource))throw Error('MARKET_READER_REQUEST_INVALID');
+  return {screen:'gooaye',gooayeSymbol:symbol};
+ }
  const allowed=resource==='dashboard'?['cursor','generation','refresh','meta','screen','symbols','dates','months','window','roots','lean','financialMarket']:resource==='market-summary'?['date','refresh']:[];
  if(resource!=='dashboard'&&resource!=='market-summary'){if(['cursor','generation','date','meta','screen','symbols','window','roots','lean'].some(k=>params.has(k)))throw Error('MARKET_READER_REQUEST_INVALID');return {};}
  if(params.get('symbol')||params.has('resource')&&params.get('resource')!==resource)throw Error('MARKET_READER_REQUEST_INVALID');
