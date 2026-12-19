@@ -22,9 +22,9 @@ function isEpisode(value:unknown): value is Episode {
 }
 
 function isMention(value:unknown): value is Mention {
-  return isRecord(value) && isEpisode(value) &&
+  return isRecord(value) &&
     (value.stance === '看多' || value.stance === '看空' || value.stance === '中立' || value.stance === '舉例') &&
-    typeof value.name === 'string' && typeof value.reason === 'string' && typeof value.quote === 'string';
+    typeof value.name === 'string' && typeof value.reason === 'string' && typeof value.quote === 'string' && isEpisode(value);
 }
 
 // Validate the selected symbol independently. Optional publication metadata and
