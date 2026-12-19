@@ -39,3 +39,20 @@ test('Locked responses always carry security headers and never share account or 
   assert.equal(calls,0);
  }finally{globalThis.caches=saved;}
 });
+
+
+test('Locked mode and readonly routes reject POST before middleware consumes a body',async()=>{
+ for(const path of ['/api/mode','/api/today-dashboard','/api/market-heatmap','/api/market-flow']){
+  const request=req(path,'POST');
+  Object.defineProperty(request,'body',{get(){throw Error('METHOD_ADMISSION_TOUCHED_BODY')}});
+  const started=performance.now(),response=await worker.fetch(request,bindings,{});
+  assert.equal(response.status,405);
+  assert.equal(response.headers.get('Allow'),'GET, HEAD, OPTIONS');
+  assert.equal(response.headers.get('Cache-Control'),'private, no-store');
+  assert.equal(response.headers.get('X-Edge-Cache'),'BYPASS');
+  assert(performance.now()-started<1000);
+ }
+ const denied=await worker.fetch(req('/api/today-dashboard'),bindings,{});
+ assert.equal(denied.status,401);
+ assert.equal(denied.headers.get('Cache-Control'),'private, no-store');
+});

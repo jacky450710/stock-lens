@@ -1,3 +1,4 @@
+import {marketEdgeCache} from './market-edge-cache';
 import {personalFinmindAllowed,personalFinmindInstitutional,personalFinmindInstitutionalWarm} from './personal-finmind';
 import {VERIFIED_2026_CLOSURES} from './institutional-calendar-evidence';
 import {institutionalPeriods} from './institutional-periods';
@@ -17,7 +18,7 @@ export async function officialTradingCalendar(through:string){if(!validDate(thro
 const dayCache=new Map<string,{task:Promise<any>;bytes:number;at:number}>();
 async function officialDay(market:string,date:string,timeoutMs=3500){const key=market+':'+date,hit=dayCache.get(key);if(hit&&Date.now()-hit.at<900000)return {...await hit.task,cacheMode:'isolate'};const entry={task:null as any,bytes:0,at:Date.now()};
  entry.task=(async()=>{try{
-  const edge=(globalThis as any).caches?.default,cacheKey='https://stock-lens-v2-premium-preview-jacky.jacky-peggy-6679.chatgpt.site/__institutional-day/v69/'+encodeURIComponent(key),url=market==='上市'?`https://www.twse.com.tw/rwd/zh/fund/T86?date=${date.replaceAll('-','')}&selectType=ALLBUT0999&response=json`:tpexHistoryURL(date).toString();
+  const edge=marketEdgeCache(),cacheKey='https://stock-lens-v2-premium-preview-jacky.jacky-peggy-6679.chatgpt.site/__institutional-day/v69/'+encodeURIComponent(key),url=market==='上市'?`https://www.twse.com.tw/rwd/zh/fund/T86?date=${date.replaceAll('-','')}&selectType=ALLBUT0999&response=json`:tpexHistoryURL(date).toString();
   let day:any=null;
   if(edge)try{const response=await edge.match(cacheKey);if(response){const text=await response.text();if(text.length<=2000000){const saved=JSON.parse(text);if(saved.tradeDate===date&&saved.market===(market==='上市'?'TWSE':'TPEx')&&saved.url===url&&Date.now()-Date.parse(saved.fetchedAt)<900000&&saved.rows.length===saved.recordCount&&saved.rows.length<=3000){for(const r of saved.rows){assertInstitutionalShares(r);if(r.date!==date||r.market!==market)throw Error('INSTITUTIONAL_CACHE_IDENTITY_INVALID');}day={...saved,cacheMode:'edge'};}}}}catch{}
   if(!day){let raw:unknown,sourceUrl=url;try{raw=await officialPublicRead(url,'json',timeoutMs);}catch(e){
@@ -34,7 +35,7 @@ async function officialDay(market:string,date:string,timeoutMs=3500){const key=m
 async function discardIncompleteDay(market:string,date:string){
  dayCache.delete(market+':'+date);
  const url=market==='上市'?`https://www.twse.com.tw/rwd/zh/fund/T86?date=${date.replaceAll('-','')}&selectType=ALLBUT0999&response=json`:tpexHistoryURL(date).toString();officialPublicRead.invalidate(url);
- const edge=(globalThis as {caches?:{default?:Cache}}).caches?.default;
+ const edge=marketEdgeCache();
  try{await edge?.delete?.('https://stock-lens-v2-premium-preview-jacky.jacky-peggy-6679.chatgpt.site/__institutional-day/v69/'+encodeURIComponent(market+':'+date));}catch{/* Optional cache cannot prevent a bounded retry. */}
 }
 /** Invalidate a single dated official read when a verified T86 correction

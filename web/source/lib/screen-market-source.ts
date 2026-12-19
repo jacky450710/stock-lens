@@ -1,3 +1,4 @@
+import {marketEdgeCache} from './market-edge-cache';
 import {parseMarketDay} from './screen-day-parser';
 export {parseMarketDay} from './screen-day-parser';
 import {readNasMarketSnapshot} from './nas-market-snapshot';
@@ -9,7 +10,7 @@ import {validDate,latestCompletedDate} from './data-integrity';
 import type {MarketDay,ScreenBar} from './screen-batch-model';
 const pending=new Map<string,Promise<any>>(),memory=new Map<string,{at:number;value:any}>();
 const base='https://stock-lens-v2-premium-preview-jacky.jacky-peggy-6679.chatgpt.site/__screen_batch/v3/';
-export async function batchMemo<T>(key:string,read:()=>Promise<T>,valid:(v:any)=>boolean=()=>true):Promise<T>{const hit=memory.get(key);if(hit&&Date.now()-hit.at<900000)return hit.value;if(pending.has(key))return pending.get(key)!;const task=(async()=>{let disk:any;try{const r=await(globalThis as any).caches?.default?.match(base+encodeURIComponent(key));if(r){disk=await r.json();if(valid(disk.value)&&Date.now()-disk.at<900000){memory.set(key,disk);return disk.value;}}}catch{}try{const value=await read();if(!valid(value))throw Error('SCREEN_BATCH_EMPTY');const saved={at:Date.now(),value};memory.set(key,saved);while(memory.size>48)memory.delete(memory.keys().next().value!);try{await(globalThis as any).caches?.default?.put(base+encodeURIComponent(key),Response.json(saved,{headers:{'cache-control':'max-age=259200'}}));}catch{}return value;}catch(e){if(disk&&valid(disk.value)&&Date.now()-disk.at<259200000)return disk.value;throw e;}})().finally(()=>pending.delete(key));pending.set(key,task);return task;}
+export async function batchMemo<T>(key:string,read:()=>Promise<T>,valid:(v:any)=>boolean=()=>true):Promise<T>{const hit=memory.get(key);if(hit&&Date.now()-hit.at<900000)return hit.value;if(pending.has(key))return pending.get(key)!;const task=(async()=>{let disk:any;try{const r=await marketEdgeCache()?.match(base+encodeURIComponent(key));if(r){disk=await r.json();if(valid(disk.value)&&Date.now()-disk.at<900000){memory.set(key,disk);return disk.value;}}}catch{}try{const value=await read();if(!valid(value))throw Error('SCREEN_BATCH_EMPTY');const saved={at:Date.now(),value};memory.set(key,saved);while(memory.size>48)memory.delete(memory.keys().next().value!);try{await marketEdgeCache()?.put(base+encodeURIComponent(key),Response.json(saved,{headers:{'cache-control':'max-age=259200'}}));}catch{}return value;}catch(e){if(disk&&valid(disk.value)&&Date.now()-disk.at<259200000)return disk.value;throw e;}})().finally(()=>pending.delete(key));pending.set(key,task);return task;}
 /** Cache only validated, site-wide dashboard data after the route's admission checks. */
 export async function dashboardMemo<T>(screen:string,ttl:number,load:()=>Promise<T>,usable:(value:T)=>boolean,refresh=false):Promise<T>{
  const site=marketReaderEnvironment().STOCK_LENS_MODE==='locked'?'locked':'unlocked';
@@ -19,7 +20,7 @@ export async function dashboardMemo<T>(screen:string,ttl:number,load:()=>Promise
  const hit=memory.get(url);
  if(!refresh&&hit&&Date.now()-hit.at<ttl*1000)return hit.value;
  if(pending.has(requestKey))return pending.get(requestKey)!;
- const edge=(globalThis.caches as CacheStorage&{default?:Cache}|undefined)?.default;
+ const edge=marketEdgeCache();
  const canStore=()=>refresh||!pending.has(freshKey)&&memory.get(url)===hit;
  const task=(async()=>{
   if(!refresh)try{

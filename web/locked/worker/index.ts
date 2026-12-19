@@ -1,6 +1,7 @@
+import {readOnlyApiMethod} from '../lib/read-only-api-method';
 import {isPublicAsset,secureResponse} from './response-policy';
 import {assertSiteConfiguration} from '../lib/site-mode';
-import {checkLockedRequest,accessFailure} from '../lib/locked-request-access';
+import {checkLockedRequest,accessFailure,LOCKED_API_POLICY} from '../lib/locked-request-access';
 import {jsonUtf8} from '../lib/json-response';
 /** Cloudflare Worker entry point for the vinext-starter template. */
 import { handleImageOptimization, DEFAULT_DEVICE_SIZES, DEFAULT_IMAGE_SIZES } from "vinext/server/image-optimization";
@@ -44,6 +45,11 @@ const worker = {
       return env.ASSETS.fetch(request);
     }
     const boundaryPath=url.pathname.replace(/\/+$/,'')||'/';
+    const access=LOCKED_API_POLICY[boundaryPath];
+    if(access==='mode'||access==='member'||access==='stock'&&!(boundaryPath==='/api/stock'&&request.method==='POST')){
+      const response=readOnlyApiMethod(request);
+      if(response)return response;
+    }
     if(boundaryPath.startsWith('/api/')||boundaryPath==='/admin'){
       const denied=await checkLockedRequest(request,boundaryPath==='/admin'?'admin':undefined);
       if(denied)return denied;

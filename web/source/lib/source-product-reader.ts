@@ -1,7 +1,6 @@
 import {isEtfSymbol} from './catalog';
 import {registerNasEtfs} from './nas-daily-prices';
 import {nasSourceFreshness} from './nas-source-freshness';
-import {readNasMarketSnapshot} from './nas-market-snapshot';
 import {nasReadDiagnostic} from './nas-read-context';
 import {ensurePersonalStockIdentity} from './personal-stock-universe';
 import {probeFugleOtc} from './source-fugle-otc';
@@ -39,11 +38,10 @@ export async function productMarketResponse(request:Request){try{
  if((symbolResource(resource)||resource==='etf'&&symbol)&&!catalog.stocks.some(s=>s.id===symbol))throw new MarketReaderError('MARKET_READER_SYMBOL_INVALID',400);
  if(url.pathname==='/api/institutional'&&url.searchParams.has('market')&&url.searchParams.get('market')!==(catalog.stocks.find(s=>s.id===symbol)?.market==='上櫃'?'TPEx':'TWSE'))throw new MarketReaderError('MARKET_READER_MARKET_INVALID',400);
  if(url.searchParams.has('capability')){if(request.method!=='GET'||url.pathname!=='/api/quote'||symbol!=='6173'||url.searchParams.get('capability')!=='fugle-otc')throw new MarketReaderError('MARKET_READER_REQUEST_INVALID',400);return jsonUtf8(await probeFugleOtc(),{headers:{'Cache-Control':'private, no-store'}});}
- if(resource==='heatmap')try{return jsonUtf8(await readNasMarketSnapshot(url.searchParams.get('refresh')==='1'),{headers:{'Cache-Control':'private, no-store','X-Stock-Lens-Read-Only':'nas-r2-market'}});}catch{}
  const result=await pagesStockResource(resource,symbol,url.searchParams);
  const r2=nasReadDiagnostic(symbol);let data=result.data;
  if(r2&&data&&typeof data==='object'&&!Array.isArray(data))data={...data,providerStatus:{...data.providerStatus,institutional:{...data.providerStatus?.institutional,source:r2.errorCode?data.providerStatus?.institutional?.source||data.datasets?.institutional?.source||'NAS R2 / existing fallback':'NAS R2 / '+r2.market+' official institutional',records:data.institutionalHistory?.length||data.providerStatus?.institutional?.records||0,r2}}};
- return jsonUtf8(data,{headers:{'Cache-Control':'private, no-store','X-Stock-Lens-Read-Only':'official-read-through-no-d1-writes'}});
+ return jsonUtf8(data,{headers:{'Cache-Control':'private, no-store','X-Stock-Lens-Read-Only':resource==='heatmap'&&data?.nasMarket?.verified?'nas-r2-market':'official-read-through-no-d1-writes'}});
  }catch(error){console.warn(JSON.stringify({event:'stock_product_rejected',path:new URL(request.url).pathname,symbol:/^\d{4,6}$/.test(new URL(request.url).searchParams.get('id')||'')?new URL(request.url).searchParams.get('id'):null,errorCode:error instanceof RemoteMarketError?error.code:error instanceof MarketReaderError?error.code:'MARKET_READER_UNAVAILABLE',httpStatus:error instanceof MarketReaderError?error.status:503,datasetFailures:error instanceof MarketReaderError?error.datasetFailures:undefined}));const response=readerError(error instanceof RemoteMarketError?new MarketReaderError(error.code,503,error.httpStatus):error);
  // Only internally constructed numeric timing/status metadata; never echo an
  // upstream body, error.message, request headers or authentication material.

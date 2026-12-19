@@ -1,3 +1,4 @@
+import {marketEdgeCache} from './market-edge-cache';
 /** Verified public market rows only. Best-effort edge cache, not D1/KV or durable job storage. */
 import {assertInstitutionalShares} from './institutional-units';
 import {validDate} from './data-integrity';
@@ -21,7 +22,7 @@ async function cacheText(response:Response){
 }
 export async function readInstitutionalProgress(symbol:string,market:string,through:string):Promise<Row[]>{
  if(!/^\d{4}$/.test(symbol)||!['上市','上櫃'].includes(market)||!validDate(through))throw Error('INSTITUTIONAL_PROGRESS_IDENTITY_INVALID');
- const cacheKey=key(symbol,market,through),edge=(globalThis as {caches?:{default?:Cache}}).caches?.default;
+ const cacheKey=key(symbol,market,through),edge=marketEdgeCache();
  const hit=memory.get(cacheKey);if(hit)return checked(hit,symbol,market,through);
  if(edge)try{const response=await edge.match(cacheKey);if(response){if(Number(response.headers.get('content-length'))>250000)throw Error('INSTITUTIONAL_PROGRESS_TOO_LARGE');const text=await cacheText(response);if(new TextEncoder().encode(text).length>250000)throw Error('INSTITUTIONAL_PROGRESS_TOO_LARGE');const saved=JSON.parse(text);if(saved.protocol!==protocol||saved.symbol!==symbol||saved.market!==market||saved.through!==through||saved.contentHash!==await digest(saved.rows))throw Error('INSTITUTIONAL_PROGRESS_INVALID');const rows=checked(saved.rows,symbol,market,through);remember(cacheKey,rows);return rows;}}catch{/* Optional cached evidence never bypasses upstream validation. */}
  return [];
@@ -30,7 +31,7 @@ export async function retainInstitutionalProgress(symbol:string,market:string,th
  const old=await readInstitutionalProgress(symbol,market,through),rows=new Map(old.map(row=>[row.date,row]));
  for(const row of checked(incoming,symbol,market,through)){const previous=rows.get(row.date);if(previous&&['foreign','trust','dealer','total','source'].some(k=>previous[k]!==row[k]))throw Error('INSTITUTIONAL_DUPLICATE_DATE_CONFLICT');rows.set(row.date,row);}
  const retained=[...rows.values()].sort((a,b)=>a.date.localeCompare(b.date)).slice(-60),cacheKey=key(symbol,market,through);remember(cacheKey,retained);
- const edge=(globalThis as {caches?:{default?:Cache}}).caches?.default;
+ const edge=marketEdgeCache();
  if(edge)try{await edge.put(cacheKey,new Response(JSON.stringify({protocol,symbol,market,through,rows:retained,contentHash:await digest(retained)}),{headers:{'Content-Type':'application/json','Cache-Control':'max-age=21600'}}));}catch{/* Eviction/unavailability does not justify any D1 mutation. */}
  return retained;
 }

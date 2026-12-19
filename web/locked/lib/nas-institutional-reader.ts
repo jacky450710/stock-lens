@@ -1,3 +1,4 @@
+import {marketEdgeCache,storeMarketEdge} from './market-edge-cache';
 import {waitUntil} from 'cloudflare:workers';
 import {recordNasRead,type NasReadAttempt} from './nas-read-context';
 import {marketReaderEnvironment} from './site-mode';
@@ -52,7 +53,7 @@ function edgeObject(path:string,config:{account:string;bucket:string},mode:unkno
  const alias=newsPath(path)||/^(?:fundamentals|minutes)\//.test(path);
  if(!immutable&&!(cacheAlias&&alias))return;
  if(mode!=='locked'&&mode!=='unlocked')return;
- const cache=(globalThis.caches as CacheStorage&{default?:Cache}|undefined)?.default;
+ const cache=marketEdgeCache();
  if(cache)return {cache,ttl:immutable?120:60,key:`https://stock-lens-${mode}-jacky.pages.dev/__nas-object-v1/${config.account}/${config.bucket}/${path}`};
 }
 async function readObjectBody(path:string,response:Response,options:ObjectReadOptions){
@@ -110,7 +111,7 @@ async function consumeObject(path:string,response:Response,options:ObjectReadOpt
   headers.set('Cache-Control',`public, max-age=${edge.ttl}`);
   const write=edge.cache.put(edge.key,new Response(copy.body,{headers})).catch(()=>{});
   const bytes=await readObjectBody(path,response,options);
-  await write;
+  await storeMarketEdge(write);
   return bytes;
  }
  return readObjectBody(path,response,options);
@@ -153,11 +154,11 @@ function newsReaderConfig(env:ReturnType<typeof marketReaderEnvironment>):NasObj
   accessKey:String(env.R2_ACCESS_KEY_ID||''),secretKey:String(env.R2_SECRET_ACCESS_KEY||'')};
 }
 /** Called only after site identity and, for Locked Pages, member admission. */
-export async function publishedNewsResponse(screen:keyof typeof newsObjects){
+export async function publishedNewsResponse(screen:keyof typeof newsObjects,cacheObject=true){
  const path=newsObjects[screen],env=marketReaderEnvironment(),config=newsReaderConfig(env);
  if(!nasR2Configured(env))return Response.json({errorCode:'NEWS_NOT_AVAILABLE'},{status:503,headers:{'Cache-Control':'private, no-store'}});
  try{
-  const edge=edgeObject(path,config,env.STOCK_LENS_MODE,true);
+  const edge=edgeObject(path,config,env.STOCK_LENS_MODE,cacheObject);
   let response=await edge?.cache.match(edge.key).catch(()=>undefined);
   const hit=!!response;
   if(!response){

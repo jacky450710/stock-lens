@@ -1,3 +1,5 @@
+import {readNasMarketSnapshot} from './nas-market-snapshot';
+import {marketEdgeCache} from './market-edge-cache';
 import {personalYahooHistory} from './personal-otc-market';
 import {personalFinmindHistory} from './personal-finmind';
 import {tpexFormatFailure} from './tpex-http-evidence';
@@ -98,7 +100,7 @@ export async function officialOnline(kind:Kind,market:Market,force=false){
  active++;
  const task=(async()=>{const start=performance.now();let status:number|null=null,networkMs=0,verifyMs=0;
   try{
-   const edge=(globalThis as any).caches?.default,cacheKey='https://stock-lens-v2-premium-preview-jacky.jacky-peggy-6679.chatgpt.site/__official-online-cache/v67/'+(market==='TPEx'?'reference-v4/':'')+key;
+   const edge=marketEdgeCache(),cacheKey='https://stock-lens-v2-premium-preview-jacky.jacky-peggy-6679.chatgpt.site/__official-online-cache/v67/'+(market==='TPEx'?'reference-v4/':'')+key;
    if(edge)try{const response=await edge.match(cacheKey);if(response){const saved:State=await response.json();if(saved.value&&Date.now()-saved.checkedAt<(force?30000:120000)&&allowedPublicationSource(key,saved.value.source,saved.value.date)&&saved.value.recordCount===saved.value.rows?.length&&saved.value.recordCount<=3000&&saved.value.rootHash===await sha(JSON.stringify(saved.value.rows))&&validDate(saved.value.date)&&saved.value.date<=latestCompletedDate()&&(!hit?.value||saved.value.date>=hit.value.date)){if(key==='price:TPEx')saved.value.rows=saved.value.rows.map((r:any)=>priceIntegrity(r,{market:'上櫃',tradeDate:saved.value!.date}));cache.set(key,saved);return {...result(saved,force?'force-rate-limited':'edge-cache',false,key),online:{...result(saved,force?'force-rate-limited':'edge-cache',false,key).online,cacheScope:'edge-and-isolate'}};}}}catch{/* Optional cache cannot bypass official validation or break the official read. */}
    let response:any;try{response=await json(key==='institutional:TPEx'?tpexHistoryURL(latestCompletedDate()).toString():endpoints[key as keyof typeof endpoints]);if(key==='institutional:TPEx')normalizeTpexDay(latestCompletedDate(),response.data);}catch(e){
     if(market!=='TPEx')throw e;
@@ -147,9 +149,21 @@ export function onlineHeatmap(base:any,sets:any[]){
  return {...base,stocks:stocks.sort((a,b)=>b.turnoverValue-a.turnoverValue),count:stocks.length,dataDate:Object.values(dates).filter(Boolean).sort().at(-1)||null,marketDates:dates,marketCoverage:coverage,marketTurnover:stocks.reduce((n,s)=>n+s.turnoverValue,0),universeCoverage:Object.fromEntries((['TWSE','TPEx'] as const).map(market=>{const label=market==='TWSE'?'上市':'上櫃',catalogue=catalog.stocks.filter(s=>s.market===label&&!s.id.startsWith('0')),present=new Set(stocks.filter(s=>s.market===label).map(s=>s.symbol));return [market,{catalogueCount:catalogue.length,quoteCount:present.size,catalogueIsTradingUniverse:false,missingCatalogueSymbols:catalogue.filter(s=>!present.has(s.id)).map(s=>s.id)}]})),onlineSources:sets.map(s=>s.online),fetchedAt:new Date().toISOString(),mixedDates:new Set(Object.values(dates).filter(Boolean)).size>1};
 }
 export async function onlineFlow(base:any,force=false,fallback?:(markets:Market[])=>Promise<any>){
+ const nasPrices=readNasMarketSnapshot().catch(()=>null);
  const results=await Promise.all((['TWSE','TPEx'] as const).map(async market=>{
-  const [day,price]=await Promise.all([officialOnline('institutional',market,force),officialOnline('price',market,false)]);return {market,day,price};}));
- const missing=results.filter(r=>!r.day.publication).map(r=>r.market);let data=base||(missing.length&&fallback?await fallback(missing):null);for(const {market,day,price} of results){const p=day.publication;if(!p)continue;data=institutionalFlowView(data,{dataset:market+':institutional',...p,generation:p.rootHash} as any,price.publication as any);}
+  const [day,published]=await Promise.all([officialOnline('institutional',market,force),nasPrices]);
+  const date=day.publication?.date;
+  if(!date)return {market,day,price:null};
+  const rows=published?.stocks.filter(row=>row.market===market&&row.tradeDate===date)??[];
+  const price=rows.length?{date,rows}:(await officialOnline('price',market,false)).publication;
+  return {market,day,price};
+ }));
+ const missing=results.filter(r=>!r.day.publication).map(r=>r.market);
+ let data=base||(missing.length&&fallback?await fallback(missing):null);
+ for(const {market,day,price} of results){
+  const p=day.publication;
+  if(p)data=institutionalFlowView(data,{dataset:market+':institutional',...p,generation:p.rootHash} as any,price);
+ }
  return {...data,onlineSources:results.map(r=>r.day.online)};
 }
 const histories=new Map<string,{at:number;task:Promise<any[]>}>();

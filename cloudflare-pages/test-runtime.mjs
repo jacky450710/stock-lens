@@ -30,8 +30,30 @@ function assertPolicy(response,policy){
 }
 await test('Source exposes only the public mode',async()=>{
  const r=await handle('/api/mode');
+ assert.equal(r.headers.get('X-Edge-Cache'),'BYPASS');
  assertPolicy(r,privatePolicy);
  assert.deepEqual(await r.json(),{mode:'unlocked'});
+});
+await test('Source rejects unsupported API methods before reading a body or scheduling work',async()=>{
+ for(const path of ['/api/mode','/api/today-dashboard','/api/market-heatmap','/api/market-flow','/api/source-update']){
+  for(const method of ['POST','PUT','DELETE']){
+   const request=new Request('https://stock-lens-unlocked-jacky.pages.dev'+path,{method});
+   for(const key of ['body','text','json','formData','arrayBuffer'])
+    Object.defineProperty(request,key,{get(){throw Error('METHOD_ADMISSION_TOUCHED_BODY')}});
+   const started=performance.now(),response=await m.worker.fetch(request,bindings,ctx);
+   assert.equal(response.status,405);
+   assert.equal(response.headers.get('Allow'),'GET, HEAD, OPTIONS');
+   assert.equal(response.headers.get('X-Edge-Cache'),'BYPASS');
+   assertPolicy(response,privatePolicy);
+   assert.deepEqual(await response.json(),{errorCode:'METHOD_NOT_ALLOWED'});
+   assert(performance.now()-started<1000);
+  }
+ }
+ const options=await handle('/api/mode',bindings,'OPTIONS');
+ assert.equal(options.status,204);
+ assert.equal(options.headers.get('Allow'),'GET, HEAD, OPTIONS');
+ const head=await handle('/api/mode',bindings,'HEAD');
+ assert.equal(head.status,200);assert.equal(await head.text(),'');
 });
 await test('Source page, asset and refusal responses receive security headers; no mutation can be cached',async()=>{
  for(const path of ['/','/youtube-analysis','/api/mode','/api/runtime-status','/api/source-update','/api/diagnostics','/api/locked-v2-market-reader','/api/today-market-summary?date=invalid']){
@@ -54,28 +76,31 @@ await test('unexpected Source asset failures retain security headers and stay pr
  assertPolicy(head,privatePolicy);
  assert.equal(await head.text(),'');
 });
-await test('Gooaye snapshot streams published bytes through a single object cache',async()=>{
+await test('YouTube snapshot streams published bytes through one response cache',async()=>{
  const original=globalThis.caches,objects=new Map();
  const body='{"mentions": {}}\n';
  let reads=0;
  globalThis.caches={default:{
-  match:async key=>objects.get(key)?.clone(),
-  put:async(key,r)=>{objects.set(key,r);},
+  match:async key=>objects.get(key.url)?.clone(),
+  put:async(key,r)=>{objects.set(key.url,r);},
  }};
  const env={...bindings,R2_ACCESS_KEY_ID:'fixture-access',R2_SECRET_ACCESS_KEY:'fixture-not-real-secret'};
  const savedFetch=globalThis.fetch;
  globalThis.fetch=async input=>{
   const url=new URL(String(input));
-  assert.equal(url.pathname,'/stock-lens-private/gooaye-mentions.json');
+  assert.equal(url.pathname,'/stock-lens-private/youtube_analysis_latest.json');
   reads++;
   return new Response(body,{headers:{'Content-Length':String(body.length)}});
  };
  try{
+  const writes=[];
   for(let i=0;i<2;i++){
-   const response=await handle('/api/today-dashboard?screen=gooaye-mentions',env);
+   const response=await m.worker.fetch(new Request('https://stock-lens-unlocked-jacky.pages.dev/api/youtube-analysis'),env,{waitUntil(task){writes.push(task);}});
+   assert.equal(response.headers.get('X-Edge-Cache'),i===0?'MISS':'HIT');
    assert.equal(response.status,200);
    assertPolicy(response,publicPolicy);
    assert.equal(await response.text(),body);
+   await Promise.all(writes);
   }
   assert.equal(reads,1);
  }finally{globalThis.caches=original;globalThis.fetch=savedFetch;}
@@ -84,18 +109,22 @@ await test('Source Edge Cache keys retain queries and cannot bypass admission, c
  const saved=globalThis.caches,entries=new Map(),writes=[];
  let matches=0;
  globalThis.caches={default:{
-  match:async key=>{matches++;return entries.get(key)?.clone();},
-  put:async(key,r)=>{entries.set(key,r);},
+  match:async key=>{matches++;return entries.get(key.url)?.clone();},
+  put:async(key,r)=>{entries.set(key.url,r);},
  }};
  const env={...bindings,R2_ACCESS_KEY_ID:'fixture-access',R2_SECRET_ACCESS_KEY:'fixture-not-real-secret'};
  const path='/api/today-dashboard?meta=1';
  const read=(path,env,headers)=>m.worker.fetch(new Request('https://stock-lens-unlocked-jacky.pages.dev'+path,{headers}),env,{waitUntil(p){writes.push(p);}});
  try{
+  const readsBefore=external;
   const first=await read(path,env);
-  assertPolicy(first,publicPolicy);await Promise.all(writes);
+  assertPolicy(first,publicPolicy);assert.equal(first.headers.get('X-Edge-Cache'),'MISS');
+  await Promise.all(writes);
   assert.equal(entries.size,1);
   const hit=await read(path,env);
-  assertPolicy(hit,publicPolicy);assert.deepEqual(await hit.json(),await first.json());
+  assertPolicy(hit,publicPolicy);assert.equal(hit.headers.get('X-Edge-Cache'),'HIT');
+  assert.equal(external-readsBefore,2,'cache HIT must skip the root pointer and index reads');
+  assert.deepEqual(await hit.json(),await first.json());
   assert.equal(matches,2);assert.equal(writes.length,1);
   const denied=await read(path,{ASSETS:assets});
   assert.equal(denied.status,503);assertPolicy(denied,privatePolicy);
@@ -108,11 +137,11 @@ await test('Source Edge Cache keys retain queries and cannot bypass admission, c
   assert.equal(matches,3);assert.equal(entries.size,1);
   const snapshot=(path,init={})=>{
    const url=new URL(path,'https://stock-lens-unlocked-jacky.pages.dev');
-   return m.readSnapshot(new Request(url),url,{waitUntil(p){writes.push(p);}},async()=>Response.json({path},init));
+   return m.withSourceRuntime(env,()=>m.readSnapshot(new Request(url),url,{waitUntil(p){writes.push(p);}},async()=>Response.json({path},init)));
   };
-  for(const route of ['today-market-summary','market-flow','market-heatmap','youtube-analysis','search?q=23','stock?id=2330','stock?id=2308','stock-news','institutional','intraday']){
+  for(const route of ['today-market-summary','market-flow','market-heatmap?protocol=heatmap-v26','youtube-analysis','search?q=23','stock?id=2330','stock?id=2308','stock-news','institutional','intraday']){
    const url='/api/'+route,r=await snapshot(url,{headers:{'CDN-Cache-Control':'no-store'}});
-   assertPolicy(r,publicPolicy);assert.equal(r.headers.has('CDN-Cache-Control'),false);
+   assertPolicy(r,publicPolicy);assert.equal(r.headers.get('X-Edge-Cache'),'MISS');assert.equal(r.headers.has('CDN-Cache-Control'),false);
    assert.equal((await r.json()).path,url);
   }
   assertPolicy(await snapshot('/api/search'),publicPolicy.replace('age=60','age=300'));

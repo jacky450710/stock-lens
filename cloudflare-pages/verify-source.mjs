@@ -8,6 +8,45 @@ try{
  await check('runtime bindings',async()=>{if(health.status!==200||!health.value.ready)throw Error('SOURCE_RUNTIME_CONFIG_INVALID:'+JSON.stringify(health.value.checks));if(health.value.writesEnabled!==false)throw Error('SOURCE_NOT_READONLY');return {revision:health.value.revision,checks:health.value.checks,configured:health.value.configured};});
  await check('React homepage',async()=>{const r=await read('/');if(r.status!==200||!/Stock Lens|股析/.test(r.text)||!r.text.includes('<html'))throw Error('HOME_HTTP_'+r.status+':'+r.text.slice(0,150));const assets=[...r.text.matchAll(/(?:src|href)="(\/assets\/[^"?]+\.(?:js|css))"/g)].map(x=>x[1]);if(!assets.length)throw Error('HOME_NO_REACT_ASSETS');const a=await read(assets[0]);if(a.status!==200)throw Error('ASSET_HTTP_'+a.status);return {status:r.status,assetStatus:a.status,assets:assets.length};});
  await check('API mode',async()=>{const r=await read('/api/mode');if(r.status!==200||JSON.parse(r.text).mode!=='unlocked')throw Error('SOURCE_MODE_FAILED');return {status:r.status};});
+ await check('read-only methods reject before API dispatch',async()=>{
+  const results=[];
+  for(const path of ['/api/mode','/api/today-dashboard','/api/market-heatmap','/api/market-flow']){
+   const start=performance.now();
+   const response=await fetch(base+path,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}',
+    redirect:'manual',signal:AbortSignal.timeout(5000)});
+   const detail=await response.json();
+   if(response.status!==405||response.headers.get('Allow')!=='GET, HEAD, OPTIONS'||
+      response.headers.get('Cache-Control')!=='private, no-store'||detail.errorCode!=='METHOD_NOT_ALLOWED')
+    throw Error('SOURCE_METHOD_GATE:'+path+':'+response.status);
+   results.push({path,status:response.status,ms:Math.round(performance.now()-start)});
+  }
+  return {results};
+ });
+ await check('public API Edge Cache and end-to-end response time',async()=>{
+  const snapshot=async path=>{
+   const start=performance.now(),response=await read(path);
+   return {status:response.status,cache:response.headers.get('X-Edge-Cache'),
+    policy:response.headers.get('Cache-Control'),bytes:Buffer.byteLength(response.text),
+    ms:Math.round(performance.now()-start),pop:response.headers.get('CF-Ray')?.split('-').at(-1)};
+  };
+  const timings=[];
+  for(const route of ['today-dashboard','market-heatmap','market-flow']){
+   // Use an existing, ignored view parameter to ensure a cold key without purging live data.
+   const params=new URLSearchParams({view:'pages-deploy-'+process.env.GITHUB_RUN_ID+'-'+Date.now()});
+   if(route==='market-heatmap')params.set('protocol','heatmap-v26');
+   const path='/api/'+route+'?'+params;
+   const first=await snapshot(path);
+   await pause(350);
+   const second=await snapshot(path);
+   timings.push({route,first,second});
+   console.log(JSON.stringify({edgeTiming:{route,first,second}}));
+   if(first.status!==200||second.status!==200||first.cache!=='MISS'||second.cache!=='HIT'||
+      first.bytes!==second.bytes||first.policy!=='public, s-maxage=60, stale-while-revalidate=300'||
+      second.policy!==first.policy)
+    throw Error('SOURCE_EDGE_CACHE_VERIFICATION:'+route);
+  }
+  return {timings};
+ });
  await check('R2 institutional index',async()=>{const r=await read('/api/today-dashboard?meta=1&refresh=1');let j;try{j=JSON.parse(r.text);}catch{throw Error('R2_META_HTTP_'+r.status);}if(r.status!==200||!j.generationId)throw Error('R2_META_'+(j.errorCode||r.status));return {status:r.status,generationId:j.generationId,tradeDate:j.tradeDate,totalShards:j.totalShards};});
  await check('R2 market heatmap',async()=>{const r=await read('/api/market-heatmap?refresh=1'),j=JSON.parse(r.text),d=j.data||j,stocks=d.stocks;if(r.status!==200||!Array.isArray(stocks)||!stocks.length||d.nasMarket?.verified!==true)throw Error('R2_MARKET_NOT_VERIFIED:'+String(j.errorCode||r.status));return {status:r.status,generationId:d.generationId,stocks:stocks.length,twse:stocks.filter(s=>s.market==='TWSE').length,tpex:stocks.filter(s=>s.market==='TPEx').length};});
  // Read the same three public GETs as the stock page. Optional upstream

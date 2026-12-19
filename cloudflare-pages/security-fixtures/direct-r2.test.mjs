@@ -18,7 +18,7 @@ test('stock institutional reads reject missing or forged membership before acces
 });
 test('real admission hydrates121 shards, both markets and 66 sectors with zero Source calls or charges',async()=>{const before=await f.footprint(),parts=[],stocks=[];let cursor=0,root,gen='';do{const r=await handle(f.req('/api/today-dashboard?'+new URLSearchParams({cursor:String(cursor),...(gen?{generation:gen}:{refresh:'1'})}),member.tokenCookie));assert.equal(r.status,200,await r.clone().text());const data=await r.json();gen=data.generationId;root=data.snapshot||root;stocks.push(...data.stocks);parts.push(data.analytics);cursor=data.nextCursor;}while(cursor!==null);assert.equal(stocks.length,1955);assert.equal(stocks.filter(s=>s.market==='TWSE').length,1058);assert.equal(stocks.filter(s=>s.market==='TPEx').length,897);const {mergeNasAnalytics}=await loadRuntime('lib/nas-analytics.ts'),merged=mergeNasAnalytics(root,parts,false);assert.equal(merged.snapshot.sectors.filter(s=>s.daily.some(d=>d.amount!==null)).length,66);assert.equal(external,0);assert.deepEqual(await f.footprint(),before);});
 test('native binding keeps path closure and byte-size checks and never acts as a write proxy',async()=>{const {createNasObjectReader}=await loadRuntime('lib/nas-institutional-reader.ts');const read=createNasObjectReader({account:'a'.repeat(32),bucket:'stock-lens-private',accessKey:'',secretKey:''});const before=reads;for(const path of ['../secret','SQLite.db','institutional/TWSE/2330.json','market_latest.json?x=1'])await assert.rejects(read(path),/R2_PATH_INVALID/);assert.equal(reads,before);assert((await read('institutional_latest.json')).length>0);const saved=f.env.STOCK_LENS_R2;f.env.STOCK_LENS_R2={get:async()=>({size:3,body:new Response(new Uint8Array(2)).body})};await assert.rejects(read('market_latest.json'),/R2_SIZE_MISMATCH/);f.env.STOCK_LENS_R2=saved;});
-test('small immutable R2 objects are cached as bytes; mutable release pointers still reach R2',async()=>{
+test('Locked reads private R2 objects without touching the Cache API',async()=>{
  const {createNasObjectReader,nasHash}=await loadRuntime('lib/nas-institutional-reader.ts');
  const oldCache=globalThis.caches,oldBinding=f.env.STOCK_LENS_R2,entries=new Map();
  const bytes=new TextEncoder().encode('{"generationId":"fixture"}');
@@ -33,13 +33,11 @@ test('small immutable R2 objects are cached as bytes; mutable release pointers s
   const path='generations/fixture/daily/TWSE/23.json';
   assert.deepEqual(await read(path),bytes);
   assert.deepEqual(await read(path),bytes);
-  assert.equal(gets,1);
-  const [[key,entry]]=entries;
-  assert.match(key,/stock-lens-locked-jacky\.pages\.dev\/__nas-object-v1/);
-  assert.equal(entry.headers.get('Cache-Control'),'public, max-age=120');
+  assert.equal(gets,2);
+  assert.equal(entries.size,0);
   assert.equal(await nasHash(new Uint8Array([0,1,2,3]).subarray(1,3)),await nasHash(Uint8Array.of(1,2)));
   await read('latest.json');await read('latest.json');
-  assert.equal(gets,3);
+  assert.equal(gets,4);
  }finally{
   globalThis.caches=oldCache;
   f.env.STOCK_LENS_R2=oldBinding;
@@ -48,7 +46,7 @@ test('small immutable R2 objects are cached as bytes; mutable release pointers s
 test('suspended and zero-credit identities are still denied before bulk R2',async()=>{await f.pg.query('update locked_v2.members set credits=0 where id=$1',[member.member.id]);const before=reads;assert.equal((await handle(f.req('/api/today-dashboard?meta=1',member.tokenCookie))).status,402);await f.pg.query('update locked_v2.members set suspended=1 where id=$1',[member.member.id]);assert.equal((await handle(f.req('/api/today-dashboard?roots=1',member.tokenCookie))).status,401);assert.equal(reads,before);assert.equal(external,0);});
 test('admin adds credits atomically and idempotently, preserving used count and status',async()=>{const admin=await f.signup('synthetic-admin@synthetic.invalid');await f.pg.query("update locked_v2.members set role='admin' where id=$1",[admin.member.id]);await f.pg.query('update locked_v2.members set suspended=0,credits=2 where id=$1',[member.member.id]);const request=f.req('/api/admin/members',admin.tokenCookie,'POST',{}),p={memberId:member.member.id,action:'add_quota',delta:3,note:'isolated fixture',operationId:crypto.randomUUID()},before=(await f.adapter.sessionOperation(request,'admin_list',{memberId:member.member.id})).member;await f.adapter.sessionOperation(request,'admin_action',p);await f.adapter.sessionOperation(request,'admin_action',p);const after=(await f.adapter.sessionOperation(request,'admin_list',{memberId:member.member.id})).member;assert.equal(after.remaining,before.remaining+3);assert.equal(after.quota,before.quota+3);assert.equal(after.used,before.used);assert.equal(after.status,before.status);await assert.rejects(f.adapter.sessionOperation(f.req('/api/admin/members',member.tokenCookie,'POST',{}),'admin_action',{...p,operationId:crypto.randomUUID()}));});
 
-test('Gooaye stream authenticates before a warm edge read and always returns private data',async()=>{
+test('Gooaye stream authenticates before each private R2 read',async()=>{
  const user=await f.signup('gooaye@synthetic.invalid');
  const path='/api/today-dashboard?screen=gooaye-mentions';
  const key='gooaye-mentions.json',bytes=new TextEncoder().encode('{"mentions":{}}');
@@ -65,8 +63,8 @@ test('Gooaye stream authenticates before a warm edge read and always returns pri
    assert.equal(result.headers.get('Cache-Control'),'private, no-store');
    if(cookie)assert.deepEqual(await result.json(),{mentions:{}});
   }
-  assert.equal(reads-before,1);
-  assert.equal(cache.size,1);
+  assert.equal(reads-before,2);
+  assert.equal(cache.size,0);
  }finally{
   globalThis.caches=saved;
   fixture.map.delete(key);

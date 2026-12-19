@@ -1,3 +1,4 @@
+import {readOnlyApiMethod} from '../lib/read-only-api-method';
 import {modeResponse} from '../lib/mode-response';
 import {readSnapshot} from './public-snapshot';
 import {isPublicAsset,secureResponse} from './response-policy';
@@ -28,8 +29,12 @@ const worker={
   // Scheduled delivery is deliberately inert, even if sent by an old schedule.
   async scheduled(){return;},
   async fetch(request:Request,bindings:any,ctx:any){
+   const url=new URL(request.url);
+   if(url.pathname.startsWith('/api/')&&request.method!=='GET'&&request.method!=='HEAD'){
+    const response=readOnlyApiMethod(request);
+    if(response)return secureResponse(request,response);
+   }
    return withSourceRuntime(bindings,async()=>{
-    const url=new URL(request.url);
     // Every read still requires the exact Source identity and explicit readonly mode.
     // Mutation routes are never mounted in this Pages Worker, regardless of env flags.
     if(!['GET','HEAD'].includes(request.method))return secureResponse(request,jsonUtf8({errorCode:'SOURCE_METHOD_NOT_ALLOWED',writesEnabled:false},{status:405,headers:{Allow:'GET, HEAD','Cache-Control':'no-store'}}));
@@ -52,13 +57,13 @@ async function dispatch(request:Request,url:URL,bindings:any,ctx:any):Promise<Re
     if(url.pathname==='/api/youtube-analysis'){
       if(request.method!=='GET')return jsonUtf8({errorCode:'SOURCE_METHOD_NOT_ALLOWED'},{status:405,headers:{Allow:'GET','Cache-Control':'private, no-store'}});
       if(url.search)return jsonUtf8({errorCode:'MARKET_READER_REQUEST_INVALID'},{status:400,headers:{'Cache-Control':'private, no-store'}});
-      return publishedNewsResponse('youtube-analysis');
+      return publishedNewsResponse('youtube-analysis',false);
     }
     if(url.pathname==='/api/today-market-summary'){
       const date=url.searchParams.get('date')||latestCompletedDate();
       if(request.method!=='GET')return jsonUtf8({errorCode:'MARKET_METHOD_REJECTED'},{status:405});
       if(!validDate(date)||date>latestCompletedDate())return jsonUtf8({errorCode:'MARKET_DATE_INVALID'},{status:400,headers:{'Cache-Control':'private, no-store'}});
-      const summary=await readCachedTodayMarketSummary(date);console.info(JSON.stringify({event:'today_market_summary',requestedDate:date,indexDate:summary.index?.date,indexSource:summary.index?.source,indexChangePercent:summary.index?.changePercent,foreignDate:summary.foreign?.date,foreignSource:summary.foreign?.source,errors:summary.errors}));
+      const summary=await readCachedTodayMarketSummary(date,url.searchParams.get('refresh')==='1');console.info(JSON.stringify({event:'today_market_summary',requestedDate:date,indexDate:summary.index?.date,indexSource:summary.index?.source,indexChangePercent:summary.index?.changePercent,foreignDate:summary.foreign?.date,foreignSource:summary.foreign?.source,errors:summary.errors}));
       return jsonUtf8(summary,{headers:{'Cache-Control':'private, no-store','CDN-Cache-Control':'no-store'}});
     }
     if(url.pathname==='/api/today-dashboard'||url.pathname==='/api/institutional-anomaly'&&!url.searchParams.has('symbol')){
@@ -68,7 +73,7 @@ async function dispatch(request:Request,url:URL,bindings:any,ctx:any):Promise<Re
         try{opts=analyticsReaderOptions('dashboard',url.searchParams);}catch{return jsonUtf8({errorCode:'MARKET_READER_REQUEST_INVALID'},{status:400});}
         return jsonUtf8(await getGooayeMentions(opts.gooayeSymbol),{headers:{'Cache-Control':'private, no-store'}});
       }
-      try{if(url.searchParams.has('screen')){const opts=analyticsReaderOptions('dashboard',url.searchParams);if(isNewsScreen(opts.screen))return publishedNewsResponse(opts.screen);return jsonUtf8(await smartScreenRead(opts.screen,opts.dates,opts.months,opts.window==='5'?5:opts.window==='60'?60:21,opts.refresh==='1',opts.cursor,opts.generation,opts.financialMarket),{headers:{'Cache-Control':'private, no-store'}});}if(url.searchParams.get('roots')==='1')return jsonUtf8(await dashboardRoots(),{headers:{'Cache-Control':'private, no-store'}});if(url.searchParams.get('meta')==='1')return jsonUtf8(await dashboardGeneration(),{headers:{'Cache-Control':'private, no-store'}});const batch=await dashboardBatch(Number(url.searchParams.get('cursor')||0),url.searchParams.get('generation')||'',url.searchParams.get('refresh')==='1',url.searchParams.get('lean')==='1');return jsonUtf8(url.pathname==='/api/institutional-anomaly'?{...batch,tradeDate:batch.analytics?.tradeDate,records:batch.analytics?.records||[],source:'NAS R2 server analytics'}:batch,{headers:{'Cache-Control':'private, no-store'}});}catch(e){const code=e instanceof Error&&/^[A-Z][A-Z0-9_]+$/.test(e.message)?e.message:'DASHBOARD_UNAVAILABLE';return jsonUtf8({errorCode:code},{status:code==='DASHBOARD_GENERATION_CHANGED'?409:503,headers:{'Cache-Control':'private, no-store'}});}
+      try{if(url.searchParams.has('screen')){const opts=analyticsReaderOptions('dashboard',url.searchParams);if(isNewsScreen(opts.screen))return publishedNewsResponse(opts.screen,false);return jsonUtf8(await smartScreenRead(opts.screen,opts.dates,opts.months,opts.window==='5'?5:opts.window==='60'?60:21,opts.refresh==='1',opts.cursor,opts.generation,opts.financialMarket),{headers:{'Cache-Control':'private, no-store'}});}if(url.searchParams.get('roots')==='1')return jsonUtf8(await dashboardRoots(url.searchParams.get('refresh')==='1'),{headers:{'Cache-Control':'private, no-store'}});if(url.searchParams.get('meta')==='1')return jsonUtf8(await dashboardGeneration(),{headers:{'Cache-Control':'private, no-store'}});const batch=await dashboardBatch(Number(url.searchParams.get('cursor')||0),url.searchParams.get('generation')||'',url.searchParams.get('refresh')==='1',url.searchParams.get('lean')==='1');return jsonUtf8(url.pathname==='/api/institutional-anomaly'?{...batch,tradeDate:batch.analytics?.tradeDate,records:batch.analytics?.records||[],source:'NAS R2 server analytics'}:batch,{headers:{'Cache-Control':'private, no-store'}});}catch(e){const code=e instanceof Error&&/^[A-Z][A-Z0-9_]+$/.test(e.message)?e.message:'DASHBOARD_UNAVAILABLE';return jsonUtf8({errorCode:code},{status:code==='DASHBOARD_GENERATION_CHANGED'?409:503,headers:{'Cache-Control':'private, no-store'}});}
     }
     if(productMarketResource(url))return withNasReadContext(request,()=>productMarketResponse(request));
     // Only public product pages are dispatched into the application router.

@@ -23,9 +23,10 @@ export function isPublicAsset(path:string) {
 export function secureResponse(request:Request, response:Response, seconds?:60|300) {
   // ASSETS, fetch and Cache API responses can have immutable headers. Keep the
   // original stream, status and all Set-Cookie headers, including on redirects.
-  const result = new Response(response.body, response);
+  const result = new Response(request.method==='HEAD'?null:response.body, response);
   const h = result.headers;
   for (const [key,value] of Object.entries(headers)) h.set(key,value);
+  if (new URL(request.url).pathname.startsWith('/api/')) h.set('X-Edge-Cache','BYPASS');
   const read = request.method==='GET' || request.method==='HEAD';
   if (read && response.ok && !h.has('Set-Cookie') && isPublicAsset(new URL(request.url).pathname)) return result;
 

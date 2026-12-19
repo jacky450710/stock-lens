@@ -32,7 +32,7 @@ export async function readRemoteInstitutional(key:string,dataset:Dataset,request
  if(states.size>=4)states.delete(states.keys().next().value!);states.set(scope,{expires:Date.now()+60000,task});return task;
 }
 /** Prices are joined only on the identical publication date; no invented streaks. */
-export function institutionalFlowView(saved:any,p:InstitutionalPublication,prices:RemotePublication|null){
+export function institutionalFlowView(saved:any,p:InstitutionalPublication,prices:Pick<RemotePublication,'date'|'rows'>|null){
  const market=p.dataset.startsWith('TWSE:')?'上市':'上櫃',oldDate=market==='上市'?saved?.twseInstitutionalDate:saved?.tpexDate;
  if(oldDate&&oldDate>p.date)return saved;
  const known=new Map(prices?.date===p.date?prices.rows.map(r=>[r.symbol,r]):[]);

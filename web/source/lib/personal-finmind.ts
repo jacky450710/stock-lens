@@ -1,3 +1,4 @@
+import {marketEdgeCache} from './market-edge-cache';
 import {boundedMarketFetch} from './market-fetch-retry';
 import {lastMarketGood,rememberMarketGood} from './market-last-good';
 import {normalizeFinmindRevenue,normalizeFinmindPer} from './finmind-fundamentals-normalization';
@@ -16,7 +17,7 @@ function integer(v:unknown){return typeof v==='number'&&Number.isSafeInteger(v)&
 let credentialScope='';
 export async function personalFinmindRows(dataset:Dataset,symbol:string,through:string):Promise<RecordValue[]>{
  identity(symbol,through,dataset);const token=finmindAuthorization(marketReaderEnvironment()).Authorization||'',scope=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(token))),n=>n.toString(16).padStart(2,'0')).join('');if(scope!==credentialScope){cache.clear();deniedDatasets.clear();failedKeys.clear();blockedUntil=0;credentialScope=scope;}const key=dataset+':'+symbol+':'+through+':'+scope,hit=cache.get(key);if(hit&&Date.now()-hit.at<1800000)return hit.rows;if(pending.has(key))return pending.get(key)!;
- const task=(async()=>{const edge=(globalThis as {caches?:{default?:Cache}}).caches?.default,cacheUrl='https://stock-lens-v2-premium-preview-jacky.jacky-peggy-6679.chatgpt.site/__personal-finmind/'+(dataset==='TaiwanStockPrice'?'v70/':'v67/')+scope+'/'+encodeURIComponent(key);
+ const task=(async()=>{const edge=marketEdgeCache(),cacheUrl='https://stock-lens-v2-premium-preview-jacky.jacky-peggy-6679.chatgpt.site/__personal-finmind/'+(dataset==='TaiwanStockPrice'?'v70/':'v67/')+scope+'/'+encodeURIComponent(key);
   if(edge)try{const r=await edge.match(cacheUrl);if(r&&Number(r.headers.get('content-length')||0)<1500000){const s=await r.json() as {at:number;rows:RecordValue[];mode?:'network'|'edge-cache'};if(Number.isFinite(s.at)&&s.at<=Date.now()+5000&&Date.now()-s.at<1800000&&Array.isArray(s.rows)&&s.rows.length<=2500&&s.rows.every(v=>v.stock_id===symbol&&validDate(String(v.date))&&String(v.date)<=through)){cache.set(key,{...s,mode:'edge-cache'});return s.rows;}}}catch{}
   const now=Date.now();if(now-windowAt>=3600000){windowAt=now;calls=0;}if(active>=2||calls>=90||now<blockedUntil||now<(deniedDatasets.get(dataset+':'+scope)||0)||now<(failedKeys.get(key)||0))throw Error('FINMIND_LOCAL_RATE_LIMIT');active++;calls++;
   const url=new URL(origin);url.search=new URLSearchParams({dataset,data_id:symbol,start_date:new Date(Date.parse(through+'T00:00:00Z')-(dataset==='TaiwanStockPrice'?400:dataset==='TaiwanStockMonthRevenue'?800:160)*86400000).toISOString().slice(0,10),end_date:through}).toString();let status:number|null=null,apiStatus:number|null=null,contentType:string|null=null;
@@ -42,7 +43,7 @@ export function personalFinmindInstitutionalWarm(symbol:string,through:string){c
 
 /** Best-effort bounded list of actually requested stocks; never an all-market downloader. */
 async function observedCache(write:boolean){
- const edge=(globalThis as {caches?:{default?:Cache}}).caches?.default;if(!edge)return;
+ const edge=marketEdgeCache();if(!edge)return;
  const key='https://stock-lens-v2-premium-preview-jacky.jacky-peggy-6679.chatgpt.site/__personal-finmind/v67/observed';
  try{const r=await edge.match(key);if(r){const text=await r.text();if(text.length>50000)throw Error('FINMIND_OBSERVED_TOO_LARGE');const rows=JSON.parse(text);if(!Array.isArray(rows)||rows.length>8)throw Error('FINMIND_OBSERVED_INVALID');for(const row of rows){if(stocks.get(row.symbol)?.market!=='上櫃'||row.source!==source||!Number.isFinite(Date.parse(row.fetchedAt))||Date.parse(row.fetchedAt)>Date.now()+5000||Date.now()-Date.parse(row.fetchedAt)>=1800000)continue;const q=priceIntegrity(row,{symbol:row.symbol,market:'上櫃'}),old=observed.get(row.symbol);if(!old||String(old.date)<q.date)observed.set(row.symbol,q);}}while(observed.size>8)observed.delete(observed.keys().next().value!);if(write)await edge.put(key,new Response(JSON.stringify([...observed.values()]),{headers:{'content-type':'application/json','cache-control':'max-age=1800'}}));}catch{/* Cache cannot authorize a source, or trigger an upstream bulk fetch. */}
 }
