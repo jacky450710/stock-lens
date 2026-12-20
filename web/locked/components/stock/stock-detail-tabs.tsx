@@ -1,7 +1,7 @@
 'use client';
 import {useScrollStrip} from './use-scroll-strip';
 import {selectStockPool} from '@/lib/market-session';
-export const STOCK_DETAIL_TABS=[{id:'chips',label:'籌碼'},{id:'bull-bear',label:'多空'},{id:'technical',label:'技術'},{id:'fundamentals',label:'基本面'},{id:'overview',label:'總覽'},{id:'decision',label:'決策'}] as const;
+export const STOCK_DETAIL_TABS=[{id:'chips',label:'籌碼'},{id:'tdcc',label:'大戶'},{id:'bull-bear',label:'多空'},{id:'technical',label:'技術'},{id:'fundamentals',label:'基本面'},{id:'overview',label:'總覽'},{id:'decision',label:'決策'}] as const;
 export type StockDetailTab=typeof STOCK_DETAIL_TABS[number]['id'];
 export const STOCK_TAB_STORAGE='stock-lens-premium-detail-tab-v2';
 export function openTechnicalStock(symbol:string,pool:string[],origin:string,onPick:(symbol:string)=>void){

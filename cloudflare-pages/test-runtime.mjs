@@ -105,6 +105,48 @@ await test('YouTube snapshot streams published bytes through one response cache'
   assert.equal(reads,1);
  }finally{globalThis.caches=original;globalThis.fetch=savedFetch;}
 });
+await test('TDCC streams one symbol from R2, caches public GET for an hour and refuses unbounded requests',async()=>{
+ const saved=globalThis.caches,savedFetch=globalThis.fetch,entries=new Map(),writes=[],reads=[];
+ const payload='{"schemaVersion":1,"symbol":"2330","history":[]}';
+ const env={...bindings,R2_ACCESS_KEY_ID:'fixture-access',R2_SECRET_ACCESS_KEY:'fixture-not-real-secret'};
+ globalThis.fetch=async (input,init)=>{
+  const url=new URL(String(input)),key=url.pathname;
+  assert.equal(url.hostname.endsWith('.r2.cloudflarestorage.com'),true);
+  assert.match(key,/^\/stock-lens-private\/tdcc\/\d{4}\.json$/);
+  reads.push(key);
+  return key.endsWith('/2330.json')
+   ?new Response(init.method==='HEAD'?null:payload,{headers:{'Content-Length':String(payload.length)}})
+   :new Response(null,{status:404});
+ };
+ globalThis.caches={default:{
+  match:async key=>entries.get(key.url)?.clone(),
+  put:async(key,response)=>{assert.equal(response.headers.get('Cache-Control'),'public, max-age=3600');entries.set(key.url,response);},
+ }};
+ const get=(path,init)=>m.worker.fetch(new Request('https://stock-lens-unlocked-jacky.pages.dev'+path,init),env,{waitUntil(p){writes.push(p);}});
+ const path='/api/tdcc?symbol=2330';
+ try{
+  for(const expected of ['MISS','HIT']){
+   const response=await get(path);
+   assertPolicy(response,'public, s-maxage=3600, stale-while-revalidate=300');
+   assert.equal(response.headers.get('X-Edge-Cache'),expected);
+   assert.equal(await response.text(),payload);
+   await Promise.all(writes);
+  }
+  assert.deepEqual(reads,['/stock-lens-private/tdcc/2330.json']);
+  const head=await get(path,{method:'HEAD'});
+  assert.equal(head.status,200);assert.equal(await head.text(),'');
+  assertPolicy(head,privatePolicy);
+  const missing=await get('/api/tdcc?symbol=0050');
+  assert.equal(missing.status,404);assertPolicy(missing,privatePolicy);
+  const cookie=await get(path,{headers:{cookie:'member=fixture'}});
+  assertPolicy(cookie,privatePolicy);assert.equal(cookie.headers.get('X-Edge-Cache'),'BYPASS');
+  const before=reads.length;
+  assert.equal((await get('/api/tdcc?symbol=2330&symbol=0050')).status,400);
+  assert.equal((await get(path,{method:'POST'})).status,405);
+  assert.equal(reads.length,before);
+  assert.equal(entries.size,1);
+ }finally{globalThis.caches=saved;globalThis.fetch=savedFetch;}
+});
 await test('Source Edge Cache keys retain queries and cannot bypass admission, credential checks or refresh',async()=>{
  const saved=globalThis.caches,entries=new Map(),writes=[];
  let matches=0;

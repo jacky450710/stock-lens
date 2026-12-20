@@ -1,3 +1,4 @@
+import {tdccSymbolFromUrl} from './tdcc-holdings';
 import {marketEdgeCache,storeMarketEdge} from './market-edge-cache';
 import {waitUntil} from 'cloudflare:workers';
 import {recordNasRead,type NasReadAttempt} from './nas-read-context';
@@ -35,6 +36,7 @@ function maxObjectBytes(path:string){
  const name=path.split('/').at(-1);
  if(path===newsObjects['earnings-calls'])return 8_000_000;
  if(newsPath(path))return 2_000_000;
+ if(path.startsWith('tdcc/'))return 64_000;
  if(name==='market_chips_latest.json'||name==='premarket_latest.json')return 256_000;
  return name==='fundamentals_latest.json'?18_000_000:4_000_000;
 }
@@ -149,14 +151,29 @@ async function signedObjectResponse(path:string,config:NasObjectConfig,transport
   if(!response.ok){options.onResponse?.(path,response);await response.body?.cancel().catch(()=>{});throw new NasReaderError(response.status===404?'R2_NOT_FOUND':response.status===403?'R2_FORBIDDEN':response.status===429?'R2_RATE_LIMITED':'R2_HTTP_'+response.status,path,response.status);}
   return response;
 }
-function newsReaderConfig(env:ReturnType<typeof marketReaderEnvironment>):NasObjectConfig {
+function publishedObjectConfig(env:ReturnType<typeof marketReaderEnvironment>):NasObjectConfig {
  return {account:'f3daff96c8ef17ca3dc70c3ef051546e',bucket:'stock-lens-private',
   accessKey:String(env.R2_ACCESS_KEY_ID||''),secretKey:String(env.R2_SECRET_ACCESS_KEY||'')};
 }
 /** Called only after site identity and, for Locked Pages, member admission. */
 export async function publishedNewsResponse(screen:keyof typeof newsObjects,cacheObject=true){
- const path=newsObjects[screen],env=marketReaderEnvironment(),config=newsReaderConfig(env);
- if(!nasR2Configured(env))return Response.json({errorCode:'NEWS_NOT_AVAILABLE'},{status:503,headers:{'Cache-Control':'private, no-store'}});
+ return publishedObjectResponse(newsObjects[screen],'NEWS_NOT_AVAILABLE',cacheObject);
+}
+
+/** The caller supplies the site's admission and response cache policy. */
+export async function publishedTdccResponse(request:Request){
+ const headers={'Cache-Control':'private, no-store'};
+ const symbol=tdccSymbolFromUrl(new URL(request.url));
+ if(!symbol)return Response.json({errorCode:'TDCC_SYMBOL_INVALID'},{status:400,headers});
+ return publishedObjectResponse(`tdcc/${symbol}.json`,'TDCC_NOT_AVAILABLE',false,request.method==='HEAD');
+}
+
+async function publishedObjectResponse(path:string,errorCode:string,cacheObject:boolean,head=false){
+ const env=marketReaderEnvironment(),config=publishedObjectConfig(env);
+ const errorResponse=(status:number)=>new Response(head?null:JSON.stringify({errorCode}),{
+  status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'private, no-store'},
+ });
+ if(!nasR2Configured(env))return errorResponse(503);
  try{
   const edge=edgeObject(path,config,env.STOCK_LENS_MODE,cacheObject);
   let response=await edge?.cache.match(edge.key).catch(()=>undefined);
@@ -165,12 +182,12 @@ export async function publishedNewsResponse(screen:keyof typeof newsObjects,cach
    if(env.STOCK_LENS_R2){
     let timer:ReturnType<typeof setTimeout>|undefined;
     const timeout=new Promise<never>((_,reject)=>{timer=setTimeout(()=>reject(new NasReaderError('R2_TIMEOUT',path)),5000);});
-    try{response=await Promise.race([bindingResponse(env.STOCK_LENS_R2,path,false),timeout]);}
+    try{response=await Promise.race([bindingResponse(env.STOCK_LENS_R2,path,head),timeout]);}
     finally{clearTimeout(timer);}
-   }else response=await signedObjectResponse(path,config,fetch);
+   }else response=await signedObjectResponse(path,config,fetch,{method:head?'HEAD':'GET'});
   }
   const length=Number(response.headers.get('Content-Length'));
-  if(!response.body||!Number.isSafeInteger(length)||length<1||length>maxObjectBytes(path)){
+  if((!head&&!response.body)||!Number.isSafeInteger(length)||length<1||length>maxObjectBytes(path)){
    await response.body?.cancel().catch(()=>{});
    throw new NasReaderError('R2_SIZE_LIMIT',path);
   }
@@ -187,7 +204,7 @@ export async function publishedNewsResponse(screen:keyof typeof newsObjects,cach
   }
   return new Response(response.body,{headers});
  }catch(error){
-  return Response.json({errorCode:'NEWS_NOT_AVAILABLE'},{status:error instanceof NasReaderError&&error.httpStatus===404?404:503,headers:{'Cache-Control':'private, no-store'}});
+  return errorResponse(error instanceof NasReaderError&&error.httpStatus===404?404:503);
  }
 }
 const fail=():never=>{throw Error('NAS_INSTITUTIONAL_CONTRACT_INVALID');};

@@ -154,6 +154,7 @@
   "stock-resolved.ts",
   "stock-universe.ts",
   "stock-visual-data.ts",
+  "tdcc-holdings.ts",
   "timeframes.ts",
   "today-dashboard-model.ts",
   "today-market-summary.ts",

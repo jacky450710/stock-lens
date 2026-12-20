@@ -20,7 +20,7 @@ export function isPublicAsset(path:string) {
 }
 
 // Only Source can opt a successful public read into a shared cache lifetime.
-export function secureResponse(request:Request, response:Response, seconds?:60|300) {
+export function secureResponse(request:Request, response:Response, seconds?:60|300|3600) {
   // ASSETS, fetch and Cache API responses can have immutable headers. Keep the
   // original stream, status and all Set-Cookie headers, including on redirects.
   const result = new Response(request.method==='HEAD'?null:response.body, response);

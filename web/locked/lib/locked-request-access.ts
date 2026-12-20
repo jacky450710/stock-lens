@@ -15,7 +15,7 @@ export const LOCKED_API_POLICY:Readonly<Record<string,ApiAccess>>=Object.freeze(
  '/api/stock':'stock','/api/intraday':'stock','/api/quote':'stock',
  '/api/peer-pe':'stock','/api/stock-news':'stock','/api/stock-summary':'stock',
  '/api/diagnostics':'stock','/api/institutional':'stock',
- '/api/etf-flow':'stock','/api/institutional-anomaly':'stock',
+ '/api/tdcc':'stock','/api/etf-flow':'stock','/api/institutional-anomaly':'stock',
  '/api/consistency-audit':'admin','/api/admin/members':'admin',
  '/api/admin/data-update':'admin','/api/admin/writer-diagnostics':'admin',
  '/api/data-refresh':'admin',
