@@ -24,26 +24,44 @@ try{
  });
  await check('public API Edge Cache and end-to-end response time',async()=>{
   const snapshot=async path=>{
-   const start=performance.now(),response=await read(path);
+   const start=performance.now();
+   let response;
+   try{response=await read(path);}
+   catch(error){
+    return {status:null,error:error.name+': '+error.message,ms:Math.round(performance.now()-start)};
+   }
    return {status:response.status,cache:response.headers.get('X-Edge-Cache'),
     policy:response.headers.get('Cache-Control'),bytes:Buffer.byteLength(response.text),
     ms:Math.round(performance.now()-start),pop:response.headers.get('CF-Ray')?.split('-').at(-1)};
   };
+  const retryDelays=[3000,5000];
+  const policy='public, s-maxage=60, stale-while-revalidate=300';
   const timings=[];
   for(const route of ['today-dashboard','market-heatmap','market-flow']){
-   // Use an existing, ignored view parameter to ensure a cold key without purging live data.
-   const params=new URLSearchParams({view:'pages-deploy-'+process.env.GITHUB_RUN_ID+'-'+Date.now()});
-   if(route==='market-heatmap')params.set('protocol','heatmap-v26');
-   const path='/api/'+route+'?'+params;
-   const first=await snapshot(path);
-   await pause(350);
-   const second=await snapshot(path);
-   timings.push({route,first,second});
-   console.log(JSON.stringify({edgeTiming:{route,first,second}}));
-   if(first.status!==200||second.status!==200||first.cache!=='MISS'||second.cache!=='HIT'||
-      first.bytes!==second.bytes||first.policy!=='public, s-maxage=60, stale-while-revalidate=300'||
-      second.policy!==first.policy)
-    throw Error('SOURCE_EDGE_CACHE_VERIFICATION:'+route);
+   for(let attempt=1;attempt<=retryDelays.length+1;attempt++){
+    // Each attempt needs a cold key, including retries after a successful MISS.
+    const params=new URLSearchParams({view:'pages-deploy-'+process.env.GITHUB_RUN_ID+'-'+Date.now()+'-'+attempt});
+    if(route==='market-heatmap')params.set('protocol','heatmap-v26');
+    const path='/api/'+route+'?'+params;
+    const first=await snapshot(path);
+    let second=null;
+    if(first.status===200&&first.cache==='MISS'&&first.policy===policy){
+     await pause(350);
+     second=await snapshot(path);
+    }
+    const timing={route,attempt,first,second};
+    console.log(JSON.stringify({edgeTiming:timing}));
+    if(second?.status===200&&second.cache==='HIT'&&second.bytes===first.bytes&&second.policy===policy){
+     timings.push(timing);
+     break;
+    }
+    const {status}=second??first;
+    const retryable=status===null||(status>=500&&status<=599);
+    const delay=retryDelays[attempt-1];
+    if(!retryable||delay===undefined)
+     throw Error('SOURCE_EDGE_CACHE_VERIFICATION:'+route+':'+JSON.stringify({attempt,first,second}));
+    await pause(delay);
+   }
   }
   return {timings};
  });
