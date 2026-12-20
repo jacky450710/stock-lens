@@ -13,6 +13,33 @@ MARKER = '# Stock Lens minute batch integration'
 REVISION = MARKER + ' v2'
 
 
+def install_tdcc_routes(main, docker, run):
+    """Register the TDCC job inside the existing Store and handoff boundaries."""
+    def insert(text, anchor, fragment):
+        if text.count(anchor) != 1:
+            raise SystemExit('TDCC integration anchor differs; no source was changed.')
+        return text.replace(anchor, fragment + anchor)
+
+    if "sub.add_parser('tdcc')" not in main:
+        main = insert(main, "sub.add_parser('earnings-calls');", "sub.add_parser('tdcc');")
+        main = insert(main, "            if args.command=='fundamentals':",
+                      "            if args.command=='tdcc':\n"
+                      "                import tdcc_holdings\n"
+                      "                result=tdcc_holdings.collect(store.db,path('output_directory'),cfg.get('tdcc_history_weeks',52))\n"
+                      "                print(json.dumps(result,ensure_ascii=False))\n"
+                      "                return\n")
+    if 'COPY tdcc_holdings.py /app/tdcc_holdings.py' not in docker:
+        docker = insert(docker, 'COPY earnings_calls.py /app/earnings_calls.py',
+                        'COPY tdcc_holdings.py /app/tdcc_holdings.py\n')
+    if 'tdcc_holdings.py --handoff config.json' not in run:
+        run = insert(run, 'if [ "${1:-}" = earnings-calls ]; then',
+                     'if [ "${1:-}" = tdcc ]; then\n'
+                     '  docker compose run --rm --no-deps collector "$@" >> data/collector.log 2>&1 || exit "$?"\n'
+                     '  for arg in "$@"; do case "$arg" in -h|--help) exit 0 ;; esac; done\n'
+                     '  python3 tdcc_holdings.py --handoff config.json >> data/collector.log 2>&1\n'
+                     '  exit $?\nfi\n')
+    return main, docker, run
+
 def install(base):
     main = base/'main.py'
     docker = base/'Dockerfile'
@@ -22,6 +49,7 @@ def install(base):
     ignore = base/'.gitignore'
     news = base/'news_briefing.py'
     calls = base/'earnings_calls.py'
+    tdcc = base/'tdcc_holdings.py'
     source = pathlib.Path(__file__).resolve().with_name(module.name)
     text = main.read_text(encoding='utf-8')
 
@@ -449,6 +477,9 @@ def install(base):
             '  python3 earnings_calls.py --handoff config.json >> data/collector.log 2>&1\n'
             '  exit 0\nfi\n' + anchor)
 
+    text, docker_text, run_text = install_tdcc_routes(text, docker_text, run_text)
+    tdcc_text = source.with_name(tdcc.name).read_text(encoding='utf-8')
+    ast.parse(tdcc_text, filename=str(tdcc))
     calls_text = source.with_name(calls.name).read_text(encoding='utf-8')
     ast.parse(calls_text, filename=str(calls))
     news_text = pathlib.Path(__file__).resolve().with_name(news.name).read_text(encoding='utf-8')
@@ -460,7 +491,7 @@ def install(base):
         backup = path.with_name(path.name + '.before-minute-batch')
         if not backup.exists():
             shutil.copy2(path, backup)
-    for path, updated in ((module, module_text), (news, news_text), (calls, calls_text), (ignore, ignore_text), (compose, compose_text),
+    for path, updated in ((module, module_text), (news, news_text), (calls, calls_text), (tdcc, tdcc_text), (ignore, ignore_text), (compose, compose_text),
                           (docker, docker_text), (run, run_text), (main, text)):
         if path.is_file() and path.read_text(encoding='utf-8') == updated:
             continue
@@ -477,7 +508,7 @@ def install(base):
             finally:
                 if staged.exists():
                     staged.unlink()
-    print('Minute, premarket, fundamentals, cash flows, TAIFEX market chips and news briefing integration ready. Rebuild the collector image.')
+    print('Minute, premarket, fundamentals, cash flows, TAIFEX market chips, news briefing and TDCC weekly holdings integration ready. Rebuild the collector image.')
 
 
 if __name__ == '__main__':

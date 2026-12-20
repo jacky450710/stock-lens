@@ -45,7 +45,7 @@ def get(path, accept='application/vnd.github+json'):
 sha = json.loads(get('git/ref/heads/deploy/pages'))['object']['sha']
 if not re.fullmatch(r'[0-9a-f]{40}', sha):
     raise SystemExit('Invalid GitHub commit SHA')
-for name in ('install-minute-batch.py', 'minute_batch.py', 'news_briefing.py', 'earnings_calls.py', 'MINUTES-UPDATE.md'):
+for name in ('install-minute-batch.py', 'minute_batch.py', 'news_briefing.py', 'earnings_calls.py', 'tdcc_holdings.py', 'MINUTES-UPDATE.md'):
     (dest / name).write_bytes(get('contents/nas-collector/' + name + '?ref=' + sha,
                                  'application/vnd.github.raw+json'))
 print('Downloaded deploy/pages ' + sha, flush=True)
@@ -58,6 +58,7 @@ docker compose run --rm --no-deps --entrypoint python collector -c \
 sh run.sh minutes-batch --help
 sh run.sh news-briefing --help
 sh run.sh earnings-calls --help
+sh run.sh tdcc --help
 sh run.sh daily-publish --help
 source_sha=$(sha256sum main.py)
 sh run.sh installation-check --expected-source-sha "${source_sha%% *}"
@@ -282,3 +283,26 @@ NAS 資料驗收以新世代實際出現在 R2 為準，與一般世代相同；
 輸出 `data/earnings_calls_latest.json`，任務完成後原子交接至 `r2-sync/earnings_calls_latest.json`。確認現行 Cloud Sync 涵蓋該檔即可供兩站讀取。請保留 `data/` 中的累計摘要與來源快取，以便排程續用。
 
 離線驗證：在儲存庫根目錄執行 `python3 -m unittest discover -s nas-collector -p test_earnings_calls.py`。
+
+
+## TDCC 集保戶股權分散表
+
+先執行上方 DSM 一鍵更新。安裝器會為 NAS 既有的 `main.py`、`Dockerfile` 和 `run.sh` 加入 TDCC 任務。
+更新映像後，可在 DSM 工作排程器設為每週六 09:00（台北時間）。使用既有可執行 Container Manager 與 Cloud Sync 的工作帳號。
+
+```sh
+cd /volume1/docker/nas-collector && PATH="/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:/var/packages/ContainerManager/target/usr/bin:/var/packages/Python3/target/bin:$PATH" sh run.sh tdcc
+```
+
+每次請求 [TDCC 官方免費 OpenAPI](https://openapi.tdcc.com.tw/v1/opendata/1-5) 一次，以回應的資料日期入庫。
+只保留四位數普通股及常見 `00` 開頭 ETF。初次執行從 API 當期開始累積，既有 SQLite 歷史保留。
+`tdcc_holdings_weekly` 以日期、證券代號及分級為主鍵，同週更正更新原列。匯入第 1–15 級和第 17 級合計，第 16 級為差異調整。
+報表級距缺漏、晚於台北當日或重複列互相矛盾時，任務回傳失敗，並保留上次完成的 R2 同步檔。
+
+- 每檔匯出最近最多 52 期至 `data/tdcc/{symbol}.json`，再交接到 `r2-sync/tdcc/{symbol}.json`。
+  若在 `config.json` 設定 `tdcc_history_weeks`，可使用 26 到 52 的整數。既有 Cloud Sync 負責上傳此子目錄。
+- `history` 按日期由舊到新。每週包含 `totalHolders` 及 `gt`、`lte` 兩組資料。
+  兩組順序依 `thresholdLots`，每個元素皆為 `[比例百分數, 股東人數]`。比例使用官方已公布的各級距比例加總。
+- `gt` 為嚴格大於 400／600／800／1000 張。小戶級距的上限包含端點，`lte` 表示不超過 50／100／200／400 張。
+  官方表無法從被合併的級距分離正好持有門檻張數的股東。
+- 重複執行時，相同 JSON 不會重寫，Cloud Sync 不需要重傳相同內容。日行情世代與既有 NAS 排程照原流程運行。
