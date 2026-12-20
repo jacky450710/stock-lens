@@ -2749,7 +2749,8 @@ def stock_margin_estimate(market, dates, margins, closes):
         return None
     date, last_cost, last_ratio = history[-1]
     return {'tradeDate': date, 'estMarginCost': last_cost, 'estMaintenance': last_ratio,
-            'loanRatio': ratio, 'marginBalance': margins[date][4], 'history': history[-30:]}
+            'loanRatio': ratio, 'marginBalance': margins[date][4],
+            'marginChange': margins[date][4] - margins[date][0], 'history': history[-30:]}
 
 
 def export_stock_margin_estimates(db, market_dates):

@@ -35,6 +35,8 @@ import {RevenueChart} from '@/components/stock/visuals/revenue-chart';
 import {PeerPeChart} from '@/components/stock/visuals/peer-pe-chart';
 import {StockDetailTabs,type StockDetailTab,stockTabFromSearch,STOCK_TAB_STORAGE} from '@/components/stock/stock-detail-tabs';
 import {F1Cdp,SevenSteps} from '@/components/stock/stock-research-panels';
+import {StockBullBear} from '@/components/stock/stock-bull-bear';
+import {marketMovement} from '@/lib/market-movement';
 import {DecisionOverview} from '@/components/stock/decision-overview';
 import {StockEarningsCall,StockNewsVerification} from './news-briefing';
 import {StockNewsPanel} from '@/components/stock/stock-news-panel';
@@ -148,7 +150,8 @@ function StockWorkspace({memberNavigation,activeView,setActiveView,chooseMarketT
  const [detailsError,setDetailsError]=useState<string[]>([]);
  const secondaryLoaded=useRef(new Set<string>()),revenueCompleted=useRef('');
  const enrich=detailTab==='overview'||detailTab==='fundamentals'||detailTab==='decision';
- const enrichChips=enrich||detailTab==='chips';
+ const bullBearActive=detailTab==='bull-bear';
+ const enrichChips=enrich||detailTab==='chips'||bullBearActive;
  const detailSymbol=detailOpen&&sourceData?.id===selectedId?selectedId:'';
  const [financialData,setFinancialData]=useState<{symbol:string;report:FinancialReport|null;publishedRevenue:boolean;revenueHistory:PublishedRevenue[];companyProfile:PublishedCompanyProfile|null;cashFlow:CashFlowSummary|null}|null>(null);
  const financialReport=financialData&&financialData.symbol===detailSymbol?financialData.report:null;
@@ -245,9 +248,9 @@ function StockWorkspace({memberNavigation,activeView,setActiveView,chooseMarketT
    }
   }
   if(enrich)void loadDetails(['valuation']);
-  void loadDetails(enrich?['institutional','company','etf']:['institutional','etf']);
+  void loadDetails(bullBearActive?['institutional']:enrich?['institutional','company','etf']:['institutional','etf']);
   return()=>{active=false;controller.abort();};
- },[detailSymbol,enrich,enrichChips,busy,refreshingStock,requestScope,activeMarketGeneration]);
+ },[detailSymbol,enrich,enrichChips,bullBearActive,busy,refreshingStock,requestScope,activeMarketGeneration]);
  useEffect(()=>{
   if(!detailSymbol||!enrich||busy||refreshingStock)return;
   let active=true;
@@ -596,6 +599,17 @@ function StockWorkspace({memberNavigation,activeView,setActiveView,chooseMarketT
  <div className="stock-tab-panel" role="tabpanel" id="stock-panel-decision" aria-labelledby="stock-tab-decision" hidden={detailTab!=="decision"}>{(visitedTabs.has('decision')||detailTab==='decision')&&<><IntegratedObservation data={resolved} fifteen={intraday15} sixty={intraday}/><PremiumAssessmentDetails data={resolved} assessment={assessment} comparison={peerPe}/><details className="stock-secondary"><summary>七步詳細評估</summary><SevenSteps data={resolved}/></details><Panel className="premium-f1" title="F1 闖 CDP｜60 分智慧共振" tag="雙週期觀察"><MidnightF1 data={resolved} intraday={intraday} onIntraday={setIntraday} requestScope={requestScope} active={detailTab==='decision'}/></Panel><div id="premium-decision-analysis">{sourceData&&<DecisionOverview data={resolved} variant="detail"/>}</div><details className="stock-secondary"><summary>條件式計畫與風報試算</summary>
  {view&&<TradePlanPanel key={a?.tradePlan?.cacheKey} plan={a?.tradePlan}/>}
  </details><AnalysisShare data={view?data:null}/></>}</div>
+ <div className="stock-tab-panel" role="tabpanel" id="stock-panel-bull-bear" aria-labelledby="stock-tab-bull-bear" hidden={!bullBearActive}>
+  {bullBearActive&&resolved?.id===selectedId&&(()=>{
+   const confirmed=dateQuote?.canonical&&dateQuote.quoteType==='official-daily'?dateQuote:null;
+   const date=[confirmed?.tradeDate,publishedRow?.date,historySourceDate].filter(Boolean).sort().at(-1)||'';
+   const movement=marketMovement(confirmed,!!confirmed&&confirmed.hasTrade!==false&&confirmed.tradeDate===date);
+   return <StockBullBear key={selectedId} input={{symbol:selectedId,market:resolved.market,date,
+    bars:resolved.bars,historyVerified:resolved.resolvedPriceSeries?.validation?.valid===true,
+    changePercent:movement.issues.length?null:movement.percent,
+    institution:resolved.resolvedInstitutionalData?.value,margin:resolved.marginEstimate,marginGeneration:resolved.marginGeneration}}/>;
+  })()}
+ </div>
  <div className="stock-tab-panel" role="tabpanel" id="stock-panel-fundamentals" aria-labelledby="stock-tab-fundamentals" hidden={detailTab!=="fundamentals"}>{(visitedTabs.has('fundamentals')||detailTab==='fundamentals')&&<>
  <FundamentalsPanel data={resolved} comparison={peerPe} publishedCompany={publishedCompany}
   forecastActive={detailTab==='fundamentals'} forecastScope={requestScope} forecastQuotes={nasAnalytics.snapshot?.quotes}

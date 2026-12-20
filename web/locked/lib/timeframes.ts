@@ -14,7 +14,7 @@ export type AdjustedBar = Bar & {
   adjustmentFactor: number;
 };
 
-const isoWeek = (date: string) => {
+export const isoWeek = (date: string) => {
   const value = new Date(`${date}T00:00:00Z`);
   const day = value.getUTCDay() || 7;
   value.setUTCDate(value.getUTCDate() + 4 - day);

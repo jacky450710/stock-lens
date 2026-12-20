@@ -1,0 +1,63 @@
+.stock-bull-bear {
+  --bull-ink: var(--candle-up,#bd3449);
+  --bear-ink: var(--candle-down,#08775b);
+  container-type: inline-size;
+}
+[data-theme=dark] .stock-bull-bear {
+  --bull-ink: #ff8797;
+  --bear-ink: #60dcb4;
+}
+.stock-bull-bear [data-side=bull] { --side-ink: var(--bull-ink); }
+.stock-bull-bear [data-side=bear] { --side-ink: var(--bear-ink); }
+.stock-bull-bear-headline {
+  display: block;
+  font-size: clamp(1.08rem,5vw,1.42rem);
+  font-weight: 800;
+  color: var(--side-ink,var(--muted-foreground));
+}
+.stock-bull-bear-count b { color: var(--side-ink); }
+.stock-bull-bear-bar {
+  display: flex;
+  height: 7px;
+  overflow: hidden;
+  border-radius: 100px;
+  background: var(--border);
+}
+.stock-bull-bear-bar span { flex-basis: 0; background: var(--side-ink); }
+.stock-bull-bear-filter { display: flex; gap: 6px; margin: 12px 0; }
+.stock-bull-bear-filter button {
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--card);
+  color: var(--muted-foreground);
+}
+.stock-bull-bear-filter button[aria-pressed=true] {
+  border-color: var(--mm-blue,var(--primary));
+  color: var(--foreground);
+  font-weight: 700;
+}
+.stock-bull-bear-columns {
+  display: grid;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  align-items: start;
+  gap: 8px;
+}
+.stock-bull-bear-columns:not([data-filter=all]) { grid-template-columns: minmax(0,1fr); }
+@container (max-width: 300px) {
+  .stock-bull-bear-columns[data-filter=all] { grid-template-columns: minmax(0,1fr); }
+}
+.stock-bull-bear-column {
+  border: 1px solid color-mix(in srgb,var(--side-ink) 32%,var(--border));
+  background: color-mix(in srgb,var(--side-ink) 10%,var(--card));
+  border-radius: 16px;
+  padding: 9px;
+  overflow-wrap: anywhere;
+}
+.stock-bull-bear-column h3 { font-size: 16px; font-weight: 750; color: var(--side-ink); margin: 0; }
+.stock-bull-bear-group { margin-top: 8px; }
+.stock-bull-bear-group h4 { color: var(--muted-foreground); font-size: 13px; font-weight: 600; margin: 0; }
+.stock-bull-bear-group ul { margin: 0; padding: 0; list-style: none; }
+.stock-bull-bear-group li { border-top: 1px solid var(--border); padding: 5px 0; margin-top: 3px; }
+.stock-bull-bear-group li b { font-size: 14px; font-weight: 700; }
+.stock-bull-bear-group small { display: block; color: var(--muted-foreground); font-size: 12px; line-height: 1.5; }

@@ -10,7 +10,7 @@ type NasDay=Record<Group,number>&{symbol:string;date:string;unit:string;basis?:s
 type NasPeriod=Record<Group,number|null>&{expectedDates?:string[];actualDates?:string[];unit?:string;period:number;availableDays:number;complete:boolean};
 type FileInfo={path:string;sha256:string;bytes:number};
 export type NasIndex={documentType:string;generationId:string;targetTradeDate:string;generatedAt:string;unit:string;count?:number;expectedDatesByMarket:Record<string,string[]>;reportProofs:Record<string,Record<string,{source:string;rawVerified:boolean;rawHash:string}>>;calendarUnresolvedClosures?:{market:string;date:string}[];shards:(FileInfo&{market:string;prefix:string})[]};
-export type StockMarginEstimate={tradeDate:string;loanRatio:number;marginBalance:number;estMarginCost:number|null;
+export type StockMarginEstimate={tradeDate:string;loanRatio:number;marginBalance:number;marginChange?:number;estMarginCost:number|null;
  estMaintenance:number|null;history:[date:string,cost:number|null,maintenance:number|null][]};
 export type NasShard={documentType:string;generationId:string;targetTradeDate:string;unit:string;market:string;prefix:string;count:number;stocks:{symbol:string;market:string;daily:NasDay[];periods:NasPeriod[];calendarEvidencePendingDates?:string[];marginEstimate?:StockMarginEstimate}[]};
 type InstitutionalAudit={version:number;status:string;generationId:string;stocks:number;windows:number};
@@ -193,7 +193,7 @@ export async function publishedNewsResponse(screen:keyof typeof newsObjects,cach
 const fail=():never=>{throw Error('NAS_INSTITUTIONAL_CONTRACT_INVALID');};
 export function publishedMarginEstimate(value:StockMarginEstimate|undefined,market:string,calendar:string[]){
  if(!value||value.loanRatio!==(market==='TWSE'?.60:.50)||!calendar.includes(value.tradeDate)||
-  !Number.isSafeInteger(value.marginBalance)||value.marginBalance<0||!Array.isArray(value.history)||
+  !Number.isSafeInteger(value.marginBalance)||value.marginBalance<0||value.marginChange!==undefined&&!Number.isSafeInteger(value.marginChange)||!Array.isArray(value.history)||
   value.history.length<1||value.history.length>30)return undefined;
  const positive=(number:unknown)=>typeof number==='number'&&Number.isFinite(number)&&number>0;
  const ratio=(number:unknown)=>typeof number==='number'&&Number.isFinite(number)&&number>=0;

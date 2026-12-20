@@ -54,6 +54,7 @@ class StockMarginEstimateTest(unittest.TestCase):
                 self.assertEqual(estimate['estMarginCost'], round(last_cost, 4))
                 self.assertEqual(estimate['estMaintenance'], expected_ratio)
                 self.assertEqual(estimate['tradeDate'], third)
+                self.assertEqual(estimate['marginChange'], 50)
 
     def test_zero_resets_and_excess_sales_never_turn_into_negative_lots(self):
         first, second, third, fourth, fifth = DATES
@@ -67,6 +68,7 @@ class StockMarginEstimateTest(unittest.TestCase):
         value = collector.stock_margin_estimate('TWSE', DATES, margins, quotes)
         self.assertEqual([row[1] for row in value['history']], [100, None, 70, 60, None])
         self.assertEqual(value['marginBalance'], 0)
+        self.assertEqual(value['marginChange'], -10)
         self.assertIsNone(value['estMarginCost'])
         self.assertIsNone(value['estMaintenance'])
 
