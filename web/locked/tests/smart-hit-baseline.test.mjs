@@ -11,9 +11,10 @@ test('synthetic full coverage and reproducible combination counts',()=>{
   const d=new Date(t);
   if(d.getUTCDay()%6)calendar.unshift(d.toISOString().slice(0,10));
  }
- const date=calendar.at(-1),quotes=[],stocks=[],metrics={};
+ const date=calendar.at(-1),quotes=[],stocks=[],metrics={},weekly={};
  for(let i=0;i<1956;i++){
   const symbol=String(1000+i),market=i<1100?'TWSE':'TPEx';
+  weekly[symbol]=[(i%5-2)/10,(i%7-3)/10];
   let price=100;
   const bars=calendar.map(date=>{
    const open=price;
@@ -35,11 +36,11 @@ test('synthetic full coverage and reproducible combination counts',()=>{
    cashFlow:{cashFountain:random()<.2,history:[]}};
  }
  const facts=smartStockFacts({quotes,calendarByMarket:{TWSE:calendar,TPEx:calendar}},stocks,metrics,
-  smartConditions.map(([id])=>id),{date,close:100,ma5:99,ma10:101,ma20:102,changePercent:1});
+  smartConditions.map(([id])=>id),{date,close:100,ma5:99,ma10:101,ma20:102,changePercent:1},undefined,{date:'2026-12-11',previousDate:'2026-12-04',records:weekly});
  assert.equal(facts.length,1956);
  assert.deepEqual([...new Set(facts.flatMap(f=>f.unknown))],[]);
  const counts={};
- for(const combo of ['ma5 ma10 ma20','foreignBuy trustBuy','ma5 ma20 volume','burger foreignBuy','threeRatesUp yoy','relativeStrength volume','cashFountain pe','ma5 ma10 ma20 foreignBuy trustBuy volume']){
+ for(const combo of ['ma5 ma10 ma20','foreignBuy trustBuy','ma5 ma20 volume','burger foreignBuy','threeRatesUp yoy','relativeStrength volume','cashFountain pe','ma5 ma10 ma20 foreignBuy trustBuy volume','maCross20','maCross60','tdccDistribution maCross20','tdccDistribution']){
   counts[combo]=facts.filter(f=>combo.split(' ').every(c=>f.truth[c])).length;
  }
  console.log('Synthetic counts',counts);
@@ -51,6 +52,10 @@ test('synthetic full coverage and reproducible combination counts',()=>{
   'threeRatesUp yoy': 104,
   'relativeStrength volume': 184,
   'cashFountain pe': 123,
-  'ma5 ma10 ma20 foreignBuy trustBuy volume': 1
+  'ma5 ma10 ma20 foreignBuy trustBuy volume': 1,
+  maCross20: 187,
+  maCross60: 124,
+  'tdccDistribution maCross20': 33,
+  tdccDistribution: 336
 });
 });

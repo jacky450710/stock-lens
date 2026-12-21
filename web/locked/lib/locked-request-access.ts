@@ -10,7 +10,7 @@ export type ApiAccess = 'authentication' | 'mode' | 'member' | 'stock' | 'admin'
 export const LOCKED_API_POLICY:Readonly<Record<string,ApiAccess>>=Object.freeze({
  '/api/member-postgres':'authentication','/api/member':'authentication','/api/mode':'mode',
  '/api/today-dashboard':'member','/api/today-market-summary':'member','/api/youtube-analysis':'member',
- '/api/search':'member','/api/data-status':'member',
+ '/api/tdcc-summary':'member','/api/search':'member','/api/data-status':'member',
  '/api/market-heatmap':'member','/api/market-flow':'member','/api/star-map':'member',
  '/api/stock':'stock','/api/intraday':'stock','/api/quote':'stock',
  '/api/peer-pe':'stock','/api/stock-news':'stock','/api/stock-summary':'stock',

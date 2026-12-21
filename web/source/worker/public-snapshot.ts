@@ -7,7 +7,7 @@ const snapshots = new Set([
   '/api/today-dashboard','/api/today-market-summary','/api/market-flow','/api/market-heatmap',
   '/api/youtube-analysis','/api/search','/api/stock','/api/stock-news','/api/institutional',
   '/api/intraday','/api/quote','/api/stock-summary','/api/peer-pe','/api/etf-flow',
-  '/api/star-map','/api/institutional-anomaly','/api/tdcc',
+  '/api/star-map','/api/institutional-anomaly','/api/tdcc','/api/tdcc-summary',
 ]);
 
 const publicParams = new Set([
@@ -23,6 +23,7 @@ function publicRead(request: Request, url: URL) {
     if (['authorization','cookie','range','proxy-authorization','cf-access-jwt-assertion'].includes(name)
       || name.startsWith('x-market-reader-')) return false;
   }
+  if (url.pathname === '/api/tdcc-summary') return !url.search;
   if (url.pathname === '/api/tdcc') return tdccSymbolFromUrl(url) !== null;
   const seen = new Set<string>();
   for (const [key,value] of url.searchParams) {
@@ -45,7 +46,7 @@ export async function readSnapshot(request: Request, url: URL, ctx: {waitUntil(p
   const schedule = typeof ctx?.waitUntil === 'function' ? (p: Promise<unknown>) => ctx.waitUntil(p) : undefined;
   return withMarketEdgeAdmission(eligible, schedule, async () => {
     if (!eligible) return diagnostic(secureResponse(request,await read()),'BYPASS');
-    const seconds = url.pathname === '/api/tdcc' ? 3600 : url.pathname === '/api/search' && !url.search ? 300 : 60;
+    const seconds = ['/api/tdcc','/api/tdcc-summary'].includes(url.pathname) ? 3600 : url.pathname === '/api/search' && !url.search ? 300 : 60;
     const cache = schedule ? marketEdgeCache() : undefined;
     // Cache API uses the GET key with no client headers. Keep the route and
     // query intact so a symbol, date or generation can never match another.

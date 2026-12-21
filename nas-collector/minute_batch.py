@@ -896,26 +896,78 @@ def daily_indicators(symbol, market, bars):
     return result
 
 
+def daily_screen_cross(bars):
+    """Two fully observed SMA windows. Missing closes never fill a sample."""
+    closes = {}
+    for bar in bars:
+        try:
+            value = bar.get('close')
+            if isinstance(value, bool):
+                continue
+            close = float(str(value).replace(',', ''))
+            if math.isfinite(close) and close > 0 and not bar.get('provisional'):
+                closes[bar['date']] = close
+        except (ValueError, TypeError):
+            continue
+    days = sorted(closes)[-61:]
+    if len(days) < 21:
+        return None
+    values = [closes[day] for day in days]
+
+    def above(period, end):
+        close = values[end-1]
+        window = values[end-period:end]
+        roundoff = math.ulp(1.0) * period * max(window)
+        return sum(close-value for value in window) > roundoff
+
+    def crosses(periods):
+        return all(above(period, len(days)) for period in periods) and any(
+            not above(period, len(days)-1) for period in periods)
+
+    result = {'date': days[-1], 'previousDate': days[-2], 'close': values[-1],
+              'samples': len(days), 'three': crosses((5, 10, 20))}
+    if len(days) >= 61:
+        result['four'] = crosses((5, 10, 20, 60))
+    return result
+
+
 def export_daily_technicals(store, meta, api, market_dates=None):
-    """SELECT only: at most60 existing verified-publication quote observations per stock."""
-    grouped = defaultdict(list)
-    query = '''SELECT market,symbol,date,data FROM (
+    """Keep the existing 60-bar indicators and read one extra bar for MA crossings."""
+    grouped, cross_bars = defaultdict(list), defaultdict(list)
+    query = '''SELECT market,symbol,date,data,rank FROM (
         SELECT q.market,q.symbol,q.date,q.data,
         ROW_NUMBER() OVER (PARTITION BY q.market,q.symbol ORDER BY q.date DESC) AS rank
         FROM quotes q LEFT JOIN quote_reports r ON q.market=r.market AND q.date=r.date
         WHERE q.date<=? AND json_extract(q.data,'$.close') IS NOT NULL
         AND (r.publishable=1 OR q.source GLOB 'YAHOO_DAILY_BACKFILL:*')
-    ) WHERE rank<=60 ORDER BY market,symbol,date'''
+    ) WHERE rank<=61 ORDER BY market,symbol,date'''
     windows = {market: set(dates) for market, dates in (market_dates or {}).items()}
-    for market, symbol, date, data in store.db.execute(query, (meta['targetTradeDate'],)):
+    cross_windows = {market: set(dates) for market, dates in windows.items()}
+    for market, dates in cross_windows.items():
+        if dates:
+            prior = store.db.execute(
+                'SELECT MAX(date) FROM quote_reports WHERE market=? AND publishable=1 AND date<?',
+                (market, min(dates))).fetchone()[0]
+            if prior:
+                dates.add(prior)
+    for market, symbol, date, data, rank in store.db.execute(query, (meta['targetTradeDate'],)):
         if market not in MARKETS or not re.fullmatch(r'[1-9]\d{3,5}', symbol):
             continue
-        if windows and date not in windows[market]:
+        if cross_windows and date not in cross_windows.get(market, ()):
             continue
-        row = json.loads(data)
-        grouped[market, symbol].append({**row, 'date': date})
-    records = [value for (market, symbol), bars in grouped.items()
-               if (value := daily_indicators(symbol, market, bars)) is not None]
+        row = {**json.loads(data), 'date': date}
+        cross_bars[market, symbol].append(row)
+        if rank<=60 and (not windows or date in windows.get(market, ())):
+            grouped[market, symbol].append(row)
+    records = []
+    for (market, symbol), bars in grouped.items():
+        value = daily_indicators(symbol, market, bars)
+        if value is None:
+            continue
+        cross = daily_screen_cross(cross_bars[market, symbol])
+        if cross and cross['date'] == value['date']:
+            value['maCross'] = cross
+        records.append(value)
     counts = [row['availablePriceDays'] for row in records]
     return {'version': 'nas-daily-technical-v1', 'generationId': meta['generationId'],
             'generatedAt': meta['generatedAt'], 'targetTradeDate': meta['targetTradeDate'],

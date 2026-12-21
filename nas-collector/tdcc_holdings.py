@@ -22,6 +22,10 @@ GT = {400: 12, 600: 13, 800: 14, 1000: 15}
 LTE = {50: 8, 100: 9, 200: 10, 400: 11}
 SCHEMA_VERSION = 1
 STAGED_SYMBOLS = '.tdcc-symbols.json'
+SUMMARY = 'latest_summary.json'
+SCREEN_THRESHOLDS = {'gt': 1000, 'lte': 400}
+SCREEN_INDICES = {'gt': tuple(GT).index(SCREEN_THRESHOLDS['gt']),
+                  'lte': tuple(LTE).index(SCREEN_THRESHOLDS['lte'])}
 
 SCHEMA = '''
 CREATE TABLE IF NOT EXISTS tdcc_holdings_weekly (
@@ -163,6 +167,15 @@ def export(db, target, weeks):
         WHERE date IN (SELECT DISTINCT date FROM tdcc_holdings_weekly ORDER BY date DESC LIMIT ?)
         ORDER BY symbol, date, level
     ''', (weeks,))
+    dates = [dt.date.fromisoformat(row[0]) for row in db.execute(
+        'SELECT DISTINCT date FROM tdcc_holdings_weekly ORDER BY date DESC LIMIT ?', (weeks,))]
+    latest = dates[0] if dates else None
+    monday = latest - dt.timedelta(days=latest.weekday()) if latest else None
+    last_week = monday - dt.timedelta(days=7) if monday else None
+    previous = next((date for date in dates if last_week <= date < monday), None) if monday else None
+    summary = {'schemaVersion': SCHEMA_VERSION, 'date': latest.isoformat() if latest else None,
+               'previousDate': previous.isoformat() if previous else None,
+               'thresholdLots': SCREEN_THRESHOLDS, 'records': {}}
     symbols = []
     for symbol, series in groupby(rows, lambda row: row[0]):
         if not SYMBOL.fullmatch(symbol):
@@ -171,9 +184,17 @@ def export(db, target, weeks):
         doc = {'schemaVersion': SCHEMA_VERSION, 'symbol': symbol, 'thresholdLots': {'gt': list(GT), 'lte': list(LTE)},
                'pairFields': ['ratio', 'holders'], 'history': history}
         put_if_changed(target / f'{symbol}.json', json.dumps(doc, separators=(',', ':'), allow_nan=False).encode())
+        if previous and history[-1]['date'] == summary['date'] and re.fullmatch(r'[1-9][0-9]{3}', symbol):
+            new = history[-1]
+            old = next((row for row in reversed(history[:-1]) if row['date'] == summary['previousDate']), None)
+            if old:
+                summary['records'][symbol] = [
+                    float(Decimal(str(new[group][index][0])) - Decimal(str(old[group][index][0])))
+                    for group, index in SCREEN_INDICES.items()]
         symbols.append(symbol)
     if not symbols:
         raise ValueError('TDCC_EXPORT_EMPTY')
+    put_if_changed(target / SUMMARY, json.dumps(summary, separators=(',', ':'), allow_nan=False).encode())
     put_if_changed(target / STAGED_SYMBOLS, json.dumps(symbols, separators=(',', ':')).encode())
     return len(symbols)
 
@@ -216,6 +237,12 @@ def handoff(config_path):
                     not isinstance(doc.get('history'), list) or not 1 <= len(doc['history']) <= 52):
                 raise ValueError(f'TDCC_EXPORT_INVALID: {source.name}')
             put_if_changed(target / source.name, payload)
+        summary_payload = (staged / SUMMARY).read_bytes()
+        summary_doc = json.loads(summary_payload)
+        if (summary_doc.get('schemaVersion') != SCHEMA_VERSION or
+                summary_doc.get('thresholdLots') != SCREEN_THRESHOLDS or not isinstance(summary_doc.get('records'), dict)):
+            raise ValueError('TDCC_SUMMARY_INVALID')
+        put_if_changed(target / SUMMARY, summary_payload)
     return len(files)
 
 

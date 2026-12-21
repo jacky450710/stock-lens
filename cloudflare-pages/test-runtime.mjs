@@ -112,9 +112,9 @@ await test('TDCC streams one symbol from R2, caches public GET for an hour and r
  globalThis.fetch=async (input,init)=>{
   const url=new URL(String(input)),key=url.pathname;
   assert.equal(url.hostname.endsWith('.r2.cloudflarestorage.com'),true);
-  assert.match(key,/^\/stock-lens-private\/tdcc\/\d{4}\.json$/);
+  assert.match(key,/^\/stock-lens-private\/tdcc\/(?:\d{4}|latest_summary)\.json$/);
   reads.push(key);
-  return key.endsWith('/2330.json')
+  return key.endsWith('/2330.json')||key.endsWith('/latest_summary.json')
    ?new Response(init.method==='HEAD'?null:payload,{headers:{'Content-Length':String(payload.length)}})
    :new Response(null,{status:404});
  };
@@ -132,7 +132,14 @@ await test('TDCC streams one symbol from R2, caches public GET for an hour and r
    assert.equal(await response.text(),payload);
    await Promise.all(writes);
   }
-  assert.deepEqual(reads,['/stock-lens-private/tdcc/2330.json']);
+  for(const expected of ['MISS','HIT']){
+   const response=await get('/api/tdcc-summary');
+   assertPolicy(response,'public, s-maxage=3600, stale-while-revalidate=300');
+   assert.equal(response.headers.get('X-Edge-Cache'),expected);
+   assert.equal(await response.text(),payload);
+   await Promise.all(writes);
+  }
+  assert.deepEqual(reads,['/stock-lens-private/tdcc/2330.json','/stock-lens-private/tdcc/latest_summary.json']);
   const head=await get(path,{method:'HEAD'});
   assert.equal(head.status,200);assert.equal(await head.text(),'');
   assertPolicy(head,privatePolicy);
@@ -143,8 +150,10 @@ await test('TDCC streams one symbol from R2, caches public GET for an hour and r
   const before=reads.length;
   assert.equal((await get('/api/tdcc?symbol=2330&symbol=0050')).status,400);
   assert.equal((await get(path,{method:'POST'})).status,405);
+  assert.equal((await get('/api/tdcc-summary?symbol=2330')).status,400);
+  assert.equal((await get('/api/tdcc-summary',{method:'POST'})).status,405);
   assert.equal(reads.length,before);
-  assert.equal(entries.size,1);
+  assert.equal(entries.size,2);
  }finally{globalThis.caches=saved;globalThis.fetch=savedFetch;}
 });
 await test('Source Edge Cache keys retain queries and cannot bypass admission, credential checks or refresh',async()=>{

@@ -87,6 +87,7 @@ sh run.sh export
 再沿用原有發布命令完成 Cloud Sync 與遠端雜湊驗證。不必重收分K、重新回補全市場、重建SQLite或新增排程。安裝器會在既有 export 中加入冪等日線摘要掛接；原 market_latest.json 的 Generation／Manifest／SHA 發布流程保留。
 
 `market_latest.json.dailyTechnicals` 包含每檔MA5/10/20、前5/20日均量與量比、前20日最高（排除當日）、KD(9,3,3)、MACD(12,26,9)、RSI(6,12)及實際價量歷史天數。所有資料只由既有 `quotes` 與 `publishable quote_reports` SELECT 得到，每股最多60筆實際日行情，沒有SQLite寫入或外部請求。SMA含當日、均量基準不含當日；KD以50/50起始、MACD的EMA以首筆收盤起始、OSC=2×(DIF−DEM)、RSI使用Wilder平滑，與現有一般日K計算口徑一致。
+智能選股另讀同一批匯出的 `maCross`。剛站上 5／10／20 日線至少需 21 根有效收盤，含 60 日線至少需 61 根。僅多讀一筆既有 SQLite 日線，原有指標沿用最多 60 根；缺足夠歷史留待後續交易日累積。
 
 未滿N日的MA、未滿N個先前交易日的均量均為null；KD交叉至少10筆、鈍化至少11筆、MACD至少35筆、RSI6/12至少7/13筆。`availablePriceDays`、`historyFrom`與全市場最小／最大歷史天數如實呈現。法人已滿60天不代表SQLite同樣有60天日行情；若實際只有少量價量日期，匯出會明確標示，不能憑法人股數製造歷史K線。
 
@@ -306,3 +307,9 @@ cd /volume1/docker/nas-collector && PATH="/usr/local/bin:/usr/bin:/bin:/usr/sbin
 - `gt` 為嚴格大於 400／600／800／1000 張。小戶級距的上限包含端點，`lte` 表示不超過 50／100／200／400 張。
   官方表無法從被合併的級距分離正好持有門檻張數的股東。
 - 重複執行時，相同 JSON 不會重寫，Cloud Sync 不需要重傳相同內容。日行情世代與既有 NAS 排程照原流程運行。
+
+### 智能選股週集保摘要
+
+新版 `sh run.sh tdcc` 同時同步 `r2-sync/tdcc/latest_summary.json`。
+每檔普通股只保留相鄰兩週的「大戶持股 > 1000 張」與「散戶持股 ≤ 400 張」比例變化，單位為百分點。
+缺任一週的股票不列入摘要，首週或缺上週時摘要只有日期與空清單。

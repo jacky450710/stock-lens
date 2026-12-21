@@ -80,9 +80,28 @@ class TDCCTest(unittest.TestCase):
             self.assertEqual(result['symbolsExported'], 1)
             self.assertEqual(tdcc.handoff(config), 1)
             self.assertEqual((sync / 'tdcc/0050.json').read_bytes(), (base / 'data/tdcc/0050.json').read_bytes())
+            self.assertIsNone(json.loads((sync / 'tdcc/latest_summary.json').read_bytes())['previousDate'])
             with patch.object(tdcc, 'fetch_report', return_value=report(symbol='0050')[1:]), self.assertRaises(ValueError):
                 tdcc.collect(db, base / 'data', 26)
             self.assertEqual(db.execute('SELECT COUNT(*) FROM tdcc_holdings_weekly').fetchone()[0], 16)
+
+    def test_latest_summary_compares_the_same_stock_in_adjacent_weeks(self):
+        with sqlite3.connect(':memory:') as db, tempfile.TemporaryDirectory() as root:
+            path = Path(root)
+            prior, current = report('20261211'), report()
+            current[14]['占集保庫存數比例%'] = '1.55'
+            current[0]['占集保庫存數比例%'] = '0.09'
+            tdcc.save(db, tdcc.parse_report(prior + current + report(symbol='2317') +
+                                            report(symbol='0050') + report('20261211', '0050'), self.today))
+            tdcc.export(db, path, 52)
+            summary = json.loads((path / 'latest_summary.json').read_bytes())
+            self.assertEqual(summary['previousDate'], '2026-12-11')
+            self.assertEqual(summary['date'], '2026-12-18')
+            self.assertEqual(summary['records'], {'2330': [0.05, -0.01]})
+            db.execute("DELETE FROM tdcc_holdings_weekly WHERE date='2026-12-11'")
+            tdcc.save(db, tdcc.parse_report(report('20261204'), self.today))
+            tdcc.export(db, path, 52)
+            self.assertIsNone(json.loads((path / 'latest_summary.json').read_bytes())['previousDate'])
 
     def test_installer_is_idempotent_and_shell_syntax_is_valid(self):
         spec = spec_from_file_location('installer', Path(__file__).with_name('install-minute-batch.py'))

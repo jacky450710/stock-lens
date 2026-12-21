@@ -1,4 +1,5 @@
 'use client';
+import {parseTdccScreenSummary,TDCC_SCREEN_PENDING,type TdccScreenSummary} from '@/lib/tdcc-screen-summary';
 import {focusPresets} from '@/lib/focus-health';
 import {rememberHealthDaily} from './holding-health';
 import {useDetailPriority,backgroundController} from '@/lib/stock-detail-priority';
@@ -76,6 +77,25 @@ export function SmartStockScreener({onPick,strategyMode=false,watch=[],onToggleW
  const conflicts=screenConflicts(selected);
  const active=!strategyMode&&selected.length>0&&!conflicts.length;
  const run=opened||active;
+ const tdccSelected=selected.includes('tdccDistribution');
+ const [tdccRead,setTdccRead]=useState<{retry:number;value:TdccScreenSummary|null}|null>(null);
+ const tdcc=tdccRead?.retry===retry?tdccRead.value:null;
+ const tdccWaiting=tdccSelected&&tdccRead?.retry!==retry;
+ useEffect(()=>{
+  if(!tdccSelected||detailPriority||tdccRead?.retry===retry)return;
+  const controller=backgroundController();
+  void withRequestTimeout(6500,async signal=>{
+   const response=await fetch('/api/tdcc-summary',{signal});
+   return response.ok?parseTdccScreenSummary(await response.json()):null;
+  },controller.signal).catch(()=>null).then(value=>{
+   if(!controller.signal.aborted)setTdccRead({retry,value});
+  });
+  return()=>controller.abort();
+ },[tdccSelected,detailPriority,retry,tdccRead?.retry]);
+ // Keep showing explicitly labeled results for other selected conditions while TDCC is unavailable.
+ const waitingForTdccOnly=tdccSelected&&!tdcc&&selected.length===1;
+ const evaluatedConditions=useMemo(()=>tdccSelected&&!tdcc?selected.filter(c=>c!=='tdccDistribution'):selected,
+  [tdccSelected,tdcc,selected]);
  useEffect(()=>{let canceled=false;setReady(false);void(async()=>{const cached=retained||await screenDisk<Cache>();if(!canceled){if(cached?.generation===generation&&cached?.revision===SCREEN_REVISION&&cached.metrics&&typeof cached.metrics==='object'){setBase(Object.fromEntries(Object.entries(cached.metrics).filter(([,row])=>!!row)));setDaily(cached.daily??null);setDays(Array.isArray(cached.days)?cached.days.filter(day=>day&&Array.isArray(day.stocks)):[]);setRevenues(Array.isArray(cached.revenues)?cached.revenues.filter(Boolean):[]);if(cached.generation===generation&&cached.revision===SCREEN_REVISION)historyLoaded.current={generation,window:cached.historyWindow||0,retry};}else{setBase({});setDaily(null);setDays([]);setRevenues([]);}setReady(true);}})();return()=>{canceled=true;};},[generation]);
  // Independent R2-only read: official valuation/revenue endpoints cannot delay technical selection.
  useEffect(()=>{if(!ready||!generation||detailPriority)return;const controller=backgroundController();setDailyStatus('loading');setDailyChecked('');void(async()=>{try{const value=await withRequestTimeout(6000,signal=>fetch('/api/today-dashboard?screen=daily&refresh=1',{cache:'no-store',signal}).then(readApiJson),controller.signal);if(controller.signal.aborted)return;const records=normalizeDailyScreenRecords(value.records),r2Available=Object.keys(records).length>0;rememberHealthDaily(value.generationId,records);setDaily(old=>{
@@ -193,10 +213,10 @@ export function SmartStockScreener({onPick,strategyMode=false,watch=[],onToggleW
   }
   return [...map.values()];
  },[data.stocks,data.snapshot]);
- const snapshot=useMemo(()=>data.snapshot?{...data.snapshot,quotes:data.snapshot.quotes.map(q=>{const m=base[q.market+':'+q.symbol];return m?.date===q.date?{...q,open:m.open??q.open,high:m.high??q.high,low:m.low??q.low}:q;})}:null,[data.snapshot,base]),pool=useMemo(()=>activeScreenPool(snapshot,data.stocks,canonical,300),[snapshot,data.stocks,canonical]),facts=useMemo(()=>smartStockFacts(snapshot,screenStocks,metrics,selected,benchmark,strengthMetrics),[snapshot,screenStocks,metrics,selected,benchmark,strengthMetrics]),matches=useMemo(()=>facts.filter(r=>r.matches).sort((a,b)=>relativeSelected&&a.relative&&b.relative?
+ const snapshot=useMemo(()=>data.snapshot?{...data.snapshot,quotes:data.snapshot.quotes.map(q=>{const m=base[q.market+':'+q.symbol];return m?.date===q.date?{...q,open:m.open??q.open,high:m.high??q.high,low:m.low??q.low}:q;})}:null,[data.snapshot,base]),pool=useMemo(()=>activeScreenPool(snapshot,data.stocks,canonical,300),[snapshot,data.stocks,canonical]),facts=useMemo(()=>smartStockFacts(snapshot,screenStocks,metrics,evaluatedConditions,benchmark,strengthMetrics,tdcc),[snapshot,screenStocks,metrics,evaluatedConditions,benchmark,strengthMetrics,tdcc]),matches=useMemo(()=>facts.filter(r=>!waitingForTdccOnly&&r.matches).sort((a,b)=>relativeSelected&&a.relative&&b.relative?
   b.relative.tier-a.relative.tier||b.relative.bias-a.relative.bias||(b.pct??-Infinity)-(a.pct??-Infinity)||a.symbol.localeCompare(b.symbol):
-  Number(pool.has(b.market+':'+b.symbol))-Number(pool.has(a.market+':'+a.symbol))||Math.abs(b.amount||0)-Math.abs(a.amount||0)),[facts,pool,relativeSelected]),unknown=facts.filter(r=>r.unknown.length);
- const technical=selected.filter(c=>c==='relativeStrength'||smartConditions.some(([id,,group])=>id===c&&group==='技術'&&c!=='strong'&&c!=='limit'));
+  Number(pool.has(b.market+':'+b.symbol))-Number(pool.has(a.market+':'+a.symbol))||Math.abs(b.amount||0)-Math.abs(a.amount||0)),[facts,pool,relativeSelected,waitingForTdccOnly]),unknown=facts.filter(r=>r.unknown.length);
+ const technical=selected.filter(c=>c==='relativeStrength'||smartConditions.some(([id,,group])=>id===c&&group==='技術'&&c!=='strong'&&c!=='limit'&&c!=='maCross20'&&c!=='maCross60'));
  const needTech=active&&technical.length>0;
  const dateKey=(snapshot?.calendar??[]).filter(d=>d<=quoteDate).slice(-21).reverse().join(',');
  const historyTarget=technical.some(c=>c==='macdTurn'||c==='macdBull')?60:21;
@@ -397,11 +417,11 @@ export function SmartStockScreener({onPick,strategyMode=false,watch=[],onToggleW
   run&&!financialReady||backupPending||revenuePending||
   selected.includes('burger')&&!!burgerCandidates&&burgerDone!==burgerKey||
   relativeSelected&&!!benchmarkDate&&!validBenchmark(publishedIndex,benchmarkDate)&&indexDone!==indexKey);
- const rescue=loading||strategyMode?null:suggestRelaxation(facts,selected.map(key=>({
+ const rescue=loading||strategyMode||tdccSelected&&!tdcc?null:suggestRelaxation(facts,selected.map(key=>({
   name:smartConditions.find(([id])=>id===key)![1],test:(row:typeof facts[number])=>row.truth[key],
   remove:()=>{setSelected(selected.filter(id=>id!==key));setEdited(true);setLimit(50);}
  })),matches.length);
- const filterKey=JSON.stringify([selected,query]);
+ const filterKey=JSON.stringify([selected,query,tdcc?.date,tdcc?.previousDate]);
  const lastResults=useRef<{key:string;rows:typeof matches}|null>(null);
  useEffect(()=>{
   if(!loading||(matches.length>=10&&(!lastResults.current?.rows.length||lastResults.current.key!==filterKey)))lastResults.current={key:filterKey,rows:matches};
@@ -448,11 +468,15 @@ export function SmartStockScreener({onPick,strategyMode=false,watch=[],onToggleW
  {!edited&&<p>已還原上次篩選條件</p>}
  <div className="smart-match-tags" data-focus={preset?true:undefined}>{selected.map(c=><i key={c}>{smartConditions.find(([id])=>id===c)?.[1]}</i>)}</div>
  {conflicts.length?<p role="alert" className="matrix-buy">條件互斥，請取消其中一項：{conflicts.join('、')}</p>:<>
- <h2 role="status">智能選股結果 · {resultStatus(loading,total,unavailable,matches.length)}</h2>
- {!loading&&<p>有效覆蓋 {covered} / {total} 檔（全市場普通股主清單）
+ <h2 role="status">{tdccSelected&&!tdcc&&!waitingForTdccOnly?'其他條件結果':'智能選股結果'}
+ {!waitingForTdccOnly&&<> · {resultStatus(loading,total,unavailable,matches.length)}</>}</h2>
+ {tdccSelected&&<p role="status">{tdccWaiting?'集保資料讀取中…':tdcc?
+  `集保週比較 ${tdcc.previousDate} → ${tdcc.date} · 有效 ${facts.filter(stock=>stock.truth.tdccDistribution!==undefined).length} / ${total} 檔`:
+  TDCC_SCREEN_PENDING}{!tdcc&&!waitingForTdccOnly&&' · 以下僅顯示其他條件'}</p>}
+ {!loading&&!waitingForTdccOnly&&<p>有效覆蓋 {covered} / {total} 檔（全市場普通股主清單）
  {unavailable>0&&<> · 有 {unavailable} 檔因缺資料無法判定</>}</p>}
  {queuePending&&<p>{canonicalProgress||'正在補讀日線'}</p>}</>}
 {rescue&&<div className="smart-filter-actions"><span>「{rescue.name}」{rescue.added?'單獨淘汰最多（'+rescue.added+' 檔）':'排除最多（'+rescue.excluded+' 檔），仍受其他條件限制'}，放寬後可確認 {rescue.total} 檔。</span><button onClick={rescue.remove}>放寬此條件</button></div>}
-<div className="smart-results">{list(displayRows)}</div>{displayRows.length>limit&&<button className="smart-more" onClick={()=>setLimit(n=>n+50)}>顯示更多（{Math.min(limit,displayRows.length)}/{displayRows.length}）</button>}<small>量增：今日量超過前5或20日均量1.5倍；爆量長紅另需收高於開3%。均線需各自滿5／10／20日，均量需滿5／20個先前交易日。均線糾結：最高／最低均線差小於3%。營收連增需3個相鄰月份；12月新高需12個實際月份。官方「月均價」不作20MA替代。</small></section>}
+<div className="smart-results">{list(displayRows)}</div>{displayRows.length>limit&&<button className="smart-more" onClick={()=>setLimit(n=>n+50)}>顯示更多（{Math.min(limit,displayRows.length)}/{displayRows.length}）</button>}{selected.some(id=>id==='maCross20'||id==='maCross60')&&<p>剛站上均線需同日報價及至少 {selected.includes('maCross60')?'61':'21'} 根有效日 K，昨日未全數站上才算符合。</p>}<small>量增：今日量超過前5或20日均量1.5倍；爆量長紅另需收高於開3%。均線需各自滿5／10／20日，均量需滿5／20個先前交易日。均線糾結：最高／最低均線差小於3%。營收連增需3個相鄰月份；12月新高需12個實際月份。官方「月均價」不作20MA替代。</small></section>}
  {errors.length>0&&diagnosticsTarget&&createPortal(<details className="smart-api-records"><summary>API 請求狀態紀錄</summary>{errors.map((e,i)=><p key={i}>{e}</p>)}</details>,diagnosticsTarget)}</>;
 }

@@ -1,5 +1,5 @@
 import {tdccSymbolFromUrl} from './tdcc-holdings';
-import {isNewsScreen,publishedNewsResponse,publishedTdccResponse} from './nas-institutional-reader';
+import {isNewsScreen,publishedNewsResponse,publishedTdccResponse,publishedTdccSummaryResponse} from './nas-institutional-reader';
 import {getGooayeMentions} from './gooaye-reader';
 import {isStockSymbol} from './catalog';
 import {readDirectR2} from './locked-r2-reader';
@@ -64,6 +64,11 @@ export function marketResource(request:Request):MarketResource|null{
 }
 export async function lockedMarketResponse(request:Request,member:any){try{
  const url=new URL(request.url);
+ if(url.pathname==='/api/tdcc-summary'){
+  if(!['GET','HEAD'].includes(request.method))throw new MarketReaderError('MARKET_READER_METHOD_REJECTED',405);
+  if(marketReaderEnvironment().LOCKED_V2_READER_TRANSPORT!=='r2-binding')throw new MarketReaderError('MARKET_READER_RESOURCE_NOT_ENABLED');
+  return publishedTdccSummaryResponse(request);
+ }
  if(url.pathname==='/api/tdcc'){
   if(!['GET','HEAD'].includes(request.method))throw new MarketReaderError('MARKET_READER_METHOD_REJECTED',405);
   const symbol=tdccSymbolFromUrl(url);

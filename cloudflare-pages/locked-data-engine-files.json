@@ -134,6 +134,7 @@
   "revenue-window.ts",
   "screen-batch-model.ts",
   "screen-day-parser.ts",
+  "screen-ma-cross.ts",
   "screen-market-source.ts",
   "sector-snapshot.ts",
   "server-snapshot.ts",

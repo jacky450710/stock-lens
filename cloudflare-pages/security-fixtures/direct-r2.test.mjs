@@ -73,14 +73,14 @@ test('Gooaye stream authenticates before each private R2 read',async()=>{
 
 test('TDCC stream requires a valid entitled member and stays out of the Cache API and trial ledger',async()=>{
  const user=await f.signup('tdcc@synthetic.invalid');
- const path='/api/tdcc?symbol=2330',key='tdcc/2330.json';
+ const paths={'/api/tdcc?symbol=2330':'tdcc/2330.json','/api/tdcc-summary':'tdcc/latest_summary.json'};
  const body='{"schemaVersion":1,"symbol":"2330","history":[]}';
  const before=reads,saved=globalThis.caches,footprint=await f.footprint();
- fixture.map.set(key,new TextEncoder().encode(body));
+ for(const key of Object.values(paths))fixture.map.set(key,new TextEncoder().encode(body));
  let cacheCalls=0;
  globalThis.caches={default:{match:async()=>{cacheCalls++;},put:async()=>{cacheCalls++;}}};
  try{
-  for(const cookie of ['', 'stock_lens_session=forged',user.tokenCookie]){
+  for(const path of Object.keys(paths))for(const cookie of ['', 'stock_lens_session=forged',user.tokenCookie]){
    const response=await handle(f.req(path,cookie));
    assert.equal(response.headers.get('Cache-Control'),'private, no-store');
    if(cookie===user.tokenCookie){
@@ -88,11 +88,11 @@ test('TDCC stream requires a valid entitled member and stays out of the Cache AP
     assert.equal(await response.text(),body);
    }else assert.equal(response.status,401);
   }
-  assert.equal(reads-before,1);
+  assert.equal(reads-before,2);
   assert.equal(cacheCalls,0);
   assert.deepEqual(await f.footprint(),footprint);
  }finally{
   globalThis.caches=saved;
-  fixture.map.delete(key);
+  for(const key of Object.values(paths))fixture.map.delete(key);
  }
 });

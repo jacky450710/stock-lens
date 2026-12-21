@@ -36,6 +36,7 @@ function maxObjectBytes(path:string){
  const name=path.split('/').at(-1);
  if(path===newsObjects['earnings-calls'])return 8_000_000;
  if(newsPath(path))return 2_000_000;
+ if(path==='tdcc/latest_summary.json')return 160_000;
  if(path.startsWith('tdcc/'))return 64_000;
  if(name==='market_chips_latest.json'||name==='premarket_latest.json')return 256_000;
  return name==='fundamentals_latest.json'?18_000_000:4_000_000;
@@ -166,6 +167,13 @@ export async function publishedTdccResponse(request:Request){
  const symbol=tdccSymbolFromUrl(new URL(request.url));
  if(!symbol)return Response.json({errorCode:'TDCC_SYMBOL_INVALID'},{status:400,headers});
  return publishedObjectResponse(`tdcc/${symbol}.json`,'TDCC_NOT_AVAILABLE',false,request.method==='HEAD');
+}
+
+// Market-wide TDCC reads share the same bounded streaming path as individual shards.
+export function publishedTdccSummaryResponse(request:Request){
+ if(new URL(request.url).search)return Response.json({errorCode:'TDCC_SUMMARY_QUERY_INVALID'},
+  {status:400,headers:{'Cache-Control':'private, no-store'}});
+ return publishedObjectResponse('tdcc/latest_summary.json','TDCC_SUMMARY_NOT_AVAILABLE',false,request.method==='HEAD');
 }
 
 async function publishedObjectResponse(path:string,errorCode:string,cacheObject:boolean,head=false){
