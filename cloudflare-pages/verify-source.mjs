@@ -1,3 +1,4 @@
+import {auditMaCross} from './audit-ma-cross.mjs';
 import {writeFile,mkdir} from 'node:fs/promises';
 const base=process.env.SOURCE_URL||'https://stock-lens-unlocked-jacky.pages.dev',expected=process.env.EXPECTED_REVISION||process.env.GITHUB_SHA||'',attempts=Number(process.env.SMOKE_ATTEMPTS||40),report={url:base,expectedRevision:expected,checks:[],sourcePassed:false,startedAt:new Date().toISOString()};
 const pause=ms=>new Promise(r=>setTimeout(r,ms)),read=async path=>{const r=await fetch(base+path,{redirect:'manual',cache:'no-store',signal:AbortSignal.timeout(25000)});return {status:r.status,text:await r.text(),headers:r.headers};};
@@ -22,6 +23,10 @@ try{
   }
   return {results};
  });
+ // Run against real R2 data. Coverage is independent of deploy and member admission.
+ try{report.maCross=await auditMaCross(read);}
+ catch(error){report.maCross={error:error.message};}
+ console.log(JSON.stringify({maCrossCoverage:report.maCross}));
  await check('public API Edge Cache and end-to-end response time',async()=>{
   const snapshot=async path=>{
    const start=performance.now();

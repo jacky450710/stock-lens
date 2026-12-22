@@ -1,5 +1,7 @@
 import {validDate} from './data-integrity';
 
+export const MA_CROSS_PAGE_SIZE = 6;
+
 type CloseBar = {date: string; close: number; provisional?: boolean};
 export type ScreenMaCross = {
  date: string;

@@ -1,3 +1,4 @@
+import {MA_CROSS_PAGE_SIZE} from './screen-ma-cross';
 import {isNewsScreen} from './nas-institutional-reader';
 import {isIndexScreen} from './index-tape';
 import {validDate,latestCompletedDate} from './data-integrity';
@@ -8,6 +9,15 @@ export function analyticsReaderOptions(resource:string,params:URLSearchParams):R
   if(!/^[0-9]{4}$/.test(symbol)||keys.some(key=>!['screen','gooayeSymbol','resource'].includes(key))||
      new Set(keys).size!==keys.length||(params.has('resource')&&params.get('resource')!==resource))throw Error('MARKET_READER_REQUEST_INVALID');
   return {screen:'gooaye',gooayeSymbol:symbol};
+ }
+ if(resource==='dashboard'&&params.get('screen')==='ma-cross'){
+  const keys=[...params.keys()], cursor=params.get('cursor'), generation=params.get('generation'),refresh=params.get('refresh');
+  if(keys.some(key=>!['screen','cursor','generation','refresh','resource'].includes(key))||
+     new Set(keys).size!==keys.length||(params.has('resource')&&params.get('resource')!==resource)||
+     (cursor!==null&&(!/^(0|[1-9]\d{0,2})$/.test(cursor)||Number(cursor)>180||Number(cursor)%MA_CROSS_PAGE_SIZE!==0))||
+     (generation!==null&&!/^[A-Za-z0-9_-]{1,64}$/.test(generation))||
+     (cursor!==null&&Number(cursor)>0&&!generation)||(refresh!==null&&(refresh!=='1'||!!generation)))throw Error('MARKET_READER_REQUEST_INVALID');
+  return Object.fromEntries([...params].filter(([key])=>key!=='resource'));
  }
  const allowed=resource==='dashboard'?['cursor','generation','refresh','meta','screen','symbols','dates','months','window','roots','lean','financialMarket']:resource==='market-summary'?['date','refresh']:[];
  if(resource!=='dashboard'&&resource!=='market-summary'){if(['cursor','generation','date','meta','screen','symbols','window','roots','lean'].some(k=>params.has(k)))throw Error('MARKET_READER_REQUEST_INVALID');return {};}

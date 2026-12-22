@@ -1,3 +1,4 @@
+import {maCrossPublication} from './security-fixtures/ma-cross-data.mjs';
 import assert from 'node:assert/strict';import {createRequire} from 'node:module';import {resolve} from 'node:path';import {pagesRuntimeConfig,SOURCE_ID,LOCKED_ID} from './runtime-config.mjs';
 const root=process.cwd(),require=createRequire(resolve(root,'package.json')),{build}=require('esbuild');let passed=0;const test=async(name,fn)=>{await fn();passed++;console.log('PASS '+name);};
 const result=await build({absWorkingDir:root,stdin:{contents:`export {readSnapshot} from './worker/public-snapshot';export {default as worker} from './worker/index.ts';export {env,readerDatabase} from './lib/source-reader-runtime.ts';export {withSourceRuntime} from './lib/source-runtime-context.ts';export {SOURCE_READER_SQL} from './lib/source-reader-sql';`,resolveDir:root,loader:'ts'},bundle:true,platform:'node',format:'esm',write:false,plugins:[{name:'actual-readonly-proxy-empty-module-env',setup(b){b.onResolve({filter:/^cloudflare:workers$/},a=>a.importer.endsWith('/source-reader-runtime.ts')||a.importer.endsWith('/source-update-host.ts')?{path:'raw',namespace:'test'}:{path:resolve(root,'lib/source-reader-runtime.ts')});b.onResolve({filter:/^vinext\/server\/app-router-entry$/},()=>({path:'router',namespace:'test'}));b.onLoad({filter:/.*/,namespace:'test'},a=>({contents:a.path==='raw'?`export const env={};`:`export default {async fetch(){globalThis.__routerCalls=(globalThis.__routerCalls||0)+1;return new Response('<html><title>Stock Lens</title><main>React app router fixture</main></html>',{headers:{'Content-Type':'text/html'}})}}`,loader:'js'}));}}]});
@@ -28,6 +29,37 @@ function assertPolicy(response,policy){
  }
  assert.equal(h.has('Content-Security-Policy'),false);
 }
+await test('MA-crossover reads at most six verified daily shards per page and does not require precomputed fields',async()=>{
+ const saved=globalThis.fetch,{objects,generationId,targetTradeDate}=maCrossPublication(),reads=[];
+ globalThis.fetch=async input=>{
+  const path=new URL(String(input)).pathname.replace('/stock-lens-private/',''),bytes=objects.get(path);
+  reads.push(path);
+  return bytes?new Response(bytes,{headers:{'Content-Length':String(bytes.length)}}):new Response(null,{status:404});
+ };
+ const env={...bindings,R2_ACCESS_KEY_ID:'fixture-access',R2_SECRET_ACCESS_KEY:'fixture-not-real-secret'};
+ try{
+  const path='/api/today-dashboard?screen=ma-cross';
+  const first=await handle(path,env);
+  assert.equal(first.status,200,await first.clone().text());
+  const row=await first.json();
+  assert.equal(row.asOf,targetTradeDate);
+  assert.equal(row.generationId,generationId);
+  assert.equal(row.nextCursor,6);
+  assert.equal(row.sources.length,6);
+  const short=row.records.find(row=>row.symbol==='2330');
+  assert.equal(short.storedBars,59);
+  assert.equal(short.maCross.three,true);
+  assert.equal(short.maCross.four,undefined);
+  assert.equal(row.records.find(row=>row.symbol==='2430').maCross.four,true);
+  assert.equal(reads.filter(path=>path.includes('/daily/')).length,6);
+  const second=await handle(path+'&cursor=6&generation='+generationId,env);
+  assert.equal(second.status,200);
+  assert.equal((await second.json()).records[0].symbol,'2930');
+  assert.equal((await handle(path+'&cursor=6&generation=other',env)).status,409);
+  assert.equal((await handle(path+'&cursor=6',env)).status,400);
+  assert.equal((await handle(path+'&symbol=2330',env)).status,400);
+ }finally{globalThis.fetch=saved;}
+});
 await test('Source exposes only the public mode',async()=>{
  const r=await handle('/api/mode');
  assert.equal(r.headers.get('X-Edge-Cache'),'BYPASS');

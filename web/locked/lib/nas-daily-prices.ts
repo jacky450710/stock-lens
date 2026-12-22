@@ -1,3 +1,4 @@
+import {MA_CROSS_PAGE_SIZE,screenMaCross} from './screen-ma-cross';
 import {isEtfSymbol} from './catalog';
 import {validDate,latestCompletedDate,priceIntegrity} from './data-integrity';
 import {nasStockQuote} from './live-market';
@@ -94,6 +95,47 @@ export async function registerNasEtfs(refresh=false){
   try{registerStockIdentity({id:row.symbol,name:row.name,fullName:row.name,market,identitySource:'NAS R2 ETF closing publication'});}catch{}
  }
 }
+const crossShardName = /^daily\/(TWSE|TPEx)\/([1-9]\d)\.json$/;
+
+export function maCrossShardRecords(doc: any, market: Market, prefix: string, targetDate: string) {
+ if(doc?.documentType!=='daily-price-shard'||doc.market!==market||doc.prefix!==prefix||doc.unit!=='shares'||
+    !doc.stocks||typeof doc.stocks!=='object'||Array.isArray(doc.stocks))return null;
+ return Object.entries(doc.stocks).flatMap(([symbol,value])=>{
+  if(!/^[1-9][0-9]{3}$/.test(symbol)||!symbol.startsWith(prefix))return [];
+  const rows=(value as {bars?:unknown})?.bars;
+  if(!Array.isArray(rows))return [];
+  const closes=new Map<string,{date:string;close:number}>();
+  for(const row of rows){
+   if(!Array.isArray(row)||row.length!==7)continue;
+   const [date,,,,close,shares,vendor]=row;
+   if(typeof date==='string'&&validDate(date)&&date<=targetDate&&typeof close==='number'&&
+      Number.isFinite(close)&&close>0&&Number.isSafeInteger(shares)&&shares>0&&(vendor===0||vendor===1)){
+    closes.set(date,{date,close});
+   }
+  }
+  const cross=screenMaCross([...closes.values()]);
+  return [{symbol,market,date:cross?.date,maCross:cross,storedBars:rows.length,validBars:closes.size}];
+ });
+}
+
+/** Approved daily release shards, a bounded prefix page per request. No individual-stock reads. */
+export async function readNasMaCrossPage(cursor?:string,generation='',refresh=false){
+ const release=await dailyRelease(refresh);
+ if(!release)throw Error('R2_DAILY_RELEASE_UNAVAILABLE');
+ if(generation&&release.generationId!==generation)throw Error('DASHBOARD_GENERATION_CHANGED');
+ const paths=Object.keys(release.files).filter(name=>crossShardName.test(name)).sort();
+ const offset=Number(cursor??0),batch=paths.slice(offset,offset+MA_CROSS_PAGE_SIZE);
+ const pages=await Promise.all(batch.map(async name=>{
+  const [,market,prefix]=crossShardName.exec(name)!;
+  const rows=maCrossShardRecords(await readDocument(release,name),market as Market,prefix,release.targetTradeDate);
+  return {path:release.namespace+'generations/'+release.generationId+'/'+name,rows};
+ }));
+ return {kind:'ma-cross',asOf:release.targetTradeDate,generationId:release.generationId,totalShards:paths.length,
+  cursor:offset,nextCursor:offset+batch.length<paths.length?offset+batch.length:null,
+  sources:pages.filter(p=>p.rows!==null).map(p=>p.path),
+  failed:pages.filter(p=>p.rows===null).map(p=>p.path),records:pages.flatMap(p=>p.rows??[])};
+}
+
 function numeric(value:unknown){
  const number=typeof value==='string'&&value.trim()?Number(value):value;
  return typeof number==='number'&&Number.isFinite(number)?number:null;

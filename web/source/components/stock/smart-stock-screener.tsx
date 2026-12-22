@@ -1,4 +1,5 @@
 'use client';
+import {loadMaCrossScreen} from '@/lib/ma-cross-screen-client';
 import {parseTdccScreenSummary,TDCC_SCREEN_PENDING,type TdccScreenSummary} from '@/lib/tdcc-screen-summary';
 import {focusPresets} from '@/lib/focus-health';
 import {rememberHealthDaily} from './holding-health';
@@ -135,6 +136,9 @@ export function SmartStockScreener({onPick,strategyMode=false,watch=[],onToggleW
  },[run,detailPriority,retry,generation]);
  const relativeSelected=selected.includes('relativeStrength');
  const quoteDate=data.snapshot?.quoteDate||data.snapshot?.date||'';
+ const [crossResult,setCrossResult]=useState<{key:string;value:Awaited<ReturnType<typeof loadMaCrossScreen>>|null}|null>(null);
+ const crossKey=requestKey+':'+quoteDate;
+ const crossPage=crossResult?.key===crossKey?crossResult.value:null;
  const currentDaily=daily;
  const targetDate=quoteDate>(currentDaily?.asOf||'')?quoteDate:currentDaily?.asOf||quoteDate;
  const dayMetrics=useMemo(()=>{
@@ -150,7 +154,7 @@ export function SmartStockScreener({onPick,strategyMode=false,watch=[],onToggleW
  },[days,data.snapshot?.quotes]);
  const metrics=useMemo(()=>{
   const all={...base};
-  for(const layer of [dayMetrics,canonical,currentDaily?.records??{}]){
+  for(const layer of [dayMetrics,canonical,currentDaily?.records??{},crossPage?.records??{}]){
    for(const [key,row] of Object.entries(layer))all[key]=mergeScreenMetric(all[key],row);
   }
   for(const batch of Object.values(financials))for(const financial of batch.records){
@@ -160,7 +164,7 @@ export function SmartStockScreener({onPick,strategyMode=false,watch=[],onToggleW
     ...(cashFlow?{cashFlow}:{}),...(revenueMonth?{revenueMonth,revenue,mom,yoy,revenueGrowthMonths,revenueGrowing,revenueHigh12}:{})});
   }
   return revenueScreenMetrics(all,revenues);
- },[base,dayMetrics,canonical,currentDaily,financials,revenues]);
+ },[base,dayMetrics,canonical,currentDaily,crossPage,financials,revenues]);
  const strengthMetrics=metrics;
  const comparisonKey=useMemo(()=>relativeSelected?relativeStrengthDates(strengthMetrics,targetDate,
   data.snapshot?.calendar??[],data.snapshot?.quotes??[]).join(','):'',[relativeSelected,strengthMetrics,targetDate,data.snapshot?.calendar,data.snapshot?.quotes]);
@@ -216,6 +220,17 @@ export function SmartStockScreener({onPick,strategyMode=false,watch=[],onToggleW
  const snapshot=useMemo(()=>data.snapshot?{...data.snapshot,quotes:data.snapshot.quotes.map(q=>{const m=base[q.market+':'+q.symbol];return m?.date===q.date?{...q,open:m.open??q.open,high:m.high??q.high,low:m.low??q.low}:q;})}:null,[data.snapshot,base]),pool=useMemo(()=>activeScreenPool(snapshot,data.stocks,canonical,300),[snapshot,data.stocks,canonical]),facts=useMemo(()=>smartStockFacts(snapshot,screenStocks,metrics,evaluatedConditions,benchmark,strengthMetrics,tdcc),[snapshot,screenStocks,metrics,evaluatedConditions,benchmark,strengthMetrics,tdcc]),matches=useMemo(()=>facts.filter(r=>!waitingForTdccOnly&&r.matches).sort((a,b)=>relativeSelected&&a.relative&&b.relative?
   b.relative.tier-a.relative.tier||b.relative.bias-a.relative.bias||(b.pct??-Infinity)-(a.pct??-Infinity)||a.symbol.localeCompare(b.symbol):
   Number(pool.has(b.market+':'+b.symbol))-Number(pool.has(a.market+':'+a.symbol))||Math.abs(b.amount||0)-Math.abs(a.amount||0)),[facts,pool,relativeSelected,waitingForTdccOnly]),unknown=facts.filter(r=>r.unknown.length);
+ const crossSelected=selected.filter(c=>c==='maCross20'||c==='maCross60');
+ const crossPending=active&&dailyChecked===requestKey&&crossResult?.key!==crossKey&&
+  crossSelected.length>0&&facts.some(row=>crossSelected.some(condition=>row.truth[condition]===undefined));
+ useEffect(()=>{
+  if(!crossPending||detailPriority)return;
+  const controller=backgroundController();
+  void loadMaCrossScreen(controller.signal,retry>0).catch(()=>null).then(value=>{
+   if(!controller.signal.aborted)setCrossResult({key:crossKey,value:value?.asOf===quoteDate?value:null});
+  });
+  return()=>controller.abort();
+ },[crossPending,detailPriority,crossKey,quoteDate,retry]);
  const technical=selected.filter(c=>c==='relativeStrength'||smartConditions.some(([id,,group])=>id===c&&group==='技術'&&c!=='strong'&&c!=='limit'&&c!=='maCross20'&&c!=='maCross60'));
  const needTech=active&&technical.length>0;
  const dateKey=(snapshot?.calendar??[]).filter(d=>d<=quoteDate).slice(-21).reverse().join(',');
@@ -413,7 +428,7 @@ export function SmartStockScreener({onPick,strategyMode=false,watch=[],onToggleW
  const covered=facts.length-unknown.length;
  const unavailable=Math.max(unknown.length,total-covered);
  const loading=data.loading||!ready||(!generation&&!data.error)||!!generation&&(
-  dailyStatus==='loading'||dailyChecked!==requestKey||!strategyMode&&overviewDone!==requestKey||historyPending||queuePending||
+  dailyStatus==='loading'||dailyChecked!==requestKey||!strategyMode&&overviewDone!==requestKey||historyPending||queuePending||crossPending||
   run&&!financialReady||backupPending||revenuePending||
   selected.includes('burger')&&!!burgerCandidates&&burgerDone!==burgerKey||
   relativeSelected&&!!benchmarkDate&&!validBenchmark(publishedIndex,benchmarkDate)&&indexDone!==indexKey);
@@ -475,7 +490,10 @@ export function SmartStockScreener({onPick,strategyMode=false,watch=[],onToggleW
   TDCC_SCREEN_PENDING}{!tdcc&&!waitingForTdccOnly&&' · 以下僅顯示其他條件'}</p>}
  {!loading&&!waitingForTdccOnly&&<p>有效覆蓋 {covered} / {total} 檔（全市場普通股主清單）
  {unavailable>0&&<> · 有 {unavailable} 檔因缺資料無法判定</>}</p>}
- {queuePending&&<p>{canonicalProgress||'正在補讀日線'}</p>}</>}
+ {queuePending&&<p>{canonicalProgress||'正在補讀日線'}</p>}
+ {crossPending&&<p role="status">正在從 R2 批次日線計算今日與昨日均線…</p>}
+ {crossSelected.length>0&&crossResult?.key===crossKey&&(!crossPage||crossPage.missingShards>0)&&
+  <p>部分批次日線暫未取得，缺資料的個股保留為無法判定。</p>}</>}
 {rescue&&<div className="smart-filter-actions"><span>「{rescue.name}」{rescue.added?'單獨淘汰最多（'+rescue.added+' 檔）':'排除最多（'+rescue.excluded+' 檔），仍受其他條件限制'}，放寬後可確認 {rescue.total} 檔。</span><button onClick={rescue.remove}>放寬此條件</button></div>}
 <div className="smart-results">{list(displayRows)}</div>{displayRows.length>limit&&<button className="smart-more" onClick={()=>setLimit(n=>n+50)}>顯示更多（{Math.min(limit,displayRows.length)}/{displayRows.length}）</button>}{selected.some(id=>id==='maCross20'||id==='maCross60')&&<p>剛站上均線需同日報價及至少 {selected.includes('maCross60')?'61':'21'} 根有效日 K，昨日未全數站上才算符合。</p>}<small>量增：今日量超過前5或20日均量1.5倍；爆量長紅另需收高於開3%。均線需各自滿5／10／20日，均量需滿5／20個先前交易日。均線糾結：最高／最低均線差小於3%。營收連增需3個相鄰月份；12月新高需12個實際月份。官方「月均價」不作20MA替代。</small></section>}
  {errors.length>0&&diagnosticsTarget&&createPortal(<details className="smart-api-records"><summary>API 請求狀態紀錄</summary>{errors.map((e,i)=><p key={i}>{e}</p>)}</details>,diagnosticsTarget)}</>;

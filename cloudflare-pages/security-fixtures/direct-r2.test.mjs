@@ -1,3 +1,4 @@
+import {maCrossPublication} from './ma-cross-data.mjs';
 import test from 'node:test';import assert from 'node:assert/strict';import {securityFixture} from './locked-security-fixture.mjs';import {sample} from './dual-nas-scale.mjs';import {loadRuntime} from './runtime.mjs';
 const f=await securityFixture(),member=await f.signup('direct-r2@synthetic.invalid'),fixture=sample(),gatewayFetch=fetch;let reads=0,external=0;
 f.env.LOCKED_V2_READER_TRANSPORT='r2-binding';delete f.env.LOCKED_V2_READER_SECRET;delete f.env.LOCKED_V2_MARKET_READER_URL;
@@ -95,4 +96,30 @@ test('TDCC stream requires a valid entitled member and stays out of the Cache AP
   globalThis.caches=saved;
   for(const key of Object.values(paths))fixture.map.delete(key);
  }
+});
+
+
+test('market crossover pages require a member and keep the existing quota and cache boundary',async()=>{
+ const path='/api/today-dashboard?screen=ma-cross';
+ const before=reads,old=f.env.STOCK_LENS_R2,pub=maCrossPublication();
+ f.env.STOCK_LENS_R2={async get(key){
+  reads++;
+  const bytes=pub.objects.get(key);
+  return bytes?{size:bytes.length,body:new Response(bytes).body}:null;
+ }};
+ try{
+  const denied=await handle(f.req(path));
+  assert.equal(denied.status,401);
+  assert.equal(denied.headers.get('Cache-Control'),'private, no-store');
+  assert.equal(reads,before);
+  const testMember=await f.signup('ma-cross@synthetic.invalid');
+  const footprint=await f.footprint();
+  const accepted=await handle(f.req(path,testMember.tokenCookie));
+  assert.equal(accepted.status,200,await accepted.clone().text());
+  assert.equal(accepted.headers.get('Cache-Control'),'private, no-store');
+  const body=await accepted.json();
+  assert.equal(body.records.find(item=>item.symbol==='2330').maCross.three,true);
+  assert.equal(body.nextCursor,6);
+  assert.deepEqual(await f.footprint(),footprint);
+ }finally{f.env.STOCK_LENS_R2=old;}
 });
