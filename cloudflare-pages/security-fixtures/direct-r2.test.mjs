@@ -99,18 +99,34 @@ test('TDCC stream requires a valid entitled member and stays out of the Cache AP
 });
 
 
-test('market crossover pages require a member and keep the existing quota and cache boundary',async()=>{
+test('market crossover pages and aggregate require a member and keep the existing quota and cache boundary',async()=>{
  const path='/api/today-dashboard?screen=ma-cross';
- const before=reads,old=f.env.STOCK_LENS_R2,pub=maCrossPublication();
+ const aggregate='/api/today-dashboard?screen=ma-cross-market';
+ const before=reads,old=f.env.STOCK_LENS_R2,pub=maCrossPublication(),savedFetch=globalThis.fetch,savedCaches=globalThis.caches;
+ let pages=0,cacheCalls=0;
+ globalThis.caches={default:{async match(){cacheCalls++;},async put(){cacheCalls++;}}};
+ globalThis.fetch=async(input,init)=>{
+  const url=new URL(String(input));
+  if(url.pathname!=='/api/today-dashboard')return savedFetch(input,init);
+  pages++;
+  assert.equal(url.search,'?screen=ma-cross&cursor=6&generation='+pub.generationId);
+  assert.equal(init.headers,undefined);
+  return Response.json({kind:'ma-cross',asOf:pub.targetTradeDate,generationId:pub.generationId,
+   totalShards:7,cursor:6,nextCursor:null,failed:[],records:[],
+   sources:['generations/'+pub.generationId+'/daily/TWSE/29.json']});
+ };
  f.env.STOCK_LENS_R2={async get(key){
   reads++;
   const bytes=pub.objects.get(key);
   return bytes?{size:bytes.length,body:new Response(bytes).body}:null;
  }};
  try{
-  const denied=await handle(f.req(path));
-  assert.equal(denied.status,401);
-  assert.equal(denied.headers.get('Cache-Control'),'private, no-store');
+  for(const endpoint of [path,aggregate]){
+   const denied=await handle(f.req(endpoint));
+   assert.equal(denied.status,401);
+   assert.equal(denied.headers.get('Cache-Control'),'private, no-store');
+  }
+  assert.equal(pages,0);
   assert.equal(reads,before);
   const testMember=await f.signup('ma-cross@synthetic.invalid');
   const footprint=await f.footprint();
@@ -120,6 +136,12 @@ test('market crossover pages require a member and keep the existing quota and ca
   const body=await accepted.json();
   assert.equal(body.records.find(item=>item.symbol==='2330').maCross.three,true);
   assert.equal(body.nextCursor,6);
+  const whole=await handle(f.req(aggregate,testMember.tokenCookie));
+  assert.equal(whole.status,200,await whole.clone().text());
+  assert.equal(whole.headers.get('Cache-Control'),'private, no-store');
+  assert.equal((await whole.json()).sources.length,7);
+  assert.equal(pages,1);
+  assert.equal(cacheCalls,0);
   assert.deepEqual(await f.footprint(),footprint);
- }finally{f.env.STOCK_LENS_R2=old;}
+ }finally{f.env.STOCK_LENS_R2=old;globalThis.fetch=savedFetch;globalThis.caches=savedCaches;}
 });

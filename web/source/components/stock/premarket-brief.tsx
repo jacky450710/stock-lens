@@ -38,22 +38,25 @@ function shortDate(date?:string){
 }
 const price=(n:unknown,digits=2)=>finite(n)?pmNumber(n,digits):'—';
 const delta=(n:unknown,suffix='')=>finite(n)?pmSigned(n,suffix):'—';
-function Percent({value}:{value:unknown}){
- return <span className={'pm-percent '+tone(value)}>{delta(value,'%')}</span>;
-}
 
-function Kpi({name,quote,night=false,pending=false}:{
+function PremarketKpi({name,quote,night=false,pending=false}:{
  name:string;quote?:Partial<Quote>&{quoteDate?:string;quoteMode?:string};night?:boolean;pending?:boolean;
 }){
  const date=shortDate(quote?.quoteDate||quote?.date);
  const available=finite(quote?.close);
+ const change=quote?.change;
+ const changePercent=quote?.changePercent;
+ const direction=tone(finite(change)?change:changePercent)||'pm-flat';
  const status=!available?'待更新':pending?'待更新':quote?.retained?'沿用':
   night?(quote?.quoteMode==='latest'?'最新':'收盤'):quote?.mode==='latest'?'最新':'';
  return <div className="pm-kpi">
   <div className="pm-kpi-heading"><span>{name}</span>{date&&<time>{date}</time>}</div>
   <strong>{price(quote?.close,night?0:2)}</strong>
   <div className="pm-kpi-bottom">
-   <Percent value={quote?.changePercent}/>
+   <div className={'pm-kpi-move '+direction}>
+    {finite(change)&&<span className="pm-kpi-change">{night?signedPoints(change)+'點':delta(change)}</span>}
+    <span className="pm-percent">{delta(changePercent,'%')}</span>
+   </div>
    {status&&<span>{status}</span>}
   </div>
  </div>;
@@ -62,8 +65,8 @@ function Kpi({name,quote,night=false,pending=false}:{
 function PremarketKpis({view}:{view:ReportView}){
  return <>
   <div className="pm-kpi-grid">
-   {view.markets.slice(0,5).map((q:Quote)=><Kpi key={q.symbol} name={q.name} quote={q}/>)}
-   <Kpi name="台指期夜盤" quote={view.night} night pending={view.nightPending}/>
+   {view.markets.slice(0,5).map((q:Quote)=><PremarketKpi key={q.symbol} name={q.name} quote={q}/>)}
+   <PremarketKpi name="台指期夜盤" quote={view.night} night pending={view.nightPending}/>
   </div>
   <p className="pm-concise">{view.conclusion.rhythm}</p>
   <div className="pm-cutoff">截至 {stamp(view.dataCutoff)}（台北）· 來源可能延遲</div>

@@ -2,6 +2,7 @@ import {MA_CROSS_PAGE_SIZE,screenMaCross} from './screen-ma-cross';
 import {isEtfSymbol} from './catalog';
 import {validDate,latestCompletedDate,priceIntegrity} from './data-integrity';
 import {nasStockQuote} from './live-market';
+import {MARKET_READER_ORIGIN} from './market-reader-protocol';
 import {createNasObjectReader,nasR2Configured,nasHash} from './nas-institutional-reader';
 import {marketReaderEnvironment} from './site-mode';
 import {registerStockIdentity,stockIdentity} from './stock-universe';
@@ -130,10 +131,56 @@ export async function readNasMaCrossPage(cursor?:string,generation='',refresh=fa
   const rows=maCrossShardRecords(await readDocument(release,name),market as Market,prefix,release.targetTradeDate);
   return {path:release.namespace+'generations/'+release.generationId+'/'+name,rows};
  }));
+ if(pages.some(p=>p.rows===null))throw Error('R2_DAILY_CROSS_SHARD_UNAVAILABLE');
  return {kind:'ma-cross',asOf:release.targetTradeDate,generationId:release.generationId,totalShards:paths.length,
   cursor:offset,nextCursor:offset+batch.length<paths.length?offset+batch.length:null,
   sources:pages.filter(p=>p.rows!==null).map(p=>p.path),
   failed:pages.filter(p=>p.rows===null).map(p=>p.path),records:pages.flatMap(p=>p.rows??[])};
+}
+
+type MaCrossPage=Awaited<ReturnType<typeof readNasMaCrossPage>>;
+const maxMaCrossShards=180;
+
+/** Keep the 50-subrequest budget and per-invocation CPU bounded. The public
+ * Source page route verifies checksums and projects six shards at a time. */
+export async function readNasMaCrossMarket(refresh=false){
+ const first=await readNasMaCrossPage(undefined,'',refresh);
+ const {asOf,generationId,totalShards}=first;
+ if(totalShards<1||totalShards>maxMaCrossShards)throw Error('R2_DAILY_CROSS_SHARD_UNAVAILABLE');
+ const expectedSourceCount=(offset:number)=>Math.min(MA_CROSS_PAGE_SIZE,totalShards-offset);
+ const pages:MaCrossPage[]=[first];
+ let cursor=MA_CROSS_PAGE_SIZE;
+ const controller=new AbortController();
+ const deadline=AbortSignal.timeout(25000);
+ try{
+  await Promise.all(Array.from({length:3},async()=>{
+   while(cursor<totalShards&&!controller.signal.aborted){
+    const offset=cursor;
+    cursor+=MA_CROSS_PAGE_SIZE;
+    const url=new URL('/api/today-dashboard',MARKET_READER_ORIGIN);
+    url.search=new URLSearchParams({screen:'ma-cross',cursor:String(offset),generation:generationId}).toString();
+    const response=await fetch(url,{redirect:'error',
+     signal:AbortSignal.any([controller.signal,deadline,AbortSignal.timeout(11000)])})
+     .catch(()=>{throw Error('R2_DAILY_CROSS_PAGE_FETCH_FAILED');});
+    if(!response.ok)throw Error(response.status===409?'DASHBOARD_GENERATION_CHANGED':'R2_DAILY_CROSS_SHARD_UNAVAILABLE');
+    const page:MaCrossPage=await response.json();
+    if(page?.kind!=='ma-cross'||page.asOf!==asOf||page.generationId!==generationId||
+       page.totalShards!==totalShards||page.cursor!==offset||
+       page.nextCursor!==(offset+MA_CROSS_PAGE_SIZE<totalShards?offset+MA_CROSS_PAGE_SIZE:null)||
+       !Array.isArray(page.failed)||page.failed.length||!Array.isArray(page.sources)||
+       page.sources.length!==expectedSourceCount(offset)||!Array.isArray(page.records)){
+     throw Error('R2_DAILY_CROSS_PAGE_INVALID');
+    }
+    pages[offset/MA_CROSS_PAGE_SIZE]=page;
+   }
+  }));
+ }finally{controller.abort();}
+ const sources=pages.flatMap(page=>page.sources);
+ const records=pages.flatMap(page=>page.records);
+ if(sources.length!==totalShards||new Set(sources).size!==totalShards||!records.length){
+  throw Error('R2_DAILY_CROSS_PAGE_INVALID');
+ }
+ return {kind:'ma-cross-market',asOf,generationId,totalShards,sources,records};
 }
 
 function numeric(value:unknown){

@@ -221,8 +221,8 @@ export function SmartStockScreener({onPick,strategyMode=false,watch=[],onToggleW
   b.relative.tier-a.relative.tier||b.relative.bias-a.relative.bias||(b.pct??-Infinity)-(a.pct??-Infinity)||a.symbol.localeCompare(b.symbol):
   Number(pool.has(b.market+':'+b.symbol))-Number(pool.has(a.market+':'+a.symbol))||Math.abs(b.amount||0)-Math.abs(a.amount||0)),[facts,pool,relativeSelected,waitingForTdccOnly]),unknown=facts.filter(r=>r.unknown.length);
  const crossSelected=selected.filter(c=>c==='maCross20'||c==='maCross60');
- const crossPending=active&&dailyChecked===requestKey&&crossResult?.key!==crossKey&&
-  crossSelected.length>0&&facts.some(row=>crossSelected.some(condition=>row.truth[condition]===undefined));
+ const crossPending=active&&!!generation&&!!quoteDate&&crossSelected.length>0&&crossResult?.key!==crossKey;
+ const crossFailed=crossSelected.length>0&&crossResult?.key===crossKey&&!crossPage;
  useEffect(()=>{
   if(!crossPending||detailPriority)return;
   const controller=backgroundController();
@@ -432,7 +432,7 @@ export function SmartStockScreener({onPick,strategyMode=false,watch=[],onToggleW
   run&&!financialReady||backupPending||revenuePending||
   selected.includes('burger')&&!!burgerCandidates&&burgerDone!==burgerKey||
   relativeSelected&&!!benchmarkDate&&!validBenchmark(publishedIndex,benchmarkDate)&&indexDone!==indexKey);
- const rescue=loading||strategyMode||tdccSelected&&!tdcc?null:suggestRelaxation(facts,selected.map(key=>({
+ const rescue=loading||crossFailed||strategyMode||tdccSelected&&!tdcc?null:suggestRelaxation(facts,selected.map(key=>({
   name:smartConditions.find(([id])=>id===key)![1],test:(row:typeof facts[number])=>row.truth[key],
   remove:()=>{setSelected(selected.filter(id=>id!==key));setEdited(true);setLimit(50);}
  })),matches.length);
@@ -442,7 +442,7 @@ export function SmartStockScreener({onPick,strategyMode=false,watch=[],onToggleW
   if(!loading||(matches.length>=10&&(!lastResults.current?.rows.length||lastResults.current.key!==filterKey)))lastResults.current={key:filterKey,rows:matches};
  },[loading,filterKey,matches]);
  const previousRows=lastResults.current?.key===filterKey?lastResults.current.rows:null;
- const displayRows=conflicts.length?[]:loading&&previousRows?.length?previousRows:matches;
+ const displayRows=conflicts.length||crossFailed||crossPending?[]:loading&&previousRows?.length?previousRows:matches;
  const reset=()=>{setEdited(true);setSelected([]);setLimit(50);writeMarketSession('smart-results',[]);};
  const list=(rows:typeof facts)=>rows.slice(0,limit).map(stock=>
   <SmartResultRow key={stock.market+stock.symbol} stock={stock} conditions={selected} onOpen={()=>{
@@ -484,16 +484,15 @@ export function SmartStockScreener({onPick,strategyMode=false,watch=[],onToggleW
  <div className="smart-match-tags" data-focus={preset?true:undefined}>{selected.map(c=><i key={c}>{smartConditions.find(([id])=>id===c)?.[1]}</i>)}</div>
  {conflicts.length?<p role="alert" className="matrix-buy">條件互斥，請取消其中一項：{conflicts.join('、')}</p>:<>
  <h2 role="status">{tdccSelected&&!tdcc&&!waitingForTdccOnly?'其他條件結果':'智能選股結果'}
- {!waitingForTdccOnly&&<> · {resultStatus(loading,total,unavailable,matches.length)}</>}</h2>
+ {!waitingForTdccOnly&&<> · {loading?resultStatus(true,total,unavailable,matches.length):crossFailed?'均線判定暫未取得':resultStatus(false,total,unavailable,matches.length)}</>}</h2>
  {tdccSelected&&<p role="status">{tdccWaiting?'集保資料讀取中…':tdcc?
   `集保週比較 ${tdcc.previousDate} → ${tdcc.date} · 有效 ${facts.filter(stock=>stock.truth.tdccDistribution!==undefined).length} / ${total} 檔`:
   TDCC_SCREEN_PENDING}{!tdcc&&!waitingForTdccOnly&&' · 以下僅顯示其他條件'}</p>}
- {!loading&&!waitingForTdccOnly&&<p>有效覆蓋 {covered} / {total} 檔（全市場普通股主清單）
+ {!loading&&!crossFailed&&!waitingForTdccOnly&&<p>有效覆蓋 {covered} / {total} 檔（全市場普通股主清單）
  {unavailable>0&&<> · 有 {unavailable} 檔因缺資料無法判定</>}</p>}
  {queuePending&&<p>{canonicalProgress||'正在補讀日線'}</p>}
- {crossPending&&<p role="status">正在從 R2 批次日線計算今日與昨日均線…</p>}
- {crossSelected.length>0&&crossResult?.key===crossKey&&(!crossPage||crossPage.missingShards>0)&&
-  <p>部分批次日線暫未取得，缺資料的個股保留為無法判定。</p>}</>}
+ {crossPending&&<p role="status">正在載入全市場均線判定…</p>}
+ {crossFailed&&<p>全市場均線結果尚未取得，可點選「更新批次資料」重試。</p>}</>}
 {rescue&&<div className="smart-filter-actions"><span>「{rescue.name}」{rescue.added?'單獨淘汰最多（'+rescue.added+' 檔）':'排除最多（'+rescue.excluded+' 檔），仍受其他條件限制'}，放寬後可確認 {rescue.total} 檔。</span><button onClick={rescue.remove}>放寬此條件</button></div>}
 <div className="smart-results">{list(displayRows)}</div>{displayRows.length>limit&&<button className="smart-more" onClick={()=>setLimit(n=>n+50)}>顯示更多（{Math.min(limit,displayRows.length)}/{displayRows.length}）</button>}{selected.some(id=>id==='maCross20'||id==='maCross60')&&<p>剛站上均線需同日報價及至少 {selected.includes('maCross60')?'61':'21'} 根有效日 K，昨日未全數站上才算符合。</p>}<small>量增：今日量超過前5或20日均量1.5倍；爆量長紅另需收高於開3%。均線需各自滿5／10／20日，均量需滿5／20個先前交易日。均線糾結：最高／最低均線差小於3%。營收連增需3個相鄰月份；12月新高需12個實際月份。官方「月均價」不作20MA替代。</small></section>}
  {errors.length>0&&diagnosticsTarget&&createPortal(<details className="smart-api-records"><summary>API 請求狀態紀錄</summary>{errors.map((e,i)=><p key={i}>{e}</p>)}</details>,diagnosticsTarget)}</>;

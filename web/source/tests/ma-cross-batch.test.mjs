@@ -7,27 +7,16 @@ const {smartStockFacts}=await loadTS('lib/smart-stock-screen.ts');
 const date='2026-12-21',prior='2026-12-18',generationId='verified';
 const entry=(symbol,three,four)=>({symbol,market:'TWSE',date,
  maCross:{date,previousDate:prior,close:110,samples:four===undefined?59:61,three,four}});
-const makePage=(cursor,records)=>({kind:'ma-cross',asOf:date,generationId,totalShards:18,
- cursor,nextCursor:cursor<12?cursor+6:null,records,failed:[]});
+const report={kind:'ma-cross-market',asOf:date,generationId,totalShards:3,
+ sources:['one','two','three'],records:[entry('2330',true),entry('2308',false,true),entry('2317',false,false)]};
 
-test('batch fallback is generation-pinned and can cover stocks lacking all previous MA fields',async()=>{
+test('one market request covers stocks without previous MA fields',async()=>{
  const paths=[];
- const pages=new Map([
-  [0,makePage(0,[entry('2330',true)])],
-  [6,makePage(6,[entry('2308',false,true)])],
-  [12,makePage(12,[entry('2317',false,false)])],
- ]);
- const read=async input=>{
-  const url=new URL(input,'https://example.test'),cursor=Number(url.searchParams.get('cursor'));
-  paths.push(cursor);
-  assert.equal(url.pathname,'/api/today-dashboard');
-  assert.equal(url.searchParams.get('screen'),'ma-cross');
-  if(cursor)assert.equal(url.searchParams.get('generation'),generationId);
-  assert.equal(url.searchParams.has('symbol'),false);
-  return Response.json(pages.get(cursor));
- };
- const result=await loadMaCrossScreen(new AbortController().signal,false,read);
- assert.deepEqual(paths,[0,6,12]);
+ const result=await loadMaCrossScreen(new AbortController().signal,false,async input=>{
+  paths.push(input);
+  return Response.json(report);
+ });
+ assert.deepEqual(paths,['/api/today-dashboard?screen=ma-cross-market']);
  const stocks=Object.values(result.records).map(row=>({symbol:row.symbol,market:'TWSE',days:[]}));
  const quotes=stocks.map(row=>({...row,close:110,date}));
  const facts=smartStockFacts({quotes,calendar:[prior,date]},stocks,result.records,['maCross20','maCross60']);
@@ -39,9 +28,12 @@ test('batch fallback is generation-pinned and can cover stocks lacking all previ
  assert(stale.every(row=>row.unknown.length===2));
 });
 
-test('does not combine shards from different releases',async()=>{
- await assert.rejects(()=>loadMaCrossScreen(new AbortController().signal,false,async input=>{
-  const offset=Number(new URL(input,'https://example.test').searchParams.get('cursor'));
-  return Response.json({...makePage(offset,[]),generationId:offset?'different':generationId});
- }),/R2_DAILY_CROSS_PAGE_INVALID/);
+test('unavailable or incomplete market data is rejected instead of returning a partial result',async()=>{
+ const signal=new AbortController().signal;
+ await assert.rejects(()=>loadMaCrossScreen(signal,false,async()=>Response.json({...report,sources:['one']})),
+  /R2_DAILY_CROSS_MARKET_INVALID/);
+ await assert.rejects(()=>loadMaCrossScreen(signal,true,async input=>{
+  assert.equal(input,'/api/today-dashboard?screen=ma-cross-market&refresh=1');
+  return Response.json({errorCode:'R2_DAILY_CROSS_SHARD_UNAVAILABLE'},{status:503});
+ }),/R2_DAILY_CROSS_SHARD_UNAVAILABLE/);
 });

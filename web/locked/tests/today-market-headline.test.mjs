@@ -218,12 +218,15 @@ test('six premarket tiles keep the actual overnight date, one cutoff and distinc
  const report={generatedAt:'2026-12-12T23:05:11Z',tradeDate:'2026-12-14',
   night:{date:'2026-12-14',quoteDate:'2026-12-12',quoteTime:'04:59:55',quoteMode:'closed',
    contractMonth:'209912',close:39829,change:110,changePercent:0.28,awaitingUpdate:false,source:'TAIFEX'},
-  markets:[['^DJI','道瓊',0],['^SOX','費城半導體',4.24],['TSM','台積電 ADR',2.07],['NVDA','輝達',-1.56]]
-   .map(([symbol,name,changePercent])=>({symbol,name,date:'2026-12-11',close:1234.56,changePercent}))};
+  markets:[['^DJI','道瓊',0,0],['^GSPC','S&P 500',-19.9,-1.61],['^IXIC','那斯達克',71.33,2.39],
+   ['^SOX','費城半導體',52.35,4.24],['TSM','台積電 ADR',2.1,2.07],['NVDA','輝達',-2,-1.56]]
+   .map(([symbol,name,change,changePercent])=>({symbol,name,date:'2026-12-11',close:1234.56,change,changePercent}))};
  const {preview,outlook}=mod.exports.premarket(report);
  assert.equal(preview.match(/class="pm-kpi"/g)?.length,6);
- assert.match(preview,/12\/11.*1,234\.56.*0\.00%/s);
- assert.match(preview,/台指期夜盤.*12\/12.*39,829.*\+0\.28%/s);
+ assert.match(preview,/12\/11.*1,234\.56.*pm-kpi-move pm-flat.*pm-kpi-change">0\.00<\/span><span class="pm-percent">0\.00%/s);
+ assert.match(preview,/pm-kpi-move pm-down.*pm-kpi-change">-19\.90<\/span><span class="pm-percent">-1\.61%/s);
+ assert.match(preview,/pm-kpi-move pm-up.*pm-kpi-change">\+71\.33<\/span><span class="pm-percent">\+2\.39%/s);
+ assert.match(preview,/台指期夜盤.*12\/12.*39,829.*pm-kpi-move pm-up.*\+110點.*\+0\.28%/s);
  assert.equal(preview.match(/07:05:11/g)?.length,1);
  assert.doesNotMatch(preview,/04:59:55|交易日 2026|最新盤後待更新|NaN|undefined/);
  assert.match(outlook,/今日訊號：震盪觀察.*費半.*\+4\.24%.*台積電 ADR.*\+2\.07%.*39,829.*\+110 點.*\+0\.28%/s);

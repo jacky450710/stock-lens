@@ -60,6 +60,56 @@ await test('MA-crossover reads at most six verified daily shards per page and do
   assert.equal((await handle(path+'&symbol=2330',env)).status,400);
  }finally{globalThis.fetch=saved;}
 });
+await test('public market crossover assembles same-generation pages and caches only the complete aggregate',async()=>{
+ const savedFetch=globalThis.fetch,savedCaches=globalThis.caches;
+ const {objects,generationId,targetTradeDate}=maCrossPublication(),entries=new Map(),tasks=[];
+ let forwarded=0,releaseChange=true;
+ const env={...bindings,R2_ACCESS_KEY_ID:'fixture-access',R2_SECRET_ACCESS_KEY:'fixture-not-real-secret'};
+ globalThis.caches={default:{
+  async match(key){return entries.get(key.url)?.clone();},
+  async put(key,response){entries.set(key.url,response.clone());},
+ }};
+ globalThis.fetch=async(input,init)=>{
+  const url=new URL(String(input));
+  if(!url.hostname.endsWith('.r2.cloudflarestorage.com')){
+   forwarded++;
+   assert.equal(url.pathname,'/api/today-dashboard');
+   assert.equal(url.searchParams.get('screen'),'ma-cross');
+   assert.equal(url.searchParams.get('cursor'),'6');
+   assert.equal(url.searchParams.get('generation'),generationId);
+   assert.equal(init.headers,undefined);
+   if(releaseChange)return new Response(null,{status:409});
+   return m.worker.fetch(new Request('https://stock-lens-unlocked-jacky.pages.dev'+url.pathname+url.search),env,
+    {waitUntil(p){tasks.push(p);}});
+  }
+  const bytes=objects.get(url.pathname.replace('/stock-lens-private/',''));
+  return bytes?new Response(bytes,{headers:{'Content-Length':String(bytes.length)}}):new Response(null,{status:404});
+ };
+ const path='/api/today-dashboard?screen=ma-cross-market';
+ const read=()=>m.worker.fetch(new Request('https://stock-lens-unlocked-jacky.pages.dev'+path),env,{waitUntil(p){tasks.push(p);}});
+ try{
+  const mismatch=await read();
+  assert.equal(mismatch.status,409);
+  assertPolicy(mismatch,privatePolicy);
+  assert.equal(entries.size,0);
+  releaseChange=false;
+  const first=await read();
+  assert.equal(first.status,200,await first.clone().text());
+  assert.equal(first.headers.get('X-Edge-Cache'),'MISS');
+  assertPolicy(first,publicPolicy);
+  const body=await first.json();
+  assert.equal(body.asOf,targetTradeDate);
+  assert.equal(body.sources.length,7);
+  assert.equal(body.records.length,7);
+  assert.equal(body.records.at(-1).symbol,'2930');
+  await Promise.all(tasks);
+  const cached=await read();
+  assert.equal(cached.headers.get('X-Edge-Cache'),'HIT');
+  assert.deepEqual(await cached.json(),body);
+  assert.equal(forwarded,2);
+  assert.equal((await handle(path+'&cursor=6',env)).status,400);
+ }finally{globalThis.fetch=savedFetch;globalThis.caches=savedCaches;}
+});
 await test('Source exposes only the public mode',async()=>{
  const r=await handle('/api/mode');
  assert.equal(r.headers.get('X-Edge-Cache'),'BYPASS');

@@ -1,4 +1,4 @@
-import {readNasMaCrossPage} from './nas-daily-prices';
+import {readNasMaCrossMarket,readNasMaCrossPage} from './nas-daily-prices';
 import {freshTwseCorrections} from './official-institutional-page';
 import {isIndexScreen} from './index-tape';
 import {readIndexChart} from './index-chart-source';
@@ -65,7 +65,7 @@ async function smartScreenFinancials(market:'TWSE'|'TPEx',refresh:boolean){
  ));
  return {asOf:published.length?publication!.generatedAt.slice(0,10):null,market,records,generationId:published.length?publication!.generationId:null};
 }
-export async function smartScreenRead(screen:string,dates='',months='',window:5|21|60=21,fresh=false,cursor?:string,generation='',financialMarket=''){if(screen==='ma-cross')return readNasMaCrossPage(cursor,generation,fresh);
+export async function smartScreenRead(screen:string,dates='',months='',window:5|21|60=21,fresh=false,cursor?:string,generation='',financialMarket=''){if(screen==='ma-cross-market')return readNasMaCrossMarket(fresh);if(screen==='ma-cross')return readNasMaCrossPage(cursor,generation,fresh);
  if(isIndexScreen(screen))return readIndexChart(screen,fresh&&screen.endsWith('-tape'));
  if(screen==='t86'){
   const rows=await freshTwseCorrections(dates);

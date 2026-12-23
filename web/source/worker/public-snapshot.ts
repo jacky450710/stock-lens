@@ -23,6 +23,9 @@ function publicRead(request: Request, url: URL) {
     if (['authorization','cookie','range','proxy-authorization','cf-access-jwt-assertion'].includes(name)
       || name.startsWith('x-market-reader-')) return false;
   }
+  if (url.pathname === '/api/today-dashboard' && url.searchParams.get('screen') === 'ma-cross-market') {
+    return url.search === '?screen=ma-cross-market';
+  }
   if (url.pathname === '/api/tdcc-summary') return !url.search;
   if (url.pathname === '/api/tdcc') return tdccSymbolFromUrl(url) !== null;
   const seen = new Set<string>();

@@ -16,7 +16,12 @@ try{
  if(modeMethod.status!==405||modeMethod.headers.get('Allow')!=='GET, HEAD, OPTIONS'||
     modeMethod.headers.get('Cache-Control')!=='private, no-store'||modeError.errorCode!=='METHOD_NOT_ALLOWED')
   throw Error('LOCKED_MODE_METHOD_NOT_DENIED');
- const denied=await get('/api/today-dashboard?meta=1');report.checks.push({name:'Anonymous market API denied',status:denied.status,cacheControl:denied.cacheControl,edgeCache:denied.edgeCache});if(denied.status!==401||denied.cacheControl!=='private, no-store'||denied.edgeCache!=='BYPASS')throw Error('LOCKED_ANONYMOUS_CACHE_BOUNDARY');if(!homeReady)throw Error(error||'LOCKED_HOME_HTTP_'+home.status);if(!modeReady)throw Error(j.errorCode||'LOCKED_MODE_NOT_UNAUTHORIZED');if(![401,403].includes(denied.status))throw Error('LOCKED_ANONYMOUS_NOT_DENIED');report.lockedPublicReady=true;
+ for(const path of ['/api/today-dashboard?meta=1','/api/today-dashboard?screen=ma-cross-market']){
+  const denied=await get(path);
+  report.checks.push({name:'Anonymous market API denied',path,status:denied.status,cacheControl:denied.cacheControl,edgeCache:denied.edgeCache});
+  if(denied.status!==401||denied.cacheControl!=='private, no-store'||denied.edgeCache!=='BYPASS')throw Error('LOCKED_ANONYMOUS_CACHE_BOUNDARY');
+ }
+ if(!homeReady)throw Error(error||'LOCKED_HOME_HTTP_'+home.status);if(!modeReady)throw Error(j.errorCode||'LOCKED_MODE_NOT_UNAUTHORIZED');report.lockedPublicReady=true;
  const fake='00000000-0000-4000-8000-000000000000'.repeat(2),session=await get('/api/member',{Cookie:'__Host-stock_lens_session=v1.'+fake+'.'+'0'.repeat(64)});let refusal;try{refusal=JSON.parse(session.text);}catch{}report.checks.push({name:'Forged Pages session signature rejected',status:session.status,errorCode:refusal?.errorCode||null});if(session.status!==401||refusal?.errorCode!=='LOGIN_REQUIRED')throw Error('PAGES_FORGED_SESSION_NOT_DENIED');report.forgedSessionRejected=true;
  const setup=JSON.parse(await readFile('pages-verification/locked-bootstrap.json','utf8'));report.readerSecretConfigured=setup.configuredSecrets?.LOCKED_V2_READER_SECRET===true;report.directR2BindingConfigured=setup.directR2BindingConfigured===true;if(!report.directR2BindingConfigured)throw Error('LOCKED_R2_BINDING_NOT_CONFIGURED');
 }catch(e){report.error=e.message;report.cause=e.cause?.code||null;process.exitCode=1;}

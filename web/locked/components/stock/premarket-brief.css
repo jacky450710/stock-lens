@@ -25,6 +25,11 @@ html[data-theme] .td-notes.pm-preview h3 {margin:0;font-size:17px;font-weight:70
  flex-wrap:wrap;color:var(--mm-secondary);font-size:13px;
 }
 .pm-kpi-heading {align-content:flex-start}
+.pm-kpi-move {display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 5px;min-width:0}
+.pm-kpi-move .pm-percent,.pm-kpi-change {font-size:clamp(11px,3.7cqi,14px);font-weight:700;white-space:nowrap}
+.pm-kpi-move .pm-percent {padding-inline:6px}
+.pm-kpi-move.pm-flat {color:var(--mm-secondary)}
+.pm-kpi-change {font-variant-numeric:tabular-nums}
 .pm-kpi-heading>span {font-weight:600;white-space:nowrap}
 .pm-preview .pm-kpi-heading time {font-size:13px;letter-spacing:-.025em}
 .pm-kpi>strong {

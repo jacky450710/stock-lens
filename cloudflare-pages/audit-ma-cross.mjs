@@ -11,29 +11,23 @@ export async function auditMaCross(read) {
   if(result.status!==200)throw Error('MA_CROSS_HTTP_'+result.status+':'+path);
   return JSON.parse(result.text);
  }
- const [root,daily,first]=await Promise.all([
+ const path='/api/today-dashboard?screen=ma-cross-market';
+ const start=performance.now();
+ const aggregation=read(path).then(response=>({response,ms:Math.round(performance.now()-start)}));
+ const [root,daily,{response,ms}]=await Promise.all([
   get('/api/today-dashboard?roots=1'),
   get('/api/today-dashboard?screen=daily'),
-  get('/api/today-dashboard?screen=ma-cross'),
+  aggregation,
  ]);
+ if(response.status!==200)throw Error('MA_CROSS_HTTP_'+response.status+':'+response.text.slice(0,180));
+ const market=JSON.parse(response.text);
  const {snapshot}=root;
  const date=snapshot?.quoteDate||snapshot?.date;
- if(!date||!Array.isArray(snapshot?.quotes)||first.kind!=='ma-cross'||first.asOf!==date)
+ if(!date||!Array.isArray(snapshot?.quotes)||market.kind!=='ma-cross-market'||market.asOf!==date||
+    !Array.isArray(market.sources)||market.sources.length!==market.totalShards||!Array.isArray(market.records))
   throw Error('MA_CROSS_SNAPSHOT_DATE_MISMATCH');
- const pages=[first];
- let cursor=first.nextCursor;
- while(cursor!==null){
-  if(pages.length>=30)throw Error('MA_CROSS_CURSOR_LIMIT');
-  const url='/api/today-dashboard?'+new URLSearchParams({screen:'ma-cross',cursor,generation:first.generationId});
-  const page=await get(url);
-  if(page.cursor!==cursor||page.generationId!==first.generationId||page.asOf!==date||page.kind!=='ma-cross'||
-     page.nextCursor!==null&&(!Number.isInteger(page.nextCursor)||page.nextCursor<=cursor))
-   throw Error('MA_CROSS_GENERATION_CHANGED');
-  pages.push(page);
-  cursor=page.nextCursor;
- }
  const legacy=new Map(daily.records.map(row=>[row.market+':'+row.symbol,row]));
- const records=new Map(pages.flatMap(p=>p.records).map(row=>[row.market+':'+row.symbol,row]));
+ const records=new Map(market.records.map(row=>[row.market+':'+row.symbol,row]));
  const quotes=snapshot.quotes.filter(row=>/^[1-9][0-9]{3}$/.test(row.symbol)&&row.date===date&&row.close>0);
  const priorByMarket={};
  for(const market of ['TWSE','TPEx']){
@@ -61,13 +55,17 @@ export async function auditMaCross(read) {
    }
   }
  }
+ await new Promise(resolve=>setTimeout(resolve,350));
+ const cached=await read(path);
  return {date,quoteCount:quotes.length,masterCount:snapshot.masterCount,quoteGeneration:snapshot.generationId,
   technicalSource:'market_latest.json.dailyTechnicals',technicalGeneration:daily.generationId,
   technicalRecords:legacy.size,matchingTechnicalDate:quotes.filter(q=>legacy.get(q.market+':'+q.symbol)?.date===q.date).length,
   legacyBars:histogram([...legacy.values()].map(row=>row.availablePriceDays)),
   priorFieldCounts:Object.fromEntries(['prevClose','prevMa5','prevMa10','prevMa20','prevMa60','maCross'].map(key=>
    [key,[...legacy.values()].filter(row=>row[key]!=null).length])),
-  dailyGeneration:first.generationId,shards:first.totalShards,sourceSamples:pages.flatMap(p=>p.sources).filter(path=>/\/(TWSE\/23|TPEx\/33)\.json$/.test(path)),
-  failedShards:pages.flatMap(p=>p.failed),storedBars:histogram([...records.values()].map(row=>row.storedBars)),
+  dailyGeneration:market.generationId,shards:market.totalShards,sourceSamples:market.sources.filter(path=>/\/(TWSE\/23|TPEx\/33)\.json$/.test(path)),
+  aggregateBytes:Buffer.byteLength(response.text),edgeCache:response.headers?.get('X-Edge-Cache'),
+  repeatEdgeCache:cached.headers?.get('X-Edge-Cache'),repeatSameBody:cached.status===200&&cached.text===response.text,
+  aggregateReadMs:ms,storedBars:histogram([...records.values()].map(row=>row.storedBars)),
   validBars:histogram([...records.values()].map(row=>row.validBars)),before,after};
 }
