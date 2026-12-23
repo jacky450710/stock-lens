@@ -159,10 +159,14 @@ export async function readNasMaCrossMarket(refresh=false){
     cursor+=MA_CROSS_PAGE_SIZE;
     const url=new URL('/api/today-dashboard',MARKET_READER_ORIGIN);
     url.search=new URLSearchParams({screen:'ma-cross',cursor:String(offset),generation:generationId}).toString();
-    const response=await fetch(url,{redirect:'error',
+    // workerd supports manual redirect handling. A 3xx response fails response.ok.
+    const response=await fetch(url,{redirect:'manual',
      signal:AbortSignal.any([controller.signal,deadline,AbortSignal.timeout(11000)])})
      .catch(()=>{throw Error('R2_DAILY_CROSS_PAGE_FETCH_FAILED');});
-    if(!response.ok)throw Error(response.status===409?'DASHBOARD_GENERATION_CHANGED':'R2_DAILY_CROSS_SHARD_UNAVAILABLE');
+    if(!response.ok){
+     void response.body?.cancel().catch(()=>{});
+     throw Error(response.status===409?'DASHBOARD_GENERATION_CHANGED':'R2_DAILY_CROSS_SHARD_UNAVAILABLE');
+    }
     const page:MaCrossPage=await response.json();
     if(page?.kind!=='ma-cross'||page.asOf!==asOf||page.generationId!==generationId||
        page.totalShards!==totalShards||page.cursor!==offset||

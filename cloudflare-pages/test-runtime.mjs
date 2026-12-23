@@ -63,7 +63,7 @@ await test('MA-crossover reads at most six verified daily shards per page and do
 await test('public market crossover assembles same-generation pages and caches only the complete aggregate',async()=>{
  const savedFetch=globalThis.fetch,savedCaches=globalThis.caches;
  const {objects,generationId,targetTradeDate}=maCrossPublication(),entries=new Map(),tasks=[];
- let forwarded=0,releaseChange=true;
+ let forwarded=0,upstreamStatus=409;
  const env={...bindings,R2_ACCESS_KEY_ID:'fixture-access',R2_SECRET_ACCESS_KEY:'fixture-not-real-secret'};
  globalThis.caches={default:{
   async match(key){return entries.get(key.url)?.clone();},
@@ -78,7 +78,9 @@ await test('public market crossover assembles same-generation pages and caches o
    assert.equal(url.searchParams.get('cursor'),'6');
    assert.equal(url.searchParams.get('generation'),generationId);
    assert.equal(init.headers,undefined);
-   if(releaseChange)return new Response(null,{status:409});
+   assert.equal(init.redirect,'manual');
+   if(upstreamStatus===409)return new Response(null,{status:409});
+   if(upstreamStatus===302)return Response.redirect('https://redirect-not-allowed.invalid');
    return m.worker.fetch(new Request('https://stock-lens-unlocked-jacky.pages.dev'+url.pathname+url.search),env,
     {waitUntil(p){tasks.push(p);}});
   }
@@ -92,7 +94,12 @@ await test('public market crossover assembles same-generation pages and caches o
   assert.equal(mismatch.status,409);
   assertPolicy(mismatch,privatePolicy);
   assert.equal(entries.size,0);
-  releaseChange=false;
+  upstreamStatus=302;
+  const redirect=await read();
+  assert.equal(redirect.status,503);
+  assertPolicy(redirect,privatePolicy);
+  assert.equal(entries.size,0);
+  upstreamStatus=200;
   const first=await read();
   assert.equal(first.status,200,await first.clone().text());
   assert.equal(first.headers.get('X-Edge-Cache'),'MISS');
@@ -106,7 +113,7 @@ await test('public market crossover assembles same-generation pages and caches o
   const cached=await read();
   assert.equal(cached.headers.get('X-Edge-Cache'),'HIT');
   assert.deepEqual(await cached.json(),body);
-  assert.equal(forwarded,2);
+  assert.equal(forwarded,3);
   assert.equal((await handle(path+'&cursor=6',env)).status,400);
  }finally{globalThis.fetch=savedFetch;globalThis.caches=savedCaches;}
 });
