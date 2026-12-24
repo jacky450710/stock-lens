@@ -57,3 +57,28 @@
 .smart-result-price strong {font-size:19px;font-weight:750;color:var(--mm-text)}
 .smart-result-price .matrix-buy {color:var(--mm-buy)}
 .smart-result-price .matrix-sell {color:var(--mm-sell)}
+
+/* Shared by the 智能選股 and 戰法選股 result views. */
+.screen-quick-filters fieldset {
+ border:0;margin:0 0 8px;padding:0;min-inline-size:0;
+}
+.screen-quick-filters legend,.screen-industry-filter>strong {
+ display:block;color:var(--mm-text);font-size:14px;font-weight:700;margin-bottom:5px;
+}
+.screen-industry-filter {margin:10px 0;min-width:0}
+.screen-quick-chips {
+ display:flex;gap:6px;max-width:100%;font-variant-numeric:tabular-nums;
+}
+.screen-quick-filters .screen-quick-chips {flex-wrap:wrap}
+.screen-industry-filter .screen-quick-chips {
+ overflow-x:auto;scrollbar-width:thin;padding:1px 1px 5px;
+}
+.screen-quick-chips button {
+ flex:none;border:1px solid var(--mm-border);border-radius:999px;padding:4px 9px;
+ background:var(--mm-raised);color:var(--mm-text);font:inherit;font-size:12px;
+ white-space:nowrap;min-height:30px;cursor:pointer;
+}
+.screen-quick-chips button[aria-pressed=true] {
+ border-color:var(--mm-mint);background:var(--mm-mint-soft);
+}
+.screen-quick-chips button:focus-visible {outline:2px solid var(--mm-mint);outline-offset:-2px}

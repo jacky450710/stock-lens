@@ -6,6 +6,8 @@ import {readMarketChips} from './nas-daily-prices';
 import {readNasFinancialReports,readNasFinancialSummary} from './nas-financial-reports';
 import {financialMarketReports} from './official-financial-reports';
 import {dashboardMarketSeed} from './today-market-seed';
+import {OFFICIAL_INDUSTRIES} from './industry-classification';
+import {profiles} from './data/official-fundamentals-snapshot.json';
 import {indexBenchmark} from './today-market-summary';
 import {refreshPremarket} from './premarket-live';
 import {r2MinuteScreen} from './r2-intraday-reader';
@@ -65,6 +67,13 @@ async function smartScreenFinancials(market:'TWSE'|'TPEx',refresh:boolean){
  ));
  return {asOf:published.length?publication!.generatedAt.slice(0,10):null,market,records,generationId:published.length?publication!.generationId:null};
 }
+const screenIndustries=Object.fromEntries([
+ ...profiles['上市'].map(row=>['TWSE:'+row['公司代號'],row['產業別']]),
+ ...profiles['上櫃'].map(row=>['TPEx:'+row.SecuritiesCompanyCode,row.SecuritiesIndustryCode]),
+].flatMap(([key,code])=>{
+ const label=OFFICIAL_INDUSTRIES[String(code??'').trim().padStart(2,'0')];
+ return label?[[key,label]]:[];
+}));
 export async function smartScreenRead(screen:string,dates='',months='',window:5|21|60=21,fresh=false,cursor?:string,generation='',financialMarket=''){if(screen==='ma-cross-market')return readNasMaCrossMarket(fresh);if(screen==='ma-cross')return readNasMaCrossPage(cursor,generation,fresh);
  if(isIndexScreen(screen))return readIndexChart(screen,fresh&&screen.endsWith('-tape'));
  if(screen==='t86'){
@@ -88,4 +97,4 @@ export async function smartScreenRead(screen:string,dates='',months='',window:5|
   ?{date:dates,close:published.close,changePercent:Number.isFinite(published.change)&&published.close>published.change?100*published.change/(published.close-published.change):null}:null;
  const history=Array.isArray(report?.indexDaily?.TWSE)?report.indexDaily.TWSE:[];
  return {asOf:dates,benchmark:await indexBenchmark(dates,official,history)};
-},value=>!!value.benchmark);return screen==='financials'?smartScreenFinancials(financialMarket==='TPEx'?'TPEx':'TWSE',fresh):screen==='market'?readNasTodayMarket(fresh).then(market=>({snapshot:dashboardMarketSeed(market),index:market.index,asOf:market.dataDate})):screen==='daily'?readNasDailyTechnicals(fresh):screen==='minutes'?r2MinuteScreen(fresh,cursor,generation):screen==='history'?readR2ScreenHistory(window,fresh):screen==='technical'?smartScreenTechnical(dates):screen==='revenue-history'?smartScreenRevenue(months,financialMarket):smartScreenOverview();}
+},value=>!!value.benchmark);return screen==='financials'?smartScreenFinancials(financialMarket==='TPEx'?'TPEx':'TWSE',fresh):screen==='market'?readNasTodayMarket(fresh).then(market=>({snapshot:dashboardMarketSeed(market),index:market.index,asOf:market.dataDate})):screen==='daily'?readNasDailyTechnicals(fresh).then(result=>({...result,industries:screenIndustries})):screen==='minutes'?r2MinuteScreen(fresh,cursor,generation):screen==='history'?readR2ScreenHistory(window,fresh):screen==='technical'?smartScreenTechnical(dates):screen==='revenue-history'?smartScreenRevenue(months,financialMarket):smartScreenOverview();}

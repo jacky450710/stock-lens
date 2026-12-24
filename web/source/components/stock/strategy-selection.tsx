@@ -6,7 +6,9 @@ import type {DecisionAssessment,ScoreTarget} from '@/lib/decision-score-client';
 import {minuteFilterStatus,minutePeriods,scoreWithinRanges,useStrategyScan,type MinuteFrame,type MinutePeriod,type ScoreRange} from '@/lib/strategy-minute-screen';
 import {missingScoreNotice,scanMessage,suggestRelaxation} from '@/lib/screen-feedback';
 import {smartConditions,type Condition, type smartStockFacts} from '@/lib/smart-stock-screen';
-import type {TodaySnapshot} from '@/lib/today-dashboard-model';
+import type {TodayQuote,TodaySnapshot} from '@/lib/today-dashboard-model';
+import {passesResultQuoteFilters,resultStockKey,screenResultIndustry} from '@/lib/screen-result-filters';
+import {ScreenIndustryStrip,ScreenQuoteFilters,useScreenIndustry,useScreenResultFilters} from './screen-result-filters';
 import {normalize} from '@/lib/catalog';
 import {chineseStockName} from '@/lib/stock-display';
 import {formatPrice} from '@/lib/price-format';
@@ -146,7 +148,11 @@ const StrategyResult=memo(function StrategyResult({row,rank,assessment,quoteDate
   </div>}</div>
  </li>;
 });
-export function StrategySelection({loading=false,facts,snapshot,watch,onToggleWatch,onPick,benchmarkStatus}:{loading?:boolean;facts:Fact[];snapshot:TodaySnapshot|null;watch:string[];onToggleWatch?:(symbol:string)=>void;onPick:(symbol:string)=>void;benchmarkStatus?:string}){
+export function StrategySelection({loading=false,facts,snapshot,resultQuotes,industries,watch,onToggleWatch,onPick,benchmarkStatus}:{
+ loading?:boolean;facts:Fact[];snapshot:TodaySnapshot|null;resultQuotes:Map<string,TodayQuote>;industries:Record<string,string>;
+ watch:string[];onToggleWatch?:(symbol:string)=>void;onPick:(symbol:string)=>void;benchmarkStatus?:string;
+}){
+ const [resultFilters,dispatchResultFilter]=useScreenResultFilters();
  const [query,setQuery]=useState('');
  const [composing,setComposing]=useState(false);
  const listFilter=useRef<HTMLInputElement>(null);
@@ -210,22 +216,18 @@ export function StrategySelection({loading=false,facts,snapshot,watch,onToggleWa
  const committed=useRef<{key:string;rows:typeof matching}|null>(null);
  const updating=(pending||loading)&&!suspended;
  const retained=updating&&committed.current?.key===viewKey&&committed.current.rows.length?committed.current.rows:null;
- const displayed=retained??matching;
+ const baseRows=retained??matching;
  useEffect(()=>{
   if(!updating||(!retained&&matching.length>=10))committed.current={key:viewKey,rows:matching};
  },[updating,retained,matching,viewKey]);
+ const quotePasses=(row:Fact)=>passesResultQuoteFilters(resultQuotes.get(resultStockKey(row)),resultFilters);
+ const industryFor=(row:Fact)=>screenResultIndustry(row,industries);
+ const quickRows=baseRows.filter(({row})=>quotePasses(row));
+ const {groups,industry,rows:displayed}=useScreenIndustry(quickRows,resultFilters,
+  ({row})=>industryFor(row),dispatchResultFilter,loading||pending);
  const resultSymbols=useRef<string[]>([]);
  resultSymbols.current=displayed.map(({row})=>row.symbol);
  const conditions=overlays.filter(([key])=>activeOverlays.includes(key)).map(([,name])=>name).join('、');
- const sectors=useMemo(()=>{
-  const map=new Map<string,string>();
-  for(const sector of Array.isArray(snapshot?.sectors)?snapshot.sectors:[])
-   for(const member of Array.isArray(sector?.members)?sector.members:[]){
-    if(!member?.symbol)continue;
-    const key=member.market+':'+member.symbol;if(!map.has(key))map.set(key,sector.name);
-   }
-  return map;
- },[snapshot?.sectors]);
  const open=useCallback((symbol:string)=>openTechnicalStock(symbol,resultSymbols.current,'戰法選股',onPick),[onPick]);
  const waiting=loading||!generation||!marketReady||!strategyReady||!bandsReady||!overlaysReady||!frameReady||!periodsReady;
  const scoreNotice=missingScoreNotice(waiting,pending,missingScores);
@@ -248,15 +250,20 @@ export function StrategySelection({loading=false,facts,snapshot,watch,onToggleWa
  ];
  const rescue=(()=>{
   if(waiting||pending||displayed.length>=3||rules.length+downstream.length<2)return null;
-  if(!downstream.length)return suggestRelaxation(scope,rules,displayed.length);
+  const scoped=scope.filter(row=>quotePasses(row)&&(!industry||industryFor(row)===industry));
+  if(!downstream.length)return suggestRelaxation(scoped,rules,displayed.length);
   // Include excluded stocks only when cached evidence can verify the remaining filters.
-  const cached=scope.map(row=>{
+  const cached=scoped.map(row=>{
    const quote=quotes.get(row.market+':'+row.symbol);
    const target={symbol:row.symbol,market:row.market,quoteDate:quote?.date||row.metrics?.date,quotePrice:quote?.close};
    return {row,assessment:readScore(target),minute:minuteActive?readMinute(target):undefined};
   });
   return suggestRelaxation(cached,[...downstream,...rules.map(rule=>({...rule,test:(item:typeof cached[number])=>rule.test(item.row)}))],displayed.length);
  })();
+ const reset=()=>{
+  setQuery('');setMarket('all');setOrder('default');setStrategies([]);setBands([]);
+  setOverlays([]);setFrame(0);setPeriods([]);dispatchResultFilter({type:'reset'});
+ };
  return <section className="strategy-selection" aria-label="戰法選股">
   <header className="strategy-heading"><h2>戰法選股</h2></header>
   <div className="strategy-filters">
@@ -285,6 +292,8 @@ export function StrategySelection({loading=false,facts,snapshot,watch,onToggleWa
     {minutePeriods.map(period=><button type="button" key={period} aria-pressed={periods.includes(period)} onClick={()=>setPeriods(toggle(periods,period))}>MA{period}</button>)}
    </div></fieldset>}
   </div>
+  <ScreenQuoteFilters filters={resultFilters} dispatch={dispatchResultFilter}/>
+  <div className="smart-filter-actions"><button type="button" onClick={reset}>一鍵清除條件</button></div>
   <div className="screen-search strategy-list-filter">
    <label htmlFor="strategy-list-query">篩選本頁清單</label>
    <input ref={listFilter} id="strategy-list-query" placeholder="代號或名稱" autoComplete="off"
@@ -298,7 +307,7 @@ export function StrategySelection({loading=false,facts,snapshot,watch,onToggleWa
    {(strategies.includes('relativeStrength')||strategies.includes('short'))&&benchmarkStatus&&<p role="status">{benchmarkStatus}</p>}
    <p role="status">{!waiting&&!pending&&!displayed.length&&(missing||incomplete.length||unavailable.length||bands.length&&missingScores)
     ?'部分資料不足，無法確認結果'
-    :scanMessage(waiting,pending,suspended,scanned,candidates.length,matching.length,query)}{retained&&' · 完成後更新排序'}</p>
+    :scanMessage(waiting,pending,suspended,scanned,candidates.length,displayed.length,query)}{retained&&' · 完成後更新排序'}</p>
    {!waiting&&missing>0&&<small>有 {missing} 檔缺少戰法或籌碼資料</small>}
    {rescue&&<div className="smart-filter-actions"><span>依已讀資料，「{rescue.name}」{rescue.added?'單獨淘汰最多（'+rescue.added+' 檔）':'排除最多（'+rescue.excluded+' 檔），仍受其他條件限制'}，放寬後可確認 {rescue.total} 檔。</span><button onClick={rescue.remove}>放寬此條件</button></div>}
    {generation&&pending&&<button type="button" className="strategy-pause" aria-pressed={paused}
@@ -309,10 +318,12 @@ export function StrategySelection({loading=false,facts,snapshot,watch,onToggleWa
    {incomplete.length>0&&<details><summary>分 K 樣本不足 {incomplete.length} 檔</summary><p>{incomplete.map(row=>row.symbol+'（'+(row.minute?.samples??0)+' 根）').join('、')}</p></details>}
    {unavailable.length>0&&<details><summary>分 K 資料未取得 {unavailable.length} 檔</summary><p>{unavailable.map(row=>row.symbol).join('、')}</p></details>}
   </div>}
+  {(!waiting&&!pending||baseRows.length>0)&&<ScreenIndustryStrip groups={groups} total={quickRows.length}
+   industry={industry} dispatch={dispatchResultFilter}/>}
   <ol className="strategy-results">{displayed.map(({row,assessment,quoteDate},index)=>{
    const key=row.market+':'+row.symbol;
    return <StrategyResult key={key} row={row} rank={index+1} assessment={assessment??null}
-    quoteDate={quoteDate} industry={sectors.get(key)}
+    quoteDate={quoteDate} industry={industryFor(row)}
     selected={watch?.includes(row.symbol)===true} conditions={conditions} onOpen={open}
     onToggleWatch={onToggleWatch}/>;
   })}</ol>
