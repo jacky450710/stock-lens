@@ -12,6 +12,31 @@ export type HotRanking=typeof hotRankingTabs[number][0];
 export type HotHistory={symbol:string;market:MarketName;date:string;closes:number[];
  windowStart?:string;change20?:number;newHigh?:boolean;newLow?:boolean};
 export type HotHistoryPublication={kind:'hot-history-market';asOf:string;generationId:string;records:HotHistory[]};
+export const hotTrendBatchSize=6;
+export type HotTrendRow={market:MarketName;symbol:string;prices:number[];daily:HotHistory|null;industry:string|null};
+export function selectHotSparkline(quote:TodayQuote,cached?:number[],published?:HotTrendRow,series?:HotHistory){
+ const previous=officialQuoteChange(quote);
+ const base=quote.changeComparisonOnly?null:quote.previousClose??(positive(quote.close)&&previous!==null?quote.close-previous:null);
+ const minutes=[cached,published?.prices].find(values=>values&&values.length>=2&&values.every(positive));
+ if(minutes&&positive(base))return {values:minutes,base,kind:'intraday' as const,label:'當日走勢'};
+ const daily=[published?.daily,series].find(row=>row?.date===quote.date&&row.closes.length>=2&&
+  row.closes.at(-1)===quote.close&&row.closes.every(positive));
+ return daily?{values:daily.closes,base:daily.closes[0],kind:'daily' as const,
+  label:daily.closes.length===20?'近20日走勢':`近 ${daily.closes.length} 日走勢`}:null;
+}
+export function hotIndustryLabel(fine?:string|null,official?:string|null){
+ return fine?.trim()||official?.trim()||null;
+}
+export function hotTrendSymbols(value:string){
+ const keys=value.split(',');
+ if(keys.length>hotTrendBatchSize||new Set(keys).size!==keys.length||
+    keys.some(key=>!/^(TWSE|TPEx):[1-9]\d{3}$/.test(key)))return null;
+ return keys.map(key=>{
+  const [market,symbol]=key.split(':');
+  return {market:market as MarketName,symbol};
+ });
+}
+
 const finite=(value:unknown):value is number=>typeof value==='number'&&Number.isFinite(value);
 const positive=(value:unknown):value is number=>finite(value)&&value>0;
 

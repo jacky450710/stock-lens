@@ -123,7 +123,8 @@ test('market crossover pages and aggregate require a member and keep the existin
   return bytes?{size:bytes.length,body:new Response(bytes).body}:null;
  }};
  try{
-  for(const endpoint of [path,aggregate,hot]){
+  const trends='/api/today-dashboard?screen=hot-trends&date='+pub.targetTradeDate+'&symbols=TWSE%3A2330';
+  for(const endpoint of [path,aggregate,hot,trends]){
    const denied=await handle(f.req(endpoint));
    assert.equal(denied.status,401);
    assert.equal(denied.headers.get('Cache-Control'),'private, no-store');
@@ -148,6 +149,10 @@ test('market crossover pages and aggregate require a member and keep the existin
   const publication=await ranking.json();
   assert.equal(publication.kind,'hot-history-market');
   assert.equal(publication.records.find(item=>item.symbol==='2330').closes.length,20);
+  const preview=await handle(f.req(trends,testMember.tokenCookie));
+  assert.equal(preview.status,200,await preview.clone().text());
+  assert.equal(preview.headers.get('Cache-Control'),'private, no-store');
+  assert.equal((await preview.json()).records[0].industry,'半導體業');
   assert.equal(pages,2);
   assert.equal(cacheCalls,0);
   assert.deepEqual(await f.footprint(),footprint);

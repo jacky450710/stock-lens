@@ -56,3 +56,18 @@
  .hot-quote small {font-size:11px}
  .hot-trend small {letter-spacing:-.04em}
 }
+.hot-identity small {white-space:normal;overflow-wrap:anywhere}
+.hot-identity small span {overflow-wrap:anywhere}
+.hot-spark-loading {
+ width:100%;height:24px;display:grid;place-items:center;opacity:.72;
+}
+.hot-spark-loading::after {
+ content:"";width:88%;height:5px;border-radius:5px;
+ background:linear-gradient(90deg,var(--mm-border),var(--mm-secondary),var(--mm-border));
+ background-size:200% 100%;animation:hot-spark-load 1.3s linear infinite;
+}
+.hot-spark-missing {color:var(--mm-secondary);font-size:10px;white-space:nowrap}
+@keyframes hot-spark-load {to{background-position:-200% 0}}
+@media (prefers-reduced-motion:reduce) {
+ .hot-spark-loading::after {animation:none}
+}

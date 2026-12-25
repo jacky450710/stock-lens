@@ -208,6 +208,14 @@ async function dailyScreenMarket<T>(screen:DailyScreen,
 export const readNasMaCrossMarket=(refresh=false)=>dailyScreenMarket('ma-cross',maCrossShardRecords,refresh);
 export const readNasHotHistoryMarket=(refresh=false)=>dailyScreenMarket('hot-history',hotHistoryShard,refresh);
 
+export async function readNasHotHistoryStock(symbol:string,market:Market,date:string){
+ const release=await dailyRelease();
+ if(!release||release.targetTradeDate<date)return null;
+ const prefix=symbol.slice(0,2),shard=await readDocument(release,`daily/${market}/${prefix}.json`);
+ if(shard?.documentType!=='daily-price-shard'||shard.market!==market||shard.prefix!==prefix||shard.unit!=='shares')return null;
+ return summarizeHotHistory(shard.stocks?.[symbol]?.bars,symbol,market,date);
+}
+
 function numeric(value:unknown){
  const number=typeof value==='string'&&value.trim()?Number(value):value;
  return typeof number==='number'&&Number.isFinite(number)?number:null;

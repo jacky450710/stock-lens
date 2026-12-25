@@ -1,16 +1,16 @@
-import {readNasHotHistoryMarket,readNasHotHistoryPage,readNasMaCrossMarket,readNasMaCrossPage} from './nas-daily-prices';
+import {readNasHotHistoryMarket,readNasHotHistoryPage,readNasHotHistoryStock,readNasMaCrossMarket,readNasMaCrossPage} from './nas-daily-prices';
 import {freshTwseCorrections} from './official-institutional-page';
 import {isIndexScreen} from './index-tape';
 import {readIndexChart} from './index-chart-source';
 import {readMarketChips} from './nas-daily-prices';
-import {readNasFinancialReports,readNasFinancialSummary} from './nas-financial-reports';
+import {readNasFinancialReports,readNasFinancialSummary,readNasFinancialStock} from './nas-financial-reports';
 import {financialMarketReports} from './official-financial-reports';
 import {dashboardMarketSeed} from './today-market-seed';
 import {OFFICIAL_INDUSTRIES} from './industry-classification';
 import {profiles} from './data/official-fundamentals-snapshot.json';
 import {indexBenchmark} from './today-market-summary';
 import {refreshPremarket} from './premarket-live';
-import {r2MinuteScreen} from './r2-intraday-reader';
+import {r2MinuteScreen,r2PublishedIntraday} from './r2-intraday-reader';
 import {readR2ScreenHistory} from './r2-screen-history';
 import {parseOfficialCsv,officialValuationTable} from './official-market-fundamentals';
 import {officialPublicRead} from './official-public-read';
@@ -20,6 +20,7 @@ import {readNasTodayMarket,readNasPremarket,readNasDailyTechnicals} from './nas-
 import {disclosureDate} from './fundamental-normalization';
 import {latestCompletedDate,validDate} from './data-integrity';
 import {batchMemo,dashboardMemo,readBatchJson,wholeMarketDay,screenError} from './screen-market-source';
+import {hotTrendSymbols,type HotTrendRow} from './hot-stock-ranking';
 import type {ScreenMetric} from './smart-stock-screen';
 const number=(v:any)=>v==null||String(v).trim()===''||/^--+$/.test(String(v))?null:Number.isFinite(Number(String(v).replace(/,/g,'')))?Number(String(v).replace(/,/g,'')):null;
 const iso=(v:any)=>validDate(String(v))?String(v):disclosureDate(v)||undefined;
@@ -74,7 +75,25 @@ const screenIndustries=Object.fromEntries([
  const label=OFFICIAL_INDUSTRIES[String(code??'').trim().padStart(2,'0')];
  return label?[[key,label]]:[];
 }));
-export async function smartScreenRead(screen:string,dates='',months='',window:5|21|60=21,fresh=false,cursor?:string,generation='',financialMarket=''){if(screen==='hot-history-market')return readNasHotHistoryMarket(fresh);if(screen==='hot-history')return readNasHotHistoryPage(cursor,generation,fresh);if(screen==='ma-cross-market')return readNasMaCrossMarket(fresh);if(screen==='ma-cross')return readNasMaCrossPage(cursor,generation,fresh);
+async function readHotStockTrends(symbols:string,date:string){
+ const items=hotTrendSymbols(symbols);
+ if(!items||!validDate(date))throw Error('MARKET_READER_REQUEST_INVALID');
+ const records=await Promise.all(items.map(async ({market,symbol}):Promise<HotTrendRow>=>{
+  const retainedIndustry=screenIndustries[market+':'+symbol];
+  const [minutes,daily,company]=await Promise.all([
+   r2PublishedIntraday(symbol,market,15,false,date).catch(()=>null),
+   readNasHotHistoryStock(symbol,market,date).catch(()=>null),
+   retainedIndustry?null:readNasFinancialStock(symbol,market,false,0).catch(()=>null),
+  ]);
+  const prices=minutes?.dataDate===date?minutes.bars
+   .filter((bar:{tradeDate:string;provisional:boolean})=>bar.tradeDate===date&&!bar.provisional)
+   .map((bar:{close:number})=>bar.close):[];
+  const code=company?.companyProfile?.industryCode?.trim().padStart(2,'0')||'';
+  return {market,symbol,prices,daily,industry:retainedIndustry||OFFICIAL_INDUSTRIES[code]||null};
+ }));
+ return {kind:'hot-trends',asOf:date,records};
+}
+export async function smartScreenRead(screen:string,dates='',months='',window:5|21|60=21,fresh=false,cursor?:string,generation='',financialMarket='',symbols=''){if(screen==='hot-trends')return readHotStockTrends(symbols,dates);if(screen==='hot-history-market')return readNasHotHistoryMarket(fresh);if(screen==='hot-history')return readNasHotHistoryPage(cursor,generation,fresh);if(screen==='ma-cross-market')return readNasMaCrossMarket(fresh);if(screen==='ma-cross')return readNasMaCrossPage(cursor,generation,fresh);
  if(isIndexScreen(screen))return readIndexChart(screen,fresh&&screen.endsWith('-tape'));
  if(screen==='t86'){
   const rows=await freshTwseCorrections(dates);

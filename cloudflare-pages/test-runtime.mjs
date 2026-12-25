@@ -158,6 +158,41 @@ await test('hot ranks share one verified history response and cache without indi
   }
  }finally{globalThis.fetch=savedFetch;globalThis.caches=savedCaches;}
 });
+await test('hot stock previews read a bounded set and preserve official OTC classification',async()=>{
+ const saved=globalThis.fetch;
+ const {objects,targetTradeDate}=maCrossPublication();
+ const reads=[];
+ objects.set('minutes/TWSE/23.json',Buffer.from(JSON.stringify({market:'TWSE',prefix:'23',targetTradeDate,stocks:[
+  {symbol:'2330',market:'TWSE',bars15:[['09:00',102],['09:15',103]].map(([time,close])=>({
+   startTime:targetTradeDate+'T'+time+':00+08:00',open:close,high:close,low:close,close,volume:1000,
+  }))},
+ ]})));
+ globalThis.fetch=async input=>{
+  const url=new URL(String(input));
+  assert(url.hostname.endsWith('.r2.cloudflarestorage.com'));
+  const path=url.pathname.replace('/stock-lens-private/',''),bytes=objects.get(path);
+  reads.push(path);
+  return bytes?new Response(bytes,{headers:{'Content-Length':String(bytes.length)}}):new Response(null,{status:404});
+ };
+ const env={...bindings,R2_ACCESS_KEY_ID:'fixture-access',R2_SECRET_ACCESS_KEY:'fixture-not-real-secret'};
+ try{
+  const base='/api/today-dashboard?screen=hot-trends&date='+targetTradeDate+'&symbols=';
+  const response=await handle(base+'TPEx:6263,TWSE:2330,TWSE:2430',env);
+  assert.equal(response.status,200,await response.clone().text());
+  const result=await response.json();
+  assert.equal(result.asOf,targetTradeDate);
+  assert.equal(result.records[0].industry,'通信網路業');
+  assert.deepEqual(result.records[1].prices,[102,103]);
+  assert.equal(result.records[1].daily.closes.length,20);
+  assert.deepEqual(result.records[2].prices,[]);
+  assert.equal(result.records[2].daily.closes.length,20);
+  const calls=reads.length;
+  for(const query of ['TWSE:2330,TWSE:2330','TPEx:../../','TWSE:2330&refresh=1','TWSE:2330,TWSE:2331,TWSE:2332,TWSE:2333,TWSE:2334,TWSE:2335,TWSE:2336']){
+   assert.equal((await handle(base+query,env)).status,400);
+  }
+  assert.equal(reads.length,calls);
+ }finally{globalThis.fetch=saved;}
+});
 await test('Source exposes only the public mode',async()=>{
  const r=await handle('/api/mode');
  assert.equal(r.headers.get('X-Edge-Cache'),'BYPASS');

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {loadTS} from './load-ts.mjs';
 
-const {hotQuoteLimit,rankHotStocks,summarizeHotHistory,sparklineSegments}=await loadTS('lib/hot-stock-ranking.ts');
+const {hotIndustryLabel,selectHotSparkline,hotQuoteLimit,rankHotStocks,summarizeHotHistory,sparklineSegments}=await loadTS('lib/hot-stock-ranking.ts');
 const dates=Array.from({length:21},(_,i)=>new Date(Date.UTC(2026,10,12+i)).toISOString().slice(0,10));
 const date=dates.at(-1);
 const quote=(symbol,values={})=>({symbol,name:'樣本 '+symbol,market:'TWSE',date,close:100,pct:0,shares:1000,turnover:2000,previousClose:100,...values});
@@ -70,4 +70,44 @@ test('sparkline changes color precisely at its reference',()=>{
  assert.deepEqual(result.lines.map(line=>line.above),[false,true]);
  assert.deepEqual(result.lines[0].b,result.lines[1].a);
  assert.equal(result.lines[0].b.y,result.reference);
+});
+
+
+test('sparkline prefers observed same-day minutes with yesterday close, then matching R2 daily prices',()=>{
+ const q=quote('1101',{close:102,previousClose:100});
+ const series=summarizeHotHistory(candles(102),'1101','TWSE',date);
+ const result={market:'TWSE',symbol:'1101',prices:[99,103],daily:series};
+ assert.deepEqual(selectHotSparkline(q,undefined,result),{values:[99,103],base:100,kind:'intraday',label:'當日走勢'});
+ assert.deepEqual(selectHotSparkline(q,[98,102],result).values,[98,102]);
+ assert.equal(selectHotSparkline(q,[],{...result,prices:[100]}).kind,'daily');
+ assert.equal(selectHotSparkline({...q,changeComparisonOnly:true},[],result).kind,'daily');
+ assert.equal(selectHotSparkline(q,[],{...result,prices:[],daily:{...series,date:'2026-11-11'}}),null);
+ assert.equal(selectHotSparkline({...q,close:103},[],{...result,prices:[]}),null);
+});
+
+test('industry prefers a fine group, falls back to a verified official label, or stays empty',()=>{
+ assert.equal(hotIndustryLabel('資訊安全','資訊服務業'),'資訊安全');
+ assert.equal(hotIndustryLabel(undefined,'資訊服務業'),'資訊服務業');
+ assert.equal(hotIndustryLabel(' ',null),null);
+});
+
+test('visible stocks load in batches without duplicate requests on a tab switch',async()=>{
+ const {loadHotTrends,cachedHotTrends}=await loadTS('lib/hot-stock-trend-client.ts');
+ const keys=Array.from({length:9},(_,i)=>'TWSE:'+(1101+i));
+ const requested=[];
+ const fetcher=async input=>{
+  const batch=new URL(input,'https://fixture.test').searchParams.get('symbols').split(',');
+  requested.push(batch);
+  return Response.json({kind:'hot-trends',asOf:date,records:batch.map(id=>({
+   symbol:id.split(':')[1],market:'TWSE',daily:null,prices:[],industry:'測試分類',
+  }))});
+ };
+ let count=0;
+ await loadHotTrends('g1',date,keys,rows=>{count=rows.size;},()=>true,fetcher);
+ assert.deepEqual(requested.map(batch=>batch.length),[6,3]);
+ assert.equal(count,9);
+ await loadHotTrends('g1',date,[...keys.slice().reverse(),'TWSE:2410'],()=>{},()=>true,fetcher);
+ assert.deepEqual(requested[2],['TWSE:2410']);
+ assert.equal(cachedHotTrends('g1',date).size,10);
+ assert.equal(cachedHotTrends('g2',date).size,0);
 });

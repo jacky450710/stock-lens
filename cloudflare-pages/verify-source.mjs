@@ -42,6 +42,39 @@ try{
   return {date:history.asOf,generation:history.generationId,shards:history.totalShards,
    stocks:history.records.length,bytes:Buffer.byteLength(response.text),cached:'HIT'};
  });
+ await check('hot-stock ranking sparkline and industry coverage',async()=>{
+  const [root,published]=await Promise.all([read('/api/today-dashboard?roots=1'),read('/api/today-dashboard?screen=daily')]);
+  if(root.status!==200||published.status!==200)throw Error('HOT_TRENDS_MARKET_UNAVAILABLE');
+  const {snapshot}=JSON.parse(root.text),date=snapshot.quoteDate||snapshot.date;
+  const official=JSON.parse(published.text).industries??{},fine=new Set();
+  const key=row=>row.market+':'+row.symbol;
+  for(const sector of snapshot.sectorRanking??snapshot.sectors??[])for(const member of sector.members)fine.add(key(member));
+  const eligible=snapshot.quotes.filter(q=>q.date===date&&/^[1-9]\d{3}$/.test(q.symbol)&&q.close>0&&q.shares>0);
+  const top=eligible.filter(q=>Number.isFinite(q.pct)).sort((a,b)=>b.pct-a.pct||a.symbol.localeCompare(b.symbol)).slice(0,30);
+  if(!top.length)throw Error('HOT_TRENDS_QUOTES_EMPTY');
+  const specific=['TPEx:6697','TPEx:7767','TPEx:7714','TPEx:6263','TPEx:6910','TWSE:5203'];
+  const keys=[...new Set([...top.map(key),...specific])],records=new Map();
+  for(let i=0;i<keys.length;i+=6){
+   const query=new URLSearchParams({screen:'hot-trends',date,symbols:keys.slice(i,i+6).sort().join(',')});
+   const response=await read('/api/today-dashboard?'+query);
+   if(response.status!==200)throw Error('HOT_TRENDS_HTTP_'+response.status);
+   const data=JSON.parse(response.text);
+   if(data.kind!=='hot-trends'||data.asOf!==date)throw Error('HOT_TRENDS_DATE');
+   for(const item of data.records)records.set(key(item),item);
+  }
+  let intraday=0,daily=0,classifiedTop=0;
+  for(const quote of top){
+   const item=records.get(key(quote)),prior=quote.previousClose??(Number.isFinite(quote.change)?quote.close-quote.change:null);
+   if(item?.prices?.length>=2&&prior>0&&!quote.changeComparisonOnly)intraday++;
+   else if(item?.daily?.date===date&&item.daily.closes.length>=2&&item.daily.closes.at(-1)===quote.close)daily++;
+   if(fine.has(key(quote))||item?.industry)classifiedTop++;
+  }
+  if(!intraday&&!daily)throw Error('HOT_TRENDS_EMPTY');
+  return {date,scope:'strong ranking first page, cold browser',top:top.length,intraday,daily,
+   missing:top.length-intraday-daily,classifiedTop,
+   eligible:eligible.length,classified:eligible.filter(q=>fine.has(key(q))||official[key(q)]||records.get(key(q))?.industry).length,
+   samples:Object.fromEntries(specific.map(id=>[id,records.get(id)?.industry??null]))};
+ });
  await check('public API Edge Cache and end-to-end response time',async()=>{
   const snapshot=async path=>{
    const start=performance.now();

@@ -1,4 +1,5 @@
 import {MA_CROSS_PAGE_SIZE} from './screen-ma-cross';
+import {hotTrendSymbols} from './hot-stock-ranking';
 import {isNewsScreen} from './nas-institutional-reader';
 import {isIndexScreen} from './index-tape';
 import {validDate,latestCompletedDate} from './data-integrity';
@@ -11,6 +12,14 @@ export function analyticsReaderOptions(resource:string,params:URLSearchParams):R
   return {screen:'gooaye',gooayeSymbol:symbol};
  }
  const screen=params.get('screen');
+ if(resource==='dashboard'&&screen==='hot-trends'){
+  const date=params.get('date')||'',symbols=params.get('symbols')||'',keys=[...params.keys()];
+  if(keys.some(key=>!['screen','date','symbols','resource'].includes(key))||new Set(keys).size!==keys.length||
+     (params.has('resource')&&params.get('resource')!==resource)||!validDate(date)||date>latestCompletedDate()||!hotTrendSymbols(symbols)){
+   throw Error('MARKET_READER_REQUEST_INVALID');
+  }
+  return {screen,date,symbols};
+ }
  if(resource==='dashboard'&&(screen==='ma-cross-market'||screen==='hot-history-market')){
   const keys=[...params.keys()],refresh=params.get('refresh');
   if(keys.some(key=>!['screen','refresh','resource'].includes(key))||new Set(keys).size!==keys.length||

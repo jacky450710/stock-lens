@@ -66,7 +66,7 @@ async function shardDocument(entry:any,index:any,fresh=false){
  for(const path of paths)try{const shard=await document(path,fresh,{...entry,generationId:index?.generationId});if(!shard)continue;if(shard.market&&shard.market!==entry.market||shard.prefix&&String(shard.prefix)!==entry.prefix||index?.generationId&&shard.generationId&&index.generationId!==shard.generationId)throw Error('R2_MINUTES_SHARD_IDENTITY_MISMATCH');return {shard,path};}catch(e){failure=e;if((e as any)?.httpStatus!==404)throw e;}
  throw failure||Error('R2_MINUTE_SHARD_NOT_FOUND');
 }
-export async function r2PublishedIntraday(symbol:string,market:string,interval:15|60,fresh=false){
+export async function r2PublishedIntraday(symbol:string,market:string,interval:15|60,fresh=false,tradeDate?:string){
  const m=market==='上櫃'||market==='TPEx'?'TPEx':'TWSE',prefix=symbol.slice(0,2);
  const directPath=`minutes/${m}/${prefix}.json`;
  function readStock(shard:any,path:string,index?:any){
@@ -87,7 +87,7 @@ export async function r2PublishedIntraday(symbol:string,market:string,interval:1
    }
   }
   const value=normalize(stock,m,symbol);
-  return value?{...(interval===60?aggregatePublished15To60(value):value),...meta}:null;
+  return value&&(!tradeDate||value.dataDate===tradeDate)?{...(interval===60?aggregatePublished15To60(value):value),...meta}:null;
  }
  try{
   const shard=await document(directPath,fresh);

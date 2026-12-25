@@ -209,6 +209,7 @@
     "lib/institutional-refresh-state.ts",
     "lib/institutional-resonance.ts",
     "lib/hot-stock-ranking.ts",
+    "lib/hot-stock-trend-client.ts",
     "lib/institutional-screener.ts",
     "lib/institutional-source.ts",
     "lib/institutional-tpex-history.ts",

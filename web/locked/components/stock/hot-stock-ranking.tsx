@@ -1,18 +1,18 @@
 'use client';
 
-import {useEffect,useMemo,useState} from 'react';
+import {useEffect,useMemo,useRef,useState} from 'react';
 import {readApiJson} from '@/lib/client-api-error';
-import {classificationSnapshot} from '@/lib/classification-snapshot';
+import {cachedHotTrends,loadHotTrends} from '@/lib/hot-stock-trend-client';
 import {formatPrice} from '@/lib/price-format';
 import {selectStockPool} from '@/lib/market-session';
 import {cachedIntradayForDay} from '@/lib/intraday-client-cache';
 import {resultStockKey} from '@/lib/screen-result-filters';
 import {withRequestTimeout} from '@/lib/request-timeout';
 import {
- hotRankingTabs,officialQuoteChange,rankHotStocks,sparklineSegments,
- type HotHistory,type HotHistoryPublication,type HotRanking,
+ hotIndustryLabel,hotRankingTabs,officialQuoteChange,rankHotStocks,selectHotSparkline,sparklineSegments,
+ type HotHistory,type HotHistoryPublication,type HotRanking,type HotTrendRow,
 } from '@/lib/hot-stock-ranking';
-import type {TodayQuote,TodaySnapshot} from '@/lib/today-dashboard-model';
+import type {TodaySnapshot} from '@/lib/today-dashboard-model';
 import {useScrollStrip} from './use-scroll-strip';
 import './hot-stock-ranking.css';
 
@@ -21,13 +21,13 @@ const emptyHistory=new Map<string,HotHistory>();
 let retained:{key:string;rows:Map<string,HotHistory>}|undefined;
 let pending:{key:string;task:Promise<Map<string,HotHistory>>}|undefined;
 
-function hotHistory(key:string,date:string,generation:string){
+function hotHistory(key:string,date:string){
  if(retained?.key===key)return Promise.resolve(retained.rows);
  if(pending?.key===key)return pending.task;
  const task=withRequestTimeout(35_000,signal=>fetch('/api/today-dashboard?screen=hot-history-market',{signal}).then(readApiJson))
   .then((value:HotHistoryPublication)=>{
    if(value?.kind!=='hot-history-market'||value.asOf!==date||!value.generationId||
-      generation!=='market-only'&&value.generationId!==generation||!Array.isArray(value.records)||!value.records.length){
+      !Array.isArray(value.records)||!value.records.length){
     throw Error('HOT_HISTORY_PUBLICATION_MISMATCH');
    }
    const rows=new Map(value.records.filter(row=>row?.date===date&&Array.isArray(row.closes)).map(row=>[resultStockKey(row),row]));
@@ -55,20 +55,14 @@ function Sparkline({values,base,label}:{values:number[];base:number;label:string
  </>;
 }
 
-function HotSparkline({quote,prices,series}:{quote:TodayQuote;prices?:number[];series?:HotHistory}){
- const delta=officialQuoteChange(quote);
- const base=quote.changeComparisonOnly?null:quote.previousClose??(quote.close!=null&&delta!==null?quote.close-delta:null);
- if(prices&&prices.length>=2)return <Sparkline values={prices} base={base&&base>0?base:prices[0]} label="當日走勢"/>;
- if(series&&series.closes.length>=2)return <Sparkline values={series.closes} base={series.closes[0]}
-  label={series.closes.length===20?'近20日走勢':`近 ${series.closes.length} 日走勢`}/>;
- return <span aria-label="走勢暫無資料">—</span>;
-}
-
 export function HotStockRanking({snapshot,loading,query,onPick}:{
  snapshot:TodaySnapshot|null;loading:boolean;query:string;onPick:(symbol:string)=>void;
 }){
  const [ranking,setRanking]=useState<HotRanking>('strong');
  const [showAll,setShowAll]=useState(false);
+ const [visible,setVisible]=useState(new Set<string>());
+ const listRef=useRef<HTMLOListElement>(null);
+ const [trends,setTrends]=useState<{date:string;key:string;rows:Map<string,HotTrendRow>;settled?:string}>();
  const [retry,setRetry]=useState(0);
  const [history,setHistory]=useState<{key:string;rows:Map<string,HotHistory>|null}>();
  const [minutes,setMinutes]=useState<{date:string;rows:Map<string,number[]>}>();
@@ -76,15 +70,16 @@ export function HotStockRanking({snapshot,loading,query,onPick}:{
  const date=snapshot?.quoteDate||snapshot?.date||'';
  const generation=snapshot?.generationId||'';
  const key=generation+':'+date;
+ const monthly=ranking==='monthHigh'||ranking==='monthLow';
  useEffect(()=>{
-  if(!date||!generation)return;
+  if(!date||!generation||!monthly)return;
   let active=true;
-  void hotHistory(key,date,generation).then(
+  void hotHistory(key,date).then(
    rows=>{if(active)setHistory({key,rows});},
    ()=>{if(active)setHistory({key,rows:null});},
   );
   return()=>{active=false;};
- },[date,generation,key,retry]);
+ },[date,generation,key,monthly,retry]);
  useEffect(()=>{
   if(!date)return;
   let active=true;
@@ -93,9 +88,40 @@ export function HotStockRanking({snapshot,loading,query,onPick}:{
  },[date]);
  const daily=history?.key===key?history.rows:retained?.key===key?retained.rows:undefined;
  const intraday=minutes?.date===date?minutes.rows:undefined;
- const monthly=ranking==='monthHigh'||ranking==='monthLow';
  const rankRows=useMemo(()=>rankHotStocks(snapshot,ranking,daily??emptyHistory,query),[snapshot,ranking,daily,query]);
  const rows=rankRows.slice(0,showAll?undefined:initialLimit);
+ const rowKeys=rows.map(row=>resultStockKey(row.quote)).join(',');
+ useEffect(()=>{
+  const targets=listRef.current?.querySelectorAll<HTMLElement>('[data-hot-stock]');
+  if(!showAll||!targets||typeof IntersectionObserver!=='function')return;
+  const observer=new IntersectionObserver(entries=>{
+   const keys=entries.filter(entry=>entry.isIntersecting).flatMap(entry=>{
+    const id=(entry.target as HTMLElement).dataset.hotStock;return id?[id]:[];
+   });
+   if(keys.length)setVisible(previous=>{
+    if(keys.every(id=>previous.has(id)))return previous;
+    return new Set([...previous,...keys]);
+   });
+  },{rootMargin:'200px'});
+  targets.forEach(node=>observer.observe(node));
+  return()=>observer.disconnect();
+ },[rowKeys,showAll]);
+ const requested=rows.flatMap((row,index)=>{
+  const id=resultStockKey(row.quote);
+  return index<initialLimit||visible.has(id)?[id]:[];
+ }).join(',');
+ useEffect(()=>{
+  if(!date||!generation||!requested)return;
+  let active=true;
+  setTrends({date,key,rows:cachedHotTrends(generation,date)});
+  void loadHotTrends(generation,date,requested.split(','),
+   rows=>setTrends({date,key,rows}),()=>active).finally(()=>{
+    if(active)setTrends({date,key,rows:cachedHotTrends(generation,date),settled:requested});
+   });
+  return()=>{active=false;};
+ },[date,generation,key,requested]);
+ const resolved=trends?.key===key?trends.rows:undefined;
+ const trendReady=trends?.key===key&&trends.settled===requested;
  const industries=useMemo(()=>{
   const map=new Map<string,string>();
   for(const sector of snapshot?.sectorRanking??snapshot?.sectors??[]){
@@ -106,8 +132,12 @@ export function HotStockRanking({snapshot,loading,query,onPick}:{
   }
   return map;
  },[snapshot?.sectorRanking,snapshot?.sectors]);
- const hasIntraday=rows.some(row=>intraday?.has(resultStockKey(row.quote)));
- const hasDaily=rows.some(row=>row.series&&row.series.closes.length>=2&&!intraday?.has(resultStockKey(row.quote)));
+ const chartRows=rows.map(row=>{
+  const id=resultStockKey(row.quote),publication=resolved?.get(id);
+  return {...row,id,publication,chart:selectHotSparkline(row.quote,intraday?.get(id),publication,row.series)};
+ });
+ const hasIntraday=chartRows.some(row=>row.chart?.kind==='intraday');
+ const hasDaily=chartRows.some(row=>row.chart?.kind==='daily');
  const noCalendar=monthly&&snapshot!==null&&!snapshot.calendarByMarket&&snapshot.calendar.length<21&&snapshot.shardCount===0;
  const notice=!snapshot&&loading?'正在讀取收盤行情…':!snapshot?'收盤行情暫未取得。':
   monthly&&(daily===undefined||noCalendar&&loading)?'正在讀取日 K 分片…':
@@ -121,18 +151,18 @@ export function HotStockRanking({snapshot,loading,query,onPick}:{
   </header>
   <div className="hot-tabs" ref={strip} role="group" aria-label="熱股排行分類">
    {hotRankingTabs.map(([id,label])=><button key={id} type="button" aria-pressed={ranking===id}
-    onClick={()=>{setRanking(id);setShowAll(false);}}>{label}</button>)}
+    onClick={()=>{setRanking(id);setShowAll(false);setVisible(new Set());}}>{label}</button>)}
   </div>
   {notice&&<p className="hot-note" role="status">{notice}</p>}
-  {daily===null&&<button type="button" className="hot-more" onClick={()=>{setHistory(undefined);setRetry(n=>n+1);}}>重讀日 K</button>}
-  {!!rows.length&&<ol className="hot-rows">{rows.map(({quote,limit,series,change20},index)=>{
-   const {symbol,name,close,pct}=quote,id=resultStockKey(quote),delta=officialQuoteChange(quote);
-   const industry=industries.get(id)||classificationSnapshot.bySymbol[symbol]?.officialSector;
-   return <li key={id}><button className="hot-row" type="button" onClick={()=>{
+  {monthly&&daily===null&&<button type="button" className="hot-more" onClick={()=>{setHistory(undefined);setRetry(n=>n+1);}}>重讀日 K</button>}
+  {!!rows.length&&<ol ref={listRef} className="hot-rows">{chartRows.map(({quote,id,limit,chart,publication,change20},index)=>{
+   const {symbol,name,close,pct}=quote,delta=officialQuoteChange(quote);
+   const industry=hotIndustryLabel(industries.get(id),publication?.industry);
+   return <li key={id} data-hot-stock={id}><button className="hot-row" type="button" onClick={()=>{
     selectStockPool(rankRows.map(row=>row.quote.symbol),'熱股排行');onPick(symbol);
    }}>
     <span className="hot-rank">{index+1}</span>
-    <span className="hot-identity"><strong>{name}</strong><small>{symbol}{industry&&' · '+industry}</small></span>
+    <span className="hot-identity"><strong>{name}</strong><small title={industry||undefined}>{symbol}{industry&&<> · <span>{industry}</span></>}</small></span>
     <span className="hot-quote" data-tone={tone(pct??delta)}>
      <strong data-limit={limit??undefined}>{formatPrice(close,symbol)}</strong>
      <small>{delta===null?'—':(delta>0?'▲':delta<0?'▼':'')+number(Math.abs(delta),2)} · {percent(pct)}</small>
@@ -140,7 +170,9 @@ export function HotStockRanking({snapshot,loading,query,onPick}:{
      {ranking==='turnover'&&<small className="hot-metric">{number(quote.turnover!/1e8,2)} 億</small>}
      {monthly&&<small className="hot-metric" data-tone={tone(change20)}>近20日 {percent(change20)}</small>}
     </span>
-    <span className="hot-trend"><HotSparkline quote={quote} prices={intraday?.get(id)} series={series}/></span>
+    <span className="hot-trend">{chart?<Sparkline {...chart}/>:
+     !trendReady||index>=initialLimit&&!visible.has(id)?<span className="hot-spark-loading" aria-label="走勢載入中"/>:
+      <span className="hot-spark-missing">暫無走勢</span>}</span>
    </button></li>;
   })}</ol>}
   {rankRows.length>initialLimit&&<button className="hot-more" type="button" onClick={()=>setShowAll(value=>!value)}>
