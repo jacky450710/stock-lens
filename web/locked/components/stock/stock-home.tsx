@@ -618,6 +618,7 @@ function StockWorkspace({memberNavigation,activeView,setActiveView,chooseMarketT
    const date=[confirmed?.tradeDate,publishedRow?.date,historySourceDate].filter(Boolean).sort().at(-1)||'';
    const movement=marketMovement(confirmed,!!confirmed&&confirmed.hasTrade!==false&&confirmed.tradeDate===date);
    const quoteCurrent=confirmed?.tradeDate===date&&!movement.issues.length;
+   const publishedClosing=publishedRow&&publishedRow.date===date&&!publishedRow.changeComparisonOnly?publishedRow:null;
    const market=resolved.market==='上櫃'?'TPEx':'TWSE';
    const revenue=financialData?.symbol===selectedId&&financialData.revenueHistory.length?financialData.revenueHistory:
     resolved.resolvedRevenueData?.validation?.valid===true?resolved.resolvedRevenueData.value?.rows:undefined;
@@ -625,8 +626,8 @@ function StockWorkspace({memberNavigation,activeView,setActiveView,chooseMarketT
     bars:resolved.bars.filter((bar:{provider?:string})=>bar.provider==='nas-r2').slice(-65),
     historyVerified:resolved.resolvedPriceSeries?.validation?.valid===true,
     calendar:nasAnalytics.snapshot?.calendarByMarket?.[market],
-    changePercent:quoteCurrent?movement.percent:publishedRow?.date===date&&!publishedRow.changeComparisonOnly?publishedRow.pct:null,
-    previousClose:quoteCurrent?confirmed.previous:publishedRow?.date===date&&!publishedRow.changeComparisonOnly?publishedRow.previousClose:null,
+    changePercent:quoteCurrent?movement.percent:publishedClosing?.pct??null,
+    previousClose:quoteCurrent?confirmed.previous:publishedClosing?.previousClose??null,
     institution:resolved.resolvedInstitutionalData?.value,margin:resolved.marginEstimate,marginGeneration:resolved.marginGeneration,
     marginChanges:resolved.chipDetail?.margin,tdcc:tdcc.history,intraday:[intraday15,intraday],revenue}}/>;
   })()}
