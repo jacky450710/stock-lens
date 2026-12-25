@@ -1,130 +1,205 @@
 import type {Bar} from './analysis';
 import {validDailyBar} from './canonical-daily';
 import {validDate} from './data-integrity';
+import {assertIntradayPublication,type HourBar} from './intraday-candles';
+import {tdccValue,type TdccWeek} from './tdcc-holdings';
+import {isoWeek} from './timeframes';
 import {recentVolume} from './volume-comparison';
-import {aggregateBars,isoWeek} from './timeframes';
-import type {StockMarginEstimate} from './nas-institutional-reader';
 
-export type Direction = 'bull' | 'bear';
-type Category = 'chips' | 'price';
-export type BullBearCondition = {id:string;category:Category;side:Direction;label:string;detail:string};
-type Flow = {date:string;symbol?:string;id?:string;market?:string;foreign:number;trust:number;dealer:number;total:number;unit:string};
-type DailyBar = Bar & {provisional?:boolean;hasTrade?:boolean;stale?:boolean;symbol?:string;market?:string};
-type BullBearInput = {
- symbol:string;market:string;date:string;bars:DailyBar[];historyVerified:boolean;changePercent?:number|null;
+export type Direction='bull'|'bear';
+type Category='chips'|'price'|'fundamentals';
+export type BullBearCondition={id:string;category:Category;side:Direction;label:string;detail:string};
+export const BULL_BEAR_CHECKS={chips:12,price:12,fundamentals:3};
+type Flow={date:string;symbol?:string;id?:string;market?:string;foreign?:number|null;trust?:number|null;unit:string};
+type DailyBar=Bar&{provisional?:boolean;hasTrade?:boolean;stale?:boolean;symbol?:string;market?:string};
+type Revenue={month:string;revenue:number|null;yoy?:number|null;verified?:boolean};
+type Changes={date:string;financeChange?:number|null;shortChange?:number|null};
+export type BullBearInput={
+ symbol:string;market:string;date:string;bars:DailyBar[];historyVerified:boolean;
+ calendar?:string[];changePercent?:number|null;previousClose?:number|null;
  institution?:{generationId?:string;days?:Flow[];calendarDates?:string[];calendarVerified?:boolean};
- margin?:StockMarginEstimate;marginGeneration?:string;
+ margin?:{tradeDate:string;marginChange?:number;shortChange?:number};marginGeneration?:string;marginChanges?:Changes|null;
+ tdcc?:TdccWeek[]|null;intraday?:unknown[];revenue?:Revenue[];
 };
-const groups = [['foreign','外資'],['trust','投信'],['dealer','自營商']] as const;
-const number = new Intl.NumberFormat('zh-TW',{maximumFractionDigits:2});
-const lots = new Intl.NumberFormat('zh-TW',{maximumFractionDigits:3,signDisplay:'exceptZero'});
-const signed = (n:number, suffix='') => (n>0?'+':'') + number.format(n) + suffix;
-const finite = (n:unknown): n is number => typeof n==='number' && Number.isFinite(n);
+const finite=(value:unknown):value is number=>typeof value==='number'&&Number.isFinite(value);
+const number=new Intl.NumberFormat('zh-TW',{maximumFractionDigits:2});
+const lots=new Intl.NumberFormat('zh-TW',{maximumFractionDigits:3,signDisplay:'exceptZero'});
+const signed=(n:number,suffix='')=>(n>0?'+':'')+number.format(n)+suffix;
+const priceChange=(now:number,before:number)=>100*(now/before-1);
+const EPSILON=1e-8;
 
-export function stockBullBear(input:BullBearInput) {
- const {date,market,symbol,institution,margin}=input;
- const conditions:BullBearCondition[]=[];
- function add(id:string,category:Category,signal:number,label:string,detail:string){
-  if (finite(signal)&&signal!==0) conditions.push({id,category,side:signal>0?'bull':'bear',label,detail});
+export function summarizeBullBear(conditions:readonly BullBearCondition[]){
+ const bull=conditions.filter(row=>row.side==='bull').length,bear=conditions.length-bull,total=bull+bear;
+ return {bull,bear,advantage:bull>bear?'bull':bear>bull?'bear':'even',
+  bullShare:total?100*bull/total:0,bearShare:total?100*bear/total:0} as const;
+}
+
+function tailMove(input:BullBearInput){
+ for(const result of input.intraday??[]){
+  const data=result as {dataDate?:string;market?:string;symbol?:string;bars?:HourBar[]}|null;
+  if(data?.dataDate!==input.date||data.symbol!==input.symbol||data.market!==input.market)continue;
+  try{assertIntradayPublication(data);}catch{continue;}
+  const end=(time:string)=>Date.parse(input.date+'T'+time+':00+08:00');
+  const bars=data.bars!.filter(row=>row.tradeDate===input.date&&!row.provisional&&row.completeness==='complete');
+  const start=bars.find(row=>Date.parse(row.endTime)===end('13:00'));
+  const closed=bars.filter(row=>Date.parse(row.endTime)===end('13:30')).at(-1);
+  if(start&&closed)return priceChange(closed.close,start.close);
  }
- if (!validDate(date)) return conditions;
- const expected=institution?.calendarDates?.filter(d=>d<=date)??[];
- const calendar=institution?.calendarVerified&&expected.at(-1)===date&&
-  expected.every((d,i)=>validDate(d)&&(i===0||d>expected[i-1]))?expected:[];
+ return null;
+}
+
+function revenueMonth(month:string){
+ const [year,m]=month.split('-').map(Number);
+ return year*12+m-1;
+}
+
+export function stockBullBear(input:BullBearInput){
+ const {date,market,symbol,institution,margin}=input;
+ const conditions:BullBearCondition[]=[],coverage={chips:0,price:0,fundamentals:0};
+ function add(id:string,category:Category,signal:number,label:string,detail:string){
+  coverage[category]++;
+  if(signal)conditions.push({id,category,side:signal>0?'bull':'bear',label,detail});
+ }
+ if(!validDate(date))return {conditions,coverage};
+ const calendars=[institution?.calendarVerified?institution.calendarDates:undefined,input.calendar]
+  .map(dates=>dates?.filter(d=>d<=date)??[]);
+ const calendar=calendars.filter(days=>days.at(-1)===date&&days.every((d,i)=>validDate(d)&&(!i||d>days[i-1])))
+  .sort((a,b)=>b.length-a.length)[0]??[];
  const flows=new Map<string,Flow>();
  const duplicates=new Set<string>();
  if(institution?.generationId)for(const row of institution.days??[]){
-  if(!validDate(row.date)||row.date>date||row.unit!=='shares'||(row.symbol??row.id)!==symbol||row.market!==market||
-   ![row.foreign,row.trust,row.dealer,row.total].every(Number.isSafeInteger)||row.foreign+row.trust+row.dealer!==row.total)continue;
+  if(!validDate(row.date)||row.date>date||row.unit!=='shares'||(row.symbol??row.id)!==symbol||row.market!==market)continue;
   if(flows.has(row.date))duplicates.add(row.date);
   flows.set(row.date,row);
  }
  for(const d of duplicates)flows.delete(d);
- const daily=flows.get(date),lastFive=calendar.slice(-5).map(d=>flows.get(d));
  const lot=(n:number)=>lots.format(n/1000)+' 張';
- if(daily){
-  for(const [key,label] of groups){
-   const net=daily[key];
+ for(const [key,label] of [['foreign','外資'],['trust','投信']] as const){
+  const net=flows.get(date)?.[key];
+  if(finite(net)&&Number.isSafeInteger(net)){
    add(key+'-day','chips',net,label+'當日'+(net>0?'買超':'賣超'),lot(net));
-   if(lastFive.length===5&&lastFive.every(row=>row!==undefined)){
-    const total=lastFive.reduce((sum,row)=>sum+row[key],0);
+   const recent=calendar.slice(-5).map(d=>flows.get(d)?.[key]);
+   if(recent.length===5&&recent.every((value):value is number=>Number.isSafeInteger(value))){
+    const total=recent.reduce((sum,value)=>sum+value,0);
     add(key+'-5','chips',total,label+'近 5 日'+(total>0?'買超':'賣超'),lot(total));
    }
-   let streak=0;
-   for(const d of [...calendar].reverse()){
-    const row=flows.get(d);
-    if(!row||!net||Math.sign(row[key])!==Math.sign(net))break;
-    streak++;
+   if(Number.isSafeInteger(flows.get(calendar.at(-2)??'')?.[key])){
+    let streak=0;
+    for(const day of [...calendar].reverse()){
+     const value=flows.get(day)?.[key];
+     if(!net||!Number.isSafeInteger(value)||Math.sign(value!)!==Math.sign(net))break;
+     streak++;
+    }
+    add(key+'-run','chips',streak>=2?net:0,label+(net>0?'連買':'連賣'),streak+' 個交易日');
    }
-   if(streak>=2)add(key+'-run','chips',net,label+(net>0?'連買':'連賣'),`${streak} 個已核對交易日`);
-  }
-  if(daily.foreign&&Math.sign(daily.foreign)===Math.sign(daily.trust)){
-   add('joint','chips',daily.foreign,daily.foreign>0?'外資＋投信同買':'外資＋投信同賣',
-    '外資 '+lot(daily.foreign)+' · 投信 '+lot(daily.trust));
-  }
- }
- if(margin?.tradeDate===date&&input.marginGeneration&&(!institution?.generationId||input.marginGeneration===institution.generationId)){
-  if(Number.isSafeInteger(margin.marginChange)&&margin.marginChange){
-   const change=margin.marginChange;
-   // Increasing margin leverage is a risk signal; a reduction eases leverage.
-   add('margin-change','chips',-change,change>0?'融資餘額增加':'融資餘額下降',signed(change,' 張'));
-  }
-  const rate=margin.estMaintenance;
-  if(margin.marginBalance>0&&finite(rate)&&rate>0&&(rate<166||rate>180)){
-   add('maintenance','chips',rate>180?1:-1,rate>180?'融資維持率較穩健':'融資維持率警戒',
-    number.format(rate)+'% · 推估');
   }
  }
 
- if(finite(input.changePercent)&&Math.abs(input.changePercent)>3){
-  add('change','price',input.changePercent,input.changePercent>0?'當日漲幅超過 3%':'當日跌幅超過 3%',signed(input.changePercent,'%'));
+ const weeks=(input.tdcc??[]).filter(row=>row.date<=date&&validDate(row.date)).slice(-2);
+ if(weeks.length===2&&isoWeek(weeks[0].date)!==isoWeek(weeks[1].date)&&
+    Date.parse(weeks[1].date)-Date.parse(weeks[0].date)<=10*86400_000){
+  const [prior,latest]=weeks,range=prior.date+' → '+latest.date;
+  for(const [group,lots,label,direction] of [['gt',1000,'千張大戶',1],['gt',400,'400 張大戶',1],['lte',50,'50 張以下散戶',-1]] as const){
+   const before=tdccValue(prior,group,lots,'ratio'),after=tdccValue(latest,group,lots,'ratio');
+   if(!finite(before)||!finite(after))continue;
+   const delta=after-before;
+   add('tdcc-'+group+lots,'chips',Math.abs(delta)>EPSILON?delta*direction:0,label+(delta>0?'增加':'減少'),signed(delta,' 個百分點')+' · '+range);
+  }
+  if(Number.isSafeInteger(prior.totalHolders)&&Number.isSafeInteger(latest.totalHolders)){
+   const delta=latest.totalHolders-prior.totalHolders;
+   add('tdcc-holders','chips',-delta,'股東人數'+(delta>0?'增加':'減少'),signed(delta,' 人')+' · '+range);
+  }
  }
- if(!input.historyVerified)return conditions;
+
+ const todayMargin=margin?.tradeDate===date&&input.marginGeneration&&
+  (!institution?.generationId||input.marginGeneration===institution.generationId)?margin:null;
+ const otherMargin=input.marginChanges?.date===date?input.marginChanges:null;
+ for(const [id,label,value] of [
+  ['margin-change','融資',todayMargin?.marginChange??otherMargin?.financeChange],
+  ['short-change','融券',todayMargin?.shortChange??otherMargin?.shortChange],
+ ] as const){
+  if(finite(value)&&Number.isSafeInteger(value))add(id,'chips',-value,label+(value>0?'增加':'減少'),signed(value,' 張')+' · 當日變動');
+ }
+
+ if(finite(input.changePercent)){
+  const pct=input.changePercent;
+  add('change','price',Math.abs(pct)>3?pct:0,pct>0?'今日漲幅超過 3%':'今日跌幅超過 3%',signed(pct,'%'));
+ }
+ const tail=tailMove(input);
+ if(tail!==null)add('tail','price',Math.abs(tail)+EPSILON>=2?tail:0,tail>0?'尾盤急拉':'尾盤急殺',signed(tail,'%')+' · 13:00 至 13:30');
+
+ const revenues=new Map<number,Revenue>();
+ for(const row of input.revenue??[]){
+  if(!row||!/^[0-9]{4}-(0[1-9]|1[0-2])$/.test(row.month)||row.month>date.slice(0,7)||row.verified===false)continue;
+  revenues.set(revenueMonth(row.month),row);
+ }
+ const newest=Math.max(...revenues.keys()),latestRevenue=revenues.get(newest);
+ if(latestRevenue){
+  const yearAgo=revenues.get(newest-12)?.revenue;
+  const yoy=finite(latestRevenue.yoy)?latestRevenue.yoy:
+   finite(latestRevenue.revenue)&&latestRevenue.revenue>=0&&finite(yearAgo)&&yearAgo>0?priceChange(latestRevenue.revenue,yearAgo):null;
+  if(yoy!==null)add('revenue-yoy','fundamentals',yoy,yoy>0?'營收年增':'營收年減',signed(yoy,'%')+' · '+latestRevenue.month);
+  const contiguous=Array.from({length:12},(_,i)=>revenues.get(newest-i)?.revenue);
+  const rising=contiguous.slice(0,4);
+  if(rising.every((value):value is number=>finite(value)&&value>=0))
+   add('revenue-streak','fundamentals',rising.every((value,i)=>!i||value<rising[i-1])?1:0,'營收連續 3 個月月增',latestRevenue.month);
+  if(contiguous.every((value):value is number=>finite(value)&&value>=0))
+   add('revenue-high','fundamentals',contiguous.slice(1).every(value=>value<contiguous[0])?1:0,'創 12 個月營收新高',latestRevenue.month);
+ }
+
+ if(!input.historyVerified)return {conditions,coverage};
  const bars=input.bars.filter(row=>!row.provisional&&!row.stale&&row.hasTrade!==false&&row.date<=date&&validDate(row.date)&&validDailyBar(row)&&
   (!row.symbol||row.symbol===symbol)&&(!row.market||row.market===market)).sort((a,b)=>a.date.localeCompare(b.date));
  const last=bars.at(-1);
- if(!last||last.date!==date||new Set(bars.map(b=>b.date)).size!==bars.length)return conditions;
-
- function window(count:number){
+ if(!last||last.date!==date||new Set(bars.map(row=>row.date)).size!==bars.length)return {conditions,coverage};
+ const window=(count:number)=>{
   const rows=bars.slice(-count),sessions=calendar.slice(-count);
-  if(rows.length!==count||sessions.some((d,i)=>rows[count-sessions.length+i].date!==d))return [];
-  return rows;
- }
+  // The official calendar can cover fewer than 61 sessions. Check every
+  // available date against the publication before using the earlier R2 bars.
+  return rows.length===count&&sessions.length>=Math.min(count,60)&&sessions.every((d,i)=>d===rows[count-sessions.length+i].date)?rows:[];
+ };
+ const average=(rows:DailyBar[])=>rows.reduce((sum,row)=>sum+row.close,0)/rows.length;
  for(const period of [5,10,20,60]){
-  const rows=window(period);
-  if(!rows.length)continue;
-  const avg=rows.reduce((sum,b)=>sum+b.close,0)/period;
-  const delta=last.close-avg;
-  if(Math.abs(delta)>1e-8)add('ma'+period,'price',delta,(delta>0?'站上 ':'跌破 ')+period+' 日線',
-   '收盤 '+number.format(last.close)+' · MA'+period+' '+number.format(avg));
-  if(period===20){
-   const bias=100*delta/avg;
-   if(Math.abs(bias)>5+1e-8)add('bias','price',bias,bias>0?'月線正乖離超過 5%':'月線負乖離超過 5%',signed(bias,'%'));
+  const closes=window(period),previous=window(period+1).slice(0,-1);
+  if(!closes.length)continue;
+  const mean=average(closes),delta=last.close-mean;
+  if(previous.length){
+   const before=previous.at(-1)!.close-average(previous);
+   const crossing=delta>EPSILON&&before<=EPSILON?1:delta< -EPSILON&&before>= -EPSILON?-1:0;
+   add('ma'+period,'price',crossing,(crossing>0?'突破 ':'跌破 ')+period+' 日線','收盤 '+number.format(last.close)+' · MA'+period+' '+number.format(mean));
+  }
+  if(period===5||period===20){
+   const bias=100*delta/mean;
+   add('bias'+period,'price',Math.abs(bias)+EPSILON>=5?bias:0,period+' 日線'+(bias>0?'正乖離':'負乖離'),signed(bias,'%'));
   }
  }
- if(window(21).length===21){
-  const {ratio,count}=recentVolume(last,bars.slice(-21,-1));
-  if(count===20&&ratio!==null&&Math.abs(ratio-1)>1e-8){
-   add('volume','price',ratio-1,ratio>1?'量高於 20 日均量':'量低於 20 日均量',number.format(ratio)+' 倍 · 前 20 交易日');
+ const week=window(6);
+ if(week.length){
+  const pct=priceChange(last.close,week[0].close);
+  add('change5','price',Math.abs(pct)>15+EPSILON?pct:0,pct>0?'近 5 日漲幅超過 15%':'近 5 日跌幅超過 15%',signed(pct,'%'));
+  const {ratio,count}=recentVolume(last,week.slice(0,-1));
+  if(count===5&&ratio!==null)add('volume','price',ratio>=1.5?1:ratio<=.6?-1:0,ratio>=1.5?'量增':'量縮',
+   number.format(ratio)+' 倍 · 前 5 日均量');
+ }
+ const two=window(2);
+ const reference=finite(input.previousClose)&&input.previousClose>0?input.previousClose:two[0]?.close;
+ if(reference){
+  const gap=priceChange(last.open,reference);
+  add('open-gap','price',Math.abs(gap)>3+EPSILON?gap:0,gap>0?'開盤高於昨收 3%':'開盤低於昨收 3%',signed(gap,'%'));
+ }
+ let streak=two.length===2&&Math.sign(two[0].close-two[0].open)===Math.sign(last.close-last.open)
+  ?Math.sign(last.close-last.open):0;
+ let interval='2 日',streakKnown=two.length===2;
+ if(!streak){
+  const byDate=new Map(bars.map(row=>[row.date,row]));
+  const weeks=[...new Set(calendar.map(isoWeek))].slice(1,-1).slice(-2);
+  const candles=weeks.map(week=>calendar.filter(d=>isoWeek(d)===week).map(day=>byDate.get(day)));
+  if(candles.length===2&&candles.every(rows=>rows.every(row=>row!==undefined))){
+   const signs=candles.map(rows=>Math.sign(rows.at(-1)!.close-rows[0]!.open));
+   streak=signs[0]===signs[1]?signs[0]:0;
+   interval='2 週';streakKnown=true;
   }
  }
- const byDate=new Map(bars.map(row=>[row.date,row]));
- for(const [frame,label] of [['week','週 K'],['month','月 K']] as const){
-  const periodKey=frame==='week'?isoWeek:(d:string)=>d.slice(0,7);
-  const periods=[...new Set(calendar.map(periodKey))];
-  // The first and current bucket may be partial; use only fully covered prior periods.
-  let count=0,trend=0,through='';
-  for(const key of periods.slice(1,-1).reverse()){
-   const rows=calendar.filter(d=>periodKey(d)===key).map(d=>byDate.get(d));
-   if(!rows.every(row=>row!==undefined))break;
-   const candle=aggregateBars(rows,frame)[0];
-   if(!candle)break;
-   const sign=Math.sign(candle.close-candle.open);
-   if(!sign||(trend&&sign!==trend))break;
-   if(!trend){trend=sign;through=candle.date;}
-   count++;
-  }
-  if(count>=2)add(frame+'-run','price',trend,label+(trend>0?'連紅':'連黑'),`${count} 根已完成 K · 至 ${through}`);
- }
- return conditions;
+ if(streakKnown)add('price-streak','price',streak,'連續 '+interval+(streak>0?'收紅':'收黑'),interval==='2 日'?'已收盤日 K':'兩根已結算週 K');
+ return {conditions,coverage};
 }

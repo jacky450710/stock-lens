@@ -123,15 +123,18 @@ try{
  // Read the same three public GETs as the stock page. Optional upstream
  // coverage is reported separately from the deployment checks, without bodies.
  const stock3037={};
- let institutionalDetail;
+ let institutionalDetail,rawHistory;
  for(const [name,query] of Object.entries({history:'history=1&adjusted=1',institutional:'secondary=1&dataset=institutional',etf:'secondary=1&dataset=etf'})){
   try{
    const r=await read('/api/stock?id=3037&'+query);
    const data=JSON.parse(r.text),margin=data.marginEstimate;
    const item=stock3037[name]={status:r.status,code:data.errorCode};
    if(r.status!==200||(data.id??data.symbol)!=='3037')continue;
-   if(name==='history')Object.assign(item,{raw:data.raw?.length,through:data.latestDataDate,adjusted:data.adjusted?.length??0,
-    adjustedThrough:data.adjustedLatestDataDate,reason:data.adjustmentReason,statusText:data.adjustmentStatus});
+   if(name==='history'){
+    rawHistory=data.raw;
+    Object.assign(item,{raw:data.raw?.length,through:data.latestDataDate,adjusted:data.adjusted?.length??0,
+     adjustedThrough:data.adjustedLatestDataDate,reason:data.adjustmentReason,statusText:data.adjustmentStatus});
+   }
    if(name==='institutional'){
     institutionalDetail=data;
     Object.assign(item,{release:data.institutionalGeneration,date:data.institutionalDataDate,availability:data.marginAvailability,
@@ -168,6 +171,35 @@ try{
  if(!sameRelease||!sameRows||!sameTotals||!sameMargin||last.date!==index.tradeDate||
     stock.data?.date!==last.date||detail?.institutionalDataDate!==last.date)
   throw Error('STOCK_3037_PUBLICATION_MISMATCH');
+ // Read the optional products separately. The client only evaluates their
+ // conditions if the corresponding individual-stock data is already loaded.
+ const coverageRead=async path=>{
+  try{const response=await read(path);return {status:response.status,data:JSON.parse(response.text)};}
+  catch{return {status:null,data:null};}
+ };
+ const [distribution,revenue,minutes]=await Promise.all([
+  coverageRead('/api/tdcc?symbol=3037'),
+  coverageRead('/api/stock?id=3037&secondary=1&dataset=financials'),
+  coverageRead('/api/intraday?id=3037&timeframe=15&published=1'),
+ ]);
+ const basis=last.date,finance=detail?.marginEstimate;
+ const sessions=detail?.institutionalCalendar?.slice(-5)??[];
+ const observed=Object.fromEntries(['foreign','trust'].map(key=>[key,{
+  day:Number.isSafeInteger(last[key]),
+  fiveSessions:sessions.length===5&&sessions.every(date=>rows.some(row=>row.date===date&&Number.isSafeInteger(row[key]))),
+ }]));
+ const tape=minutes.data?.dataDate===basis&&Array.isArray(minutes.data.bars)?minutes.data.bars:[];
+ report.bullBearCoverage={symbol:'3037',date:basis,
+  institutional:observed,financeChange:finance?.tradeDate===basis&&Number.isSafeInteger(finance.marginChange),
+  shortChange:finance?.tradeDate===basis&&Number.isSafeInteger(finance.shortChange),
+  dailyBars:rawHistory?.length??0,lastBar:rawHistory?.at(-1)?.date??null,
+  tdcc:{status:distribution.status,weeks:distribution.data?.history?.filter(row=>row.date<=basis).slice(-2).map(row=>row.date)??[]},
+  revenue:{status:revenue.status,months:revenue.data?.revenueHistory?.length??0,
+   last:revenue.data?.revenueHistory?.at(-1)?.month??null},
+  minutes:{status:minutes.status,barsOnBasis:tape.length,tail:['13:00','13:30'].every(time=>
+   tape.some(bar=>!bar.provisional&&bar.completeness==='complete'&&Date.parse(bar.endTime)===Date.parse(basis+'T'+time+':00+08:00')))},
+ };
+ console.log(JSON.stringify({bullBearCoverage:report.bullBearCoverage}));
  // This optional publication can lag the daily feed. Log only episode metadata
  // and visible counts, never quote text. Stances and counts change over time.
  try {

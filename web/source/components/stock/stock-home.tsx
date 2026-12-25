@@ -617,10 +617,18 @@ function StockWorkspace({memberNavigation,activeView,setActiveView,chooseMarketT
    const confirmed=dateQuote?.canonical&&dateQuote.quoteType==='official-daily'?dateQuote:null;
    const date=[confirmed?.tradeDate,publishedRow?.date,historySourceDate].filter(Boolean).sort().at(-1)||'';
    const movement=marketMovement(confirmed,!!confirmed&&confirmed.hasTrade!==false&&confirmed.tradeDate===date);
+   const quoteCurrent=confirmed?.tradeDate===date&&!movement.issues.length;
+   const market=resolved.market==='上櫃'?'TPEx':'TWSE';
+   const revenue=financialData?.symbol===selectedId&&financialData.revenueHistory.length?financialData.revenueHistory:
+    resolved.resolvedRevenueData?.validation?.valid===true?resolved.resolvedRevenueData.value?.rows:undefined;
    return <StockBullBear key={selectedId} input={{symbol:selectedId,market:resolved.market,date,
-    bars:resolved.bars,historyVerified:resolved.resolvedPriceSeries?.validation?.valid===true,
-    changePercent:movement.issues.length?null:movement.percent,
-    institution:resolved.resolvedInstitutionalData?.value,margin:resolved.marginEstimate,marginGeneration:resolved.marginGeneration}}/>;
+    bars:resolved.bars.filter((bar:{provider?:string})=>bar.provider==='nas-r2').slice(-65),
+    historyVerified:resolved.resolvedPriceSeries?.validation?.valid===true,
+    calendar:nasAnalytics.snapshot?.calendarByMarket?.[market],
+    changePercent:quoteCurrent?movement.percent:publishedRow?.date===date&&!publishedRow.changeComparisonOnly?publishedRow.pct:null,
+    previousClose:quoteCurrent?confirmed.previous:publishedRow?.date===date&&!publishedRow.changeComparisonOnly?publishedRow.previousClose:null,
+    institution:resolved.resolvedInstitutionalData?.value,margin:resolved.marginEstimate,marginGeneration:resolved.marginGeneration,
+    marginChanges:resolved.chipDetail?.margin,tdcc:tdcc.history,intraday:[intraday15,intraday],revenue}}/>;
   })()}
  </div>
  <div className="stock-tab-panel" role="tabpanel" id="stock-panel-fundamentals" aria-labelledby="stock-tab-fundamentals" hidden={detailTab!=="fundamentals"}>{(visitedTabs.has('fundamentals')||detailTab==='fundamentals')&&<>
