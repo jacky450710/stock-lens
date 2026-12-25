@@ -16,7 +16,7 @@ try{
  if(modeMethod.status!==405||modeMethod.headers.get('Allow')!=='GET, HEAD, OPTIONS'||
     modeMethod.headers.get('Cache-Control')!=='private, no-store'||modeError.errorCode!=='METHOD_NOT_ALLOWED')
   throw Error('LOCKED_MODE_METHOD_NOT_DENIED');
- for(const path of ['/api/today-dashboard?meta=1','/api/today-dashboard?screen=ma-cross-market']){
+ for(const path of ['/api/today-dashboard?meta=1','/api/today-dashboard?screen=ma-cross-market','/api/today-dashboard?screen=hot-history-market']){
   const denied=await get(path);
   report.checks.push({name:'Anonymous market API denied',path,status:denied.status,cacheControl:denied.cacheControl,edgeCache:denied.edgeCache});
   if(denied.status!==401||denied.cacheControl!=='private, no-store'||denied.edgeCache!=='BYPASS')throw Error('LOCKED_ANONYMOUS_CACHE_BOUNDARY');

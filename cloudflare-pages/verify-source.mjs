@@ -27,6 +27,21 @@ try{
  try{report.maCross=await auditMaCross(read);}
  catch(error){report.maCross={error:error.message};}
  console.log(JSON.stringify({maCrossCoverage:report.maCross}));
+ await check('hot-stock ranking daily history',async()=>{
+  const path='/api/today-dashboard?screen=hot-history-market',response=await read(path);
+  if(response.status!==200)throw Error('HOT_HISTORY_HTTP_'+response.status);
+  const history=JSON.parse(response.text);
+  if(history.kind!=='hot-history-market'||!history.generationId||!Array.isArray(history.records)||
+     !history.records.length||history.sources?.length!==history.totalShards||
+     !history.records.some(row=>row.date===history.asOf&&row.closes?.length===20)){
+   throw Error('HOT_HISTORY_INCOMPLETE');
+  }
+  await pause(350);
+  const cached=await read(path);
+  if(cached.status!==200||cached.text!==response.text||cached.headers.get('X-Edge-Cache')!=='HIT')throw Error('HOT_HISTORY_EDGE_CACHE');
+  return {date:history.asOf,generation:history.generationId,shards:history.totalShards,
+   stocks:history.records.length,bytes:Buffer.byteLength(response.text),cached:'HIT'};
+ });
  await check('public API Edge Cache and end-to-end response time',async()=>{
   const snapshot=async path=>{
    const start=performance.now();

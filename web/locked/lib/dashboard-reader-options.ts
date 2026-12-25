@@ -10,15 +10,16 @@ export function analyticsReaderOptions(resource:string,params:URLSearchParams):R
      new Set(keys).size!==keys.length||(params.has('resource')&&params.get('resource')!==resource))throw Error('MARKET_READER_REQUEST_INVALID');
   return {screen:'gooaye',gooayeSymbol:symbol};
  }
- if(resource==='dashboard'&&params.get('screen')==='ma-cross-market'){
+ const screen=params.get('screen');
+ if(resource==='dashboard'&&(screen==='ma-cross-market'||screen==='hot-history-market')){
   const keys=[...params.keys()],refresh=params.get('refresh');
   if(keys.some(key=>!['screen','refresh','resource'].includes(key))||new Set(keys).size!==keys.length||
      (params.has('resource')&&params.get('resource')!==resource)||(refresh!==null&&refresh!=='1')){
    throw Error('MARKET_READER_REQUEST_INVALID');
   }
-  return {screen:'ma-cross-market',...(refresh?{refresh}:{})};
+  return {screen,...(refresh?{refresh}:{})};
  }
- if(resource==='dashboard'&&params.get('screen')==='ma-cross'){
+ if(resource==='dashboard'&&(screen==='ma-cross'||screen==='hot-history')){
   const keys=[...params.keys()], cursor=params.get('cursor'), generation=params.get('generation'),refresh=params.get('refresh');
   if(keys.some(key=>!['screen','cursor','generation','refresh','resource'].includes(key))||
      new Set(keys).size!==keys.length||(params.has('resource')&&params.get('resource')!==resource)||

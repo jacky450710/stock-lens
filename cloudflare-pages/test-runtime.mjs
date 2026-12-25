@@ -117,6 +117,47 @@ await test('public market crossover assembles same-generation pages and caches o
   assert.equal((await handle(path+'&cursor=6',env)).status,400);
  }finally{globalThis.fetch=savedFetch;globalThis.caches=savedCaches;}
 });
+await test('hot ranks share one verified history response and cache without individual stock requests',async()=>{
+ const savedFetch=globalThis.fetch,savedCaches=globalThis.caches;
+ const {objects,generationId,targetTradeDate}=maCrossPublication(),entries=new Map(),tasks=[];
+ const env={...bindings,R2_ACCESS_KEY_ID:'fixture-access',R2_SECRET_ACCESS_KEY:'fixture-not-real-secret'};
+ const call=path=>m.worker.fetch(new Request('https://stock-lens-unlocked-jacky.pages.dev'+path),env,{waitUntil(p){tasks.push(p);}});
+ let pages=0;
+ globalThis.caches={default:{
+  async match(key){return entries.get(key.url)?.clone();},
+  async put(key,response){entries.set(key.url,response.clone());},
+ }};
+ globalThis.fetch=async input=>{
+  const url=new URL(String(input));
+  if(!url.hostname.endsWith('.r2.cloudflarestorage.com')){
+   pages++;
+   assert.equal(url.pathname+url.search,'/api/today-dashboard?screen=hot-history&cursor=6&generation='+generationId);
+   return call(url.pathname+url.search);
+  }
+  const bytes=objects.get(url.pathname.replace('/stock-lens-private/',''));
+  return bytes?new Response(bytes,{headers:{'Content-Length':String(bytes.length)}}):new Response(null,{status:404});
+ };
+ try{
+  const path='/api/today-dashboard?screen=hot-history-market';
+  const response=await call(path);
+  assert.equal(response.status,200,await response.clone().text());
+  assert.equal(response.headers.get('X-Edge-Cache'),'MISS');
+  const report=await response.json();
+  assert.equal(report.asOf,targetTradeDate);
+  assert.equal(report.sources.length,7);
+  assert.equal(report.records.length,7);
+  assert(report.records.every(row=>row.newHigh===true&&row.newLow===false&&row.closes.length===20));
+  await Promise.all(tasks);
+  const next=await call(path);
+  assert.equal(next.headers.get('X-Edge-Cache'),'HIT');
+  assert.deepEqual(await next.json(),report);
+  assert.equal(pages,1);
+  for(const query of ['screen=hot-history&cursor=6','screen=hot-history-market&cursor=6',
+   'screen=hot-history&generation=../private','screen=hot-history-market&symbol=1101']){
+   assert.equal((await call('/api/today-dashboard?'+query)).status,400);
+  }
+ }finally{globalThis.fetch=savedFetch;globalThis.caches=savedCaches;}
+});
 await test('Source exposes only the public mode',async()=>{
  const r=await handle('/api/mode');
  assert.equal(r.headers.get('X-Edge-Cache'),'BYPASS');

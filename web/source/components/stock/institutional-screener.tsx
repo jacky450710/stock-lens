@@ -2,21 +2,26 @@
 import {useScrollStrip} from './use-scroll-strip';
 import {useMarketSession,selectStockPool} from '@/lib/market-session';
 import {SmartStockScreener} from './smart-stock-screener';
-import {useMemo,useState,type CSSProperties} from 'react';
+import {lazy,Suspense,useMemo,useState,type CSSProperties} from 'react';
 import {useNasAnalytics} from '@/lib/nas-analytics-client';
 import {screenFacts,selectFlowStocks,type FlowOptions,type FlowView,type FlowScope} from '@/lib/institutional-screener';
 import {NasAnomalyRanking} from './nas-anomaly-ranking';
 import {PriceLimitBadge} from './price-limit-badge';
 import {EtfRanking} from './etf-ranking';
 import './institutional-screener.css';
+const HotStockRanking=lazy(()=>import('./hot-stock-ranking').then(module=>({default:module.HotStockRanking})));
 const views=[['institution','法人動向'],['quiet','買多漲少'],['contrarian','逆勢買超'],['anomaly','個股異常'],['cross','外資投信']] as const;
 export function InstitutionalScreener({initialView='institution',onPick,watch,onToggleWatch}:{watch:string[];onToggleWatch:(symbol:string)=>void;initialView?:'institution'|'anomaly';onPick:(symbol:string)=>void}){
  const [strategyMode,setStrategyMode]=useMarketSession('ranking-strategies',false);
+ const [hotMode,setHotMode]=useState(false);
  const data=useNasAnalytics(),[view,setView]=useMarketSession<FlowView>('ranking-view',initialView),[scope,setScope]=useMarketSession<FlowScope>('ranking-scope','foreign'),[side,setSide]=useMarketSession<'buy'|'sell'>('ranking-side','buy'),[period,setPeriod]=useMarketSession<1|5|10>('ranking-period',1),[unit,setUnit]=useMarketSession<'amount'|'lots'>('ranking-unit','amount'),[market,setMarket]=useMarketSession<FlowOptions['market']>('ranking-market','all'),[query,setQuery]=useMarketSession('ranking-query',''),[cross,setCross]=useMarketSession<'same'|'opposite'>('ranking-cross','same'),[streakInstitution,setStreakInstitution]=useMarketSession<'foreign'|'trust'>('ranking-streakInstitution','foreign'),[kind,setKind]=useMarketSession<'institutional'|'trust'>('ranking-kind','institutional'),[limit,setLimit]=useMarketSession('ranking-limit',50),[etfOpen,setEtfOpen]=useMarketSession('ranking-etfOpen',false);
- const strip=useScrollStrip<HTMLElement>(strategyMode?'strategy':view);
+ const strip=useScrollStrip<HTMLElement>(hotMode?'hot':strategyMode?'strategy':view);
  const dayOnly=view==='quiet'||view==='contrarian',effectivePeriod=dayOnly?1:period,facts=useMemo(()=>screenFacts(data.snapshot,data.stocks,effectivePeriod),[data.snapshot,data.stocks,effectivePeriod]),rows=useMemo(()=>selectFlowStocks(facts,{view,scope,side:dayOnly?'buy':side,period:effectivePeriod,unit,market,query,cross,streakInstitution}),[facts,view,scope,side,dayOnly,effectivePeriod,unit,market,query,cross,streakInstitution]),max=Math.max(1,...rows.map(r=>Math.abs(r.value)));
- return <section className="institutional-screener">{!strategyMode&&<label className="screen-search"><span>篩選排行</span><input aria-label="搜尋籌碼排行個股" placeholder="個股代號、公司名稱" value={query} onChange={e=>{setQuery(e.target.value);setLimit(50);}}/></label>}<nav ref={strip} className="screen-nav" aria-label="籌碼選股功能">{views.map(([id,label])=><button key={id} aria-pressed={!strategyMode&&view===id} onClick={()=>{setStrategyMode(false);setView(id);setLimit(50);}}>{label}</button>)}<button aria-pressed={strategyMode} onClick={()=>setStrategyMode(true)}>戰法選股</button></nav><SmartStockScreener onPick={onPick} strategyMode={strategyMode} watch={watch} onToggleWatch={onToggleWatch} query={query}/>
- {!strategyMode&&<>
+ return <section className="institutional-screener">{(!strategyMode||hotMode)&&<label className="screen-search"><span>篩選排行</span><input aria-label="搜尋籌碼排行個股" placeholder="個股代號、公司名稱" value={query} onChange={e=>{setQuery(e.target.value);setLimit(50);}}/></label>}<nav ref={strip} className="screen-nav" aria-label="籌碼選股功能">{views.map(([id,label])=><button key={id} aria-pressed={!hotMode&&!strategyMode&&view===id} onClick={()=>{setHotMode(false);setStrategyMode(false);setView(id);setLimit(50);}}>{label}</button>)}<button aria-pressed={!hotMode&&strategyMode} onClick={()=>{setHotMode(false);setStrategyMode(true);}}>戰法選股</button><button type="button" aria-pressed={hotMode} onClick={()=>setHotMode(true)}>熱股排行</button></nav>
+ {hotMode?<Suspense fallback={<p role="status">熱股排行載入中…</p>}>
+  <HotStockRanking snapshot={data.snapshot} loading={data.loading} query={query} onPick={onPick}/>
+ </Suspense>:<SmartStockScreener onPick={onPick} strategyMode={strategyMode} watch={watch} onToggleWatch={onToggleWatch} query={query}/>}
+ {!hotMode&&!strategyMode&&<>
  {view==='anomaly'?<NasAnomalyRanking kind={kind} direction={side} onKind={setKind} onDirection={setSide} onPick={onPick} query={query}/>:<>
  <div className="screen-controls">{view==='institution'&&<div className="screen-tabs" aria-label="法人動向分類">{([['foreign','外資'],['trust','投信'],['together','同買同賣'],['streak','連買連賣']] as const).map(([id,label])=><button key={id} aria-pressed={scope===id} onClick={()=>setScope(id)}>{label}</button>)}</div>}
  {view==='cross'&&<div className="screen-tabs" aria-label="外資投信關係">{([['same','同買／同賣'],['opposite','對作明細']] as const).map(([id,label])=><button key={id} aria-pressed={cross===id} onClick={()=>setCross(id)}>{label}</button>)}</div>}

@@ -1,5 +1,6 @@
 import {MA_CROSS_PAGE_SIZE,screenMaCross} from './screen-ma-cross';
 import {isEtfSymbol} from './catalog';
+import {summarizeHotHistory} from './hot-stock-ranking';
 import {validDate,latestCompletedDate,priceIntegrity} from './data-integrity';
 import {nasStockQuote} from './live-market';
 import {MARKET_READER_ORIGIN} from './market-reader-protocol';
@@ -119,8 +120,20 @@ export function maCrossShardRecords(doc: any, market: Market, prefix: string, ta
  });
 }
 
+type DailyScreen='ma-cross'|'hot-history';
+function hotHistoryShard(doc:Parameters<typeof maCrossShardRecords>[0],market:Market,prefix:string,date:string){
+ if(doc?.documentType!=='daily-price-shard'||doc.market!==market||doc.prefix!==prefix||doc.unit!=='shares'||
+    !doc.stocks||typeof doc.stocks!=='object'||Array.isArray(doc.stocks))return null;
+ return Object.entries(doc.stocks).flatMap(([symbol,stock])=>{
+  if(!/^[1-9][0-9]{3}$/.test(symbol)||!symbol.startsWith(prefix))return [];
+  const row=summarizeHotHistory((stock as {bars?:unknown})?.bars,symbol,market,date);
+  return row?[row]:[];
+ });
+}
+
 /** Approved daily release shards, a bounded prefix page per request. No individual-stock reads. */
-export async function readNasMaCrossPage(cursor?:string,generation='',refresh=false){
+async function dailyScreenPage<T>(screen:DailyScreen,project:(doc:any,market:Market,prefix:string,date:string)=>T[]|null,
+ cursor?:string,generation='',refresh=false){
  const release=await dailyRelease(refresh);
  if(!release)throw Error('R2_DAILY_RELEASE_UNAVAILABLE');
  if(generation&&release.generationId!==generation)throw Error('DASHBOARD_GENERATION_CHANGED');
@@ -128,27 +141,32 @@ export async function readNasMaCrossPage(cursor?:string,generation='',refresh=fa
  const offset=Number(cursor??0),batch=paths.slice(offset,offset+MA_CROSS_PAGE_SIZE);
  const pages=await Promise.all(batch.map(async name=>{
   const [,market,prefix]=crossShardName.exec(name)!;
-  const rows=maCrossShardRecords(await readDocument(release,name),market as Market,prefix,release.targetTradeDate);
+  const rows=project(await readDocument(release,name),market as Market,prefix,release.targetTradeDate);
   return {path:release.namespace+'generations/'+release.generationId+'/'+name,rows};
  }));
  if(pages.some(p=>p.rows===null))throw Error('R2_DAILY_CROSS_SHARD_UNAVAILABLE');
- return {kind:'ma-cross',asOf:release.targetTradeDate,generationId:release.generationId,totalShards:paths.length,
+ return {kind:screen,asOf:release.targetTradeDate,generationId:release.generationId,totalShards:paths.length,
   cursor:offset,nextCursor:offset+batch.length<paths.length?offset+batch.length:null,
   sources:pages.filter(p=>p.rows!==null).map(p=>p.path),
   failed:pages.filter(p=>p.rows===null).map(p=>p.path),records:pages.flatMap(p=>p.rows??[])};
 }
 
-type MaCrossPage=Awaited<ReturnType<typeof readNasMaCrossPage>>;
+export const readNasMaCrossPage=(cursor?:string,generation='',refresh=false)=>
+ dailyScreenPage('ma-cross',maCrossShardRecords,cursor,generation,refresh);
+export const readNasHotHistoryPage=(cursor?:string,generation='',refresh=false)=>
+ dailyScreenPage('hot-history',hotHistoryShard,cursor,generation,refresh);
 const maxMaCrossShards=180;
 
 /** Keep the 50-subrequest budget and per-invocation CPU bounded. The public
  * Source page route verifies checksums and projects six shards at a time. */
-export async function readNasMaCrossMarket(refresh=false){
- const first=await readNasMaCrossPage(undefined,'',refresh);
+async function dailyScreenMarket<T>(screen:DailyScreen,
+ project:(doc:any,market:Market,prefix:string,date:string)=>T[]|null,refresh:boolean){
+ const first=await dailyScreenPage(screen,project,undefined,'',refresh);
+ type DailyScreenPage=typeof first;
  const {asOf,generationId,totalShards}=first;
  if(totalShards<1||totalShards>maxMaCrossShards)throw Error('R2_DAILY_CROSS_SHARD_UNAVAILABLE');
  const expectedSourceCount=(offset:number)=>Math.min(MA_CROSS_PAGE_SIZE,totalShards-offset);
- const pages:MaCrossPage[]=[first];
+ const pages:DailyScreenPage[]=[first];
  let cursor=MA_CROSS_PAGE_SIZE;
  const controller=new AbortController();
  const deadline=AbortSignal.timeout(25000);
@@ -158,7 +176,7 @@ export async function readNasMaCrossMarket(refresh=false){
     const offset=cursor;
     cursor+=MA_CROSS_PAGE_SIZE;
     const url=new URL('/api/today-dashboard',MARKET_READER_ORIGIN);
-    url.search=new URLSearchParams({screen:'ma-cross',cursor:String(offset),generation:generationId}).toString();
+    url.search=new URLSearchParams({screen,cursor:String(offset),generation:generationId}).toString();
     // workerd supports manual redirect handling. A 3xx response fails response.ok.
     const response=await fetch(url,{redirect:'manual',
      signal:AbortSignal.any([controller.signal,deadline,AbortSignal.timeout(11000)])})
@@ -167,8 +185,8 @@ export async function readNasMaCrossMarket(refresh=false){
      void response.body?.cancel().catch(()=>{});
      throw Error(response.status===409?'DASHBOARD_GENERATION_CHANGED':'R2_DAILY_CROSS_SHARD_UNAVAILABLE');
     }
-    const page:MaCrossPage=await response.json();
-    if(page?.kind!=='ma-cross'||page.asOf!==asOf||page.generationId!==generationId||
+    const page:DailyScreenPage=await response.json();
+    if(page?.kind!==screen||page.asOf!==asOf||page.generationId!==generationId||
        page.totalShards!==totalShards||page.cursor!==offset||
        page.nextCursor!==(offset+MA_CROSS_PAGE_SIZE<totalShards?offset+MA_CROSS_PAGE_SIZE:null)||
        !Array.isArray(page.failed)||page.failed.length||!Array.isArray(page.sources)||
@@ -184,8 +202,11 @@ export async function readNasMaCrossMarket(refresh=false){
  if(sources.length!==totalShards||new Set(sources).size!==totalShards||!records.length){
   throw Error('R2_DAILY_CROSS_PAGE_INVALID');
  }
- return {kind:'ma-cross-market',asOf,generationId,totalShards,sources,records};
+ return {kind:screen+'-market',asOf,generationId,totalShards,sources,records};
 }
+
+export const readNasMaCrossMarket=(refresh=false)=>dailyScreenMarket('ma-cross',maCrossShardRecords,refresh);
+export const readNasHotHistoryMarket=(refresh=false)=>dailyScreenMarket('hot-history',hotHistoryShard,refresh);
 
 function numeric(value:unknown){
  const number=typeof value==='string'&&value.trim()?Number(value):value;

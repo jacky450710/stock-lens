@@ -1,4 +1,4 @@
-import {readNasMaCrossMarket,readNasMaCrossPage} from './nas-daily-prices';
+import {readNasHotHistoryMarket,readNasHotHistoryPage,readNasMaCrossMarket,readNasMaCrossPage} from './nas-daily-prices';
 import {freshTwseCorrections} from './official-institutional-page';
 import {isIndexScreen} from './index-tape';
 import {readIndexChart} from './index-chart-source';
@@ -74,7 +74,7 @@ const screenIndustries=Object.fromEntries([
  const label=OFFICIAL_INDUSTRIES[String(code??'').trim().padStart(2,'0')];
  return label?[[key,label]]:[];
 }));
-export async function smartScreenRead(screen:string,dates='',months='',window:5|21|60=21,fresh=false,cursor?:string,generation='',financialMarket=''){if(screen==='ma-cross-market')return readNasMaCrossMarket(fresh);if(screen==='ma-cross')return readNasMaCrossPage(cursor,generation,fresh);
+export async function smartScreenRead(screen:string,dates='',months='',window:5|21|60=21,fresh=false,cursor?:string,generation='',financialMarket=''){if(screen==='hot-history-market')return readNasHotHistoryMarket(fresh);if(screen==='hot-history')return readNasHotHistoryPage(cursor,generation,fresh);if(screen==='ma-cross-market')return readNasMaCrossMarket(fresh);if(screen==='ma-cross')return readNasMaCrossPage(cursor,generation,fresh);
  if(isIndexScreen(screen))return readIndexChart(screen,fresh&&screen.endsWith('-tape'));
  if(screen==='t86'){
   const rows=await freshTwseCorrections(dates);

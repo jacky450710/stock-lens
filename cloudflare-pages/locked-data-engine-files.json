@@ -58,6 +58,7 @@
   "institutional-periods.ts",
   "institutional-progress-cache.ts",
   "institutional-reader.ts",
+  "hot-stock-ranking.ts",
   "institutional-screener.ts",
   "institutional-source.ts",
   "institutional-tpex-history.ts",

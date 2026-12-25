@@ -101,7 +101,7 @@ test('TDCC stream requires a valid entitled member and stays out of the Cache AP
 
 test('market crossover pages and aggregate require a member and keep the existing quota and cache boundary',async()=>{
  const path='/api/today-dashboard?screen=ma-cross';
- const aggregate='/api/today-dashboard?screen=ma-cross-market';
+ const aggregate='/api/today-dashboard?screen=ma-cross-market',hot='/api/today-dashboard?screen=hot-history-market';
  const before=reads,old=f.env.STOCK_LENS_R2,pub=maCrossPublication(),savedFetch=globalThis.fetch,savedCaches=globalThis.caches;
  let pages=0,cacheCalls=0;
  globalThis.caches={default:{async match(){cacheCalls++;},async put(){cacheCalls++;}}};
@@ -109,9 +109,11 @@ test('market crossover pages and aggregate require a member and keep the existin
   const url=new URL(String(input));
   if(url.pathname!=='/api/today-dashboard')return savedFetch(input,init);
   pages++;
-  assert.equal(url.search,'?screen=ma-cross&cursor=6&generation='+pub.generationId);
+  const screen=url.searchParams.get('screen');
+  assert(['ma-cross','hot-history'].includes(screen));
+  assert.equal(url.search,'?screen='+screen+'&cursor=6&generation='+pub.generationId);
   assert.equal(init.headers,undefined);
-  return Response.json({kind:'ma-cross',asOf:pub.targetTradeDate,generationId:pub.generationId,
+  return Response.json({kind:screen,asOf:pub.targetTradeDate,generationId:pub.generationId,
    totalShards:7,cursor:6,nextCursor:null,failed:[],records:[],
    sources:['generations/'+pub.generationId+'/daily/TWSE/29.json']});
  };
@@ -121,7 +123,7 @@ test('market crossover pages and aggregate require a member and keep the existin
   return bytes?{size:bytes.length,body:new Response(bytes).body}:null;
  }};
  try{
-  for(const endpoint of [path,aggregate]){
+  for(const endpoint of [path,aggregate,hot]){
    const denied=await handle(f.req(endpoint));
    assert.equal(denied.status,401);
    assert.equal(denied.headers.get('Cache-Control'),'private, no-store');
@@ -140,7 +142,13 @@ test('market crossover pages and aggregate require a member and keep the existin
   assert.equal(whole.status,200,await whole.clone().text());
   assert.equal(whole.headers.get('Cache-Control'),'private, no-store');
   assert.equal((await whole.json()).sources.length,7);
-  assert.equal(pages,1);
+  const ranking=await handle(f.req(hot,testMember.tokenCookie));
+  assert.equal(ranking.status,200,await ranking.clone().text());
+  assert.equal(ranking.headers.get('Cache-Control'),'private, no-store');
+  const publication=await ranking.json();
+  assert.equal(publication.kind,'hot-history-market');
+  assert.equal(publication.records.find(item=>item.symbol==='2330').closes.length,20);
+  assert.equal(pages,2);
   assert.equal(cacheCalls,0);
   assert.deepEqual(await f.footprint(),footprint);
  }finally{f.env.STOCK_LENS_R2=old;globalThis.fetch=savedFetch;globalThis.caches=savedCaches;}
