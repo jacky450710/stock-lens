@@ -158,3 +158,54 @@ test('market crossover pages and aggregate require a member and keep the existin
   assert.deepEqual(await f.footprint(),footprint);
  }finally{f.env.STOCK_LENS_R2=old;globalThis.fetch=savedFetch;globalThis.caches=savedCaches;}
 });
+test('Worker admission and a recreated route Request share only one session lookup per dispatch',async()=>{
+ const account=await f.signup('request-scope@synthetic.invalid');
+ const request=f.req('/api/today-dashboard?meta=1',account.tokenCookie);
+ const dispatch=()=>f.access.withLockedRequest(request,async()=>{
+  const denial=await f.access.checkLockedRequest(request);
+  if(denial)return denial;
+  const anonymous=await handle(f.req('/api/today-dashboard?meta=1',''));
+  assert.equal(anonymous.status,401);
+  return handle(new Request(request));
+ });
+ for(let i=0;i<2;i++){
+  const start=f.operations.length;
+  const response=await dispatch();
+  assert.equal(response.status,200);
+  assert.equal(response.headers.get('Cache-Control'),'private, no-store');
+  assert.deepEqual(f.operations.slice(start),['read_session']);
+ }
+ await f.member.logout(request);
+ const denial=await dispatch();
+ assert.equal(denial.status,401);
+ assert.equal(denial.headers.get('Cache-Control'),'private, no-store');
+});
+test('eight simultaneous private reads share validated bytes and a failed flight never survives a retry',async()=>{
+ const {createNasObjectReader}=await loadRuntime('lib/nas-institutional-reader.ts');
+ const saved=f.env.STOCK_LENS_R2,bytes=new TextEncoder().encode('{"generationId":"fixture"}');
+ let gets=0,missing=true;
+ f.env.STOCK_LENS_R2={async get(){gets++;await new Promise(resolve=>setImmediate(resolve));return missing?null:{size:bytes.length,body:new Response(bytes).body};}};
+ const read=()=>createNasObjectReader({account:'a'.repeat(32),bucket:'stock-lens-private',accessKey:'',secretKey:''})('generations/fixture/daily/TWSE/23.json');
+ try{
+  const failed=await Promise.allSettled(Array.from({length:8},read));
+  assert(failed.every(r=>r.status==='rejected'));
+  assert.equal(gets,1);
+  missing=false;
+  for(const result of await Promise.all(Array.from({length:8},read)))assert.deepEqual(result,bytes);
+  assert.equal(gets,2);
+  await read();
+  assert.equal(gets,3);
+ }finally{f.env.STOCK_LENS_R2=saved;}
+});
+test('an outage on both institutional feeds remains private and never opens member D1',async()=>{
+ const account=await f.signup('flow-outage@synthetic.invalid');
+ const before=await f.footprint();
+ const response=await handle(f.req('/api/market-flow',account.tokenCookie));
+ assert.equal(response.status,200);
+ assert.equal(response.headers.get('Cache-Control'),'private, no-store');
+ const data=await response.json();
+ assert.equal(data.empty,true);
+ assert.deepEqual(data.rows,[]);
+ assert.equal(data.dataDate,null);
+ assert.deepEqual(await f.footprint(),before);
+});

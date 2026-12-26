@@ -369,6 +369,67 @@ await test('Source Edge Cache keys retain queries and cannot bypass admission, c
   await Promise.all(writes);
  }finally{globalThis.caches=saved;}
 });
+await test('eight public MISSes share one R2 stream and one cache fill, then read independent bodies',async()=>{
+ const savedFetch=globalThis.fetch,savedCache=globalThis.caches,entries=new Map(),tasks=[];
+ const env={...bindings,R2_ACCESS_KEY_ID:'fixture-access',R2_SECRET_ACCESS_KEY:'fixture-not-real-secret'};
+ const get=()=>m.worker.fetch(new Request('https://stock-lens-unlocked-jacky.pages.dev/api/tdcc?symbol=2330'),env,{waitUntil(p){tasks.push(p);}});
+ const payload='{"symbol":"2330","history":[]}';
+ let gets=0,puts=0,missing=true;
+ globalThis.fetch=async input=>{
+  assert.equal(new URL(String(input)).pathname,'/stock-lens-private/tdcc/2330.json');
+  gets++;
+  return missing?new Response(null,{status:404}):new Response(payload,{headers:{'Content-Length':String(payload.length)}});
+ };
+ globalThis.caches={default:{
+  match:async key=>entries.get(key.url)?.clone(),
+  async put(key,response){puts++;await new Promise(resolve=>setImmediate(resolve));entries.set(key.url,response);}
+ }};
+ try{
+  assert.equal((await get()).status,404);
+  assert.equal(gets,1);assert.equal(puts,0);
+  missing=false;
+  const results=await Promise.all(Array.from({length:8},get));
+  await Promise.all(tasks);
+  assert.equal(gets,2);assert.equal(puts,1);
+  assert.equal(results.filter(r=>r.headers.get('X-Edge-Cache')==='MISS').length,1);
+  assert.equal(results.filter(r=>r.headers.get('X-Edge-Cache')==='HIT').length,7);
+  for(const r of results)assert.equal(await r.text(),payload);
+  entries.clear();
+  globalThis.caches.default.put=async()=>{throw Error('cache unavailable');};
+  assert.equal(await (await get()).text(),payload);
+  await Promise.all(tasks);
+  assert.equal(await (await get()).text(),payload);
+  await Promise.all(tasks);
+  assert.equal(gets,4);
+ }finally{globalThis.fetch=savedFetch;globalThis.caches=savedCache;}
+});
+await test('both institutional feeds offline: empty contract or last dated market flow, never invented rows',async()=>{
+ const savedFetch=globalThis.fetch,savedCache=globalThis.caches;
+ globalThis.caches=undefined;
+ globalThis.fetch=async()=>new Response(null,{status:503});
+ const date='2026-01-06',rows=[{id:'2330',market:'TWSE',foreign:-124}];
+ const DB={prepare(){return {bind(key){return {
+  async first(){
+   if(key.startsWith('market-flow:summary:'))return {payload:JSON.stringify({rows:[null]}),data_date:'2026-01-07',updated_at:Date.parse('2026-01-07')};
+   return key.startsWith('market-flow:history:')?{payload:JSON.stringify({rows,institutionalDate:date}),data_date:date,updated_at:Date.parse(date)}:null;
+  },
+  async all(){return {results:[]};}
+ };}};}};
+ try{
+  const empty=await handle('/api/market-flow');
+  assert.equal(empty.status,200);
+  const data=await empty.json();
+  assert.equal(data.empty,true);assert.equal(data.stale,false);
+  assert.equal(data.status,'unavailable');assert.equal(data.dataDate,null);
+  assert.deepEqual(data.rows,[]);assert.deepEqual(data.historyDates,[]);
+  const retained=await handle('/api/market-flow',{...bindings,DB});
+  assert.equal(retained.status,200);
+  const fallback=await retained.json();
+  assert.equal(fallback.stale,true);assert.equal(fallback.empty,false);
+  assert.equal(fallback.dataDate,date);assert.equal(fallback.institutionalDate,date);
+  assert.deepEqual(fallback.rows,rows);
+ }finally{globalThis.fetch=savedFetch;globalThis.caches=savedCache;}
+});
 }finally{globalThis.fetch=original;}
 await test('Pages ships non-secret admission config; Locked is never unlocked',()=>{const c=pagesRuntimeConfig(SOURCE_ID,'stock-lens-unlocked-jacky');assert.equal(c.vars.STOCK_LENS_MODE,'unlocked');assert.equal(c.vars.SOURCE_UPDATER_ENABLED,'0');assert(!JSON.stringify(c).includes('R2_SECRET'));const locked=pagesRuntimeConfig(LOCKED_ID,'stock-lens-locked-jacky').vars;assert.equal(locked.STOCK_LENS_MODE,'locked');assert.equal(locked.LOCKED_V2_SITE_ID,LOCKED_ID);assert.equal(locked.LOCKED_V2_GATEWAY_SECRET,undefined);assert.equal(locked.LOCKED_V2_READER_SECRET,undefined);assert.throws(()=>pagesRuntimeConfig('wrong','stock-lens-unlocked-jacky'),/IDENTITY/);});
 console.log(JSON.stringify({tests:passed,failed:0,mode:'actual Source Worker/Reader, isolated runtime/router/R2 fixtures'}));

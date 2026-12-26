@@ -104,21 +104,9 @@ async function readObjectBody(path:string,response:Response,options:ObjectReadOp
  for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.length;}
  return bytes;
 }
-async function consumeObject(path:string,response:Response,options:ObjectReadOptions,edge?:ReturnType<typeof edgeObject>){
- options.onResponse?.(path,response);
- if(options.method==='HEAD')return new Uint8Array();
- // Keep the stream tee bounded even if the edge cache drains more slowly.
- const length=Number(response.headers.get('Content-Length'));
- if(edge&&length>0&&length<=EDGE_MAX_BYTES&&!response.headers.has('Content-Encoding')){
-  const copy=response.clone(),headers=new Headers(copy.headers);
-  headers.set('Cache-Control',`public, max-age=${edge.ttl}`);
-  const write=edge.cache.put(edge.key,new Response(copy.body,{headers})).catch(()=>{});
-  const bytes=await readObjectBody(path,response,options);
-  await storeMarketEdge(write);
-  return bytes;
- }
- return readObjectBody(path,response,options);
-}
+// Share only bounded object bytes. Never transfer a Response, reader or a
+// per-consumer stream selector between Worker requests.
+const objectFlights=new WeakMap<object,Map<string,Promise<Uint8Array>>>();
 /** Server-only S3 GET: no public bucket, redirects, query credentials or writes. */
 export function createNasObjectReader(config:{account:string;bucket:string;accessKey:string;secretKey:string},transport:typeof fetch=fetch,options:ObjectReadOptions&{timeoutMs?:number;listManifests?:boolean;cacheAlias?:boolean}={}){
  if(!/^[a-f0-9]{32}$/.test(config.account)||!/^[a-z0-9-]{3,63}$/.test(config.bucket))throw Error('NAS_R2_CONFIG_INVALID');
@@ -127,17 +115,51 @@ export function createNasObjectReader(config:{account:string;bucket:string;acces
   const env=marketReaderEnvironment(),binding=env.STOCK_LENS_R2 as any,head=options.method==='HEAD';
   const edge=head||options.selectBody||options.listManifests?undefined:
    edgeObject(path,config,env.STOCK_LENS_MODE,options.cacheAlias===true);
-  const cached=await edge?.cache.match(edge.key).catch(()=>undefined);
-  if(cached)return consumeObject(path,cached,options);
-  if(binding&&typeof binding.get==='function'){
-   if(options.listManifests){const listing=await binding.list({prefix:'nas-v036/manifests/',limit:1000});return encoder.encode('<ListBucketResult>'+listing.objects.filter((o:any)=>/^nas-v036\/manifests\/[A-Za-z0-9_-]{1,64}\.json$/.test(o.key)).map((o:any)=>'<Contents><Key>'+o.key+'</Key><LastModified>'+new Date(o.uploaded).toISOString()+'</LastModified></Contents>').join('')+'</ListBucketResult>');}
-   let timer:ReturnType<typeof setTimeout>|undefined;
-   const read=async()=>consumeObject(path,await bindingResponse(binding,path,head),options,edge);
-   try{return await Promise.race([read(),new Promise<Uint8Array>((_,reject)=>{timer=setTimeout(()=>reject(new NasReaderError('R2_TIMEOUT',path)),options.timeoutMs??6000);})]);}
-   finally{clearTimeout(timer);}
+  let refill:Promise<void>|undefined;
+  const consume=async(response:Response)=>{
+   options.onResponse?.(path,response);
+   if(head)return new Uint8Array();
+   const bytes=await readObjectBody(path,response,options);
+   if(edge&&bytes.length>0&&bytes.length<=EDGE_MAX_BYTES&&!response.headers.has('Content-Encoding')){
+    const headers=new Headers(response.headers);
+    headers.set('Cache-Control',`public, max-age=${edge.ttl}`);
+    refill=edge.cache.put(edge.key,new Response(bytes.slice(),{headers})).catch(()=>{});
+    await storeMarketEdge(refill);
+   }
+   return bytes;
+  };
+  const load=async()=>{
+   const cached=await edge?.cache.match(edge.key).catch(()=>undefined);
+   if(cached){
+    options.onResponse?.(path,cached);
+    return readObjectBody(path,cached,options);
+   }
+   if(binding&&typeof binding.get==='function'){
+    if(options.listManifests){const listing=await binding.list({prefix:'nas-v036/manifests/',limit:1000});return encoder.encode('<ListBucketResult>'+listing.objects.filter((o:any)=>/^nas-v036\/manifests\/[A-Za-z0-9_-]{1,64}\.json$/.test(o.key)).map((o:any)=>'<Contents><Key>'+o.key+'</Key><LastModified>'+new Date(o.uploaded).toISOString()+'</LastModified></Contents>').join('')+'</ListBucketResult>');}
+    let timer:ReturnType<typeof setTimeout>|undefined;
+    const read=async()=>consume(await bindingResponse(binding,path,head));
+    try{return await Promise.race([read(),new Promise<Uint8Array>((_,reject)=>{timer=setTimeout(()=>reject(new NasReaderError('R2_TIMEOUT',path)),options.timeoutMs??6000);})]);}
+    finally{clearTimeout(timer);}
+   }
+   const response=await signedObjectResponse(path,config,transport,options);
+   return consume(response);
+  };
+  if(head||options.listManifests||options.selectBody||options.onResponse)return load();
+  const backend=binding||transport;
+  let flights=objectFlights.get(backend);
+  if(!flights){flights=new Map();objectFlights.set(backend,flights);}
+  const key=JSON.stringify([env.STOCK_LENS_MODE,config.account,config.bucket,config.accessKey,path,options.timeoutMs,edge?.ttl]);
+  const active=flights.get(key);
+  if(active)return active;
+  const task=load();
+  flights.set(key,task);
+  try{return await task;}
+  finally{
+   // Keep the bytes available during a background put. A failed read has
+   // no refill and can be retried immediately.
+   if(refill)void refill.finally(()=>flights.delete(key));
+   else flights.delete(key);
   }
-  const response=await signedObjectResponse(path,config,transport,options);
-  return consumeObject(path,response,options,edge);
  };
 }
 type NasObjectConfig={account:string;bucket:string;accessKey:string;secretKey:string};

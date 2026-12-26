@@ -44,6 +44,10 @@ function diagnostic(response: Response, status: 'HIT'|'MISS'|'BYPASS') {
   return response;
 }
 
+// A Worker stream belongs to its originating HTTP request. Only share the
+// completion of a public fill. Waiters open their own stream from Cache API.
+const fills = new Map<string, Promise<void>>();
+
 /** Only admitted, anonymous Source GETs can access this cache. */
 export async function readSnapshot(request: Request, url: URL, ctx: {waitUntil(p: Promise<unknown>): void}, read: () => Promise<Response>) {
   const eligible = publicRead(request,url);
@@ -55,15 +59,30 @@ export async function readSnapshot(request: Request, url: URL, ctx: {waitUntil(p
     // Cache API uses the GET key with no client headers. Keep the route and
     // query intact so a symbol, date or generation can never match another.
     const key = new Request(url.origin+'/__public-snapshot-v2/'+SOURCE_PAGES_REVISION+url.pathname+url.search);
-    const hit = await cache?.match(key).catch(()=>undefined);
+    if (!cache || !schedule) return diagnostic(secureResponse(request,await read(),seconds),'BYPASS');
+    const lookup = () => cache.match(key).catch(()=>undefined);
+    const hit = await lookup();
     if (hit) return diagnostic(secureResponse(request,hit,seconds),'HIT');
-
-    const result = secureResponse(request,await read(),seconds);
-    if (!cache || !result.headers.get('Cache-Control')?.startsWith('public,')) return diagnostic(result,'BYPASS');
-    const copy = result.clone();
-    copy.headers.delete('X-Edge-Cache');
-    copy.headers.set('Cache-Control','public, max-age='+seconds);
-    schedule!(cache.put(key,copy).catch(()=>{}));
+    const pending = fills.get(key.url);
+    if (pending) {
+      await pending;
+      const warmed = await lookup();
+      if (warmed) return diagnostic(secureResponse(request,warmed,seconds),'HIT');
+    }
+    const reading = read().then(response=>secureResponse(request,response,seconds));
+    const fill = reading.then(result=>{
+      if (!result.headers.get('Cache-Control')?.startsWith('public,')) return;
+      const copy = result.clone();
+      copy.headers.delete('X-Edge-Cache');
+      copy.headers.set('Cache-Control','public, max-age='+seconds);
+      return cache.put(key,copy);
+    }).catch(()=>{}).finally(()=>{
+      if (fills.get(key.url)===fill) fills.delete(key.url);
+    });
+    fills.set(key.url,fill);
+    const result = await reading;
+    if (!result.headers.get('Cache-Control')?.startsWith('public,')) return diagnostic(result,'BYPASS');
+    schedule(fill);
     return diagnostic(result,'MISS');
   });
 }

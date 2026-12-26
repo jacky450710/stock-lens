@@ -1,7 +1,7 @@
 import {readOnlyApiMethod} from '../lib/read-only-api-method';
 import {isPublicAsset,secureResponse} from './response-policy';
 import {assertSiteConfiguration} from '../lib/site-mode';
-import {checkLockedRequest,accessFailure,LOCKED_API_POLICY} from '../lib/locked-request-access';
+import {checkLockedRequest,accessFailure,LOCKED_API_POLICY,withLockedRequest} from '../lib/locked-request-access';
 import {jsonUtf8} from '../lib/json-response';
 /** Cloudflare Worker entry point for the vinext-starter template. */
 import { handleImageOptimization, DEFAULT_DEVICE_SIZES, DEFAULT_IMAGE_SIZES } from "vinext/server/image-optimization";
@@ -75,6 +75,6 @@ const worker = {
 export default {
   ...worker,
   async fetch(request:Request, env:Env, ctx:ExecutionContext) {
-    return secureResponse(request,await worker.fetch(request,env,ctx));
+    return withLockedRequest(request,async()=>secureResponse(request,await worker.fetch(request,env,ctx)));
   },
 };

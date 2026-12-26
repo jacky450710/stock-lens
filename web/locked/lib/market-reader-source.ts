@@ -305,6 +305,48 @@ export async function pagesStockResource(resource:MarketResource,symbol:string,o
   summaryOnly:true,analysis:null,dailyTechnical,source:quote.source,priceDataDate:quote.tradeDate});
  return {data,effectiveDate:quote.tradeDate,snapshotUpdatedAt:Date.parse(quote.fetchedAt||'')||updatedAt};
 }
+// Keep one last successful, public, two-market view per isolate. Never retain
+// an empty response, member data or a mixture of live and fallback markets.
+let lastFlow:any=null;
+function flowDate(view:any):string|null{
+ const date=view?.institutionalDate??view?.dataDate??view?.date;
+ if(!validDate(date)||date>latestCompletedDate()||!Array.isArray(view?.rows)||!view.rows.length)return null;
+ return view.rows.every((r:any)=>r?.id!=null)?date:null;
+}
+async function retainedFlow(key:string,markets:('TWSE'|'TPEx')[]){
+ let saved=markets.length===2?lastFlow:null;
+ // Locked Pages has no market snapshot DB. Never touch its member binding.
+ const env=marketReaderEnvironment();
+ if(env.STOCK_LENS_MODE!=='unlocked'||!env.DB)return saved;
+ const alternate=key.includes(':summary:')?key.replace(':summary:',':history:'):key.replace(':history:',':summary:');
+ for(const path of [key,alternate]){
+  const stored=await readSnapshot<any>(path,true).catch(()=>null);
+  if(!stored?.data)continue;
+  const candidate={...stored.data,dataDate:stored.data.dataDate??stored.data.date??stored.dataDate};
+  const date=flowDate(candidate);
+  if(date&&date>(flowDate(saved)??''))saved=candidate;
+ }
+ const native=await nativeInstitutionalView(saved,markets).catch(()=>null);
+ return (flowDate(native)??'')>=(flowDate(saved)??'')?native:saved;
+}
+async function marketFlowResource(key:string,fresh:boolean){
+ const live=await onlineFlow(null,fresh,markets=>retainedFlow(key,markets));
+ const date=flowDate(live);
+ const sources=live.onlineSources;
+ if(!date){
+  const data={empty:true,status:'unavailable',stale:false,updatePending:true,unavailableReason:'暫無可用法人快照',
+   source:'TWSE / TPEx',date:null,dataDate:null,institutionalDate:null,twseInstitutionalDate:null,tpexDate:null,
+   fetchedAt:null,rows:[],count:0,twseCount:0,tpexCount:0,replay:[],sectorFrames:[],anomalies:[],
+   historyDates:[],historyDays:0,historyComplete:false,completeness:'unavailable',onlineSources:sources};
+  return {data,effectiveDate:null,snapshotUpdatedAt:null};
+ }
+ const stale=sources.some((s:any)=>!s.tradeDate||s.errorCode||s.mode==='stale-cache'||s.mode==='unavailable');
+ const fetchedAt=live.fetchedAt??sources.map((s:any)=>s.lastSuccessAt).filter(Boolean).sort().at(-1)??null;
+ const data={...live,empty:false,status:stale?'stale':'ready',stale,updatePending:stale,
+  date:live.date??date,dataDate:date,institutionalDate:date,fetchedAt};
+ if(!stale&&date>=(flowDate(lastFlow)??''))lastFlow=data;
+ return {data,effectiveDate:date,snapshotUpdatedAt:fetchedAt};
+}
 export async function publishedMarketResource(resource:MarketResource,symbol:string,options:URLSearchParams=new URLSearchParams()){
  if(resource==='dashboard'&&options.get('screen')==='gooaye'){
   const {gooayeSymbol}=analyticsReaderOptions(resource,options);
@@ -403,16 +445,7 @@ export async function publishedMarketResource(resource:MarketResource,symbol:str
   console.info(JSON.stringify({event:'otc_heatmap_publication',records:data.marketCoverage.TPEx?.count||0,observed:data.otcCoverageInsufficient?.observed??null,minimum:100,dates:data.marketCoverage.TPEx?.dates||[],retainedCount:data.marketCoverage.TPEx?.retainedCount||0,errorCode:data.otcCoverageInsufficient?.errorCode||null,persisted:false}));
   if(!data.stocks?.length)throw new MarketReaderError('MARKET_READER_SNAPSHOT_MISSING');return {data,effectiveDate:data.dataDate,snapshotUpdatedAt:data.fetchedAt};
  }
- if(resource==='flow-summary'||resource==='flow-history'){
-  const live=await onlineFlow(null,fresh,async markets=>{
-   const retained=await nativeInstitutionalView(null,markets);
-   if(retained?.rows?.length)return retained;
-   const saved=await readSnapshot<any>(key,true);
-   return nativeInstitutionalView(saved?.data,markets);
-  });
-  if(!live.rows?.length)throw new MarketReaderError('MARKET_READER_SNAPSHOT_MISSING');
-  return {data:live,effectiveDate:live.institutionalDate,snapshotUpdatedAt:live.onlineSources?.[0]?.lastSuccessAt||null};
- }
+ if(resource==='flow-summary'||resource==='flow-history')return marketFlowResource(key,fresh);
  if(resource==='intraday'){const saved=await readSnapshot<any>(key,true).catch(()=>null);const data=await publishedIntraday(symbol,catalog.stocks.find(s=>s.id===symbol)!.market,saved?.data,options.get('timeframe')==='15'?15:60,fresh,options.get('published')==='1',options.get('resonance')==='1');return {data,effectiveDate:data.dataDate,snapshotUpdatedAt:saved?.updatedAt||Date.parse(data.fetchedAt)};}
  const saved=['stock','secondary','history','diagnostics'].includes(resource)?await safePublishedStock(symbol):await readSnapshot<any>(key,true);
 
