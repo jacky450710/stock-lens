@@ -396,7 +396,7 @@
   ],
   "lockedSecurityBaseline": {
     ".openai/hosting.json": "9672033cd13d65685a601813e65c591174b4e0624aa089cd5a0c1bcce4fe6e0c",
-    "worker/index.ts": "bb7db3cc69e0a79f9be943a8a63d7172947d627fc7f1661a5aa4e71c7bfaedde",
+    "worker/index.ts": "d78678a59b6d7cd2e86ec1021f2a8da1191d23d481351642071e4895b03ed821",
     "app/page.tsx": "a76f07566523e3e4e92607fa1d078962408dc712299010ecbdfce82c0cb1e55b",
     "lib/site-mode.ts": "db913e3c844323b1b51479e66d215294684844474247c5b2e36006e6e0df7498",
     "lib/membership.ts": "96490d70fc4ddf977a1f784d627357e7e95b59dbe23ec588e69010abceb21a16",
@@ -404,9 +404,9 @@
     "lib/locked-v2-postgres-member-adapter.ts": "8c850d0362d5f434d7a8629075602050f728e4cc39c6c441a810ce7ecfc318b3",
     "components/member/member-portal.tsx": "ea8895ec7592a8dece34fa91b391021322a30cc4cbda833578c79cd99bf8dc34",
     "supabase/functions/locked-v2-member-gateway/handler.ts": "f9973a8f5a7620d048fc4b619eaa8257b41a9a31555f7c9c1c9928fce54ac154",
-    "lib/locked-request-access.ts": "68d075a192a21c11ff9979ec72a161ac88a11519abc41042c1a848a4fbbd3a3d",
+    "lib/locked-request-access.ts": "63cb0e2c67396cde0c8170394be56836fd1baaee65228a259611d9b2f183f31b",
     "app/api/member/route.ts": "3e7afb66ee61fc96d745def27223f6229708c4a36b9213930569838e98c4b9a3",
     "supabase/functions/locked-v2-member-gateway/admin-email-verification.sql": "a9abb448c48be1d9fc5962911405633b0e5c9c35ed79f6804cd7161c6dc46675"
   },
-  "securityBaselineRevision": "e23854393400445f24c0bcc0ec47d1fe04a726c5"
+  "securityBaselineRevision": "7500f118edfb6aadc6520787c64f343318cf73e2"
 }
