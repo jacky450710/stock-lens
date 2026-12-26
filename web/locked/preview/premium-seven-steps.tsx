@@ -37,6 +37,10 @@ export function PremiumSevenSteps({data,comparison,preview=false,onDecision,asse
  const view=useMemo(()=>assessment||premiumAssessment(data,comparison),[assessment,data,comparison]);
  const [selected,setSelected]=useState<string|null>(null);
  const active=view.nodes.find(n=>n.key===selected);
+ const status=active?aspectStatus(active):'';
+ const summary=active&&active.dataStatus!=='unavailable'?investmentSignal(active.summary).trim():'';
+ const distinctSummary=active && summary && ![status,active.text,active.label+status,active.label+active.text]
+  .map(title=>title.replace(/\s/g,'')).includes(summary.replace(/[\s｜|·]/g,''));
  const metrics=active?.metrics.filter(metric=>!/待補|^—$/.test(metric.value))||[];
  return <section className="premium-card premium-seven" aria-labelledby="premium-seven-title">
   <div className="premium-card-heading"><h2 id="premium-seven-title">七大面向評估</h2><span className="midnight-state" aria-label={'整體評分：'+view.label}><i/>{view.label}</span></div>
@@ -46,8 +50,8 @@ export function PremiumSevenSteps({data,comparison,preview=false,onDecision,asse
   </div>
   {preview&&<div className="premium-seven-footnote">合成預覽</div>}
   <div className="premium-step-evidence" id="premium-step-evidence" data-aspect={active?.key} role="region" aria-label={active?active.label+'評估依據':'評估依據'} hidden={!active}>
-   {active&&<><div className="premium-evidence-title"><h3>{active.label} · {aspectStatus(active)}</h3><button type="button" aria-label="收合評估依據" onClick={()=>setSelected(null)}><X size={18}/></button></div>
-    <p className="premium-aspect-conclusion">{active.dataStatus==='unavailable'?aspectStatus(active):investmentSignal(active.summary)}</p>
+   {active&&<><div className="premium-evidence-title"><h3>{active.label} · <span className="premium-evidence-status" data-tone={active.status}>{status}</span></h3><button type="button" aria-label="收合評估依據" onClick={()=>setSelected(null)}><X size={18}/></button></div>
+    {distinctSummary&&<p className="premium-aspect-conclusion">{summary}</p>}
     {metrics.length>0&&<div className="midnight-evidence-metrics">{metrics.map(m=><div key={m.label}><span>{m.label}</span><b className="premium-aspect-value">{m.value}</b></div>)}</div>}
     {active.date&&<time className="premium-aspect-quality" dateTime={active.date}>{active.date}</time>}
     <details key={active.key} className="premium-details midnight-full-evidence"><summary>完整評估依據 <ChevronDown size={16}/></summary><AspectDetails aspect={active}/></details>

@@ -124,8 +124,9 @@ export function TdccNotice({loading}: {loading: boolean}) {
   return <p className="tdcc-note tdcc-notice" role="status">{loading ? '正在讀取集保週資料…' : '集保週資料累積中'}</p>;
 }
 
-export function TdccCandlePlot({rows, selection = TDCC_DEFAULTS, width, left, right, x, selected}: {
-  rows: (TdccWeek | null)[]; selection?: TdccSelection; width: number; left: number; right: number;
+export function TdccCandlePlot({rows, selection = TDCC_DEFAULTS, onSelect, width, left, right, x, selected}: {
+  rows: (TdccWeek | null)[]; selection?: TdccSelection; onSelect: (next: TdccSelection) => void;
+  width: number; left: number; right: number;
   x: (i: number) => number; selected: number;
 }) {
   const holding = rows.map(row => row ? tdccValue(row, 'gt', selection.gt, 'ratio') : null);
@@ -133,6 +134,14 @@ export function TdccCandlePlot({rows, selection = TDCC_DEFAULTS, width, left, ri
   const y = scale([...holding, ...retail], 8, 74);
   const active = rows[selected];
   return <div className="tdcc-candle">
+    <div className="tdcc-choice tdcc-candle-choices" role="group" aria-label="大戶持股門檻"
+      onPointerDown={e => e.stopPropagation()} onPointerMove={e => e.stopPropagation()}
+      onDoubleClick={e => e.stopPropagation()} onKeyDown={e => e.stopPropagation()}>
+      {TDCC_THRESHOLDS.gt.map(lots => <button type="button" key={lots}
+        aria-pressed={selection.gt === lots} onClick={() => onSelect({...selection, gt: lots})}>
+        {lots}張
+      </button>)}
+    </div>
     <div className="tdcc-legend"><span className="tdcc-up">● 大戶 &gt;{selection.gt} 張 {percent(holding[selected] ?? null)}</span>
       <span className="tdcc-down">● 散戶 ≤{selection.lte} 張 {percent(retail[selected] ?? null)}</span>
       {active && <span>集保 {periodLabel(active.date)}</span>}</div>

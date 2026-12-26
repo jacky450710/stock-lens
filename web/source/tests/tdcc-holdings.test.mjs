@@ -58,7 +58,7 @@ test('the route accepts only a canonical stock or ETF symbol query',()=>{
  }
 });
 
-test('one published week shows both groups, the close, and no invented prior-week change',async()=>{
+async function compileHoldings(){
  const {build}=await import('esbuild');
  const {createRequire}=await import('node:module');
  const require=createRequire(import.meta.url);
@@ -66,7 +66,8 @@ test('one published week shows both groups, the close, and no invented prior-wee
   stdin:{contents:`
    import {createElement} from 'react';
    import {renderToStaticMarkup} from 'react-dom/server';
-   import {TdccHoldingsPanel} from './components/stock/tdcc-holdings-panel';
+   import {TdccHoldingsPanel,TdccCandlePlot} from './components/stock/tdcc-holdings-panel';
+   export const plot = props => renderToStaticMarkup(createElement(TdccCandlePlot,props));
    export const render = props => renderToStaticMarkup(createElement(TdccHoldingsPanel,props));
   `,resolveDir:process.cwd(),loader:'js'},
   bundle:true,platform:'node',format:'cjs',write:false,jsx:'automatic',
@@ -74,15 +75,40 @@ test('one published week shows both groups, the close, and no invented prior-wee
  });
  const mod={exports:{}};
  new Function('module','exports','require',compiled.outputFiles[0].text)(mod,mod.exports,require);
+ return mod.exports;
+}
+const {render,plot}=await compileHoldings();
+
+test('one published week shows both groups, the close, and no invented prior-week change',()=>{
  const props={history:[first],bars:[{date:first.date,close:44.2}],selection:{gt:1000,lte:400},onSelect:()=>{}};
- const html=mod.exports.render(props);
+ const html=render(props);
  assert.match(html,/大戶 36\.00%/);
  assert.match(html,/散戶 36\.90%/);
  assert.match(html,/股價 44\.20/);
  assert.match(html,/每週累積中/);
  assert.match(html,/<td class="">—<\/td>/);
  assert.equal((html.match(/<circle/g)??[]).length,3);
- const unavailable=mod.exports.render({...props,history:null});
+ const unavailable=render({...props,history:null});
  assert.match(unavailable,/集保週資料累積中/);
  assert.doesNotMatch(unavailable,/\bNaN\b|<table/);
+});
+
+test('candle subplot switches all four published gt thresholds without changing the retail setting or time axis',()=>{
+ const props={rows:parseTdccHistory(doc,symbol),width:350,left:10,right:330,x:i=>10+i*100,selected:1,onSelect:()=>{}};
+ const initial=plot(props);
+ assert.match(initial,/aria-pressed="true">1000張/);
+ assert.match(initial,/大戶 &gt;1000 張 37\.00%/);
+ const paths=new Set();
+ for(const [gt,value] of [[400,'55.00'],[600,'49.00'],[800,'41.00'],[1000,'37.00']]){
+  const html=plot({...props,selection:{gt,lte:50}});
+  assert.equal((html.match(/<button/g)??[]).length,4);
+  assert.equal((html.match(/aria-pressed="true"/g)??[]).length,1);
+  assert.ok(html.includes('aria-pressed="true">'+gt+'張'));
+  assert.ok(html.includes('大戶 &gt;'+gt+' 張 '+value+'%'));
+  assert.match(html,/散戶 ≤50 張 14\.00%/);
+  const path=html.match(/<g class="tdcc-up"><path d="([^"]+)"/)?.[1];
+  assert.match(path,/M10[, ].*L110[, ]/);
+  paths.add(path);
+ }
+ assert.equal(paths.size,4);
 });

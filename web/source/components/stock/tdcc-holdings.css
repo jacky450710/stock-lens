@@ -56,3 +56,13 @@
 .tdcc-table thead th { position: sticky; top: 0; background: var(--card); font-weight: 650; }
 .tdcc-candle { border-top: 1px solid var(--border); padding: 6px 0; }
 .tdcc-candle .tdcc-legend { padding-inline: 8px; }
+.tdcc-candle-choices {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  padding: 2px 8px;
+}
+.tdcc-candle-choices button { min-width: 0; padding-inline: 2px; font-variant-numeric: tabular-nums; }
+.tdcc-candle-choices button[aria-pressed="true"] {
+  color: var(--mm-buy);
+  background: color-mix(in srgb, currentColor 8%, var(--card));
+}

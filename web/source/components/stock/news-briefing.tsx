@@ -188,7 +188,7 @@ function BriefLines({items,empty}:{items:BriefItem[];empty:string}){
 export function DailyNewsBriefing({watch,onPick}:{watch:string[];onPick:(symbol:string)=>void}){
  const report=usePublication('briefing');
  if(!report||!recent(report.generatedAt))return <section className="td-card news-brief-panel">
-  <div className="td-card-heading"><h2>每日 AI 簡報</h2></div><p className="news-brief-empty">最新簡報尚未發布。</p>
+  <div className="td-card-heading"><h2>每日簡報</h2></div><p className="news-brief-empty">最新簡報尚未發布。</p>
  </section>;
  const updates=report.stockUpdates||{},watchSet=new Set(Array.isArray(watch)?watch:[]);
  const stockRows=Object.entries(updates).flatMap(([symbol,items])=>/^\d{4,6}[A-Z]?$/.test(symbol)&&Array.isArray(items)
@@ -202,8 +202,8 @@ export function DailyNewsBriefing({watch,onPick}:{watch:string[];onPick:(symbol:
   ['產業與國際',report.industryMacro,'本期暫無產業與國際重點。'],
   ['待查證',report.unverified,'本期沒有列入待查證的消息。'],
  ] as const;
- return <section className="td-card news-brief-panel" aria-label="每日 AI 簡報">
-  <div className="td-card-heading"><h2>每日 AI 簡報</h2><span className="news-brief-tag" data-tone="neutral">{report.aiAssisted?'AI 協助整理':'規則摘要'}</span></div>
+ return <section className="td-card news-brief-panel" aria-label="每日簡報">
+  <div className="td-card-heading"><h2>每日簡報</h2><span className="news-brief-tag" data-tone="neutral">{report.aiAssisted?'AI 協助整理':'規則摘要'}</span></div>
   <p className="news-brief-date">
    <span>消息日 {report.briefingDate}</span> · <span>行情日 {report.targetTradeDate}</span> · <span>{stampText(report.generatedAt)} 更新</span>
   </p>
